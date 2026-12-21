@@ -67,8 +67,8 @@
 - 担当パス: `crates/echo-optmat/src/air/`、`crates/echo-optmat/tests/air.rs`、`data/optics/air/README.md`
 - 仕様：Ciddor, "Refractive index of air: new equations for the visible and near infrared", Appl. Opt. 35, 1566–1573 (1996) の式（温度・圧力・湿度・CO₂ 濃度）。係数は論文または NIST の "Engineering Metrology Toolbox"（Refractive Index of Air Calculator、Ciddor 式の解説ページ）で確認し、URL を書く。確認できなければ中断して報告。
 - 受け入れ条件:
-  - [ ] 論文または NIST ページに載っている検算値（条件と n の組）と、掲載桁数で一致
-  - [ ] 15 °C、101 325 Pa、乾燥、589 nm で n ≈ 1.000277（ADR-0003 のカード修正値）と掲載桁で整合
+  - [ ] 論文または NIST ページに載っている検算値（条件と n の組）と、掲載桁数で一致 — **未達**：NIST ページに検算表がなく、原典は有料で未入手。係数は NIST の式（A16〜A41）で確認済み。湿潤空気の A29 の記号は判読が暫定
+  - [x] 15 °C、101 325 Pa、乾燥、589 nm で n ≈ 1.000277（ADR-0003 のカード修正値）と掲載桁で整合（実装値 1.000277152）
   - [ ] `cargo xtask check`
 
 ### T-0038: 太陽の次事象推定
