@@ -14,3 +14,6 @@ echo-optmat.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+echo-params.workspace = true

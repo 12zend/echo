@@ -25,46 +25,49 @@
 use echo_core::math::Vec3;
 use echo_core::rng::Rng;
 use echo_core::spectral::{SampledWavelengths, Spectrum};
-use echo_core::units::{Length, SpectralRadiance, Temperature, Velocity};
+use echo_core::units::{Length, SpectralRadiance, Temperature};
 use echo_light::geometry::{Plane, Ray, Shape, Sphere, Triangle};
 use echo_light::integrator::{
     Material, PathConfig, Primitive, Scene, SunDisk, SunSampling, angular_radius, trace_path,
 };
-use echo_optmat::emission::planck::{
-    Action, BoltzmannConstant, PlanckConstants, spectral_radiance,
-};
+use echo_optmat::emission::planck::{PlanckConstants, spectral_radiance};
 use echo_optmat::emission::sun::{SunModel, limb_darkening};
 
 const REL_TOL: f64 = 1e-3;
 const SEED: u64 = 0x5EED_0038;
-/// Nominal solar radius (m) and 1 au (m), IAU 2015 B3 and IAU 2012 B2, `params/astro/sun.toml`.
-const R_SUN_M: f64 = 6.957e8;
-const AU_M: f64 = 149_597_870_700.0;
-/// Nominal effective temperature (K), IAU 2015 B3.
-const T_EFF_K: f64 = 5772.0;
+/// Default parameter set loaded from `params/` (single source of truth for
+/// constants and solar values, ADR-0002 §2).
+fn params() -> &'static echo_params::ParamSet {
+    static PARAMS: std::sync::OnceLock<echo_params::ParamSet> = std::sync::OnceLock::new();
+    PARAMS.get_or_init(|| {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../params");
+        echo_params::Registry::load_dir(dir)
+            .expect("load params")
+            .with_overrides(&echo_params::Overrides::new())
+            .expect("default param set")
+    })
+}
 
 fn v(x: f64, y: f64, z: f64) -> Vec3<f64> {
     Vec3::new(x, y, z)
 }
 
 fn constants() -> PlanckConstants {
-    PlanckConstants {
-        h: Action::new(6.626_070_15e-34),
-        c: Velocity::new(299_792_458.0),
-        k_b: BoltzmannConstant::new(1.380_649e-23),
-    }
+    static C: std::sync::OnceLock<PlanckConstants> = std::sync::OnceLock::new();
+    *C.get_or_init(|| PlanckConstants::from_params(params()).expect("planck constants"))
 }
 
 fn sun_model() -> SunModel {
-    SunModel {
-        radius: Length::new(R_SUN_M),
-        t_eff: Temperature::new(T_EFF_K),
-    }
+    static S: std::sync::OnceLock<SunModel> = std::sync::OnceLock::new();
+    *S.get_or_init(|| SunModel::from_params(params()).expect("sun model"))
 }
 
-/// Nominal angular radius of the Sun seen from 1 au.
+/// Nominal angular radius of the Sun seen from 1 au (`astro.sun.radius`, `astro.au`).
 fn nominal_alpha() -> f64 {
-    angular_radius(Length::new(R_SUN_M), Length::new(AU_M))
+    let p = params();
+    let r: Length = p.get("astro.sun.radius").expect("astro.sun.radius");
+    let au: Length = p.get("astro.au").expect("astro.au");
+    angular_radius(r, au)
 }
 
 fn sun_disk(dir: Vec3<f64>, half_angle: f64) -> SunDisk {
@@ -73,12 +76,7 @@ fn sun_disk(dir: Vec3<f64>, half_angle: f64) -> SunDisk {
 
 /// Blackbody spectral radiance B(λ, T_eff) at `nm`, SI (W sr⁻¹ m⁻² m⁻¹).
 fn planck(nm: f64) -> f64 {
-    spectral_radiance(
-        &constants(),
-        Length::new(nm * 1e-9),
-        Temperature::new(T_EFF_K),
-    )
-    .value()
+    spectral_radiance(&constants(), Length::new(nm * 1e-9), sun_model().t_eff).value()
 }
 
 /// Piecewise-linear spectrum from `(nm, value)` points.
@@ -402,5 +400,8 @@ fn nominal_angular_radius_is_quarter_degree() {
     let deg = nominal_alpha().to_degrees();
     assert!((deg - 0.2665).abs() < 1e-3, "angular radius {deg}°");
     // asin(x) = x + x³/6 + ..., so compare the sine with the ratio.
-    assert!((nominal_alpha().sin() - R_SUN_M / AU_M).abs() < 1e-12);
+    let p = params();
+    let r: Length = p.get("astro.sun.radius").expect("radius");
+    let au: Length = p.get("astro.au").expect("au");
+    assert!((nominal_alpha().sin() - r.value() / au.value()).abs() < 1e-12);
 }
