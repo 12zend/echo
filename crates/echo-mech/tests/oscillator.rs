@@ -212,8 +212,8 @@ fn two_oscillators_with_different_stable_steps_sync_on_the_scheduler() {
     slow.register(&mut store, Length::new(0.5), Velocity::new(0.2))
         .unwrap();
     let mut sched = Scheduler::new(store);
-    sched.add(Box::new(fast), Tier::T1).unwrap();
-    sched.add(Box::new(slow), Tier::T1).unwrap();
+    sched.add(Box::new(fast), Tier::T2).unwrap();
+    sched.add(Box::new(slow), Tier::T2).unwrap();
 
     let reports = sched.advance(Time::new(delta), n_sync).unwrap();
     assert_eq!(reports.len(), 100);
@@ -235,7 +235,7 @@ fn two_oscillators_with_different_stable_steps_sync_on_the_scheduler() {
         s.register(&mut store, Length::new(0.5), Velocity::new(0.2))
             .unwrap();
         let mut sched = Scheduler::new(store);
-        sched.add(Box::new(s), Tier::T1).unwrap();
+        sched.add(Box::new(s), Tier::T2).unwrap();
         sched.advance(Time::new(delta), n_sync).unwrap();
         final_state(sched.store(), slow_x, slow_v)
     };

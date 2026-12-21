@@ -194,7 +194,7 @@ impl Process for HarmonicOscillator {
 
     /// Only one implementation exists, so the oscillator reports tier 1 only.
     fn tiers(&self) -> &'static [Tier] {
-        &[Tier::T1]
+        &[Tier::T2]
     }
 
     fn params(&self) -> &'static [ParamId] {
