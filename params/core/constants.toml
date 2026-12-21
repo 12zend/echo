@@ -13,7 +13,7 @@
 #
 # 注意：range は反事実パラメータの仮の許容範囲（既定値の 1/10〜10 倍）。
 #       最終的な範囲はリードが決める。
-# 注意：keyframable と affects は本タスクでは既定の値（false / 空）とした。
+# 注意：keyframable は G のみ true（リード判断、docs/04 の例に合わせる）。affects は後続タスクで埋める。
 
 [const.c]
 label       = "真空中の光速"
@@ -132,7 +132,7 @@ source      = "CODATA 2022 (NIST, 2024 年公開) https://physics.nist.gov/cuu/C
 range       = [6.67430e-12, 6.67430e-10]
 propagation = ["consistent", "local", "direct"]
 affects     = []
-keyframable = false
+keyframable = true  # lead decision (docs/04 example): G may be animated
 terms       = ["PH-01-039"]
 
 [const.m_e]
