@@ -1,0 +1,184 @@
+# 物理定数（params/core/constants.toml）
+#
+# 出典：
+#   - 2019 SI 改定で厳密値となった定数（c, h, e, k_B, N_A）は SI 定義値。
+#     BIPM SI Brochure (9th edition, 2019) と CODATA 2022 表（NIST）の値に一致。
+#     不確かさ 0（厳密値）。
+#   - ħ と σ は厳密値から導出される量（ħ = h/2π, σ = 2π^5 k_B^4 / (15 h^3 c^2)）。
+#     不確かさ 0。値は CODATA 2022 の導出値に一致（検算は data/core/codata/README.md）。
+#   - ε₀, μ₀, G, m_e, m_p, m_n, α は CODATA 2022 推奨値（NIST, 2024 年公開）と標準不確かさ。
+#     ε₀, μ₀ の不確かさは相関を含まない単独値。
+#   - 版と URL: CODATA 2022 - https://physics.nist.gov/cuu/Constants/
+#     表（ASCII）: https://physics.nist.gov/cuu/Constants/Table/allascii.txt
+#
+# 注意：range は反事実パラメータの仮の許容範囲（既定値の 1/10〜10 倍）。
+#       最終的な範囲はリードが決める。
+# 注意：keyframable と affects は本タスクでは既定の値（false / 空）とした。
+
+[const.c]
+label       = "真空中の光速"
+unit        = "m s^-1"
+default     = 299792458.0
+uncertainty = 0.0  # 2019 SI 厳密値
+source      = "SI 2019 定義値（BIPM SI Brochure 9th ed.）; CODATA 2022 (NIST) https://physics.nist.gov/cuu/Constants/"
+range       = [2.99792458e7, 2.99792458e9]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-01-039"]
+
+[const.h]
+label       = "プランク定数"
+unit        = "J s"
+default     = 6.62607015e-34
+uncertainty = 0.0  # 2019 SI 厳密値
+source      = "SI 2019 定義値（BIPM SI Brochure 9th ed.）; CODATA 2022 (NIST) https://physics.nist.gov/cuu/Constants/"
+range       = [6.62607015e-35, 6.62607015e-33]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-01-039"]
+
+[const.hbar]
+label       = "換算プランク定数"
+unit        = "J s"
+default     = 1.054571817646156e-34
+uncertainty = 0.0  # h / 2π（厳密値からの導出）
+source      = "CODATA 2022 導出値（h/2π, 厳密）; https://physics.nist.gov/cuu/Constants/"
+range       = [1.054571817646156e-35, 1.054571817646156e-33]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-01-039"]
+
+[const.e]
+label       = "素電荷"
+unit        = "C"
+default     = 1.602176634e-19
+uncertainty = 0.0  # 2019 SI 厳密値
+source      = "SI 2019 定義値（BIPM SI Brochure 9th ed.）; CODATA 2022 (NIST) https://physics.nist.gov/cuu/Constants/"
+range       = [1.602176634e-20, 1.602176634e-18]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-01-039"]
+
+[const.k_B]
+label       = "ボルツマン定数"
+unit        = "J K^-1"
+default     = 1.380649e-23
+uncertainty = 0.0  # 2019 SI 厳密値
+source      = "SI 2019 定義値（BIPM SI Brochure 9th ed.）; CODATA 2022 (NIST) https://physics.nist.gov/cuu/Constants/"
+range       = [1.380649e-24, 1.380649e-22]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-01-039"]
+
+[const.N_A]
+label       = "アボガドロ定数"
+unit        = "mol^-1"
+default     = 6.02214076e23
+uncertainty = 0.0  # 2019 SI 厳密値
+source      = "SI 2019 定義値（BIPM SI Brochure 9th ed.）; CODATA 2022 (NIST) https://physics.nist.gov/cuu/Constants/"
+range       = [6.02214076e22, 6.02214076e24]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-01-039"]
+
+[const.sigma_SB]
+label       = "ステファン・ボルツマン定数"
+unit        = "W m^-2 K^-4"
+default     = 5.670374419184e-8
+uncertainty = 0.0  # 2π^5 k_B^4 / (15 h^3 c^2)（厳密値からの導出）
+source      = "CODATA 2022 導出値（厳密値から計算）; https://physics.nist.gov/cuu/Constants/"
+range       = [5.670374419184e-9, 5.670374419184e-7]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-01-039"]
+
+[const.epsilon_0]
+label       = "真空の誘電率"
+unit        = "F m^-1"
+default     = 8.8541878188e-12
+uncertainty = 1.4e-21
+source      = "CODATA 2022 (NIST, 2024 年公開) https://physics.nist.gov/cuu/Constants/ 表 allascii.txt"
+range       = [8.8541878188e-13, 8.8541878188e-11]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-01-039"]
+
+[const.mu_0]
+label       = "真空の透磁率"
+unit        = "N A^-2"
+default     = 1.25663706127e-6
+uncertainty = 2.0e-16
+source      = "CODATA 2022 (NIST, 2024 年公開) https://physics.nist.gov/cuu/Constants/ 表 allascii.txt"
+range       = [1.25663706127e-7, 1.25663706127e-5]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-01-039"]
+
+[const.G]
+label       = "万有引力定数"
+unit        = "m^3 kg^-1 s^-2"
+default     = 6.67430e-11
+uncertainty = 1.5e-15
+source      = "CODATA 2022 (NIST, 2024 年公開) https://physics.nist.gov/cuu/Constants/ 表 allascii.txt"
+range       = [6.67430e-12, 6.67430e-10]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-01-039"]
+
+[const.m_e]
+label       = "電子の質量"
+unit        = "kg"
+default     = 9.1093837139e-31
+uncertainty = 2.8e-40
+source      = "CODATA 2022 (NIST, 2024 年公開) https://physics.nist.gov/cuu/Constants/ 表 allascii.txt"
+range       = [9.1093837139e-32, 9.1093837139e-30]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-01-039"]
+
+[const.m_p]
+label       = "陽子の質量"
+unit        = "kg"
+default     = 1.67262192595e-27
+uncertainty = 5.2e-37
+source      = "CODATA 2022 (NIST, 2024 年公開) https://physics.nist.gov/cuu/Constants/ 表 allascii.txt"
+range       = [1.67262192595e-28, 1.67262192595e-26]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-01-039"]
+
+[const.m_n]
+label       = "中性子の質量"
+unit        = "kg"
+default     = 1.67492750056e-27
+uncertainty = 8.5e-37
+source      = "CODATA 2022 (NIST, 2024 年公開) https://physics.nist.gov/cuu/Constants/ 表 allascii.txt"
+range       = [1.67492750056e-28, 1.67492750056e-26]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-01-039"]
+
+[const.alpha]
+label       = "微細構造定数"
+unit        = "1"
+default     = 7.2973525643e-3
+uncertainty = 1.1e-12
+source      = "CODATA 2022 (NIST, 2024 年公開) https://physics.nist.gov/cuu/Constants/ 表 allascii.txt（α^-1 = 137.035 999 177(21)）"
+range       = [7.2973525643e-4, 7.2973525643e-2]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-01-039"]
