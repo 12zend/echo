@@ -25,7 +25,7 @@
 use echo_core::math::Vec3;
 use echo_core::rng::Rng;
 use echo_core::spectral::{SampledWavelengths, Spectrum};
-use echo_core::units::{Length, SpectralRadiance, Temperature};
+use echo_core::units::{Length, SpectralRadiance};
 use echo_light::geometry::{Plane, Ray, Shape, Sphere, Triangle};
 use echo_light::integrator::{
     Material, PathConfig, Primitive, Scene, SunDisk, SunSampling, angular_radius, trace_path,
