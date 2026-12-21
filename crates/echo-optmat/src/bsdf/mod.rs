@@ -24,16 +24,22 @@
 //!   computed by [`crate::fresnel::energy`].
 //! - Sources: Walter et al. 2007 (rough refraction), Heitz 2018 (visible-normal
 //!   sampling, through [`crate::microfacet::Ggx`]), Lambert's cosine law.
-//! - Thin-film coated lobes (`ThinFilmCoated`) are not implemented in this version.
+//! - `ThinFilmCoated` is a smooth delta interface whose reflectance and
+//!   transmittance come from the multilayer stack of [`crate::thinfilm`], averaged
+//!   over s and p (unpolarized approximation). Its `value`/`pdf` follow the
+//!   `SmoothDielectric` convention. Its `Stack` uses `N = n - i k` as documented
+//!   in `thinfilm`, so `Complex` values here are not the `n + i k` of `ComplexIor`.
 //!
-//! Terms: PH-08-005, PH-08-008, PH-08-011, PH-08-083
+//! Terms: PH-08-005, PH-08-008, PH-08-011, PH-08-052, PH-08-083
 
 use core::f64::consts::PI;
 
 use echo_core::math::Vec3;
+use echo_core::units::Length;
 
 use crate::fresnel::{ComplexIor, energy};
 use crate::microfacet::Ggx;
+use crate::thinfilm::{self, Complex, Layer, Polarization, Stack};
 
 /// Importance sample of a BSDF.
 ///
@@ -54,8 +60,10 @@ pub struct BsdfSample {
 /// Single-wavelength BSDF. Indices are dimensionless, roughness `alpha` is the GGX
 /// width (`alpha = roughness^2`, Walter et al. 2007).
 ///
-/// Terms: PH-08-005, PH-08-008, PH-08-011, PH-08-083
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// `Copy` is not derived because `ThinFilmCoated` owns its layer list.
+///
+/// Terms: PH-08-005, PH-08-008, PH-08-011, PH-08-052, PH-08-083
+#[derive(Clone, Debug, PartialEq)]
 pub enum Bsdf {
     /// Ideal diffuse reflector with albedo in `[0, 1]`.
     Lambert {
@@ -92,6 +100,28 @@ pub enum Bsdf {
         /// GGX width `alpha > 0`.
         alpha: f64,
     },
+    /// Smooth interface coated by a planar thin-film stack (Macleod transfer matrix).
+    /// It is a delta lobe like `SmoothDielectric`, with reflectance `R` and
+    /// transmittance `T` from the stack.
+    ///
+    /// - `ambient` is the real index on the `z > 0` side. The stack is incident from
+    ///   there, and `substrate` is on the `z < 0` side.
+    /// - Seen from below (`wo.z < 0`) the stack is traversed in reverse.
+    /// - An absorbing substrate (`k > 0`) transmits nothing. A viewer below an
+    ///   absorbing substrate gets no sample.
+    /// - `wavelength` is the vacuum wavelength at which the film phases are evaluated.
+    ///
+    /// Terms: PH-08-052
+    ThinFilmCoated {
+        /// Real index of the ambient medium (`z > 0` side).
+        ambient: f64,
+        /// Layers ordered from the ambient side.
+        layers: Vec<Layer>,
+        /// Substrate index in the `thinfilm` convention `N = n - i k`.
+        substrate: Complex,
+        /// Vacuum wavelength of the evaluation.
+        wavelength: Length,
+    },
 }
 
 impl Bsdf {
@@ -107,7 +137,9 @@ impl Bsdf {
                     0.0
                 }
             }
-            Bsdf::SmoothConductor { .. } | Bsdf::SmoothDielectric { .. } => 0.0,
+            Bsdf::SmoothConductor { .. }
+            | Bsdf::SmoothDielectric { .. }
+            | Bsdf::ThinFilmCoated { .. } => 0.0,
             Bsdf::RoughConductor { ior, alpha } => {
                 Ggx::new(alpha).brdf(wi, wo, |c| fresnel(ComplexIor::real(1.0), ior, c))
             }
@@ -211,6 +243,12 @@ impl Bsdf {
                 eta_t,
                 alpha,
             } => rough_dielectric_sample(alpha, eta_i, eta_t, wo, u),
+            Bsdf::ThinFilmCoated {
+                ambient,
+                ref layers,
+                substrate,
+                wavelength,
+            } => thin_film_sample(ambient, layers, wavelength, substrate, wo, u),
         }
     }
 
@@ -227,7 +265,9 @@ impl Bsdf {
                     0.0
                 }
             }
-            Bsdf::SmoothConductor { .. } | Bsdf::SmoothDielectric { .. } => 0.0,
+            Bsdf::SmoothConductor { .. }
+            | Bsdf::SmoothDielectric { .. }
+            | Bsdf::ThinFilmCoated { .. } => 0.0,
             Bsdf::RoughConductor { alpha, .. } => Ggx::new(alpha).reflection_pdf(wo, wi),
             Bsdf::RoughDielectric {
                 eta_i,
@@ -241,6 +281,98 @@ impl Bsdf {
             },
         }
     }
+}
+
+/// Whether a substrate index in the `N = n - i k` convention absorbs (`k > 0`).
+fn is_absorbing(index: Complex) -> bool {
+    index.im < 0.0
+}
+
+/// Unpolarized `(R, T)` of the thin-film stack for light arriving from the side of
+/// `wo`, at incidence cosine `cos_o`. `above` selects the stack traversed from the
+/// ambient side; otherwise it is traversed in reverse from the substrate.
+fn thin_film_energy(
+    ambient: f64,
+    layers: &[Layer],
+    substrate: Complex,
+    wavelength: Length,
+    above: bool,
+    cos_o: f64,
+) -> Option<(f64, f64)> {
+    let stack = if above {
+        Stack {
+            incident: Complex::real(ambient),
+            layers: layers.to_vec(),
+            substrate,
+        }
+    } else {
+        Stack {
+            incident: substrate,
+            layers: layers.iter().rev().copied().collect(),
+            substrate: Complex::real(ambient),
+        }
+    };
+    let angle = cos_o.min(1.0).acos();
+    let s = thinfilm::response(&stack, angle, wavelength, Polarization::S).ok()?;
+    let p = thinfilm::response(&stack, angle, wavelength, Polarization::P).ok()?;
+    let r = 0.5 * (s.reflectance + p.reflectance);
+    let t = 0.5 * (s.transmittance + p.transmittance);
+    if r.is_finite() && t.is_finite() {
+        Some((r, t))
+    } else {
+        None
+    }
+}
+
+/// Samples the thin-film coated interface: specular reflection with probability `R`,
+/// Snell refraction with probability `T`, absorption otherwise.
+fn thin_film_sample(
+    ambient: f64,
+    layers: &[Layer],
+    wavelength: Length,
+    substrate: Complex,
+    wo: Vec3<f64>,
+    u: [f64; 3],
+) -> Option<BsdfSample> {
+    let above = wo.z > 0.0;
+    if wo.z == 0.0 || (!above && is_absorbing(substrate)) {
+        return None;
+    }
+    let (r, mut t) = thin_film_energy(ambient, layers, substrate, wavelength, above, wo.z.abs())?;
+    if is_absorbing(substrate) {
+        t = 0.0;
+    }
+    let wo_u = if above { wo } else { mirror(wo) };
+    let (wi_u, value, pdf) = if u[2] < r {
+        // Specular reflection: weight 1 with lobe probability R, as SmoothDielectric.
+        (Vec3::new(-wo_u.x, -wo_u.y, wo_u.z), 1.0, r)
+    } else if u[2] < r + t {
+        // Specular refraction (Snell): weight (eta_o / eta_w)^2 with lobe probability T.
+        let (eta_o, eta_w) = if above {
+            (ambient, substrate.re)
+        } else {
+            (substrate.re, ambient)
+        };
+        let eta_r = eta_o / eta_w;
+        let k2 = 1.0 - eta_r * eta_r * (1.0 - wo_u.z * wo_u.z);
+        if k2 <= 0.0 {
+            return None;
+        }
+        (
+            Vec3::new(-eta_r * wo_u.x, -eta_r * wo_u.y, -k2.sqrt()),
+            eta_r * eta_r,
+            t,
+        )
+    } else {
+        return None;
+    };
+    let wi = if above { wi_u } else { mirror(wi_u) };
+    Some(BsdfSample {
+        wi,
+        value,
+        pdf,
+        is_delta: true,
+    })
 }
 
 /// Mirror through the surface plane (`z -> -z`). Used to bring a configuration with
