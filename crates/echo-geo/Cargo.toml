@@ -1,0 +1,13 @@
+[package]
+name = "echo-geo"
+description = "Earth, geology and landforms (procedural only, no real map data)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

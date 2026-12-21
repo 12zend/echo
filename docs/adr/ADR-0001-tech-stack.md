@@ -1,6 +1,7 @@
 # ADR-0001: 技術スタック
 
-- 状態：提案（P0 開始時にリードが実機環境を確認して確定する）
+- 状態：承認
+- 日付：2026-12-21
 - 関連：T-0001, T-0002
 
 ## 背景
@@ -34,3 +35,21 @@ echo は、多数の現象モジュールを多数のエージェントが並列
 - 良い点：モジュール境界が明確で、Haiku ワーカーに crate 単位で仕事を割り当てやすい。
 - 悪い点：Rust の GPU レイトレーシング環境は C++/CUDA より未成熟。GPU バックエンドの抽象化でリスクを抑える。
 - 制約：全ての物理量の受け渡しは型付き単位を通す。
+
+## 承認時の実機確認（2026-12-21、T-0002）
+
+| 項目 | 結果 |
+|---|---|
+| 環境 | macOS 27.0.1、Apple M6（統合 GPU）、rustc / cargo 1.99.0（stable） |
+| wgpu | 31.0.1。`Instance::new(InstanceDescriptor::new_without_display_handle())` でヘッドレス初期化 |
+| バックエンド | Metal（`IntegratedGpu`） |
+| WGSL コンピュート | storage buffer の二乗カーネル（256 要素）を実行し、CPU 側で全要素一致を確認 |
+| 主な機能フラグ | `SHADER_F16`、`SHADER_INT64`、`SUBGROUP`、`TIMESTAMP_QUERY`、`EXPERIMENTAL_RAY_QUERY`（ハードウェアレイクエリは実験的機能として利用可能） |
+
+### 確定事項
+
+- ワークスペースは `resolver = "3"`、`edition = "2024"`。依存のバージョンはルート `Cargo.toml` の `[workspace.dependencies]` で一元管理し、各 crate は `workspace = true` で参照する。
+- `unsafe_code = "deny"` をワークスペース lint とする（例外はリード承認のうえ crate 単位で許可）。
+- 型付き単位は自前実装（`echo-core::units`）とする。分光量の nm 単位など echo 固有の約束を型と doc に埋め込むため（T-0003）。
+- GPU 依存（wgpu）は高速実装を始める段階で該当 crate にのみ追加する。P0 の基準実装は CPU のみで、wgpu をビルド依存に含めない。
+- `echo-py`（PyO3）は P0 では空 crate とし、バインディング追加時に依存を加える。

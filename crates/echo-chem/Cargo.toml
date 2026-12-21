@@ -1,0 +1,13 @@
+[package]
+name = "echo-chem"
+description = "Chemical reactions, combustion and electrochemistry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

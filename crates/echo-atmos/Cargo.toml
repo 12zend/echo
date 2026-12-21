@@ -1,0 +1,13 @@
+[package]
+name = "echo-atmos"
+description = "Atmosphere, clouds, weather and climate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

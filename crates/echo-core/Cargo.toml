@@ -1,0 +1,18 @@
+[package]
+name = "echo-core"
+description = "Core foundations: units, math, frames, spectral types, RNG, state store, scheduler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+
+[dev-dependencies]
+rayon.workspace = true
+trybuild.workspace = true
+
+[lints]
+workspace = true

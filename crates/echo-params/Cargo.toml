@@ -1,0 +1,13 @@
+[package]
+name = "echo-params"
+description = "Counterfactual parameter registry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

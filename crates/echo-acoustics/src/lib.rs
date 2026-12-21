@@ -1,0 +1,3 @@
+//! `echo-acoustics` — Acoustics and vibration: wave and geometric acoustics, physical sound sources.
+//!
+//! 担当分野: §17 音響（`docs/01_architecture.md` §11）。

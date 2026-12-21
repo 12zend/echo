@@ -1,0 +1,3 @@
+//! `echo-thermo` — Heat, statistical physics and phase transitions.
+//!
+//! 担当分野: §6 熱・統計物理・相転移（`docs/01_architecture.md` §11）。

@@ -1,0 +1,13 @@
+[package]
+name = "echo-cosmos"
+description = "Astronomy, celestial bodies and relativity"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

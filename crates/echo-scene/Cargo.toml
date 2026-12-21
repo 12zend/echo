@@ -1,0 +1,13 @@
+[package]
+name = "echo-scene"
+description = "Scene description (`.echo.toml`), OpenUSD subset loading and procedural generation framework"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true
