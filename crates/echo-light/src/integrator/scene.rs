@@ -7,6 +7,7 @@ use echo_core::math::Vec3;
 use echo_core::spectral::Spectrum;
 use echo_core::units::SpectralRadiance;
 
+use super::sun::SunDisk;
 use super::surface::SpectralSurface;
 use crate::geometry::{Hit, Ray, Shape};
 
@@ -149,6 +150,7 @@ impl Primitive {
 pub struct Scene {
     primitives: Vec<Primitive>,
     environment: SpectralRadiance,
+    sun: Option<SunDisk>,
 }
 
 impl Scene {
@@ -159,7 +161,25 @@ impl Scene {
         Self {
             primitives: Vec::new(),
             environment,
+            sun: None,
         }
+    }
+
+    /// Adds the solar disk as a directional, wavelength-dependent light source.
+    ///
+    /// The disk is not a primitive: it is sampled by next-event estimation and is seen by
+    /// rays that escape the scene inside its cone.
+    ///
+    /// Terms: PH-08-087
+    pub fn set_sun(&mut self, sun: SunDisk) {
+        self.sun = Some(sun);
+    }
+
+    /// The solar disk, if the scene has one.
+    ///
+    /// Terms: PH-08-087
+    pub fn sun(&self) -> Option<&SunDisk> {
+        self.sun.as_ref()
     }
 
     /// Adds a primitive.

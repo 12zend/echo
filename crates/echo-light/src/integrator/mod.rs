@@ -1,15 +1,17 @@
 //! `integrator`: reference unidirectional path tracer (CPU, `f64`) and image rendering.
 //!
-//! Terms: PH-08-007, PH-08-085, PH-08-001, PH-08-002, PH-08-038
+//! Terms: PH-08-007, PH-08-085, PH-08-001, PH-08-002, PH-08-038, PH-08-087
 
 mod camera;
 mod path;
 mod scene;
+mod sun;
 mod surface;
 
 pub use camera::Camera;
-pub use path::{PathConfig, trace_path};
+pub use path::{PathConfig, SunSampling, trace_path};
 pub use scene::{ClipHalfSpace, Material, Primitive, Scene};
+pub use sun::{SunDisk, SunSample, angular_radius};
 pub use surface::SpectralSurface;
 
 use echo_core::rng::Rng;
