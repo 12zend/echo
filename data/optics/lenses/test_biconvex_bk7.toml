@@ -1,0 +1,26 @@
+# テスト用の処方（実在設計ではない）。N-BK7 の両凸単レンズ。
+# Terms: PH-08-041, PH-08-042, PH-08-047
+#
+# This is a test-only prescription written for the T-0027 acceptance tests.
+# It is not a catalogue design and must not be used as a real lens.
+# Glass: N-BK7 (data/optics/glass/N-BK7.toml, SCHOTT datasheet).
+#
+# Units: all lengths in metres (SI). Surface 0 is at z = 0; light travels in +z.
+# radius_m > 0: centre of curvature on the +z side of the vertex.
+# thickness_m: axial distance to the next surface (ignored on the last surface).
+# glass: medium on the +z side of the surface ("air" or a file name in data/optics/glass/).
+
+name = "test_biconvex_bk7"
+aperture_stop = 0
+
+[[surface]]
+radius_m = 0.05
+thickness_m = 0.005
+glass = "N-BK7"
+semi_aperture_m = 0.0125
+
+[[surface]]
+radius_m = -0.05
+thickness_m = 0.0
+glass = "air"
+semi_aperture_m = 0.0125
