@@ -23,6 +23,8 @@ wave 01 で §8（001〜060）・§20・§28 のカードを起草した。ワ�
 | `light.` | `params/light/` | 光輸送の反事実 | `light.global_spd_filter` |
 | `observer.` | `params/observer/` | カメラ・センサー・眼の反事実 | `observer.sensor.qe_scale` |
 | `sim.` | `params/sim/` | 数値手法の設定（ADR-0002 §3） | `sim.light.max_depth` |
+| `thermo.` | `params/thermo/` | 熱・統計物理のモデル選択・倍率（既定 1 ＝ 現実）。2026-12-21 追加（T-0127〜T-0132 の論点） | `thermo.conductivity.scale` |
+| `env.` | `params/env/` | 惑星・環境の量（重力加速度は惑星の質量と半径から導く。標準重力 g_n = 9.80665 m s⁻² は単位換算用の規約値で、物理の既定値には使わない） | `env.planet.surface_gravity` |
 
 カードに書かれた `optics.*` などの仮 ID は、パラメータを登録するタスクでこの表に従って改名する。材料ごとの物性（屈折率、散乱係数）は ADR-0002 §2 どおり `data/` の材料データであり、パラメータにしない。
 
