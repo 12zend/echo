@@ -22,6 +22,28 @@
 | C | T-0014 検証ハーネスの骨格 | verifier | T-0008 | lead-only |
 | D | T-0101〜T-0110 カード起草 §1, §30, §31 | card-writer | T-0001 | allowed |
 
+### リード注記（2026-12-21、T-0002 完了時点）
+
+並列作業で共有ファイルを触らずに済むよう、T-0002 で次を用意した。各タスクはこれを前提にする。
+
+- **echo-core のモジュールは宣言済み。** `crates/echo-core/src/lib.rs` に `units` `spectral` `rng` `state` `process` `math` `frames` `scheduler` `terms` を宣言し、各 `mod.rs`（`process.rs`）はプレースホルダ。ワーカーは自分のモジュールのディレクトリだけを書き、`lib.rs` と `crates/echo-core/Cargo.toml` は変更しない（dev-dependencies に `rayon`, `trybuild` は追加済み）。
+- **xtask はディスパッチ済み。** `xtask/src/main.rs` が `check` → `check::run`、`coverage` → `coverage::run` を呼ぶ。T-0008 は `xtask/src/check.rs`（と必要なら `xtask/src/check/`）、T-0009 は `xtask/src/coverage.rs` だけを書く。**xtask は外部 crate を使わず std のみ**で書く（`xtask/Cargo.toml` を両者が触らないため）。
+- **用語 ID 定数**：`crates/echo-core/src/terms.rs` が `TermId` を定義し、`OUT_DIR/terms_generated.rs` を `include!` する。`build.rs` は空ファイルを生成するプレースホルダで、T-0009 が実装する。
+- **依存の追加**：ルート `Cargo.toml` の `[workspace.dependencies]` にある crate（`rayon` `serde` `serde_json` `toml` `thiserror` `sha2` `trybuild`）だけを使う。他が必要ならリードに報告する。
+- **統合**：wave 00 では全タスクの main への統合をリードが行う（self-merge: allowed のタスクも worktree ブランチへのコミットまで）。カード起草タスク（D 列）は coverage 表を変更しない。統合時にリードが CARD に更新する。
+- **check コマンド**：T-0008 統合までは `cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` を使う。
+
+担当パスの追加・明確化：
+
+| タスク | 追加・明確化した担当パス |
+|---|---|
+| T-0003 | `crates/echo-core/tests/ui/`（trybuild のケース） |
+| T-0004 | `params/core/constants.toml` は 1 ファイルに全定数を置く |
+| T-0007 | `crates/echo-core/tests/rng.rs` |
+| T-0008 | `xtask/src/check.rs`（`main.rs` は変更しない） |
+| T-0009 | `xtask/src/coverage.rs`, `crates/echo-core/build.rs`, `crates/echo-core/tests/terms.rs` |
+| T-0011 | `crates/echo-core/tests/math.rs`, `crates/echo-core/tests/frames.rs` |
+
 ---
 
 ### T-0001: リポジトリ初期化
