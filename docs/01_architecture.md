@@ -88,6 +88,84 @@ pub trait Process: Send + Sync {
 - `reads/writes` の宣言からスケジューラが依存グラフを組む。宣言にないフィールドへのアクセスは実行時エラー（デバッグビルド）とする。これにより並列開発でモジュール間の暗黙の依存が生まれない。
 - `StepReport` には保存量の収支（質量・エネルギー・運動量）を含め、連成器が全体の保存を監視する。
 
+### 3.1 確定 API（T-0010、リード設計 2026-12-21）
+
+上のスケッチを次のとおり確定する。実装は `crates/echo-core/src/state/` と `crates/echo-core/src/process.rs`。
+
+**フィールドと状態ストア（`echo_core::state`）**
+
+```rust
+pub struct FieldId(pub &'static str);            // 例: "osc.position"。名前空間は "<process 名前空間>.<量>"
+pub struct ProcessId(pub &'static str);          // 例: "mech.harmonic_oscillator"
+pub type FieldSet = &'static [FieldId];
+
+pub struct FieldSpec {
+    pub id: FieldId,
+    pub owner: ProcessId,       // 書く権利を持つ唯一のプロセス（宣言の起点）
+    pub dim: DimSig,            // 次元の実行時表現 [i8; 7]（units の Dim から生成）
+    pub len: usize,             // 要素数（スカラー場なら格子点数・粒子数）
+}
+
+pub struct StateStore { /* FieldId -> Box<dyn Any + Send + Sync>（中身は Vec<Quantity<D>>）*/ }
+impl StateStore {
+    pub fn register<D: Dimension>(&mut self, spec: FieldSpec, init: Vec<Quantity<D>>) -> Result<(), StateError>;
+    pub fn get<D: Dimension>(&self, id: FieldId) -> Result<&[Quantity<D>], StateError>;
+    pub fn get_mut<D: Dimension>(&mut self, id: FieldId) -> Result<&mut [Quantity<D>], StateError>;
+    pub fn spec(&self, id: FieldId) -> Option<&FieldSpec>;
+    pub fn time(&self) -> Time;                         // 世界時刻
+}
+```
+
+- 値は `Vec<Quantity<D>>` を `Box<dyn Any>` に格納し、取り出しは `downcast` で行う（`unsafe` 不要）。次元違いの取り出しは `StateError::DimensionMismatch { expected, found }`（`DimSig` で表示）。
+- 同名の二重登録、`owner` 以外による書き込み宣言は `register`／スケジューラ登録時にエラー。
+
+**プロセス（`echo_core::process`）**
+
+```rust
+pub enum Tier { T0, T1, T2, T3 }
+pub struct ParamId(pub &'static str);                // echo-params の ID（T-0005 で型付き取得 API を追加）
+pub struct DiagnosticView { pub name: &'static str, pub field: FieldId }
+
+pub struct WorldView<'a> { /* &StateStore と reads 宣言 */ }  // stable_dt 用の読み取り専用ビュー
+pub struct StepCtx<'a>  { /* &mut StateStore、reads/writes 宣言、プロセス ID */ }
+impl StepCtx<'_> {
+    pub fn read<D: Dimension>(&self, id: FieldId) -> Result<&[Quantity<D>], StateError>;
+    pub fn write<D: Dimension>(&mut self, id: FieldId) -> Result<&mut [Quantity<D>], StateError>;
+    pub fn time(&self) -> Time;
+}
+
+pub trait Process: Send + Sync {
+    fn id(&self) -> ProcessId;
+    fn terms(&self) -> &'static [TermId];
+    fn reads(&self) -> FieldSet;
+    fn writes(&self) -> FieldSet;
+    fn tiers(&self) -> &'static [Tier];
+    fn params(&self) -> &'static [ParamId];
+    fn stable_dt(&self, view: &WorldView, tier: Tier) -> Time;
+    fn step(&mut self, ctx: &mut StepCtx, dt: Time, tier: Tier) -> Result<StepReport, ProcessError>;
+    fn diagnostics(&self) -> &'static [DiagnosticView] { &[] }
+}
+```
+
+- 宣言違反の検出：`StepCtx::read` は reads ∪ writes に、`write` は writes に無いフィールドで `StateError::Undeclared { process, field, access }` を返す。この検査は `cfg(debug_assertions)` で常時、リリースビルドでは省略可（省略時も結果は同一であること）。
+- `write` は同時に一つのフィールドだけ可変借用できる（Rust の借用規則に任せる）。複数フィールドを同時に書く場合は `write2::<D1, D2>(a, b)` を用意する。
+
+**保存量の収支（`StepReport`）**
+
+```rust
+pub enum Conserved { Mass, Energy, MomentumX, MomentumY, MomentumZ, AngularMomentumZ, Charge }
+pub struct Budget {
+    pub kind: Conserved,
+    pub before: f64, pub after: f64,   // SI 値（kind ごとに次元が決まる：kg, J, kg m s^-1 …）
+    pub external: f64,                 // 境界・外部ソースからの正味流入（同じ単位）
+}
+impl Budget { pub fn residual(&self) -> f64 { self.after - self.before - self.external } }
+pub struct StepReport { pub budgets: Vec<Budget>, pub substeps: u32 }
+```
+
+- `Budget` の値は `kind` で次元が一意に決まるため生 `f64` で持つ（例外として許可）。生成・参照には `Budget::energy(before: Energy, after: Energy, external: Energy)` などの型付きコンストラクタと `kind` ごとの型付きアクセサを用意し、プロセス側は型付き量だけを扱う。
+- 連成器は `residual` の相対値を監視する（閾値は後続タスクで決める）。
+
 ## 4. スケジューラ
 
 - **多重時間刻み**：光（瞬時）、音響（~10⁻⁵ s）、流体（~10⁻³ s）、熱（~10⁻¹ s）、化学（反応により 10⁻⁹〜10³ s）、生物（秒〜日）、地質（年〜百万年）が混在する。各プロセスは自身の安定刻みで進み、同期点でデータを交換する。
