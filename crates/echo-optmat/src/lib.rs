@@ -2,4 +2,8 @@
 //!
 //! 担当分野: §8 光学（材料側）（`docs/01_architecture.md` §11）。
 
+pub mod dispersion;
 pub mod emission;
+pub mod fresnel;
+pub mod microfacet;
+pub mod thinfilm;

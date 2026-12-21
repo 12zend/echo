@@ -147,6 +147,9 @@ version = "0.0.0"
 [[package]]
 name = "echo-light"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+]
 
 [[package]]
 name = "echo-mech"
@@ -163,6 +166,9 @@ version = "0.0.0"
 [[package]]
 name = "echo-observer"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+]
 
 [[package]]
 name = "echo-optmat"
@@ -170,6 +176,8 @@ version = "0.0.0"
 dependencies = [
  "echo-core",
  "echo-params",
+ "serde",
+ "toml 0.8.23",
  "typenum",
 ]
 

@@ -13,6 +13,8 @@ rust-version = "1.85"
 echo-core = { path = "crates/echo-core" }
 echo-params = { path = "crates/echo-params" }
 echo-optmat = { path = "crates/echo-optmat" }
+echo-light = { path = "crates/echo-light" }
+echo-observer = { path = "crates/echo-observer" }
 echo-validate = { path = "crates/echo-validate" }
 echo-mech = { path = "crates/echo-mech" }
 # External crates (versions pinned here; crates opt in with `workspace = true`)

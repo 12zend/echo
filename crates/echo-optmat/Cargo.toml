@@ -11,6 +11,10 @@ publish = false
 echo-core.workspace = true
 echo-params.workspace = true
 typenum.workspace = true
+serde.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
