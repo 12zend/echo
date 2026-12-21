@@ -1,0 +1,20 @@
+# Fused silica (synthetic amorphous SiO2) Sellmeier coefficients. Terms: PH-08-038
+#
+# Source (primary):
+#   I. H. Malitson, "Interspecimen Comparison of the Refractive Index of Fused
+#   Silica", J. Opt. Soc. Am. 55, 1205-1208 (1965). DOI 10.1364/JOSA.55.001205
+#   Coefficients and range (0.21-6.7 um) confirmed on the refractiveindex.info
+#   page "SiO2 / Malitson" (retrieved 2026-12-21).
+# Note: the paper gives the resonance terms as wavelengths (0.0684043 um,
+#   0.1162414 um, 9.896161 um). C_um2 below stores their squares.
+# Retrieved: 2026-12-21
+# License: published physical constants. Keep the source citation with any redistribution.
+
+name = "fused_silica"
+
+[sellmeier]
+B = [0.6961663, 0.4079426, 0.8974794]
+# 0.0684043^2, 0.1162414^2, 9.896161^2 (um^2)
+C_um2 = [0.00467914825849, 0.01351206307396, 97.934002537921]
+valid_range_um = [0.21, 6.7]
+range_status = "確認済み"

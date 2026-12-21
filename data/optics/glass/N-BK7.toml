@@ -1,0 +1,30 @@
+# N-BK7 (SCHOTT) Sellmeier coefficients. Terms: PH-08-038
+#
+# Source (primary):
+#   SCHOTT AG, "Data Sheet SCHOTT N-BK 7 (R) 517642.251"
+#   https://www.schott.com/shop/medias/schott-datasheet-n-bk7-eng.pdf
+#   Also in SCHOTT "Optical Glass Datasheets" collection (March 2018):
+#   https://www.us.schott.com/shop/medias/schott-optical-glass-collection-datasheets-english-us-march2018.pdf
+#   Coefficients verified by the lead (2026-12-21). Re-verification by the
+#   implementing worker was blocked by HTTP 503 on the datasheet URL.
+#   Cross-check: the same B1..C3 values appear in Wikipedia "Sellmeier equation"
+#   (BK7 row, citing LaCroix Optical "Dynamic Material Selection Data Tool").
+# Retrieved: 2026-12-21
+# License: SCHOTT datasheet, factual material data. Keep the source citation with any redistribution.
+
+name = "N-BK7"
+
+[sellmeier]
+# n^2(lambda) = 1 + sum_i B_i lambda^2 / (lambda^2 - C_i), lambda in micrometres.
+B = [1.03961212, 0.231792344, 1.01046945]
+# C_i in micrometres squared (SCHOTT convention).
+C_um2 = [0.00600069867, 0.0200179144, 103.560653]
+# Validity range of the Sellmeier fit (micrometres). Not yet confirmed against
+# the datasheet table; this is the lead's fallback value (0.3-2.5 um).
+valid_range_um = [0.3, 2.5]
+range_status = "要確認"
+
+[reference]
+# Reference values from the datasheet, used for tests only.
+n_d = 1.51680
+v_d = 64.17
