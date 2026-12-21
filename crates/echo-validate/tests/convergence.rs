@@ -2,8 +2,9 @@
 //!
 //! The integrator (`x'' = -omega^2 x`, unit mass, spring constant `omega^2`) is written
 //! in this test on purpose: T-0012 (the real oscillator process) is not on main yet.
-//! TODO(lead): once T-0012 is merged, replace `integrate_*` with the real process
-//! from `echo-mech` and keep these assertions unchanged.
+//! Lead decision (wave 00 close): these inline integrators stay as a self-test of
+//! `estimate_order` (Verlet -> 2, Euler -> 1). The real `echo-mech` oscillator is
+//! checked in `oscillator_convergence.rs` (T-0012).
 //!
 //! Terms: PH-30-023, PH-30-014, PH-30-015
 
