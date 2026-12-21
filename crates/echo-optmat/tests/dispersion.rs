@@ -92,3 +92,18 @@ fn load_reports_missing_file() {
     let err = Glass::load(&glass_path("does_not_exist.toml")).unwrap_err();
     assert!(matches!(err, GlassError::Io(_)));
 }
+
+/// Independent check against a tabulated value (lead, wave 01).
+///
+/// Reference: SPTS / KLA refractive index database, SiO2 (fused silica), citing
+/// I. H. Malitson, J. Opt. Soc. Am. 55, 1205 (1965): n = 1.45704 at 632.8 nm.
+/// https://www.spts.com/products/instruments/refractive-index-database/sio2
+/// Tolerance 3e-5: the tabulated value has 5 decimals and the Sellmeier fit's
+/// residual against Malitson's measurements is of order 1e-5. The original
+/// Malitson table itself has not been checked (wave 01 retrospective).
+#[test]
+fn fused_silica_matches_tabulated_632nm() {
+    let g = Glass::load(&glass_path("fused_silica.toml")).expect("load fused silica");
+    let n = g.refractive_index(nm(632.8)).expect("in range");
+    assert!((n - 1.45704).abs() < 3e-5, "n(632.8 nm) = {n}");
+}
