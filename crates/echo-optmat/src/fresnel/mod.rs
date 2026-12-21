@@ -20,9 +20,9 @@
 //!
 //! Terms: PH-08-008, PH-08-009, PH-08-078, PH-08-079
 
-pub mod complex;
-
-pub use complex::Complex;
+/// Complex number type shared with the rest of echo (`echo_core::math::complex::Complex64`).
+/// Kept under the name `Complex` so that the fresnel API is unchanged.
+pub use echo_core::math::complex::Complex64 as Complex;
 
 /// Complex refractive index `n~ = n + i k`. Dimensionless.
 #[derive(Clone, Copy, Debug, PartialEq)]

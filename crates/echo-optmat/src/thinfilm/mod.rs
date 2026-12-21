@@ -21,11 +21,11 @@
 //! Reference: M. Born and E. Wolf, *Principles of Optics*, 7th ed., sec. 1.6;
 //! H. A. Macleod, *Thin-Film Optical Filters*, 4th ed., ch. 2.
 
-pub mod complex;
-
 use echo_core::units::Length;
 
-pub use complex::Complex;
+/// Complex number type shared with the rest of echo (`echo_core::math::complex::Complex64`).
+/// Kept under the name `Complex` so that the thin-film API is unchanged.
+pub use echo_core::math::complex::Complex64 as Complex;
 
 /// Polarization of the incident light relative to the plane of incidence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
