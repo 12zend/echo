@@ -205,3 +205,15 @@ fn units_spectral_radiance_nm_conversion_f32() {
     let s = SpectralRadiance::<f32>::from_w_per_sr_m2_nm(2.0);
     assert_eq!(s.value(), 2.0e9_f32);
 }
+
+#[test]
+fn units_dim_sig_runtime_signature() {
+    use echo_core::units::{DimSig, Dimension, Energy, Quantity, SpectralRadiance};
+    fn sig<D: Dimension, T>(_: Quantity<D, T>) -> DimSig {
+        D::SIG
+    }
+    assert_eq!(sig(Energy::new(1.0)), DimSig([2, 1, -2, 0, 0, 0, 0]));
+    assert_eq!(sig(Energy::new(1.0)).to_string(), "m^2 kg s^-2");
+    assert_eq!(sig(SpectralRadiance::new(1.0)).to_string(), "m^-1 kg s^-3");
+    assert_eq!(DimSig::DIMENSIONLESS.to_string(), "1");
+}

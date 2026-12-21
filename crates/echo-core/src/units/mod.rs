@@ -29,6 +29,6 @@ pub use alias::{
     ElectricCurrent, Energy, Force, Frequency, Length, LuminousIntensity, Mass, Momentum, Power,
     Pressure, Radiance, Seconds, SpectralRadiance, Temperature, Time, Velocity, Volume,
 };
-pub use dim::Dim;
+pub use dim::{Dim, DimSig, Dimension};
 pub use quantity::Quantity;
 pub use scalar::Scalar;
