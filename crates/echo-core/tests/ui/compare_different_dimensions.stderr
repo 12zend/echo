@@ -1,0 +1,8 @@
+error[E0308]: mismatched types
+ --> tests/ui/compare_different_dimensions.rs:5:32
+  |
+5 |     let _ = Length::new(1.0) < Mass::new(1.0);
+  |                                ^^^^^^^^^^^^^^ expected `PInt<UInt<UTerm, B1>>`, found `typenum::int::Z0`
+  |
+  = note: expected struct `Quantity<Dim<typenum::int::PInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>>, typenum::int::Z0, Z0, Z0, Z0, Z0, Z0>, {float}>`
+             found struct `Quantity<Dim<typenum::int::Z0, typenum::int::PInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>>, Z0, Z0, Z0, Z0, Z0>, {float}>`
