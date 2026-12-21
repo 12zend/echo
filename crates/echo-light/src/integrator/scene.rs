@@ -1,0 +1,185 @@
+//! Integrator-side scene: Lambertian primitives with self-emission, a uniform environment,
+//! and optional half-space clipping of a shape (for open shells).
+//!
+//! Terms: PH-08-001, PH-08-002, PH-08-007
+
+use echo_core::math::Vec3;
+use echo_core::spectral::Spectrum;
+use echo_core::units::SpectralRadiance;
+
+use crate::geometry::{Hit, Ray, Shape};
+
+/// Surface attributes used by the path tracer.
+///
+/// The BSDF is Lambertian with a spectral albedo `reflectance` (dimensionless, in `[0, 1]`).
+/// The self-emission `emission` is kept separately from the BSDF: it is a uniform spectral
+/// radiance leaving the surface on both sides (the side that is seen is the only one a
+/// camera path reaches, so the choice is not observable in closed scenes).
+///
+/// Terms: PH-08-007, PH-08-085
+#[derive(Debug, Clone, PartialEq)]
+pub struct Material {
+    /// Spectral albedo of the Lambertian reflection (dimensionless).
+    pub reflectance: Spectrum,
+    /// Uniform spectral radiance emitted by the surface (zero for a passive surface).
+    pub emission: SpectralRadiance,
+}
+
+impl Material {
+    /// Passive Lambertian surface with the given spectral albedo.
+    ///
+    /// Terms: PH-08-007
+    pub fn lambertian(reflectance: Spectrum) -> Self {
+        Self {
+            reflectance,
+            emission: SpectralRadiance::new(0.0),
+        }
+    }
+
+    /// Adds a uniform self-emission to this material.
+    ///
+    /// Terms: PH-08-085
+    pub fn with_emission(mut self, emission: SpectralRadiance) -> Self {
+        self.emission = emission;
+        self
+    }
+}
+
+/// Half-space `(p - point) · normal >= 0` that a hit point must satisfy to count.
+///
+/// Used to cut a sphere into an open shell. Hits outside the half-space are ignored and the
+/// next intersection of the same shape is tried.
+///
+/// Terms: PH-08-002
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClipHalfSpace {
+    /// A point on the boundary plane, in metres.
+    pub point: Vec3<f64>,
+    /// Unit normal pointing into the kept half-space.
+    pub normal: Vec3<f64>,
+}
+
+impl ClipHalfSpace {
+    /// Half-space kept on the side `normal` points to.
+    ///
+    /// Terms: PH-08-002
+    pub fn new(point: Vec3<f64>, normal: Vec3<f64>) -> Self {
+        Self {
+            point,
+            normal: normal.normalized(),
+        }
+    }
+
+    fn contains(&self, p: Vec3<f64>) -> bool {
+        (p - self.point).dot(self.normal) >= 0.0
+    }
+}
+
+/// A shape with its material and an optional clip.
+///
+/// Terms: PH-08-002, PH-08-007
+#[derive(Debug, Clone, PartialEq)]
+pub struct Primitive {
+    /// Geometry in metres.
+    pub shape: Shape,
+    /// Surface attributes.
+    pub material: Material,
+    /// Optional half-space restriction of the shape's surface.
+    pub clip: Option<ClipHalfSpace>,
+}
+
+impl Primitive {
+    /// Unclipped primitive.
+    ///
+    /// Terms: PH-08-002
+    pub fn new(shape: Shape, material: Material) -> Self {
+        Self {
+            shape,
+            material,
+            clip: None,
+        }
+    }
+
+    /// Restricts the primitive to a half-space.
+    ///
+    /// Terms: PH-08-002
+    pub fn clipped(mut self, clip: ClipHalfSpace) -> Self {
+        self.clip = Some(clip);
+        self
+    }
+
+    /// Nearest admissible hit of this primitive in `ray`'s interval.
+    ///
+    /// For a clipped shape, rejected hits are skipped by moving `t_min` just past them.
+    ///
+    /// Terms: PH-08-002
+    pub fn intersect(&self, ray: &Ray) -> Option<Hit> {
+        let mut query = *ray;
+        loop {
+            let hit = self.shape.intersect(&query)?;
+            match &self.clip {
+                Some(clip) if !clip.contains(hit.point) => {
+                    // The next root along the ray is strictly farther than `hit.t`.
+                    // `hit.t >= 0`, so incrementing the bit pattern moves to the next float.
+                    query.t_min = f64::from_bits(hit.t.to_bits() + 1);
+                    if query.t_min > query.t_max {
+                        return None;
+                    }
+                }
+                _ => return Some(hit),
+            }
+        }
+    }
+}
+
+/// Scene for the path tracer: primitives plus a uniform environment.
+///
+/// Rays that miss every primitive see the environment radiance. Linear search (BVH later).
+///
+/// Terms: PH-08-002, PH-08-001
+#[derive(Debug, Clone, PartialEq)]
+pub struct Scene {
+    primitives: Vec<Primitive>,
+    environment: SpectralRadiance,
+}
+
+impl Scene {
+    /// Empty scene under a uniform environment of spectral radiance `environment`.
+    ///
+    /// Terms: PH-08-001
+    pub fn new(environment: SpectralRadiance) -> Self {
+        Self {
+            primitives: Vec::new(),
+            environment,
+        }
+    }
+
+    /// Adds a primitive.
+    ///
+    /// Terms: PH-08-002
+    pub fn push(&mut self, primitive: Primitive) {
+        self.primitives.push(primitive);
+    }
+
+    /// Uniform environment spectral radiance.
+    ///
+    /// Terms: PH-08-001
+    pub fn environment(&self) -> SpectralRadiance {
+        self.environment
+    }
+
+    /// Nearest hit over all primitives, with the hit primitive.
+    ///
+    /// Terms: PH-08-002
+    pub fn intersect(&self, ray: &Ray) -> Option<(Hit, &Primitive)> {
+        let mut query = *ray;
+        let mut best: Option<(Hit, &Primitive)> = None;
+        for primitive in &self.primitives {
+            if let Some(hit) = primitive.intersect(&query) {
+                query.t_max = hit.t;
+                best = Some((hit, primitive));
+            }
+        }
+        best
+    }
+}
