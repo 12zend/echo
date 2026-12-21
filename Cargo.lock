@@ -163,6 +163,11 @@ version = "0.0.0"
 [[package]]
 name = "echo-optmat"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "echo-params",
+ "typenum",
+]
 
 [[package]]
 name = "echo-params"
