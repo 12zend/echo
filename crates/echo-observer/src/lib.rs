@@ -4,5 +4,6 @@
 
 pub mod camera;
 pub mod lens;
+pub mod lens_camera;
 pub mod output;
 pub mod sensor;

@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 echo-core.workspace = true
 rayon.workspace = true
+echo-optmat.workspace = true
 
 [lints]
 workspace = true
