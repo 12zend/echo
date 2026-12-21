@@ -9,6 +9,7 @@ publish = false
 build = "build.rs"
 
 [dependencies]
+typenum.workspace = true
 
 [dev-dependencies]
 rayon.workspace = true

@@ -17,6 +17,7 @@ echo-validate = { path = "crates/echo-validate" }
 echo-mech = { path = "crates/echo-mech" }
 # External crates (versions pinned here; crates opt in with `workspace = true`)
 rayon = "1.10"
+typenum = "1.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
