@@ -4,6 +4,7 @@
 //! [`Real`], implemented for `f32` and `f64`. The reference implementation uses `f64`
 //! (AGENTS.md §4); `f32` is provided for GPU-side and camera-relative values.
 
+pub mod complex;
 mod mat3;
 mod quat;
 mod real;

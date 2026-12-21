@@ -9,6 +9,9 @@ publish = false
 
 [dependencies]
 echo-core.workspace = true
+echo-optmat.workspace = true
+serde.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true

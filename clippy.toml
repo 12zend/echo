@@ -1,0 +1,9 @@
+# ADR-0002 §4: all randomness must come from echo_core::rng (counter-based, deterministic).
+disallowed-methods = [
+    { path = "rand::thread_rng", reason = "use echo_core::rng::Rng (ADR-0002 §4)" },
+    { path = "rand::random", reason = "use echo_core::rng::Rng (ADR-0002 §4)" },
+    { path = "std::time::SystemTime::now", reason = "non-deterministic; pass time explicitly (ADR-0002 §4)" },
+]
+disallowed-types = [
+    { path = "std::collections::hash_map::RandomState", reason = "iteration order is randomized; use BTreeMap or a fixed hasher (ADR-0002 §4)" },
+]
