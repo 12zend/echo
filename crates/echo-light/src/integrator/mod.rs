@@ -5,10 +5,12 @@
 mod camera;
 mod path;
 mod scene;
+mod surface;
 
 pub use camera::Camera;
 pub use path::{PathConfig, trace_path};
 pub use scene::{ClipHalfSpace, Material, Primitive, Scene};
+pub use surface::SpectralSurface;
 
 use echo_core::rng::Rng;
 use echo_core::spectral::SampledWavelengths;

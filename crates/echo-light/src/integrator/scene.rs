@@ -1,5 +1,5 @@
-//! Integrator-side scene: Lambertian primitives with self-emission, a uniform environment,
-//! and optional half-space clipping of a shape (for open shells).
+//! Integrator-side scene: primitives with a spectral surface and self-emission, a uniform
+//! environment, and optional half-space clipping of a shape (for open shells).
 //!
 //! Terms: PH-08-001, PH-08-002, PH-08-007
 
@@ -7,20 +7,21 @@ use echo_core::math::Vec3;
 use echo_core::spectral::Spectrum;
 use echo_core::units::SpectralRadiance;
 
+use super::surface::SpectralSurface;
 use crate::geometry::{Hit, Ray, Shape};
 
 /// Surface attributes used by the path tracer.
 ///
-/// The BSDF is Lambertian with a spectral albedo `reflectance` (dimensionless, in `[0, 1]`).
-/// The self-emission `emission` is kept separately from the BSDF: it is a uniform spectral
+/// The surface maps a wavelength to a single-wavelength BSDF (see [`SpectralSurface`]). The
+/// self-emission `emission` is kept separately from the BSDF: it is a uniform spectral
 /// radiance leaving the surface on both sides (the side that is seen is the only one a
 /// camera path reaches, so the choice is not observable in closed scenes).
 ///
 /// Terms: PH-08-007, PH-08-085
 #[derive(Debug, Clone, PartialEq)]
 pub struct Material {
-    /// Spectral albedo of the Lambertian reflection (dimensionless).
-    pub reflectance: Spectrum,
+    /// Wavelength-dependent surface model.
+    pub surface: SpectralSurface,
     /// Uniform spectral radiance emitted by the surface (zero for a passive surface).
     pub emission: SpectralRadiance,
 }
@@ -30,8 +31,15 @@ impl Material {
     ///
     /// Terms: PH-08-007
     pub fn lambertian(reflectance: Spectrum) -> Self {
+        Self::surface(SpectralSurface::lambert(reflectance))
+    }
+
+    /// Passive surface with an arbitrary spectral model.
+    ///
+    /// Terms: PH-08-085
+    pub fn surface(surface: SpectralSurface) -> Self {
         Self {
-            reflectance,
+            surface,
             emission: SpectralRadiance::new(0.0),
         }
     }
