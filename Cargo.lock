@@ -106,6 +106,16 @@ version = "0.0.0"
 [[package]]
 name = "echo-cli"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "echo-light",
+ "echo-observer",
+ "echo-optmat",
+ "echo-params",
+ "serde",
+ "serde_json",
+ "toml 0.8.23",
+]
 
 [[package]]
 name = "echo-complex"

@@ -1,0 +1,64 @@
+# 最初の画像（T-0037）：太陽・灰色の地面・N-BK7 のガラス球を、薄レンズとセンサーを通して撮る。
+#
+# 実行: cargo run --release -p echo-cli -- render scenes/first_light.echo.toml --out <dir>
+#
+# 非物理入力（出力の再現メタデータにも記録される）:
+#   - 地面のアルベド 0.18 は「テスト用」の一様な分光アルベド（実在の材料ではない）。
+#   - 空は黒（環境放射輝度 0）。空は P2 で入れる。
+#   - 銅の球は省略（銅の n, k の出典を確認できていないため）。
+#   - センサーの QE（一様 0.5）・利得・フルウェル・読み出しノイズ・黒レベルは「テスト用」。
+#   - プレビューの現像露出は、地面の輝度を 18 % 灰に合わせる係数（非物理。JSON に記録）。
+#
+# 太陽の物理量（半径・有効温度・1 au）と定数は params/ から読む（ADR-0002 §2）。
+
+[meta]
+title = "first light (T-0037)"
+note = "太陽（天頂角 40°、T0）、テスト用の灰色地面、N-BK7 ガラス球（半径 5 cm）。銅の球は省略。"
+
+[render]
+width = 128
+height = 128
+spp = 64
+seed = 37
+
+[camera]
+# 世界座標（メートル）。地面は y = 0、太陽は +y 側。
+eye = [0.0, 2.0, 0.0]
+target = [0.0, 0.0, 0.0]
+up = [0.0, 0.0, -1.0]
+model = "thin_lens"
+# 50 mm、F/8。焦点は物体側 2 m。
+focal_length_m = 0.05
+f_number = 8.0
+focus_distance_m = 2.0
+# 2 m 上から約 0.58 m 四方が写る寸法。
+sensor_width_m = 0.015
+sensor_height_m = 0.015
+
+[sun]
+zenith_deg = 40.0
+azimuth_deg = 0.0
+
+[ground]
+albedo = 0.18
+
+[[sphere]]
+center = [0.0, 0.05, 0.0]
+radius_m = 0.05
+material = "n-bk7"
+glass_file = "../data/optics/glass/N-BK7.toml"
+
+[sensor]
+# テスト用の値。実在センサーの値ではない（P1 後半で出典付きプロファイルを作る）。
+qe = 0.5
+gain_e_per_dn = 1000.0
+full_well_e = 6.5e7
+read_noise_e_rms = 10.0
+dark_rate_e_per_s = 0.0
+black_level_dn = 64
+adc_bits = 16
+
+[exposure]
+# サニー 16 則: F/16 で 1/ISO 秒。F 値 N では t = (N/16)² / ISO（N²/t を一定に保つ）。
+rule = "sunny16"
+iso = 100.0
