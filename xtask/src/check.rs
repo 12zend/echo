@@ -2,8 +2,8 @@
 //!
 //! Steps, run in this order. Each prints its name, the command, the result and the duration:
 //! 1. `fmt`      : `cargo fmt --all -- --check`
-//! 2. `clippy`   : `cargo clippy --workspace --all-targets -- -D warnings`
-//! 3. `test`     : `cargo test --workspace`
+//! 2. `clippy`   : `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+//! 3. `test`     : `cargo test --workspace --all-features` (GPU tests skip when no adapter)
 //! 4. `golden`   : `cargo test -p echo-params --test golden`. Only when `params/DEFAULTS.lock`
 //!    exists; otherwise skipped (T-0005 not integrated yet).
 //! 5. `coverage` : `cargo run --quiet --package xtask -- coverage --check`. Skipped while the
@@ -166,12 +166,13 @@ fn execute(name: &str, root: &Path, cargo: &str) -> Result<Outcome, String> {
                 "clippy",
                 "--workspace",
                 "--all-targets",
+                "--all-features",
                 "--",
                 "-D",
                 "warnings",
             ],
         ),
-        "test" => run_cargo(root, cargo, &["test", "--workspace"]),
+        "test" => run_cargo(root, cargo, &["test", "--workspace", "--all-features"]),
         "golden" => {
             if !root.join("params/DEFAULTS.lock").is_file() {
                 return Ok(Outcome::Skipped(

@@ -26,6 +26,9 @@ toml = "0.8"
 thiserror = "2"
 sha2 = "0.10"
 trybuild = "1"
+wgpu = "31"
+pollster = "1"
+bytemuck = "1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

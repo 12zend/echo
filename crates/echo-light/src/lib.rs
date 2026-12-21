@@ -5,3 +5,8 @@
 pub mod geometry;
 pub mod integrator;
 pub mod polarization;
+pub mod volume;
+
+/// GPU (wgpu/WGSL) fast implementations. Enabled with the `gpu` feature (ADR-0001).
+#[cfg(feature = "gpu")]
+pub mod gpu;
