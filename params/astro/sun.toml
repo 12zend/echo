@@ -1,0 +1,51 @@
+# 太陽の基本量（params/astro/sun.toml）
+#
+# 出典：
+#   - 公称太陽半径 R☉^N = 6.957×10⁸ m、公称太陽有効温度 T_eff☉^N = 5772 K、
+#     公称全放射照度 S☉^N = 1361 W m⁻²。IAU 2015 Resolution B3（公称値）。
+#     Mamajek et al., arXiv:1510.07674（IAU 2015 Resolution B3 本文、Recommends 3 の表）
+#     https://arxiv.org/abs/1510.07674 、
+#     Prša et al. 2016, AJ 152, 41（Table 1、arXiv:1605.09788）
+#   - 1 AU = 149 597 870 700 m。IAU 2012 Resolution B2（定義値、不確かさ 0）。
+#
+# 注意：公称値は換算のための規約値であり、太陽の真の値の推定値ではない（IAU 2015 B3 の注記）。
+#       不確かさは 0 として扱う。
+# 注意：range は反事実パラメータの仮の許容範囲（既定値の 1/10〜10 倍）。最終範囲はリードが決める。
+# 注意：S☉^N（1361 W m⁻²）は照合用の値であり、パラメータとしては登録しない。
+# 注意：周縁減光は T0 では灰色大気・Eddington 近似（u = 3/5）をモデル定数として持ち、ここには登録しない。
+
+[astro.sun.radius]
+label       = "太陽半径（公称）"
+unit        = "m"
+default     = 6.957e8
+uncertainty = 0.0  # IAU 2015 B3 公称値（規約値）
+source      = "IAU 2015 Resolution B3 公称値 R☉^N; Mamajek et al. arXiv:1510.07674 (Recommends 3); Prša et al. 2016 AJ 152 41 Table 1 (arXiv:1605.09788)"
+range       = [6.957e7, 6.957e9]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-059", "PH-08-058"]
+
+[astro.sun.effective_temperature]
+label       = "太陽有効温度（公称）"
+unit        = "K"
+default     = 5772.0
+uncertainty = 0.0  # IAU 2015 B3 公称値（規約値）
+source      = "IAU 2015 Resolution B3 公称値 T_eff☉^N; Mamajek et al. arXiv:1510.07674 (Recommends 3); Prša et al. 2016 AJ 152 41 Table 1 (arXiv:1605.09788)"
+range       = [577.2, 57720.0]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-059", "PH-08-058"]
+
+[astro.au]
+label       = "天文単位"
+unit        = "m"
+default     = 149597870700.0
+uncertainty = 0.0  # 定義値
+source      = "IAU 2012 Resolution B2（1 au = 149 597 870 700 m、定義値）"
+range       = [1.49597870700e10, 1.49597870700e12]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-058"]
