@@ -8,6 +8,28 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+echo-core.workspace = true
+echo-light.workspace = true
+echo-optmat.workspace = true
+echo-params.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[[bin]]
+name = "bench-philox"
+path = "src/bin/bench_philox.rs"
+
+[[bin]]
+name = "bench-planck"
+path = "src/bin/bench_planck.rs"
+
+[[bin]]
+name = "bench-path"
+path = "src/bin/bench_path.rs"
+
+[[bin]]
+name = "bench-compare"
+path = "src/bin/bench_compare.rs"
 
 [lints]
 workspace = true

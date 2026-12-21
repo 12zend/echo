@@ -82,6 +82,14 @@ version = "0.0.0"
 [[package]]
 name = "echo-bench"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "echo-light",
+ "echo-optmat",
+ "echo-params",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "echo-bio"
