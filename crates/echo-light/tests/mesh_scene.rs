@@ -13,7 +13,7 @@ use echo_core::math::Vec3;
 use echo_core::rng::Rng;
 use echo_core::spectral::{SampledWavelengths, Spectrum};
 use echo_core::units::{Length, SpectralRadiance};
-use echo_light::geometry::{Ray, Shape, Sphere};
+use echo_light::geometry::{Mesh, Ray, Shape, Sphere, icosphere};
 use echo_light::integrator::polarized::trace_path_polarized;
 use echo_light::integrator::{Material, PathConfig, Primitive, Scene, SpectralSurface, trace_path};
 use echo_light::volume::MediumSpec;
@@ -196,4 +196,110 @@ fn water_surface_refracts_by_snell_law_with_iapws_index() {
             "{deg} deg: sin theta_t = {sin_t}, Snell gives {expected}"
         );
     }
+}
+
+/// Closed icosphere of radius 1 m with a smooth dielectric of the given index (no dispersion).
+fn glass_mesh_scene(subdivisions: u32, index: f64) -> Scene {
+    let mut scene = Scene::new(SpectralRadiance::new(1.0));
+    let mesh = icosphere(1.0, subdivisions).expect("icosphere");
+    scene.push(Primitive::new(
+        Mesh::new(mesh),
+        Material::surface(SpectralSurface::dielectric(constant_index(index), 0.0).expect("range")),
+    ));
+    scene
+}
+
+/// Unit direction from two uniform numbers (uniform on the sphere).
+fn sphere_dir(u1: f64, u2: f64) -> Vec3<f64> {
+    let z = 2.0 * u1 - 1.0;
+    let r = (1.0 - z * z).max(0.0).sqrt();
+    let phi = 2.0 * std::f64::consts::PI * u2;
+    v(r * phi.cos(), r * phi.sin(), z)
+}
+
+/// White furnace of a closed mesh of glass: a lossless interface system under a uniform
+/// environment returns the environment radiance (1) for a ray from outside (even number of
+/// boundary crossings). A ray from inside crosses the boundary once, and the radiance grows by
+/// the factor `n^2` (the invariant is `L / n^2`, so the radiance seen from inside a denser medium
+/// is `n^2` times the outside radiance). This odd case checks the `eta^2` factor.
+///
+/// Terms: PH-08-002, PH-08-008, PH-08-009
+#[test]
+fn closed_glass_mesh_is_a_white_furnace_from_outside_and_inside() {
+    const N: u32 = 20_000;
+    const SIGMA_LIMIT: f64 = 5.0;
+    let index = 1.5_f64;
+    let scene = glass_mesh_scene(3, index);
+    let config = PathConfig {
+        max_depth: 4096,
+        ..PathConfig::default()
+    };
+    let rng = Rng::new(0x0064_0101, 3);
+    for inside in [false, true] {
+        let mut values = Vec::with_capacity(N as usize);
+        for i in 0..N {
+            let dir = sphere_dir(rng.uniform_f64(i, 1, 0), rng.uniform_f64(i, 1, 1));
+            let ray = if inside {
+                // A ray from the centre: one boundary crossing, to the outside.
+                Ray::new(v(0.0, 0.0, 0.0), dir)
+            } else {
+                // A ray from a point outside the sphere, aimed at the disk of radius 0.9.
+                let start = v(0.0, 0.0, -5.0);
+                let aim = v(0.9 * dir.x, 0.9 * dir.y, 0.0);
+                Ray::new(start, aim - start)
+            };
+            let waves = SampledWavelengths::<4>::sample_hero(rng.uniform_f64(i, 1, 2));
+            let l = trace_path(&scene, ray, &waves, &rng, i, 0, &config);
+            values.push(l.iter().map(|x| x.value()).sum::<f64>() / 4.0);
+        }
+        let (mean, err) = mean_and_error(&values);
+        // Outside: 1. Inside: n^2 (one crossing, L / n^2 invariant).
+        let expected = if inside { index * index } else { 1.0 };
+        eprintln!(
+            "mesh furnace (inside = {inside}): mean {mean:.6} ± {err:.1e}, expected {expected}, |mean - expected|/σ = {:.2}",
+            (mean - expected).abs() / err
+        );
+        assert!(
+            (mean - expected).abs() <= SIGMA_LIMIT * err + 1e-12,
+            "inside = {inside}: furnace mean {mean} differs from {expected} by more than {SIGMA_LIMIT} σ"
+        );
+    }
+}
+
+/// The mesh intersection converges to the analytic sphere: the largest error of the hit
+/// distance over random rays falls at least by a factor 8 from subdivision 2 to 5 (second order
+/// in the chord length, as the icosphere vertices lie on the sphere).
+///
+/// Terms: PH-08-002
+#[test]
+fn icosphere_hits_converge_to_the_analytic_sphere() {
+    let analytic = Shape::Sphere(Sphere::new(v(0.0, 0.0, 0.0), 1.0));
+    let rng = Rng::new(0x0064_0102, 3);
+    let rays: Vec<Ray> = (0..2_000)
+        .map(|i| {
+            let origin = v(0.0, 0.0, -3.0);
+            // Uniform on a disk of radius 0.8 m, so that every ray hits the unit sphere.
+            let r = 0.8 * rng.uniform_f64(i, 2, 0).sqrt();
+            let phi = 2.0 * std::f64::consts::PI * rng.uniform_f64(i, 2, 1);
+            let aim = v(r * phi.cos(), r * phi.sin(), 0.0);
+            Ray::new(origin, aim - origin)
+        })
+        .collect();
+    let mut worst = Vec::new();
+    for subdivisions in [2_u32, 5] {
+        let mesh = Mesh::new(icosphere(1.0, subdivisions).expect("icosphere"));
+        let mut max_err = 0.0_f64;
+        for ray in &rays {
+            let t_exact = analytic.intersect(ray).expect("hit").t;
+            let t_mesh = mesh.intersect(ray).expect("hit").hit.t;
+            max_err = max_err.max((t_mesh - t_exact).abs());
+        }
+        eprintln!("subdivisions {subdivisions}: max |Δt| = {max_err:.3e} m");
+        worst.push(max_err);
+    }
+    assert!(
+        worst[1] * 8.0 <= worst[0],
+        "error did not fall by a factor 8: {:?}",
+        worst
+    );
 }

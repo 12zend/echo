@@ -3,13 +3,15 @@
 //!
 //! Terms: PH-08-001, PH-08-002, PH-08-007
 
+use std::sync::Arc;
+
 use echo_core::math::Vec3;
 use echo_core::spectral::Spectrum;
 use echo_core::units::SpectralRadiance;
 
 use super::sun::SunDisk;
 use super::surface::SpectralSurface;
-use crate::geometry::{Hit, Ray, Shape};
+use crate::geometry::{Hit, Mesh, Ray, Shape};
 use crate::volume::MediumSpec;
 
 /// Surface attributes used by the path tracer.
@@ -116,13 +118,52 @@ impl ClipHalfSpace {
     }
 }
 
+/// Geometry of a primitive: an analytic shape or a triangle mesh with its BVH.
+///
+/// The path tracer uses the geometric normal of a hit for every event (scattering, refraction,
+/// shadow rays). The interpolated shading normal of a mesh is not used, because it would break
+/// the energy conservation and reciprocity that the reference integrators rely on.
+///
+/// Terms: PH-08-002
+#[derive(Debug, Clone, PartialEq)]
+pub enum PrimitiveShape {
+    /// Closed-form shape.
+    Analytic(Shape),
+    /// Triangle mesh, shared between primitives.
+    Mesh(Arc<Mesh>),
+}
+
+impl PrimitiveShape {
+    /// Nearest hit of the shape in `ray`'s interval, with the geometric normal.
+    ///
+    /// Terms: PH-08-002
+    pub fn intersect(&self, ray: &Ray) -> Option<Hit> {
+        match self {
+            Self::Analytic(shape) => shape.intersect(ray),
+            Self::Mesh(mesh) => mesh.intersect(ray).map(|m| m.hit),
+        }
+    }
+}
+
+impl From<Shape> for PrimitiveShape {
+    fn from(shape: Shape) -> Self {
+        Self::Analytic(shape)
+    }
+}
+
+impl From<Mesh> for PrimitiveShape {
+    fn from(mesh: Mesh) -> Self {
+        Self::Mesh(Arc::new(mesh))
+    }
+}
+
 /// A shape with its material and an optional clip.
 ///
 /// Terms: PH-08-002, PH-08-007
 #[derive(Debug, Clone, PartialEq)]
 pub struct Primitive {
     /// Geometry in metres.
-    pub shape: Shape,
+    pub shape: PrimitiveShape,
     /// Surface attributes.
     pub material: Material,
     /// Optional half-space restriction of the shape's surface.
@@ -130,12 +171,12 @@ pub struct Primitive {
 }
 
 impl Primitive {
-    /// Unclipped primitive.
+    /// Unclipped primitive. `shape` is an analytic [`Shape`] or a [`Mesh`].
     ///
     /// Terms: PH-08-002
-    pub fn new(shape: Shape, material: Material) -> Self {
+    pub fn new(shape: impl Into<PrimitiveShape>, material: Material) -> Self {
         Self {
-            shape,
+            shape: shape.into(),
             material,
             clip: None,
         }

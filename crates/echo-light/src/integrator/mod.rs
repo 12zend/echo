@@ -12,7 +12,7 @@ mod surface;
 
 pub use camera::Camera;
 pub use path::{PathConfig, SunSampling, trace_path};
-pub use scene::{ClipHalfSpace, Material, Primitive, Scene};
+pub use scene::{ClipHalfSpace, Material, Primitive, PrimitiveShape, Scene};
 pub use sun::{SunDisk, SunSample, angular_radius};
 pub use surface::SpectralSurface;
 
