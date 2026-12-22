@@ -55,6 +55,14 @@
 //! roulette). The three ranges are disjoint, so scenes without media draw exactly the same
 //! numbers as before.
 //!
+//! Multiple scattering (T-0068, PH-08-084). A rough surface with `Scattering::Multiple` (the
+//! default) samples the random walk of Heitz et al. 2016 (see [`super::lobe`]). Its throughput is
+//! the walk's unbiased `value`, and the MIS weights of the Sun and of the openings use
+//! `pdf_approx` of the same `(wo, wi)` on both sides, so the two weights add to one. The walk and
+//! its stochastic evaluation draw from stripes of dimensions of their own. A conductor gives all
+//! wavelengths one walk, with per-wavelength Fresnel weights. A non-dispersive dielectric gives
+//! the same value to every wavelength.
+//!
 //! Russian roulette is unbiased: a path survives with probability `p = min(max_i beta_i, 1)`
 //! and its throughput is divided by `p`.
 //!
@@ -68,6 +76,7 @@ use echo_core::spectral::{SampledSpectrum, SampledWavelengths};
 use echo_core::units::{Length, SpectralRadiance};
 use echo_optmat::bsdf::Bsdf;
 
+use super::lobe::{Draws, Kind, Vertex};
 use super::scene::{Primitive, Scene};
 use super::surface::SpectralSurface;
 use crate::geometry::{Ray, offset_ray_origin};
@@ -338,8 +347,17 @@ pub fn trace_path<const N: usize>(
 
         let surface = &primitive.material.surface;
         let dispersive = !hero_only && is_dispersive(surface, &lambdas);
-        let hero = surface.bsdf_at(lambdas[0], front_face);
-        let Some(s) = hero.sample(wo_local, u) else {
+        let draws = Draws {
+            rng,
+            pixel,
+            sample,
+            depth,
+        };
+        // Rough surfaces with multiple scattering sample their random walk (T-0068); other
+        // surfaces use the single-scattering lobe.
+        let vertex = Vertex::new(surface, &lambdas, front_face);
+        let sampled = vertex.sample(wo_local, u, &draws);
+        let Some(s) = sampled else {
             break;
         };
         chain = match (chain, s.is_delta) {
@@ -370,7 +388,7 @@ pub fn trace_path<const N: usize>(
                 rng.uniform_f64(pixel, sample, sun_dim + 1),
             );
             let wi = frame.to_local(light.dir);
-            let p_bsdf = hero.pdf(wi, wo_local);
+            let p_bsdf = vertex.mis_pdf(wo_local, wi);
             let w = nee_weight(config.sun_sampling, p_bsdf, light.pdf);
 
             let mut contribution = [SpectralRadiance::new(0.0); N];
@@ -380,11 +398,7 @@ pub fn trace_path<const N: usize>(
                 if b == 0.0 {
                     continue;
                 }
-                let f = if i == 0 {
-                    hero.eval(wi, wo_local)
-                } else {
-                    surface.bsdf_at(lambdas[i], front_face).eval(wi, wo_local)
-                };
+                let f = vertex.eval(i, wi, wo_local, &draws, Kind::SunNee);
                 if f == 0.0 {
                     continue;
                 }
@@ -441,7 +455,7 @@ pub fn trace_path<const N: usize>(
                 let wi = frame.to_local(d);
                 let p_portal = scene.portal_solid_angle_pdf(hit.point, d);
                 if p_portal > 0.0 {
-                    let p_bsdf = hero.pdf(wi, wo_local);
+                    let p_bsdf = vertex.mis_pdf(wo_local, wi);
                     let w = power_heuristic(p_portal, p_bsdf);
                     let mut contribution = [SpectralRadiance::new(0.0); N];
                     let mut any = false;
@@ -450,11 +464,7 @@ pub fn trace_path<const N: usize>(
                         if b == 0.0 {
                             continue;
                         }
-                        let f = if i == 0 {
-                            hero.eval(wi, wo_local)
-                        } else {
-                            surface.bsdf_at(lambdas[i], front_face).eval(wi, wo_local)
-                        };
+                        let f = vertex.eval(i, wi, wo_local, &draws, Kind::PortalNee);
                         if f == 0.0 {
                             continue;
                         }
@@ -493,6 +503,11 @@ pub fn trace_path<const N: usize>(
         } else {
             factor[0] = s.value;
             for (i, f) in factor.iter_mut().enumerate().skip(1) {
+                if let Some(channels) = s.channels {
+                    // The same walk gave every channel its weight.
+                    *f = channels[i];
+                    continue;
+                }
                 let bsdf_i: Bsdf = surface.bsdf_at(lambdas[i], front_face);
                 *f = if s.is_delta {
                     // A delta lobe has the same direction for every wavelength here (no

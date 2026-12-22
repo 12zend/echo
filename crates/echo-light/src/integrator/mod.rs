@@ -4,6 +4,7 @@
 
 mod camera;
 pub mod light;
+mod lobe;
 mod path;
 pub mod polarized;
 mod scene;
@@ -14,7 +15,7 @@ pub use camera::Camera;
 pub use path::{PathConfig, SunSampling, trace_path};
 pub use scene::{ClipHalfSpace, Material, Portal, Primitive, PrimitiveShape, Scene};
 pub use sun::{SunDisk, SunSample, angular_radius};
-pub use surface::SpectralSurface;
+pub use surface::{Scattering, SpectralSurface};
 
 use echo_core::rng::Rng;
 use echo_core::spectral::SampledWavelengths;

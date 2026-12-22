@@ -22,6 +22,18 @@
 //! Media are depolarized (ADR-0005 §4): a scattering event applies `ideal_depolarizer`, and
 //! absorption is a scalar factor. The solar disk and the uniform environment are unpolarized.
 //!
+//! Multiple scattering (T-0068, PH-08-084), an approximation. A rough surface with
+//! `Scattering::Multiple` samples the random walk of `echo_optmat::bsdf::multiscatter`.
+//! - A sampled walk with exactly one microfacet event has the Mueller shape of that event
+//!   ([`surface_shape`] at the sampled direction). A walk with two or more events is depolarized
+//!   (`ideal_depolarizer`). The Mueller chain of the second and later microfacet events is not
+//!   applied.
+//! - The next-event estimate splits the stochastic BSDF into its one-event term (Mueller shape)
+//!   and the rest (depolarized), with the split of `Multiscatter::eval_split`.
+//! - The unpolarized column (`S0`) is unaffected: every shape has unit unpolarized response, so
+//!   the expectation of `S0` agrees with the scalar tracer. Only the polarization of multiple
+//!   scattering is approximate.
+//!
 //! Camera frame: the output is expressed in the frame with propagation `−ray.dir` and S1 axis
 //! `camera_reference` (projected onto the image plane). Rotating the reference by `θ` rotates
 //! `(S1, S2)` by `2θ` and leaves `(S0, S3)` unchanged.
@@ -40,6 +52,7 @@ use echo_core::spectral::SampledWavelengths;
 use echo_core::units::Length;
 use echo_optmat::fresnel::ComplexIor;
 
+use super::lobe::{Draws, Kind, Vertex};
 use super::path::{
     Frame as ShadingFrame, PathConfig, SunSampling, bsdf_hit_weight, is_dispersive,
     is_index_matched_boundary, medium_after, nee_weight, shadow_transmittance,
@@ -367,8 +380,17 @@ pub fn trace_path_polarized<const N: usize>(
 
         let surface = &primitive.material.surface;
         let dispersive = !hero_only && is_dispersive(surface, &lambdas);
-        let hero = surface.bsdf_at(lambdas[0], front_face);
-        let Some(s) = hero.sample(wo_local, u) else {
+        let draws = Draws {
+            rng,
+            pixel,
+            sample,
+            depth,
+        };
+        // Rough surfaces with multiple scattering sample their random walk (T-0068); other
+        // surfaces use the single-scattering lobe.
+        let vertex = Vertex::new(surface, &lambdas, front_face);
+        let sampled = vertex.sample(wo_local, u, &draws);
+        let Some(s) = sampled else {
             break;
         };
         let wi_world = frame.to_world(s.wi);
@@ -388,7 +410,7 @@ pub fn trace_path_polarized<const N: usize>(
                 rng.uniform_f64(pixel, sample, sun_dim + 1),
             );
             let wi = frame.to_local(light.dir);
-            let p_bsdf = hero.pdf(wi, wo_local);
+            let p_bsdf = vertex.mis_pdf(wo_local, wi);
             let w = nee_weight(config.sun_sampling, p_bsdf, light.pdf);
 
             let mut contribution = [[0.0_f64; 4]; N];
@@ -398,18 +420,31 @@ pub fn trace_path_polarized<const N: usize>(
                 if b == 0.0 {
                     continue;
                 }
-                let f = surface.bsdf_at(lambdas[i], front_face).eval(wi, wo_local);
-                if f == 0.0 {
+                // Single-scattering lobes have only `f_single`. A walk gives its one-event term
+                // (Mueller shape of that event) and the rest (depolarized, see the module docs).
+                let (f_single, f_rest) = vertex.eval_split(i, wi, wo_local, &draws, Kind::SunNee);
+                if f_single == 0.0 && f_rest == 0.0 {
                     continue;
                 }
                 let le = sun.radiance(lambdas[i], light.dir).value();
-                let shape = surface_shape(surface, lambdas[i], hit.normal, wo, light.dir, false);
-                let m = nee_map(&p_k[i], &exitant, wo, light.dir, &shape);
-                add_unpolarized(
-                    &mut contribution[i],
-                    &m,
-                    le * (b * f * wi.z.abs() * w / light.pdf),
-                );
+                if f_single != 0.0 {
+                    let shape =
+                        surface_shape(surface, lambdas[i], hit.normal, wo, light.dir, false);
+                    let m = nee_map(&p_k[i], &exitant, wo, light.dir, &shape);
+                    add_unpolarized(
+                        &mut contribution[i],
+                        &m,
+                        le * (b * f_single * wi.z.abs() * w / light.pdf),
+                    );
+                }
+                if f_rest != 0.0 {
+                    let m = nee_map(&p_k[i], &exitant, wo, light.dir, &depolarizer);
+                    add_unpolarized(
+                        &mut contribution[i],
+                        &m,
+                        le * (b * f_rest * wi.z.abs() * w / light.pdf),
+                    );
+                }
                 any = true;
             }
             if any {
@@ -432,6 +467,16 @@ pub fn trace_path_polarized<const N: usize>(
 
         // Scalar factors (as in the scalar tracer) and the Mueller shapes of the sampled
         // direction.
+        // A walk with one microfacet event is the single-scattering event (its Mueller shape).
+        // A walk with more events is depolarized, as the medium events are (T-0068 note in the
+        // module docs). Single-scattering lobes always have one event.
+        let sample_shape = |i: usize| -> Mueller {
+            if vertex.is_multiple() && s.events != 1 {
+                depolarizer
+            } else {
+                surface_shape(surface, lambdas[i], hit.normal, wo, wi_world, s.is_delta)
+            }
+        };
         let mut factor = [0.0_f64; N];
         let mut shape: [Mueller; N] = [Mueller::identity(); N];
         if dispersive || hero_only {
@@ -441,18 +486,23 @@ pub fn trace_path_polarized<const N: usize>(
             } else {
                 s.value
             };
-            shape[0] = surface_shape(surface, lambdas[0], hit.normal, wo, wi_world, s.is_delta);
+            shape[0] = sample_shape(0);
         } else {
             factor[0] = s.value;
-            shape[0] = surface_shape(surface, lambdas[0], hit.normal, wo, wi_world, s.is_delta);
+            shape[0] = sample_shape(0);
             for i in 1..N {
-                let bsdf_i = surface.bsdf_at(lambdas[i], front_face);
-                factor[i] = if s.is_delta {
-                    bsdf_i.sample(wo_local, u).map_or(0.0, |x| x.value)
-                } else {
-                    bsdf_i.eval(s.wi, wo_local) * s.wi.z.abs() / s.pdf
+                factor[i] = match s.channels {
+                    Some(channels) => channels[i],
+                    None => {
+                        let bsdf_i = surface.bsdf_at(lambdas[i], front_face);
+                        if s.is_delta {
+                            bsdf_i.sample(wo_local, u).map_or(0.0, |x| x.value)
+                        } else {
+                            bsdf_i.eval(s.wi, wo_local) * s.wi.z.abs() / s.pdf
+                        }
+                    }
                 };
-                shape[i] = surface_shape(surface, lambdas[i], hit.normal, wo, wi_world, s.is_delta);
+                shape[i] = sample_shape(i);
             }
         }
         for (b, f) in beta.iter_mut().zip(factor) {

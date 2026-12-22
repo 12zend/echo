@@ -15,14 +15,33 @@
 use echo_core::spectral::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, Spectrum};
 use echo_core::units::Length;
 use echo_optmat::bsdf::Bsdf;
+use echo_optmat::bsdf::multiscatter::{ConductorFresnel, Multiscatter};
 use echo_optmat::dispersion::{Glass, GlassError};
 use echo_optmat::fresnel::ComplexIor;
 
+/// How a rough (`alpha > 0`) conductor or dielectric scatters inside its microsurface.
+///
+/// `Multiple` (the default) is the random walk of Heitz et al. 2016 ([`Multiscatter`]); it
+/// keeps the energy that single scattering loses between microfacets. `Single` is the
+/// one-bounce GGX lobe ([`Bsdf::RoughConductor`], [`Bsdf::RoughDielectric`]), kept for
+/// comparison. Smooth surfaces and Lambert surfaces ignore this setting.
+///
+/// Terms: PH-08-084
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Scattering {
+    /// Single scattering (the GGX lobe of [`Bsdf`]).
+    Single,
+    /// Multiple scattering (the random walk of [`Multiscatter`]).
+    #[default]
+    Multiple,
+}
+
 /// Surface of a primitive as a function of wavelength.
 ///
-/// `alpha == 0` selects the smooth (specular) lobe; `alpha > 0` the GGX rough lobe.
+/// `alpha == 0` selects the smooth (specular) lobe; `alpha > 0` the GGX rough lobe, scattered
+/// as set by [`Scattering`].
 ///
-/// Terms: PH-08-085, PH-08-038
+/// Terms: PH-08-085, PH-08-038, PH-08-084
 #[derive(Clone, Debug, PartialEq)]
 pub enum SpectralSurface {
     /// Ideal diffuse reflector with spectral albedo in `[0, 1]`.
@@ -38,6 +57,8 @@ pub enum SpectralSurface {
         k: Spectrum,
         /// GGX width (`alpha = 0` for a smooth conductor).
         alpha: f64,
+        /// Single or multiple scattering of the rough lobe.
+        scattering: Scattering,
     },
     /// Transparent dielectric interface between two media. `glass` is the medium on the
     /// side opposite to the outward normal, `exterior` the medium on the side it points to.
@@ -49,6 +70,8 @@ pub enum SpectralSurface {
         /// Exterior medium (validity range checked at construction). `None` is vacuum,
         /// index 1.
         exterior: Option<Glass>,
+        /// Single or multiple scattering of the rough lobe.
+        scattering: Scattering,
     },
 }
 
@@ -64,7 +87,31 @@ impl SpectralSurface {
     ///
     /// Terms: PH-08-011
     pub fn conductor(n: Spectrum, k: Spectrum, alpha: f64) -> Self {
-        Self::Conductor { n, k, alpha }
+        Self::Conductor {
+            n,
+            k,
+            alpha,
+            scattering: Scattering::default(),
+        }
+    }
+
+    /// The same surface with the rough lobe scattered as `scattering`. Has no effect on smooth
+    /// or Lambert surfaces.
+    ///
+    /// Terms: PH-08-084
+    pub fn with_scattering(mut self, scattering: Scattering) -> Self {
+        match &mut self {
+            Self::Conductor {
+                scattering: current,
+                ..
+            }
+            | Self::Dielectric {
+                scattering: current,
+                ..
+            } => *current = scattering,
+            Self::Lambert { .. } => {}
+        }
+        self
     }
 
     /// Dielectric between `glass` and vacuum (index 1 on the outside).
@@ -98,6 +145,7 @@ impl SpectralSurface {
             glass,
             alpha,
             exterior,
+            scattering: Scattering::default(),
         })
     }
 
@@ -142,10 +190,48 @@ impl SpectralSurface {
         Some(n_in / n_out)
     }
 
+    /// Multiple-scattering model of a rough surface at `lambda`, `None` when the surface is
+    /// smooth, Lambert, or set to [`Scattering::Single`]. Its conventions are those of
+    /// [`Self::bsdf_at`] (the index on the `front_face` side is `eta_i`).
+    ///
+    /// Terms: PH-08-084
+    pub fn multiscatter_at(&self, lambda: Length, front_face: bool) -> Option<Multiscatter> {
+        match self {
+            Self::Lambert { .. } => None,
+            Self::Conductor {
+                n,
+                k,
+                alpha,
+                scattering,
+            } => (*alpha > 0.0 && *scattering == Scattering::Multiple).then(|| {
+                let ior = ComplexIor::new(n.eval(lambda), k.eval(lambda));
+                Multiscatter::conductor(ConductorFresnel::Complex(ior), *alpha)
+            }),
+            Self::Dielectric {
+                alpha, scattering, ..
+            } => {
+                if *alpha <= 0.0 || *scattering != Scattering::Multiple {
+                    return None;
+                }
+                let n_in = self.dielectric_index(lambda)?;
+                let n_out = self.exterior_index(lambda)?;
+                let (eta_i, eta_t) = if front_face {
+                    (n_out, n_in)
+                } else {
+                    (n_in, n_out)
+                };
+                Some(Multiscatter::dielectric(eta_i, eta_t, *alpha))
+            }
+        }
+    }
+
     /// Single-wavelength BSDF at `lambda`.
     ///
     /// `front_face` is true when the arriving ray comes from the side the geometric normal
     /// points to. For a dielectric this side is the outside medium (index 1).
+    ///
+    /// For a rough surface with [`Scattering::Multiple`] this is the single-scattering lobe
+    /// (for comparison); the integrator uses [`Self::multiscatter_at`] there.
     ///
     /// Terms: PH-08-085, PH-08-038
     pub fn bsdf_at(&self, lambda: Length, front_face: bool) -> Bsdf {
@@ -153,7 +239,7 @@ impl SpectralSurface {
             Self::Lambert { albedo } => Bsdf::Lambert {
                 albedo: albedo.eval(lambda),
             },
-            Self::Conductor { n, k, alpha } => {
+            Self::Conductor { n, k, alpha, .. } => {
                 let ior = ComplexIor::new(n.eval(lambda), k.eval(lambda));
                 if *alpha > 0.0 {
                     Bsdf::RoughConductor { ior, alpha: *alpha }
