@@ -6,8 +6,8 @@
 //! - The frame is right-handed: `reference` is the S1 axis, `second_axis = propagation × reference`
 //!   is the S2 axis, and `propagation` is the direction of travel.
 //! - Viewed by the receiver (looking into the beam), a positive S3 is right-handed
-//!   circular polarization. This is the Goldstein ("Polarized Light") convention.
-//!   The handedness sign still needs lead confirmation against `docs/02` §2.3.
+//!   circular polarization. This is the Goldstein ("Polarized Light") convention, fixed by
+//!   ADR-0005 §1 with the time factor `exp(−iωt)` and `S3 = 2 Im(E1 E2*)`.
 //! - The polarization azimuth is `ψ = ½·atan2(S2, S1)` measured from `reference` toward `second_axis`.
 //!
 //! Terms: PH-08-033

@@ -154,24 +154,37 @@ impl Mueller {
         ])
     }
 
-    /// Mueller matrix of a reflection (or transmission) with complex amplitude coefficients.
+    /// Mueller matrix of a reflection with complex amplitude coefficients `r_p`, `r_s`.
     ///
-    /// `r_p` and `r_s` are `(re, im)` pairs of the amplitude coefficients of the p and s
-    /// components. The matrix is written in the (p, s) basis, with p on S1.
-    /// Derived from the Jones matrix `diag(r_p, r_s)` via `C' = J·C·J†` (Goldstein §8).
+    /// The amplitudes are the coefficients of the time factor `exp(−iωt)` (the convention of
+    /// [`crate::polarization`] and `echo_optmat::fresnel`), written in the (e₁, e₂) basis
+    /// of the vertex (ADR-0005 §1). Same as [`Mueller::jones_diagonal`].
     ///
     /// Terms: PH-08-033, PH-08-036, PH-08-037
     pub fn reflection(r_p: (f64, f64), r_s: (f64, f64)) -> Self {
-        let a2 = r_p.0 * r_p.0 + r_p.1 * r_p.1;
-        let b2 = r_s.0 * r_s.0 + r_s.1 * r_s.1;
-        // a·b* with a = r_p, b = r_s
-        let re = r_p.0 * r_s.0 + r_p.1 * r_s.1;
-        let im = r_p.1 * r_s.0 - r_p.0 * r_s.1;
+        Self::jones_diagonal(r_p, r_s)
+    }
+
+    /// Mueller matrix of the Jones matrix `diag(a, b)` in the (e₁, e₂) basis of the vertex.
+    ///
+    /// `a` and `b` are `(re, im)` pairs of complex amplitudes, with the time factor
+    /// `exp(−iωt)` (ADR-0005 §1). With `c = a·b*` the Stokes transformation is
+    /// `S2' = Re(c) S2 − Im(c) S3`, `S3' = Im(c) S2 + Re(c) S3` (ADR-0005 §1, Jones → Mueller).
+    /// The same matrix serves reflection (`a = r_p`, `b = r_s`) and transmission (`a = t_p`,
+    /// `b = t_s`), up to the scalar flux factor, which the caller applies.
+    ///
+    /// Terms: PH-08-033, PH-08-036, PH-08-037
+    pub fn jones_diagonal(a: (f64, f64), b: (f64, f64)) -> Self {
+        let a2 = a.0 * a.0 + a.1 * a.1;
+        let b2 = b.0 * b.0 + b.1 * b.1;
+        // c = a·b* = Re(c) + i Im(c)
+        let re = a.0 * b.0 + a.1 * b.1;
+        let im = a.1 * b.0 - a.0 * b.1;
         Self::from_rows([
             [0.5 * (a2 + b2), 0.5 * (a2 - b2), 0.0, 0.0],
             [0.5 * (a2 - b2), 0.5 * (a2 + b2), 0.0, 0.0],
-            [0.0, 0.0, re, im],
-            [0.0, 0.0, -im, re],
+            [0.0, 0.0, re, -im],
+            [0.0, 0.0, im, re],
         ])
     }
 }

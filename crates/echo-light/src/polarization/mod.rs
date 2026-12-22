@@ -7,6 +7,7 @@
 
 pub mod mueller;
 pub mod stokes;
+pub mod vertex;
 
 pub use mueller::{Mueller, frame_rotation};
 pub use stokes::{Frame, Stokes};
