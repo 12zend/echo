@@ -14,6 +14,8 @@
 //! 距離・時間・速度は `echo-core::units` の型で受ける。
 
 pub mod earth;
+pub mod eclipse;
+pub mod ephemeris;
 pub mod kepler;
 pub mod nbody;
 pub mod planet;

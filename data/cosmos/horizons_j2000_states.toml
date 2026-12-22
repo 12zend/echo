@@ -1,0 +1,84 @@
+# JPL Horizons の J2000.0（TDB）の太陽系重心（SSB）基準の状態ベクトル（ICRF、幾何学的、光行差なし）。
+# 取得と変換：data/cosmos/horizons_fetch.sh と data/cosmos/horizons_parse.py。
+# 単位：位置 km、速度 km/s、GM km^3/s^2。Terms: PH-18-002
+# 天体の中心：太陽・水星〜海王星は惑星の中心（系の重心 5〜9 ではない）、地球は 399、月は 301（地球・月重心 3 ではない）。
+# GM は各天体のヘッダ（同じ取得結果、DE441）。params/astro の値との照合は tests/ephemeris.rs で行う。
+
+[source]
+name = "JPL Horizons (https://ssd.jpl.nasa.gov/horizons/), ephemeris DE441"
+epoch_jd_tdb = 2451545.0
+epoch_note = "J2000.0 (2000-01-01 12:00:00 TDB)"
+frame = "ICRF, solar system barycenter"
+units = "position km, velocity km/s, GM km^3 s^-2"
+query_api = "https://ssd.jpl.nasa.gov/api/horizons.api (version 1.2)"
+retrieved = "2026-12-22"
+
+[body.sun]
+name = "Sun"
+horizons_id = "10"
+gm_km3_s2 = 132712440041.93938
+position_km = [-1067706.805380953, -396036.1847959462, -138065.1842868809]
+velocity_km_s = [0.009312571926520472, -0.01170150612817771, -0.005251266205200356]
+
+[body.mercury]
+name = "Mercury"
+horizons_id = "199"
+gm_km3_s2 = 22031.86855
+position_km = [-20529433.16123468, -60324003.95827633, -30130837.8641183]
+velocity_km_s = [37.00430442920571, -8.541376789510446, -8.398372409672424]
+
+[body.venus]
+name = "Venus"
+horizons_id = "299"
+gm_km3_s2 = 324858.592
+position_km = [-108524200.8575715, -7318564.9596786, 3548121.861333776]
+velocity_km_s = [1.391218601189967, -32.02951993781091, -14.4970867394732]
+
+[body.earth]
+name = "Earth"
+horizons_id = "399"
+gm_km3_s2 = 398600.435436
+position_km = [-27566740.48281145, 132361381.1535491, 57418653.28625385]
+velocity_km_s = [-29.78494749851088, -5.029753814928081, -2.180645069035755]
+
+[body.moon]
+name = "Moon"
+horizons_id = "301"
+gm_km3_s2 = 4902.800066
+position_km = [-27858348.86699916, 132094664.319695, 57342550.79894725]
+velocity_km_s = [-29.14141610952193, -5.695841497884601, -2.481970773696848]
+
+[body.mars]
+name = "Mars"
+horizons_id = "499"
+gm_km3_s2 = 42828.375662
+position_km = [206980433.836461, -186417.0112571357, -5667227.497442207]
+velocity_km_s = [1.171984975692608, 23.90670819298843, 10.93392065056128]
+
+[body.jupiter]
+name = "Jupiter"
+horizons_id = "599"
+gm_km3_s2 = 126686531.9
+position_km = [597499917.8516835, 408990269.7993661, 160756261.6932818]
+velocity_km_s = [-7.900547720245487, 10.1718725762267, 4.552504127783227]
+
+[body.saturn]
+name = "Saturn"
+horizons_id = "699"
+gm_km3_s2 = 37931206.234
+position_km = [957317652.1103407, 923319435.0574769, 340162793.2740891]
+velocity_km_s = [-7.42190038683812, 6.098450820882325, 2.837547973276323]
+
+[body.uranus]
+name = "Uranus"
+horizons_id = "799"
+gm_km3_s2 = 5793950.6103
+position_km = [2157907112.723417, -1871307099.571182, -850106925.9961469]
+velocity_km_s = [4.646584677611653, 4.251110198227456, 1.796121552064855]
+
+[body.neptune]
+name = "Neptune"
+horizons_id = "899"
+gm_km3_s2 = 6835099.97
+position_km = [2513978816.984908, -3438170168.305322, -1469851595.078865]
+velocity_km_s = [4.47458791838248, 2.876584787253288, 1.0657731203769]
