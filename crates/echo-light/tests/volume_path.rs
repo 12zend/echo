@@ -452,6 +452,18 @@ impl CameraConnector for Pinhole {
 /// unidirectional path tracer.
 #[test]
 fn caustic_split_is_unchanged_by_an_absorbing_glass_sphere() {
+    assert_split_matches_by_region(1.5);
+}
+
+/// The same check with an index-matched sphere. Here the Sun's shadow ray crosses the boundary,
+/// so next-event estimation and the light tracer can both build `E D S⁺ L`; the split must take
+/// it from the light tracer only.
+#[test]
+fn caustic_split_is_unchanged_by_an_index_matched_sphere() {
+    assert_split_matches_by_region(1.0);
+}
+
+fn assert_split_matches_by_region(index: f64) {
     const GRID: usize = 2;
     const SEEDS: u64 = 4;
     let size = (16, 16);
@@ -465,7 +477,7 @@ fn caustic_split_is_unchanged_by_an_absorbing_glass_sphere() {
     ));
     scene.push(Primitive::new(
         Shape::Sphere(Sphere::new(v(0.0, 1.0, 0.0), 1.0)),
-        dielectric(1.5, Some(medium)),
+        dielectric(index, Some(medium)),
     ));
     let sun_dir = v(3.0_f64.sqrt(), 1.0, 0.0).normalized();
     scene.set_sun(sun_at(sun_dir, 0.2));
