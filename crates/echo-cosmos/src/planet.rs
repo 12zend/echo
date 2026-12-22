@@ -21,14 +21,11 @@
 //!
 //! Terms: PH-18-002, PH-18-054
 
-use echo_core::units::{Length, Time};
+use echo_core::units::{Length, Time, Velocity};
 
 use crate::kepler::{KeplerElements, state_si_from_mean_anomaly};
 use crate::precession::{Matrix3, mat_vec};
 use crate::{CosmosError, GravitationalParameter};
-
-/// 真空中の光速（m s⁻¹）。SI の定義値（厳密）。
-pub const SPEED_OF_LIGHT: f64 = 299_792_458.0;
 
 /// 観測地。
 ///
@@ -176,6 +173,8 @@ pub struct PlanetModel {
     pub prime_meridian_epoch_rad: f64,
     /// 楕円体。
     pub ellipsoid: Ellipsoid,
+    /// 真空中の光速（光行差に使う）。既定は `const.c`（SI の定義値 299 792 458 m s⁻¹）。
+    pub light_speed: Velocity,
 }
 
 impl PlanetModel {
@@ -215,7 +214,7 @@ impl PlanetModel {
         parallax: bool,
     ) -> Result<SunHorizontal, CosmosError> {
         let (r, v) = self.heliocentric_state_si(t_tt)?;
-        let sun_geo = aberrated_direction(r, v, aberration);
+        let sun_geo = aberrated_direction(r, v, aberration, self.light_speed);
         let dist = norm(r);
         // 太陽は原点にあるので、惑星から見た太陽の位置は −r。
         let sun_ecl = [-dist * sun_geo[0], -dist * sun_geo[1], -dist * sun_geo[2]];
@@ -236,13 +235,14 @@ impl PlanetModel {
 /// 太陽の方向（単位ベクトル）。光行差を入れるかどうかを選ぶ。
 ///
 /// 観測者の速度 v に対する光行差は、方向を `s + β` の方向へずらす（β = v / c、一次）。
-/// 単位ベクトル `s` は惑星から太陽へ向かう向き。
+/// 単位ベクトル `s` は惑星から太陽へ向かう向き。`light_speed` は c（`const.c`）。
 ///
 /// Terms: PH-18-002
 pub fn aberrated_direction(
     planet_pos: [f64; 3],
     planet_vel: [f64; 3],
     aberration: bool,
+    light_speed: Velocity,
 ) -> [f64; 3] {
     let d = norm(planet_pos);
     // 惑星から太陽へ向かう単位ベクトルは −r / |r|。
@@ -250,11 +250,8 @@ pub fn aberrated_direction(
     if !aberration {
         return s;
     }
-    let beta = [
-        planet_vel[0] / SPEED_OF_LIGHT,
-        planet_vel[1] / SPEED_OF_LIGHT,
-        planet_vel[2] / SPEED_OF_LIGHT,
-    ];
+    let c = light_speed.value();
+    let beta = [planet_vel[0] / c, planet_vel[1] / c, planet_vel[2] / c];
     let sum = [s[0] + beta[0], s[1] + beta[1], s[2] + beta[2]];
     let n = norm(sum);
     [sum[0] / n, sum[1] / n, sum[2] / n]

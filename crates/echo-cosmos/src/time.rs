@@ -66,3 +66,49 @@ pub fn solar_day_only_rotation_rad(t_tt: Time, delta_t: Time) -> f64 {
     let turns = (0.7790572732640 + du.rem_euclid(1.0)).rem_euclid(1.0);
     turns * std::f64::consts::TAU
 }
+
+/// 地球回転角（式 (2.11)）を、回転率の倍率 `ratio` で一般化した値（回転数、0 以上 1 未満）。
+///
+/// `ratio = 1` が本来の式。倍率は地球回転角の進み方だけに掛け、元期（`du = 0`）の位相は変えない。
+/// `sidereal` が `false` のときは恒星日の項（0.00273781… DU）を外す（太陽日だけの回転）。
+///
+/// 整数日の部分は `ratio·D` の小数部だけを使うので、`ratio = 1` の値は整数部の丸めを受けない。
+/// Terms: PH-18-054
+pub fn earth_rotation_turns_scaled(du: f64, ratio: f64, sidereal: bool) -> f64 {
+    let whole_days = du.floor();
+    let fraction = du - whole_days;
+    let excess = if sidereal {
+        0.00273781191135448 * du
+    } else {
+        0.0
+    };
+    let turns =
+        0.7790572732640 + ratio * (fraction + excess) + (ratio * whole_days).rem_euclid(1.0);
+    turns.rem_euclid(1.0)
+}
+
+/// GMST（ラジアン、0 以上 2π 未満）を、地球回転率の倍率 `ratio` で一般化した値。
+///
+/// 地球回転角だけを `ratio` 倍し、式 (2.12) の歳差の多項式の項は変えない。
+/// `ratio = 1` では [`gmst_rad`] と一致する（丸めの範囲で）。
+///
+/// Terms: PH-18-054
+pub fn gmst_rad_scaled(t_tt: Time, delta_t: Time, ratio: f64) -> f64 {
+    let du = ut1_days_from_tt(t_tt, delta_t);
+    let t = julian_centuries_tt(t_tt);
+    let poly_arcsec_in_time_seconds = 0.014506 + 4612.156534 * t + 1.3915817 * t * t
+        - 0.00000044 * t.powi(3)
+        - 0.000029956 * t.powi(4)
+        - 0.0000000368 * t.powi(5);
+    let turns = earth_rotation_turns_scaled(du, ratio, true)
+        + poly_arcsec_in_time_seconds / (15.0 * SECONDS_PER_DAY);
+    turns.rem_euclid(1.0) * std::f64::consts::TAU
+}
+
+/// 太陽日だけの回転角（ラジアン）を、回転率の倍率 `ratio` で一般化した値。
+///
+/// Terms: PH-18-054
+pub fn solar_day_rotation_rad_scaled(t_tt: Time, delta_t: Time, ratio: f64) -> f64 {
+    earth_rotation_turns_scaled(ut1_days_from_tt(t_tt, delta_t), ratio, false)
+        * std::f64::consts::TAU
+}

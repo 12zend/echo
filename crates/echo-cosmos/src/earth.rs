@@ -7,27 +7,46 @@
 //! - 光行差：観測者の速度 v/c による方向の変化（[`crate::planet::aberrated_direction`]）。
 //! - 視差：観測地の位置（WGS 84 の楕円体、測地緯度）による。
 //!
+//! 反事実パラメータ（[`EarthModel::from_params`]）：
+//! - `astro.earth.semi_major_axis`、`astro.earth.eccentricity`、`astro.earth.perihelion_longitude`：
+//!   J2000 の値を置き換える。永年変化の率（`data/cosmos/earth_epoch.toml`）はそのまま足す。
+//!   長半径を変えても公転の平均運動は変えない（表の率から取る）。
+//! - `env.planet.axial_tilt`：J2000 の平均黄道傾斜 ε0 の置き換え。歳差行列の ε0 の項だけを差し替え、
+//!   歳差の角の変化率（ψA、ωA、χA）はそのまま足す。
+//! - `env.planet.angular_velocity`：地球回転角（ERA）の進み方の倍率 ω / ω_地球。元期（J2000.0）の位相は
+//!   変えず、GMST の歳差の多項式の項も変えない。負の値は逆行自転（太陽が西から昇る）。
+//! - `const.c`：光行差の β = v / c。`astro.au`：表（au 単位）を m に換算する値。長半径は m で与える
+//!   ので、`astro.au` は表の換算だけに効き、m 単位の結果は変えない。
+//!
 //! 入れていないもの（誤差の見積もりは各テストの注記を参照）：章動（約 0.005°）、
 //! 惑星の摂動と平均要素の近似（名目 20″）、月による地球の揺れ（約 0.0018°）、
 //! 日周光行差（約 0.0001°）、極運動（約 0.0001°）、大気差。
 //!
 //! Terms: PH-18-002, PH-18-054
 
-use echo_core::units::Time;
+use echo_core::units::{Frequency, Length, Time, Velocity};
+use echo_params::{Overrides, ParamSet, Registry};
 use serde::Deserialize;
 
 use crate::planet::{Ellipsoid, Site, SunHorizontal, aberrated_direction, horizontal, norm};
-use crate::precession::{ecliptic_to_equatorial_j2000, mat_vec, precession_matrix};
+use crate::precession::{
+    EPSILON0_ARCSEC, Matrix3, mat_mul, mat_vec, precession_angles, rot1, rot3,
+};
 use crate::time::{
-    SECONDS_PER_JULIAN_CENTURY, earth_rotation_turns, gmst_rad, julian_centuries_tt,
-    solar_day_only_rotation_rad,
+    SECONDS_PER_JULIAN_CENTURY, earth_rotation_turns_scaled, gmst_rad_scaled, julian_centuries_tt,
+    solar_day_rotation_rad_scaled,
 };
 use crate::{CosmosError, kepler::state_si_from_mean_anomaly};
 
-/// 1 au（m）。IAU 2012 Resolution B2 の定義値。
-pub const ASTRONOMICAL_UNIT_M: f64 = 149_597_870_700.0;
-
 const DEG_TO_RAD: f64 = std::f64::consts::PI / 180.0;
+const ARCSEC_TO_RAD: f64 = std::f64::consts::PI / (180.0 * 3600.0);
+
+/// 地球の自転角速度の既定値（rad s⁻¹）。`env.planet.angular_velocity` の既定値（params/env/planet.toml）と
+/// 同じ値。回転率の倍率 `ω / ω_地球` の分母に使う。既定のとき倍率はちょうど 1 になる。
+/// 一致は `tests/counterfactual_astro.rs` で確認する。
+///
+/// Terms: PH-18-054
+pub const EARTH_ANGULAR_VELOCITY_DEFAULT_RAD_S: f64 = 7.292_115_024_135_738e-5;
 
 /// 検査用の切替。すべて `true` が本来の計算。
 ///
@@ -76,28 +95,116 @@ struct EmbElements {
     longitude_perihelion_rate_deg_per_cy: f64,
 }
 
+/// パラメータから来る地球の定数（SI）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct EarthConstants {
+    light_speed: Velocity,
+    astronomical_unit: Length,
+    /// J2000 の平均黄道傾斜 ε0（rad）。既定は `env.planet.axial_tilt`。
+    obliquity_rad: f64,
+    /// 地球回転角の進み方の倍率 ω / ω_地球。既定は 1。
+    spin_ratio: f64,
+}
+
 /// 地球の天体量のモデル。
 ///
 /// Terms: PH-18-002, PH-18-054
 #[derive(Clone, Debug, PartialEq)]
 pub struct EarthModel {
     elements: EmbElements,
+    constants: EarthConstants,
     /// 検査用の切替。
     pub corrections: EarthCorrections,
 }
 
+/// 既定の値（`params/` の定義、上書きなし）のパラメータ集合。
+///
+/// 地球の天体量が読むパラメータ（`const.c`、`astro.au`、`astro.earth.*`、`env.planet.*`）を含む。
+/// 定義ファイルはコンパイル時に埋め込む。
+///
+/// # Errors
+/// 定義を読めないとき。
+///
+/// Terms: PH-01-039, PH-18-054
+pub fn default_params() -> Result<ParamSet, CosmosError> {
+    let registry = Registry::from_toml_strs(&[
+        (
+            "core/constants.toml",
+            include_str!("../../../params/core/constants.toml"),
+        ),
+        (
+            "astro/sun.toml",
+            include_str!("../../../params/astro/sun.toml"),
+        ),
+        (
+            "astro/earth.toml",
+            include_str!("../../../params/astro/earth.toml"),
+        ),
+        (
+            "env/planet.toml",
+            include_str!("../../../params/env/planet.toml"),
+        ),
+    ])
+    .map_err(|e| CosmosError::Data(e.to_string()))?;
+    registry
+        .with_overrides(&Overrides::new())
+        .map_err(|e| CosmosError::Data(e.to_string()))
+}
+
 impl EarthModel {
-    /// `data/cosmos/earth_epoch.toml` から作る。
+    /// 既定の値（`params/` の既定値）と `data/cosmos/earth_epoch.toml` から作る。
     ///
     /// # Errors
-    /// データファイルを読めないとき。
+    /// データファイルまたは定義を読めないとき。
     ///
     /// Terms: PH-18-002
     pub fn new() -> Result<Self, CosmosError> {
+        Self::from_params(&default_params()?)
+    }
+
+    /// パラメータ集合（上書きを含む）から作る。
+    ///
+    /// 軌道の永年変化の率と、平均黄経・黄道面の傾きは `data/cosmos/earth_epoch.toml` から取る。
+    ///
+    /// # Errors
+    /// データファイルを読めないとき、またはパラメータの型・単位が合わないとき。
+    ///
+    /// Terms: PH-18-002, PH-18-054
+    pub fn from_params(params: &ParamSet) -> Result<Self, CosmosError> {
+        let data_err = |e: echo_params::ParamError| CosmosError::Data(e.to_string());
         let text = include_str!("../../../data/cosmos/earth_epoch.toml");
         let file: EpochFile = toml::from_str(text).map_err(|e| CosmosError::Data(e.to_string()))?;
+        let mut elements = file.emb;
+
+        let astronomical_unit = params.get::<Length>("astro.au").map_err(data_err)?;
+        let semi_major_axis = params
+            .get::<Length>("astro.earth.semi_major_axis")
+            .map_err(data_err)?;
+        // 表は au で書かれているので、長半径は同じ換算で au に戻して入れる。
+        elements.a_au = semi_major_axis.value() / astronomical_unit.value();
+        elements.e = params
+            .get_f64("astro.earth.eccentricity")
+            .map_err(data_err)?;
+        let perihelion_rad = params
+            .get_f64("astro.earth.perihelion_longitude")
+            .map_err(data_err)?;
+        elements.longitude_perihelion_deg = perihelion_rad / DEG_TO_RAD;
+
+        let light_speed = params.get::<Velocity>("const.c").map_err(data_err)?;
+        let obliquity_rad = params.get_f64("env.planet.axial_tilt").map_err(data_err)?;
+        let angular_velocity = params
+            .get::<Frequency>("env.planet.angular_velocity")
+            .map_err(data_err)?;
+        let spin_ratio = angular_velocity.value() / EARTH_ANGULAR_VELOCITY_DEFAULT_RAD_S;
+
         Ok(Self {
-            elements: file.emb,
+            elements,
+            constants: EarthConstants {
+                light_speed,
+                astronomical_unit,
+                obliquity_rad,
+                spin_ratio,
+            },
             corrections: EarthCorrections::default(),
         })
     }
@@ -110,7 +217,7 @@ impl EarthModel {
     pub fn heliocentric_state_si(&self, t_tt: Time) -> Result<([f64; 3], [f64; 3]), CosmosError> {
         let el = &self.elements;
         let t = julian_centuries_tt(t_tt);
-        let a = (el.a_au + el.a_rate_au_per_cy * t) * ASTRONOMICAL_UNIT_M;
+        let a = (el.a_au + el.a_rate_au_per_cy * t) * self.constants.astronomical_unit.value();
         let e = el.e + el.e_rate_per_cy * t;
         let inc = (el.inclination_deg + el.inclination_rate_deg_per_cy * t) * DEG_TO_RAD;
         let lon = (el.mean_longitude_deg + el.mean_longitude_rate_deg_per_cy * t) * DEG_TO_RAD;
@@ -137,25 +244,29 @@ impl EarthModel {
         delta_t: Time,
     ) -> Result<SunHorizontal, CosmosError> {
         let c = self.corrections;
+        let k = self.constants;
         let (r, v) = self.heliocentric_state_si(t_tt)?;
         let dist = norm(r);
-        let s_ecl = aberrated_direction(r, v, c.aberration);
-        let s_eq = mat_vec(&ecliptic_to_equatorial_j2000(), s_ecl);
+        let s_ecl = aberrated_direction(r, v, c.aberration, k.light_speed);
+        let s_eq = mat_vec(&rot1(-k.obliquity_rad), s_ecl);
         let (sun_frame, theta) = if c.precession {
-            let sun = mat_vec(&precession_matrix(t_tt), s_eq);
+            let sun = mat_vec(
+                &precession_matrix_with_obliquity(t_tt, k.obliquity_rad),
+                s_eq,
+            );
             let theta = if c.sidereal_day {
-                gmst_rad(t_tt, delta_t)
+                gmst_rad_scaled(t_tt, delta_t, k.spin_ratio)
             } else {
-                solar_day_only_rotation_rad(t_tt, delta_t)
+                solar_day_rotation_rad_scaled(t_tt, delta_t, k.spin_ratio)
             };
             (sun, theta)
         } else {
             // 歳差を外す検査：J2000 の赤道座標を枠として、恒星時も歳差項を含めない。
             let du = (t_tt.value() - delta_t.value()) / 86_400.0;
             let theta = if c.sidereal_day {
-                earth_rotation_turns(du) * std::f64::consts::TAU
+                earth_rotation_turns_scaled(du, k.spin_ratio, true) * std::f64::consts::TAU
             } else {
-                solar_day_only_rotation_rad(t_tt, delta_t)
+                solar_day_rotation_rad_scaled(t_tt, delta_t, k.spin_ratio)
             };
             (s_eq, theta)
         };
@@ -168,4 +279,20 @@ impl EarthModel {
             c.parallax,
         ))
     }
+}
+
+/// 歳差行列（式 (5.7)、P03）で、J2000 の平均黄道傾斜を `eps0`（rad）に置き換えたもの。
+///
+/// 式 (5.7) の ωA は ε0 を定数項に持つ（ωA = ε0 + 多項式）。そこで定数項だけを
+/// `eps0 − ε0_IAU2006` に置き換え、多項式の変化率（ψA、ωA の残りの項、χA）はそのまま足す。
+/// `eps0` が既定の値のとき、[`crate::precession::precession_matrix`] と一致する。
+///
+/// Terms: PH-18-054
+fn precession_matrix_with_obliquity(t_tt: Time, eps0: f64) -> Matrix3 {
+    let t = julian_centuries_tt(t_tt);
+    let (psi, omega, chi) = precession_angles(t);
+    let omega = omega + (eps0 - EPSILON0_ARCSEC * ARCSEC_TO_RAD);
+    let p = mat_mul(&rot3(chi), &rot1(-omega));
+    let p = mat_mul(&p, &rot3(-psi));
+    mat_mul(&p, &rot1(eps0))
 }

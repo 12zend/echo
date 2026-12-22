@@ -179,6 +179,7 @@ fn earthlike_planet(obliquity_deg: f64, spin_sign: f64) -> PlanetModel {
         spin_rate_rad_per_s: spin_sign * std::f64::consts::TAU / SIDEREAL_DAY_S,
         prime_meridian_epoch_rad: 0.0,
         ellipsoid: Ellipsoid::wgs84(),
+        light_speed: echo_core::units::Velocity::new(299_792_458.0),
     }
 }
 
