@@ -475,10 +475,11 @@ pub(crate) fn medium_after<'a>(
 }
 
 /// Whether a primitive is a boundary the Sun's shadow ray passes straight through: a smooth
-/// dielectric with index 1 at every sampled wavelength (no refraction) that carries an interior
-/// medium. Other surfaces block shadow rays, as in the path tracer without media.
+/// dielectric whose two media have the same index at every sampled wavelength (relative index
+/// 1, no refraction) and that carries an interior medium. Other surfaces block shadow rays, as
+/// in the path tracer without media.
 ///
-/// Terms: PH-08-093
+/// Terms: PH-08-093, PH-08-008
 pub(crate) fn is_index_matched_boundary<const N: usize>(
     primitive: &Primitive,
     lambdas: &[Length; N],
@@ -488,8 +489,8 @@ pub(crate) fn is_index_matched_boundary<const N: usize>(
         && matches!(surface, SpectralSurface::Dielectric { alpha, .. } if *alpha == 0.0)
         && lambdas.iter().all(|&l| {
             surface
-                .dielectric_index(l)
-                .is_some_and(|n| (n - 1.0).abs() < 1e-12)
+                .relative_index(l)
+                .is_some_and(|r| (r - 1.0).abs() < 1e-12)
         })
 }
 
@@ -580,20 +581,24 @@ fn power_heuristic(p: f64, q: f64) -> f64 {
     if p2 + q2 > 0.0 { p2 / (p2 + q2) } else { 0.0 }
 }
 
-/// A wavelength-dependent direction appears only at a dielectric whose index differs
-/// between the sampled wavelengths.
+/// A wavelength-dependent direction appears only at a dielectric whose relative index
+/// `n_interior / n_exterior` differs between the sampled wavelengths. Refraction and the Fresnel
+/// terms depend on the ratio alone, so an interface between two media that disperse alike does
+/// not bend the wavelengths differently.
+///
+/// Terms: PH-08-008, PH-08-038
 pub(crate) fn is_dispersive<const N: usize>(
     surface: &SpectralSurface,
     lambdas: &[Length; N],
 ) -> bool {
     let mut first: Option<f64> = None;
     for &lambda in lambdas {
-        let Some(n) = surface.dielectric_index(lambda) else {
+        let Some(r) = surface.relative_index(lambda) else {
             return false;
         };
         match first {
-            None => first = Some(n),
-            Some(n0) if n != n0 => return true,
+            None => first = Some(r),
+            Some(r0) if r != r0 => return true,
             Some(_) => {}
         }
     }

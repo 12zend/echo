@@ -120,12 +120,15 @@ fn surface_shape(
             interface_shape(ComplexIor::real(1.0), ior, wi.dot(h).abs(), false)
         }
         SpectralSurface::Dielectric { .. } => {
-            let n = surface
+            let n_in = surface
                 .dielectric_index(lambda)
+                .expect("dielectric surface has an index");
+            let n_out = surface
+                .exterior_index(lambda)
                 .expect("dielectric surface has an index");
             // Index on the side of `v`. `normal` always points outwards (`Hit::normal`), so the
             // side does not depend on which face the path arrived at.
-            let side = |v: Vec3<f64>| -> f64 { if v.dot(normal) > 0.0 { 1.0 } else { n } };
+            let side = |v: Vec3<f64>| -> f64 { if v.dot(normal) > 0.0 { n_out } else { n_in } };
             let reflected = wi.dot(normal) * wo.dot(normal) > 0.0;
             let (n_incident, n_second) = if reflected {
                 (side(wi), side(-wi))

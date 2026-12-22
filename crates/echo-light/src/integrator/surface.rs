@@ -6,8 +6,9 @@
 //! property of the surface, not a spectral one).
 //!
 //! Convention: the frame of [`Bsdf`] has its normal on the side the arriving ray comes
-//! from. For a dielectric, `front_face` tells whether that side is the outside medium
-//! (index 1, vacuum; the air index of T-0036 will replace this later) or the glass.
+//! from. For a dielectric, `front_face` tells whether that side is the exterior medium (the
+//! side the outward normal points to; index 1, vacuum, when no exterior is given) or the
+//! interior medium `glass` (the other side).
 //!
 //! Terms: PH-08-038, PH-08-085, PH-08-086
 
@@ -38,12 +39,16 @@ pub enum SpectralSurface {
         /// GGX width (`alpha = 0` for a smooth conductor).
         alpha: f64,
     },
-    /// Transparent dielectric whose index follows a Sellmeier law.
+    /// Transparent dielectric interface between two media. `glass` is the medium on the
+    /// side opposite to the outward normal, `exterior` the medium on the side it points to.
     Dielectric {
-        /// Glass material (validity range checked at construction).
+        /// Interior medium (validity range checked at construction).
         glass: Glass,
         /// GGX width (`alpha = 0` for a smooth interface).
         alpha: f64,
+        /// Exterior medium (validity range checked at construction). `None` is vacuum,
+        /// index 1.
+        exterior: Option<Glass>,
     },
 }
 
@@ -62,7 +67,7 @@ impl SpectralSurface {
         Self::Conductor { n, k, alpha }
     }
 
-    /// Dielectric from a glass definition.
+    /// Dielectric between `glass` and vacuum (index 1 on the outside).
     ///
     /// Fails if the glass validity range does not cover the whole sampled range
     /// `[LAMBDA_MIN_NM, LAMBDA_MAX_NM]`, so that [`Self::bsdf_at`] cannot fail for any
@@ -70,12 +75,34 @@ impl SpectralSurface {
     ///
     /// Terms: PH-08-038
     pub fn dielectric(glass: Glass, alpha: f64) -> Result<Self, GlassError> {
-        glass.refractive_index(Length::new(LAMBDA_MIN_NM * 1e-9))?;
-        glass.refractive_index(Length::new(LAMBDA_MAX_NM * 1e-9))?;
-        Ok(Self::Dielectric { glass, alpha })
+        Self::dielectric_between(glass, None, alpha)
     }
 
-    /// Refractive index of a dielectric at `lambda`, `None` for other surfaces.
+    /// Dielectric interface between the interior medium `glass` and the exterior medium
+    /// `exterior` (`None`: vacuum). `glass` is on the side opposite to the outward normal of
+    /// the primitive, `exterior` on the side the normal points to.
+    ///
+    /// Both materials must cover the sampled range, as in [`Self::dielectric`].
+    ///
+    /// Terms: PH-08-008, PH-08-038
+    pub fn dielectric_between(
+        glass: Glass,
+        exterior: Option<Glass>,
+        alpha: f64,
+    ) -> Result<Self, GlassError> {
+        check_range(&glass)?;
+        if let Some(ext) = &exterior {
+            check_range(ext)?;
+        }
+        Ok(Self::Dielectric {
+            glass,
+            alpha,
+            exterior,
+        })
+    }
+
+    /// Refractive index of the interior medium of a dielectric at `lambda`, `None` for other
+    /// surfaces.
     ///
     /// Terms: PH-08-038
     pub fn dielectric_index(&self, lambda: Length) -> Option<f64> {
@@ -87,6 +114,32 @@ impl SpectralSurface {
             ),
             _ => None,
         }
+    }
+
+    /// Refractive index of the exterior medium of a dielectric at `lambda` (1 for vacuum),
+    /// `None` for other surfaces.
+    ///
+    /// Terms: PH-08-008
+    pub fn exterior_index(&self, lambda: Length) -> Option<f64> {
+        match self {
+            Self::Dielectric { exterior, .. } => Some(match exterior {
+                Some(ext) => ext
+                    .refractive_index(lambda)
+                    .expect("validity range is checked at construction"),
+                None => 1.0,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Relative index `n_interior / n_exterior` of a dielectric at `lambda`, `None` for other
+    /// surfaces. Refraction and the Fresnel terms depend on this ratio only.
+    ///
+    /// Terms: PH-08-008
+    pub fn relative_index(&self, lambda: Length) -> Option<f64> {
+        let n_in = self.dielectric_index(lambda)?;
+        let n_out = self.exterior_index(lambda)?;
+        Some(n_in / n_out)
     }
 
     /// Single-wavelength BSDF at `lambda`.
@@ -109,10 +162,17 @@ impl SpectralSurface {
                 }
             }
             Self::Dielectric { alpha, .. } => {
-                let n = self
+                let n_in = self
                     .dielectric_index(lambda)
                     .expect("dielectric surface has an index");
-                let (eta_i, eta_t) = if front_face { (1.0, n) } else { (n, 1.0) };
+                let n_out = self
+                    .exterior_index(lambda)
+                    .expect("dielectric surface has an index");
+                let (eta_i, eta_t) = if front_face {
+                    (n_out, n_in)
+                } else {
+                    (n_in, n_out)
+                };
                 if *alpha > 0.0 {
                     Bsdf::RoughDielectric {
                         eta_i,
@@ -125,4 +185,11 @@ impl SpectralSurface {
             }
         }
     }
+}
+
+/// Checks that a material covers the whole sampled range of wavelengths.
+fn check_range(glass: &Glass) -> Result<(), GlassError> {
+    glass.refractive_index(Length::new(LAMBDA_MIN_NM * 1e-9))?;
+    glass.refractive_index(Length::new(LAMBDA_MAX_NM * 1e-9))?;
+    Ok(())
 }
