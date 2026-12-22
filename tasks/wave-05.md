@@ -96,10 +96,11 @@
 - 担当パス: `crates/echo-observer/src/sensor/cfa.rs`、`crates/echo-observer/src/output/demosaic.rs`、`crates/echo-observer/tests/cfa.rs`
 - 仕様：Bayer 配列（RGGB と位相の違う 4 種）、チャネルごとの分光 QE（構成引数。既定値は持たず、テストではテスト用の値と明記）。画素ごとの期待光電子数を波長ビンから計算する。デモザイクは双線形（基準）と Malvar–He–Cutler（ICASSP 2004。係数を論文で確認し、確認できなければ双線形だけにして報告）。デモザイクは現像段（ADR-0003 §4）。
 - 受け入れ条件:
-  - [ ] 一様な照明で、チャネルごとの期待値が QE の積分と 1e-12 で一致し、デモザイク後も一様
-  - [ ] 双線形は、各チャネルが一次関数の画像を境界以外で厳密に再現（1e-10）
-  - [ ] ナイキスト付近の無彩色の縞で偽色が現れ、縞を粗くすると消えることを、色差の数値で確認（偽色は現実の現象なので消さない）
-  - [ ] `cargo xtask check`
+  - [x] 一様な照明で、チャネルごとの期待値が QE の積分と 1e-12 で一致し、デモザイク後も一様
+  - [x] 双線形は、各チャネルが一次関数の画像を境界以外で厳密に再現（1e-10）
+  - [x] ナイキスト付近の無彩色の縞で偽色が現れ、縞を粗くすると消えることを、色差の数値で確認（偽色は現実の現象なので消さない）
+  - [x] `cargo xtask check`
+  - リード検証（2026-12-22）：Malvar–He–Cutler の 3 種のカーネルを論文 Fig. 2 の図と 1 マスずつ照合して一致。偽色の指標はナイキストの縞で 1.00、周期 64 画素で 0.05。main で `cargo xtask check` 通過。
 
 ### T-0139〜T-0145: 現象カード起草（§4）
 - 読むべき文書: `AGENTS.md`、`templates/phenomenon_card.md`、`docs/adr/ADR-0002-foundation-placement.md` §1・§2・§6、`docs/adr/ADR-0003-optics-observer-conventions.md` §1、`docs/03_physics_domains.md` §4、`coverage/s04.md` の該当行、承認済みの例 `cards/s03/PH-03-049.md`・`PH-03-053.md`
