@@ -828,7 +828,23 @@ fn timing_of_ten_thousand_paths() {
     );
     let dt = t0.elapsed().as_secs_f64();
     eprintln!(
-        "10^4 paths: {dt:.3} s; I = {:.4e}; 40 × 400 directions ≈ {:.1} s",
+        "Earth, ozone, A = 0.25, 10^4 paths: {dt:.3} s; I = {:.4e}; 40 × 400 directions ≈ {:.1} s",
+        est.stokes[0],
+        dt * 40.0 * 400.0
+    );
+    // Optically thick case (τ = 1 plane-parallel, Natraj geometry), where most paths scatter.
+    let thick = planar_atmosphere(1.0);
+    let r = 1.0e7 * 8_000.0 + H_TOP;
+    let t1 = std::time::Instant::now();
+    let est = trace_sky(
+        &thick,
+        &sun_beam(0.6),
+        &observer_at([0.0, 0.0, r], p_obs),
+        &base_settings(10_000, 5, 0.25),
+    );
+    let dt = t1.elapsed().as_secs_f64();
+    eprintln!(
+        "planar τ = 1, A = 0.25, 10^4 paths: {dt:.3} s; I = {:.4e}; 40 × 400 directions ≈ {:.1} s",
         est.stokes[0],
         dt * 40.0 * 400.0
     );
