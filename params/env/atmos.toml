@@ -1,0 +1,53 @@
+# 惑星の大気の状態と組成（params/env/atmos.toml）。T-0078。
+#
+# ADR-0003 §1 により、大気の状態・組成（地表気圧、CO₂ 濃度、オゾン量、気温の基準）は env.atmos.*
+# に置く。atmos.* は過程の強さ（§9 の雲・気象）だけに使う。
+# 注意：カード PH-08-110 は `atmos.ozone.column`、T-0078 の仕様は `atmos.ozone.column.scale` と
+#       `atmos.temperature_offset` と書いたが、どちらも大気の状態なので env.atmos.* に登録した（リードへ報告）。
+#
+# 既定値は現実（標準大気の値、または観測値）。範囲は反事実用の仮の許容範囲。
+
+[env.atmos.surface_pressure]
+label       = "地表の気圧（既定：標準大気の海面気圧）"
+unit        = "Pa"
+default     = 101325.0
+source      = "U.S. Standard Atmosphere 1976, Table 2 の海面気圧 P0 = 1.013250 × 10^5 Pa（data/atmos/us1976/constants.toml の p0_pa と同じ）"
+range       = [5.0e3, 5.0e5]
+propagation = ["consistent", "local", "direct"]
+affects     = ["env.atmos.profile"]
+keyframable = false
+terms       = ["PH-09-001", "PH-08-024"]
+
+[env.atmos.ozone.column.scale]
+label       = "オゾン量の倍率（既定：標準大気の中緯度の表）"
+unit        = "1"
+default     = 1.0
+source      = "U.S. Standard Atmosphere 1976, Table 18 の中緯度のオゾン分布（data/atmos/us1976/ozone_table18.csv）。倍率 1 が表どおり"
+range       = [0.0, 3.0]
+propagation = ["consistent", "local", "direct"]
+affects     = ["env.atmos.profile", "env.atmos.sky"]
+keyframable = false
+terms       = ["PH-08-024", "PH-08-110"]
+
+[env.atmos.temperature_offset]
+label       = "大気の気温の一様なずれ（既定：標準大気の気温）"
+unit        = "K"
+default     = 0.0
+source      = "U.S. Standard Atmosphere 1976 の気温（ずれ 0 K が標準）。オゾン断面積の温度依存（節点の気温）に効く"
+range       = [-30.0, 30.0]
+propagation = ["consistent", "direct"]
+affects     = ["env.atmos.profile", "env.atmos.sky"]
+keyframable = false
+terms       = ["PH-08-024", "PH-08-093"]
+
+[env.atmos.co2_mole_fraction]
+label       = "大気の CO₂ の体積分率（既定：現在の観測値）"
+unit        = "1"
+default     = 4.2918e-4
+uncertainty = 0.0
+source      = "NOAA GML Trends in CO2, Mauna Loa 月平均 2026 年 11 月 429.18 µmol/mol（https://gml.noaa.gov/ccgg/trends/mlo.html、更新 2026-12-16、暫定値）。全球平均ではなく Mauna Loa の値を代用（全球平均との差は未確認）。標準大気（US1976）の組成は 330 µmol/mol に相当する値で、その違いは空の光学的厚さに約 0.01 % 程度の効果（T-0078 で数値を報告）"
+range       = [2.0e-4, 2.0e-3]
+propagation = ["consistent", "local", "direct"]
+affects     = ["env.atmos.profile", "env.atmos.sky"]
+keyframable = false
+terms       = ["PH-08-024", "PH-08-119"]

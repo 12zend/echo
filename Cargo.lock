@@ -277,11 +277,14 @@ version = "0.0.0"
 name = "echo-cli"
 version = "0.0.0"
 dependencies = [
+ "echo-atmos",
  "echo-core",
+ "echo-cosmos",
  "echo-light",
  "echo-observer",
  "echo-optmat",
  "echo-params",
+ "rayon",
  "serde",
  "serde_json",
  "toml 0.8.23",
