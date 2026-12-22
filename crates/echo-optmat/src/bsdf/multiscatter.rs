@@ -55,9 +55,9 @@
 //! # Vertical flip (Note on Dielectrics, Fig. 11)
 //! After a transmission event the configuration is flipped (`z -> -z`, `H -> 1 - H`,
 //! `eta_i <-> eta_t`), so that the walk always works in the frame of the medium the
-//! ray is in. Downward incidence `i = -w_r` at a phase function is handled by the
-//! same flip of the local frame, which is a symmetry of the Smith model because the
-//! distributions are symmetric (`D(m) = D(-m)` in the microflake form, Sec. 5.1).
+//! ray is in. A ray that travels upwards (`i = -w_r` with `i.z < 0`) is **not** flipped: the
+//! facets it can hit still face up (`h.z > 0`), and Eq. (32) with the signed `Λ` applies as it
+//! stands. Mirroring the frame there conserves energy but breaks reciprocity.
 //!
 //! # Radiance convention
 //! The walk's throughput is the flux weight. Converting to the radiance
@@ -71,14 +71,10 @@
 //! energy is counted as lost. Callers can compare the number of `None` returns with
 //! the total to report the truncated energy.
 //!
-//! # Deviations from the printed paper (for the lead to review)
-//! - Eq. (34) is the sum of a reflection and a transmission term for every `o`.
-//!   The eval and density here keep the reflection term only for exits with
-//!   `o_walk.z > 0` and the transmission term only for `o_walk.z < 0` (walk frame).
-//!   Without this, the one-bounce reduction (Eq. 46) does not match Walter et al. 2007
-//!   (about 1.4× at the tested point), because downward reflections would count as
-//!   exits through the bottom of the microsurface. The walk sampler itself does not
-//!   restrict the branches, so this split is an eval-side choice.
+//! # Notes on the printed paper
+//! - Eq. (34) is the sum of a reflection and a transmission term. A term contributes to an
+//!   exit only on the side its ray can leave to: reflection upwards, transmission downwards
+//!   (walk frame).
 //! - The one-bounce transmission uses `B(1 + Λ_i, 1 + Λ_o)` (Eq. 8). The existing
 //!   `Bsdf::RoughDielectric` uses `1 / (1 + Λ_o + Λ_i)` there. The two differ by
 //!   about 1e-4 relative at the tested point (see the tests).
@@ -461,56 +457,85 @@ fn fresnel_local(m: &Multiscatter, n_in: f64, n_out: f64, cos_i: f64) -> f64 {
     }
 }
 
-/// Phase density `p(i, o)` in the upper frame of the local configuration (Eqs. 34–35).
-/// Requires `i.z > 0`. `o` may be on either side.
-fn phase_density_local(
-    m: &Multiscatter,
-    ggx: &Ggx,
-    i: Vec3<f64>,
-    o: Vec3<f64>,
-    n_in: f64,
-    n_out: f64,
-    reverse: bool,
-) -> f64 {
-    if i.z <= 0.0 {
+/// Density of visible normals `D_i(h) = ⟨i, h⟩ D(h) / (cos θ_i (1 + Λ(i)))` (Eq. 32) for any
+/// `i` with `i.z != 0`.
+///
+/// For `i.z < 0` (a ray that travels upwards inside the microsurface) the signed `Λ` gives
+/// `cos θ_i (1 + Λ(i)) = |cos θ_i| λ(-i)`. The normals keep `h.z > 0`: the microsurface is a
+/// height field, so its facets face up whatever the direction of the ray.
+fn visible_normal_density(ggx: &Ggx, i: Vec3<f64>, h: Vec3<f64>) -> f64 {
+    let ih = i.dot(h);
+    if h.z <= 0.0 || ih <= 0.0 {
         return 0.0;
     }
-    // Eq. (34) is the sum of the reflection and transmission branches. The branch
-    // is kept only when its exit can leave the walk in the walk frame (the walk
-    // leaves upward, Sec. 5.2 and Table 3):
-    // - reflection needs `o_walk.z > 0`,
-    // - transmission needs `o_walk.z < 0` (after the vertical flip it leaves upward).
-    // `reverse` is set when the local frame is mirrored, so that the condition is
-    // applied to the walk-frame sign. Otherwise downward reflections would be counted
-    // as exits through the bottom and the single-scattering reduction (Eq. 46) would
-    // not match Walter et al. 2007. See the limitation note in the module documentation.
-    let keep_reflection = (o.z > 0.0) != reverse;
-    let keep_transmission = (o.z < 0.0) != reverse;
-    let mut p = 0.0;
-    // Reflection: h = normalize(i + o), Eq. (34) first term, Eq. (35).
-    let v = i + o;
-    let len = v.dot(v).sqrt();
-    if keep_reflection && len > 0.0 && len.is_finite() {
+    let Some(lam) = signed_lambda(ggx, i) else {
+        return 0.0;
+    };
+    let norm = i.z * (1.0 + lam);
+    if norm > 0.0 {
+        ih * ggx.d(h) / norm
+    } else {
+        0.0
+    }
+}
+
+/// Samples [`visible_normal_density`] for any `i` with `i.z != 0`.
+///
+/// Stretching by `α` maps the GGX normals to the upper half of the unit sphere (Heitz 2018).
+/// Seen along the stretched direction `v`, a point `n = x t1 + y t2 + z v` of the unit sphere
+/// is in the upper half when `y ≥ -v.z √(1 - x²)`. This holds for both signs of `v.z`, so the
+/// visible region has `y` between `-v.z √(1 - x²)` and `√(1 - x²)`, and the linear map of a
+/// uniform disk point with `s = (1 + v.z) / 2` covers it uniformly for `v.z < 0` as well.
+fn sample_visible_normal(ggx: &Ggx, i: Vec3<f64>, u1: f64, u2: f64) -> Vec3<f64> {
+    let a = ggx.alpha();
+    let v = Vec3::new(a * i.x, a * i.y, i.z).normalized();
+    let len2 = v.x * v.x + v.y * v.y;
+    let t1 = if len2 > 0.0 {
+        Vec3::new(-v.y, v.x, 0.0) * (1.0 / len2.sqrt())
+    } else {
+        Vec3::new(1.0, 0.0, 0.0)
+    };
+    let t2 = v.cross(t1);
+    let (r, phi) = (u1.sqrt(), 2.0 * PI * u2);
+    let x = r * phi.cos();
+    let s = 0.5 * (1.0 + v.z);
+    let y = (1.0 - s) * (1.0 - x * x).max(0.0).sqrt() + s * r * phi.sin();
+    let z = (1.0 - x * x - y * y).max(0.0).sqrt();
+    let n = t1 * x + t2 * y + v * z;
+    Vec3::new(a * n.x, a * n.y, n.z.max(1e-300)).normalized()
+}
+
+/// Phase density `p(i, o)` (Eqs. 34-35) in the walk frame, whose upper medium (`top`) is the
+/// one the ray travels in. `i.z` may have either sign.
+///
+/// A reflected ray stays in the upper medium and can leave the microsurface only upwards; a
+/// transmitted one is in the lower medium and can leave only downwards. The branch that
+/// cannot leave towards `o` is dropped.
+fn phase_density_any(m: &Multiscatter, top: f64, bot: f64, i: Vec3<f64>, o: Vec3<f64>) -> f64 {
+    let ggx = Ggx::new(material_alpha(m));
+    if o.z > 0.0 {
+        let v = i + o;
+        let len = v.dot(v).sqrt();
+        if len.is_nan() || len <= 0.0 {
+            return 0.0;
+        }
         let h = v * (1.0 / len);
         let ih = i.dot(h);
-        if ih > 0.0 && h.z > 0.0 {
-            let f = fresnel_local(m, n_in, n_out, ih);
-            p += f * ggx.visible_normal_pdf(i, h) / (4.0 * ih);
+        if ih <= 0.0 {
+            return 0.0;
         }
+        return fresnel_local(m, top, bot, ih) * visible_normal_density(&ggx, i, h) / (4.0 * ih);
     }
-    // Transmission: generalized half vector with Walter's Jacobian, Eq. (34) second term.
     if let Multiscatter::Dielectric { .. } = m {
-        if keep_transmission && let Some(h) = transmission_half(i, o, n_in, n_out) {
+        if let Some(h) = transmission_half(i, o, top, bot) {
             let ih = i.dot(h);
-            let oh = o.dot(h);
-            let vt = i * n_in + o * n_out;
-            let denom = vt.dot(vt).sqrt();
-            let f = fresnel_local(m, n_in, n_out, ih);
-            p += (1.0 - f) * ggx.visible_normal_pdf(i, h) * n_out * n_out * oh.abs()
-                / (denom * denom);
+            let vt = i * top + o * bot;
+            let f = fresnel_local(m, top, bot, ih);
+            return (1.0 - f) * visible_normal_density(&ggx, i, h) * bot * bot * o.dot(h).abs()
+                / vt.dot(vt);
         }
     }
-    p
+    0.0
 }
 
 /// Generalized half vector of the pair `(i, o)` through the interface, with `h.z > 0`.
@@ -532,58 +557,24 @@ fn transmission_half(i: Vec3<f64>, o: Vec3<f64>, n_in: f64, n_out: f64) -> Optio
     }
 }
 
-/// Phase density with the local frame chosen by the sign of `i.z`.
-fn phase_density_any(m: &Multiscatter, top: f64, bot: f64, i: Vec3<f64>, o: Vec3<f64>) -> f64 {
-    let ggx = Ggx::new(material_alpha(m));
-    if i.z > 0.0 {
-        phase_density_local(m, &ggx, i, o, top, bot, false)
-    } else {
-        phase_density_local(m, &ggx, mirror(i), mirror(o), bot, top, true)
-    }
-}
-
 fn material_alpha(m: &Multiscatter) -> f64 {
     match *m {
         Multiscatter::Conductor { alpha, .. } | Multiscatter::Dielectric { alpha, .. } => alpha,
     }
 }
 
-/// Phase sample of Alg. 3 and Alg. 4 in the local frame of `i` (upper if `i.z > 0`),
-/// mapped back to the walk frame. Returns `(o, weight, transmitted)`.
+/// Phase sample of Alg. 3 (dielectric, weight 1) and Alg. 4 (conductor, weight `F`) in the
+/// walk frame (see [`phase_density_any`]). Returns `(o, weight, transmitted)`.
 fn phase_sample_any(
     m: &Multiscatter,
-    top: f64,
-    bot: f64,
+    n_in: f64,
+    n_out: f64,
     i: Vec3<f64>,
     uniform: &mut impl FnMut() -> f64,
 ) -> Option<(Vec3<f64>, f64, bool)> {
     let ggx = Ggx::new(material_alpha(m));
-    let u1 = uniform();
-    let u2 = uniform();
-    let u3 = uniform();
-    let (il, n_in, n_out, flip) = if i.z > 0.0 {
-        (i, top, bot, false)
-    } else {
-        (mirror(i), bot, top, true)
-    };
-    let (ol, weight, transmitted) = sample_local(m, &ggx, il, n_in, n_out, u1, u2, u3)?;
-    let o = if flip { mirror(ol) } else { ol };
-    Some((o, weight, transmitted))
-}
-
-/// Alg. 3 (dielectric, weight 1) or Alg. 4 (conductor, weight `F`), local frame, `i.z > 0`.
-#[allow(clippy::too_many_arguments)]
-fn sample_local(
-    m: &Multiscatter,
-    ggx: &Ggx,
-    i: Vec3<f64>,
-    n_in: f64,
-    n_out: f64,
-    u1: f64,
-    u2: f64,
-    u3: f64,
-) -> Option<(Vec3<f64>, f64, bool)> {
-    let mvn = ggx.sample_visible_normal(i, u1, u2)?;
+    let (u1, u2, u3) = (uniform(), uniform(), uniform());
+    let mvn = sample_visible_normal(&ggx, i, u1, u2);
     let cos_im = i.dot(mvn);
     if cos_im.is_nan() || cos_im <= 0.0 {
         return None;

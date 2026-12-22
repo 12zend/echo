@@ -532,3 +532,59 @@ fn lossless_flux_albedo_is_one() {
     }
     eprintln!("worst albedo deviation = {worst_dev:.2e}, worst |dev|/SE = {worst_sigma:.2}");
 }
+
+/// Reciprocity of the full multiple-scattering BSDF: `f(a, b) / η_b² = f(b, a) / η_a²`, with `η_x`
+/// the index on the side of `x` (radiance convention, Walter et al. 2007).
+///
+/// Energy conservation and the agreement of `eval` with `sample` do not test this: a walk that
+/// draws the wrong facets for rays travelling upwards passes both (the first version mirrored
+/// the frame there and was off by up to 60 % in these configurations).
+///
+/// Terms: PH-08-084
+#[test]
+fn multiple_scattering_dielectric_is_reciprocal() {
+    let unit = |cos: f64, phi: f64| {
+        let s = (1.0 - cos * cos).sqrt();
+        Vec3::new(s * phi.cos(), s * phi.sin(), cos)
+    };
+    let n = 400_000_u32;
+    // Reflection from outside, reflection from inside, transmission near and far from the
+    // single-scattering peak.
+    for (case, (alpha, a, b)) in [
+        (0.6, unit(0.7, 0.3), unit(0.3, 2.0)),
+        (0.6, unit(-0.5, 0.3), unit(-0.8, 1.5)),
+        (0.4, unit(0.7, 0.3), unit(-0.6, 2.9)),
+        (0.6, unit(0.3, 0.1), unit(-0.9, 3.0)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let m = Multiscatter::dielectric(1.0, 1.5, alpha);
+        let eta2 = |v: Vec3<f64>| if v.z > 0.0 { 1.0 } else { 1.5 * 1.5 };
+        let estimate = |wi: Vec3<f64>, wo: Vec3<f64>, stream: u32| {
+            let rng = Rng::new(0x6060 + case as u64, stream);
+            let (mut sum, mut sum_sq) = (0.0, 0.0);
+            for i in 0..n {
+                let mut d = 0;
+                let v = m.eval(wi, wo, &mut || {
+                    d += 1;
+                    rng.uniform_f64(0, i, d)
+                }) / eta2(wo);
+                sum += v;
+                sum_sq += v * v;
+            }
+            let k = f64::from(n);
+            let mean = sum / k;
+            (mean, ((sum_sq / k - mean * mean) / k).sqrt())
+        };
+        let (x, sx) = estimate(a, b, 1);
+        let (y, sy) = estimate(b, a, 2);
+        let z = (x - y) / (sx * sx + sy * sy).sqrt();
+        println!(
+            "reciprocity case {case}: {x:.6} vs {y:.6}, z {z:.2}, rel se {:.1e}",
+            sx / x
+        );
+        assert!(sx / x < 0.02 && sy / y < 0.02, "case {case}: too noisy");
+        assert!(z.abs() < 5.0, "case {case}: {x} vs {y} ({z} sigma)");
+    }
+}
