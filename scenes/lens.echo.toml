@@ -1,0 +1,66 @@
+# 実在レンズ（逐次面）のカメラの最初の画像（T-0050）。first_light と同じ太陽・地面・ガラス球を、
+# テスト用の両凸レンズ（data/optics/lenses/test_biconvex_bk7.toml）で撮る。
+#
+# 実行: cargo run --release -p echo-cli -- render scenes/lens.echo.toml --out <dir>
+#
+# 非物理入力（出力の再現メタデータにも記録される）:
+#   - レンズの処方は「テスト用」で、実在の設計ではない（data/optics/lenses/ の注記を参照）。
+#   - 地面のアルベド 0.18 は「テスト用」の一様な分光アルベド（実在の材料ではない）。
+#   - 空は黒（環境放射輝度 0）。
+#   - センサーの QE・利得・フルウェル・読み出しノイズ・黒レベルは「テスト用」。
+#   - 露出は実効 F 値（f_eff / D_en）で決める。焦点距離とデータは処方から読み、メタデータに記録する。
+#   - レンズの開口は絞りの半径 12.5 mm（D_en = 25 mm）。小口径の薄レンズ近似は別の試験で確かめる。
+#
+# 太陽の物理量（半径・有効温度・1 au）と定数は params/ から読む（ADR-0002 §2）。
+
+[meta]
+title = "lens camera (T-0050)"
+note = "太陽（天頂角 40°、T0）、テスト用の灰色地面、N-BK7 ガラス球（半径 5 cm）、テスト用の両凸レンズ。"
+
+[render]
+width = 128
+height = 128
+spp = 64
+seed = 50
+
+[camera]
+# 世界座標（メートル）。地面は y = 0、太陽は +y 側。レンズの前側頂点が eye に置かれる。
+eye = [0.0, 2.0, 0.0]
+target = [0.0, 0.0, 0.0]
+up = [0.0, 0.0, -1.0]
+model = "lens"
+# 処方ファイル（scenes/ からの相対パス）。焦点距離と F 値は処方から決まる。
+lens_file = "../data/optics/lenses/test_biconvex_bk7.toml"
+# 物体側 2 m に焦点を合わせる（レンズ全体を動かして合わせる）。
+focus_distance_m = 2.0
+# 2 m 上から約 0.58 m 四方が写る寸法。
+sensor_width_m = 0.015
+sensor_height_m = 0.015
+
+[sun]
+zenith_deg = 40.0
+azimuth_deg = 0.0
+
+[ground]
+albedo = 0.18
+
+[[sphere]]
+center = [0.0, 0.05, 0.0]
+radius_m = 0.05
+material = "n-bk7"
+glass_file = "../data/optics/glass/N-BK7.toml"
+
+[sensor]
+# テスト用の値。実在センサーの値ではない（P1 後半で出典付きプロファイルを作る）。
+qe = 0.5
+gain_e_per_dn = 1000.0
+full_well_e = 6.5e7
+read_noise_e_rms = 10.0
+dark_rate_e_per_s = 0.0
+black_level_dn = 64
+adc_bits = 16
+
+[exposure]
+# サニー 16 則: 実効 F 値 N_eff で t = (N_eff/16)² / ISO（N²/t を一定に保つ）。
+rule = "sunny16"
+iso = 100.0

@@ -18,7 +18,7 @@ pub struct SceneFile {
     /// Parameter overrides (`id = value`, SI units). Recorded as non-default in the metadata.
     #[serde(default)]
     pub params: BTreeMap<String, f64>,
-    /// Thin-lens camera.
+    /// Camera: thin lens or sequential lens (see [`CameraSection`]).
     pub camera: CameraSection,
     /// Sun direction. Its size and temperature come from `params/astro/`.
     pub sun: SunSection,
@@ -77,23 +77,34 @@ pub struct RenderSection {
     pub caustics: Option<String>,
 }
 
-/// Thin-lens camera in world coordinates (metres).
+/// Camera in world coordinates (metres).
+///
+/// `model = "thin_lens"` takes `focal_length_m` and `f_number`. `model = "lens"` takes
+/// `lens_file` instead; the focal length and the exposure f-number then come from the
+/// prescription (T-0050), so `focal_length_m` and `f_number` must be absent.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CameraSection {
-    /// Lens centre.
+    /// Lens centre. For `"lens"` this is the front vertex of the prescription.
     pub eye: [f64; 3],
     /// Point the optical axis passes through.
     pub target: [f64; 3],
     /// Up hint; it only fixes the roll.
     pub up: [f64; 3],
-    /// Must be `"thin_lens"` (the lens camera of T-0035 is not wired yet).
+    /// `"thin_lens"` or `"lens"` (sequential spherical lens, T-0035).
     pub model: String,
-    /// Focal length `f` (m).
-    pub focal_length_m: f64,
-    /// Working f-number `N`.
-    pub f_number: f64,
-    /// Object distance in focus `s_f` (m).
+    /// Focal length `f` (m). Required for `"thin_lens"`, forbidden for `"lens"`.
+    #[serde(default)]
+    pub focal_length_m: Option<f64>,
+    /// Working f-number `N`. Required for `"thin_lens"`, forbidden for `"lens"`.
+    #[serde(default)]
+    pub f_number: Option<f64>,
+    /// Prescription file, relative to the scene file's directory. Required for `"lens"`.
+    /// Its glass names resolve to the `glass/` directory next to the `lenses/` directory that
+    /// holds the file (`data/optics/lenses/x.toml` → `data/optics/glass/`).
+    #[serde(default)]
+    pub lens_file: Option<String>,
+    /// Object distance in focus `s_f` (m), measured from the lens centre.
     pub focus_distance_m: f64,
     /// Sensor width (m). The sensor has `render.width` pixels across.
     pub sensor_width_m: f64,

@@ -94,7 +94,10 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
         "model": {
             "sun": "T0 (uniform-temperature blackbody disk, grey-atmosphere Eddington limb law u = 3/5)",
             "transport": "unidirectional path tracer, 4 hero wavelengths, NEE + BSDF with power-heuristic MIS, RR from depth 3",
-            "camera": "thin lens (paraxial camera equation, uniform-radiance form)",
+            "camera": match &setup.lens {
+                Some(_) => "sequential spherical lens (T-0035 lens camera; hero-wavelength rays, weight N)",
+                None => "thin lens (paraxial camera equation, uniform-radiance form)",
+            },
             "caustics": caustics,
             "tier": "T0 reference (CPU, f64)",
         },
@@ -107,13 +110,7 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
             "items": non_physical_items(setup),
         },
         "materials": setup.materials,
-        "camera": {
-            "eye_m": [setup.eye.x, setup.eye.y, setup.eye.z],
-            "focal_length_m": setup.camera.focal_length().value(),
-            "f_number": setup.camera.f_number(),
-            "focus_distance_m": setup.camera.focus_distance().value(),
-            "sensor_m": [setup.camera.sensor_size().0.value(), setup.camera.sensor_size().1.value()],
-        },
+        "camera": camera_metadata(setup),
         "sun": {
             "direction": [setup.sun_direction.x, setup.sun_direction.y, setup.sun_direction.z],
             "half_angle_rad": setup.sun_half_angle,
@@ -121,6 +118,10 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
         },
         "exposure": {
             "rule": "sunny16 (t = (N/16)^2 / ISO)",
+            "working_f_number": match &setup.lens {
+                Some(_) => "effective f_eff / D_en (paraxial f_eff at 587.56 nm; D_en = 2 × stop semi-aperture)",
+                None => "thin lens N",
+            },
             "iso": setup.iso,
             "time_s": s.exposure.value(),
         },
@@ -140,6 +141,33 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
             "note": "non-physical display mapping (linear sRGB, then sRGB encoding, clipped)",
         },
     })
+}
+
+/// Camera block of the metadata. A lens camera adds its prescription, the paraxial focal
+/// length, the entrance pupil and how the working f-number was derived.
+fn camera_metadata(setup: &RenderSetup) -> Value {
+    let cam = &setup.camera;
+    let mut value = json!({
+        "eye_m": [setup.eye.x, setup.eye.y, setup.eye.z],
+        "focus_distance_m": cam.focus_distance().value(),
+        "sensor_m": [cam.sensor_size().0.value(), cam.sensor_size().1.value()],
+    });
+    let Some(lens) = &setup.lens else {
+        value["focal_length_m"] = json!(cam.focal_length().value());
+        value["f_number"] = json!(cam.f_number());
+        return value;
+    };
+    value["lens"] = json!({
+        "prescription": lens.lens_name,
+        "reference_wavelength_m": crate::setup::LAMBDA_REF_M,
+        "paraxial_effective_focal_length_m": lens.focal_length_m,
+        "entrance_pupil_diameter_m": lens.entrance_pupil_diameter_m,
+        "entrance_pupil_method": "2 × semi-aperture of the first surface, which is the aperture stop",
+        "f_number_effective": lens.f_number,
+        "sensor_distance_from_last_vertex_m": lens.camera.sensor_distance().value(),
+        "equivalent_thin_lens": "f = f_eff, N = f_eff / D_en, focused at focus_distance_m (exposure and metadata only)",
+    });
+    value
 }
 
 /// Non-physical inputs of the render, as listed in the metadata.

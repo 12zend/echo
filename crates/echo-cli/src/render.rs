@@ -24,13 +24,13 @@ use echo_core::rng::Rng;
 use echo_core::spectral::{LAMBDA_RANGE_NM, SampledWavelengths, cie1931_2deg};
 use echo_core::units::Length;
 use echo_light::geometry::Ray;
-use echo_light::integrator::trace_path;
+use echo_light::integrator::{HERO_WAVELENGTHS, trace_path};
 use echo_observer::camera::{camera_equation_spectral_irradiance, sample_unit_disk};
 use echo_observer::output::white_balance::{self, SourceWhite, WhiteBalanceRecord};
 use echo_observer::output::{Develop, LinearSrgbImage};
 use echo_observer::sensor::read_frame;
 
-use crate::setup::RenderSetup;
+use crate::setup::{LensOptics, RenderSetup};
 use crate::{CliError, caustics, err, reference};
 
 /// Random stream of the camera (jitter, hero wavelength, lens sample).
@@ -137,6 +137,9 @@ fn estimate(setup: &RenderSetup, threads: usize) -> Result<(Vec<f64>, Vec<[f64; 
 
 /// Expected photoelectrons and preview XYZ of one pixel.
 fn shade_pixel(setup: &RenderSetup, pixel: u32, px: usize, py: usize) -> (f64, [f64; 3]) {
+    if let Some(lens) = &setup.lens {
+        return shade_pixel_lens(setup, lens, pixel, px, py);
+    }
     let camera_rng = Rng::new(setup.seed, STREAM_CAMERA);
     let path_rng = Rng::new(setup.seed, STREAM_PATH);
     let (w, h) = (setup.width as f64, setup.height as f64);
@@ -185,6 +188,84 @@ fn shade_pixel(setup: &RenderSetup, pixel: u32, px: usize, py: usize) -> (f64, [
         norm * mu_sum * exposure_area,
         [xyz_sum[0] * norm, xyz_sum[1] * norm, xyz_sum[2] * norm],
     )
+}
+
+/// Expected photoelectrons and preview XYZ of one pixel through a sequential lens (T-0050).
+///
+/// Each sample jitters its sensor point in the pixel and draws a point on the cap of the first
+/// surface ([`echo_observer::lens_camera::LensCamera::sample_ray`]). The refraction depends on
+/// the wavelength, so the ray is set by the hero wavelength alone, and only the hero's
+/// irradiance `E = weight · L` is carried. Its weight is `HERO_WAVELENGTHS`, as in the
+/// dispersive path of the path tracer (`echo_light::integrator::path`). Vignetted samples
+/// count with zero radiance. The camera equation is not used: the lens weight already holds
+/// the geometry and the cos⁴ fall-off.
+///
+/// Terms: PH-08-047, PH-28-007, PH-28-004
+fn shade_pixel_lens(
+    setup: &RenderSetup,
+    lens: &LensOptics,
+    pixel: u32,
+    px: usize,
+    py: usize,
+) -> (f64, [f64; 3]) {
+    let camera_rng = Rng::new(setup.seed, STREAM_CAMERA);
+    let path_rng = Rng::new(setup.seed, STREAM_PATH);
+    let (w, h) = (setup.width as f64, setup.height as f64);
+    let (pitch_x, pitch_y) = (setup.pitch.0.value(), setup.pitch.1.value());
+    let (h_planck, c_light) = (setup.constants.h.value(), setup.constants.c.value());
+    let exposure_area = setup.sensor.pixel_area.value() * setup.sensor.exposure.value();
+    let cmf = cie1931_2deg();
+    let hero = HERO_WAVELENGTHS as f64;
+
+    let mut mu_sum = 0.0;
+    let mut xyz_sum = [0.0; 3];
+    for s in 0..setup.spp {
+        let jx = camera_rng.uniform_f64(pixel, s, 0);
+        let jy = camera_rng.uniform_f64(pixel, s, 1);
+        let u_hero = camera_rng.uniform_f64(pixel, s, 2);
+        let lens_uv = (
+            camera_rng.uniform_f64(pixel, s, 3),
+            camera_rng.uniform_f64(pixel, s, 4),
+        );
+
+        let sx = (px as f64 + jx - 0.5 * w) * pitch_x;
+        let sy = (py as f64 + jy - 0.5 * h) * pitch_y;
+        let waves = SampledWavelengths::<4>::sample_hero(u_hero);
+        let lambda = waves.wavelengths()[0];
+        let sample = lens
+            .camera
+            .sample_ray(Length::new(sx), Length::new(sy), lambda, lens_uv)
+            .expect("sensor position is inside the sensor");
+        let radiance = match sample.ray {
+            Some(r) => {
+                let ray = lens_world_ray(setup, lens, r);
+                trace_path(&setup.scene, ray, &waves, &path_rng, pixel, s, &setup.path)[0].value()
+            }
+            None => 0.0,
+        };
+        let e = sample.weight.value() * radiance;
+        mu_sum += hero * e * setup.qe.eval(lambda) * lambda.value() / (h_planck * c_light);
+        let [x_bar, y_bar, z_bar] = cmf.eval(lambda);
+        xyz_sum[0] += hero * e * x_bar;
+        xyz_sum[1] += hero * e * y_bar;
+        xyz_sum[2] += hero * e * z_bar;
+    }
+
+    let norm = BAND_M / (f64::from(setup.spp) * hero);
+    (
+        norm * mu_sum * exposure_area,
+        [xyz_sum[0] * norm, xyz_sum[1] * norm, xyz_sum[2] * norm],
+    )
+}
+
+/// World-space ray of a lens-camera object-space ray (lens frame of [`LensOptics::axes`]).
+fn lens_world_ray(setup: &RenderSetup, lens: &LensOptics, r: echo_observer::lens::Ray) -> Ray {
+    let [ex, ey, ez] = lens.axes;
+    let o = r.origin.map(|l| l.value());
+    let d = r.direction;
+    let origin: Vec3<f64> = setup.eye + ex * o[0] + ey * o[1] + ez * o[2];
+    let dir: Vec3<f64> = (ex * d[0] + ey * d[1] + ez * d[2]).normalized();
+    Ray::new(origin, dir)
 }
 
 /// World-space ray through the lens for sensor position `(sx, sy)` (m) and lens sample `lens`.

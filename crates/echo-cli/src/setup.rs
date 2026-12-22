@@ -15,6 +15,8 @@ use echo_light::integrator::{
     Material, PathConfig, Primitive, Scene, SpectralSurface, SunDisk, angular_radius,
 };
 use echo_observer::camera::ThinLensCamera;
+use echo_observer::lens::Lens;
+use echo_observer::lens_camera::LensCamera;
 use echo_observer::sensor::SensorParams;
 use echo_optmat::dispersion::Glass;
 use echo_optmat::emission::planck::PlanckConstants;
@@ -26,14 +28,43 @@ use crate::caustics::bounding_sphere;
 use crate::config::{CameraSection, SceneFile};
 use crate::{CliError, err};
 
+/// Wavelength at which a sequential lens is focused and its paraxial values are taken: the
+/// helium d line, 587.5618 nm (vacuum). The value is the one used by the observer tests; it is
+/// a reference choice, not a material constant.
+pub const LAMBDA_REF_M: f64 = 587.5618e-9;
+
+/// Optics of a `model = "lens"` camera (T-0050). The rays come from [`LensCamera`]; the thin
+/// lens of the same focal length and f-number is kept in [`RenderSetup::camera`] for the
+/// metadata and the exposure rule only.
+pub struct LensOptics {
+    /// Lens camera focused on the object distance `focus_distance_m` at [`LAMBDA_REF_M`].
+    pub camera: LensCamera,
+    /// Prescription name.
+    pub lens_name: String,
+    /// Paraxial effective focal length at [`LAMBDA_REF_M`] (m).
+    pub focal_length_m: f64,
+    /// Entrance-pupil diameter (m), `2 a` of the aperture stop. The stop must be the first
+    /// surface, so the entrance pupil is the stop itself.
+    pub entrance_pupil_diameter_m: f64,
+    /// Effective f-number `f_eff / D_en`. The exposure rule uses this number.
+    pub f_number: f64,
+    /// Lens frame in world coordinates: `[x, y, z]`. `x` and `y` are the thin-lens camera
+    /// axes; `z` is `-forward`, because the lens's light travels in `+z` and the object is at
+    /// negative `z`. The sensor sits at `z = last vertex + sensor distance`.
+    pub axes: [Vec3<f64>; 3],
+}
+
 /// Everything the renderer needs. Built once from a scene file.
 pub struct RenderSetup {
     /// Title copied from the scene file.
     pub title: String,
     /// Geometry, materials and the solar disk.
     pub scene: Scene,
-    /// Thin-lens camera (camera frame: lens at `z = 0`, optical axis `+z`).
+    /// Thin-lens camera (camera frame: lens at `z = 0`, optical axis `+z`). For `model = "lens"`
+    /// this is the equivalent thin lens (see [`LensOptics`]).
     pub camera: ThinLensCamera,
+    /// Sequential-lens optics. `Some` for `model = "lens"`; the rays then come from it.
+    pub lens: Option<LensOptics>,
     /// Lens centre in world coordinates (m).
     pub eye: Vec3<f64>,
     /// Camera-frame axes in world coordinates: `[x, y, z]`. Sensor `+x` is image right,
@@ -97,6 +128,28 @@ pub fn build_from_file(
     base_dir: &Path,
     registry: &Registry,
 ) -> Result<RenderSetup, CliError> {
+    build_inner(file, base_dir, registry, None)
+}
+
+/// Builds the setup of a `model = "lens"` scene with `lens` in place of the prescription named
+/// by `lens_file`. Used by the tests to vary the aperture without writing files.
+///
+/// Terms: PH-08-047, PH-28-007
+pub fn build_from_file_with_lens(
+    file: &SceneFile,
+    base_dir: &Path,
+    registry: &Registry,
+    lens: Lens,
+) -> Result<RenderSetup, CliError> {
+    build_inner(file, base_dir, registry, Some(lens))
+}
+
+fn build_inner(
+    file: &SceneFile,
+    base_dir: &Path,
+    registry: &Registry,
+    lens_override: Option<Lens>,
+) -> Result<RenderSetup, CliError> {
     let mut overrides = Overrides::new();
     for (id, &value) in &file.params {
         overrides.set(id.clone(), value);
@@ -125,8 +178,38 @@ pub fn build_from_file(
     let sun_direction = Vec3::new(sz * ca, cz, sz * sa);
 
     // Camera and its axes in world coordinates.
-    let camera = build_camera(&file.camera)?;
-    let (eye, axes) = camera_axes(&file.camera);
+    let (eye, thin_axes) = camera_axes(&file.camera);
+    let (camera, lens_optics) = match file.camera.model.as_str() {
+        "thin_lens" => {
+            if lens_override.is_some() {
+                return Err(CliError(
+                    "a lens override needs camera model = \"lens\"".into(),
+                ));
+            }
+            (build_camera(&file.camera)?, None)
+        }
+        "lens" => {
+            let lens = match lens_override {
+                Some(lens) => lens,
+                None => load_prescription(&file.camera, base_dir)?,
+            };
+            let optics = build_lens_optics(lens, &file.camera, &thin_axes)?;
+            let equivalent = ThinLensCamera::new(
+                Length::new(optics.focal_length_m),
+                optics.f_number,
+                Length::new(file.camera.focus_distance_m),
+                Length::new(file.camera.sensor_width_m),
+                Length::new(file.camera.sensor_height_m),
+            )
+            .map_err(err)?;
+            (equivalent, Some(optics))
+        }
+        other => return Err(CliError(format!("unknown camera model: {other}"))),
+    };
+    let axes = match &lens_optics {
+        Some(o) => o.axes,
+        None => thin_axes,
+    };
     let pitch = (
         Length::new(file.camera.sensor_width_m / r.width as f64),
         Length::new(file.camera.sensor_height_m / r.height as f64),
@@ -211,6 +294,13 @@ pub fn build_from_file(
             )));
         }
     };
+    if caustic_on && lens_optics.is_some() {
+        return Err(CliError(
+            "caustics = \"light_tracer\" needs the thin lens: a multi-surface lens cannot connect a \
+             point to the image directly (T-0050)"
+                .into(),
+        ));
+    }
     let path = PathConfig {
         light_split: caustic_on,
         ..PathConfig::default()
@@ -256,7 +346,13 @@ pub fn build_from_file(
     if !file.exposure.iso.is_finite() || file.exposure.iso <= 0.0 {
         return Err(CliError("iso must be positive".into()));
     }
-    let exposure_s = (file.camera.f_number / 16.0).powi(2) / file.exposure.iso;
+    // The exposure rule uses the working f-number: the thin lens's `N`, or the effective
+    // `f_eff / D_en` of a sequential lens (T-0050).
+    let working_n = match &lens_optics {
+        Some(o) => o.f_number,
+        None => file.camera.f_number.unwrap_or(f64::NAN),
+    };
+    let exposure_s = (working_n / 16.0).powi(2) / file.exposure.iso;
     let pixel_area = pitch.0.value() * pitch.1.value();
     let sensor = SensorParams {
         pixel_area: Area::new(pixel_area),
@@ -295,6 +391,7 @@ pub fn build_from_file(
         iso: file.exposure.iso,
         caustic_light,
         white_balance,
+        lens: lens_optics,
     })
 }
 
@@ -321,12 +418,17 @@ fn copper_spectra() -> Result<(Spectrum, Spectrum), CliError> {
 }
 
 fn build_camera(c: &CameraSection) -> Result<ThinLensCamera, CliError> {
-    if c.model != "thin_lens" {
-        return Err(CliError(format!("unknown camera model: {}", c.model)));
+    if c.lens_file.is_some() {
+        return Err(CliError("lens_file needs camera model = \"lens\"".into()));
     }
+    let (Some(focal_length_m), Some(f_number)) = (c.focal_length_m, c.f_number) else {
+        return Err(CliError(
+            "camera model thin_lens needs focal_length_m and f_number".into(),
+        ));
+    };
     ThinLensCamera::new(
-        Length::new(c.focal_length_m),
-        c.f_number,
+        Length::new(focal_length_m),
+        f_number,
         Length::new(c.focus_distance_m),
         Length::new(c.sensor_width_m),
         Length::new(c.sensor_height_m),
@@ -369,4 +471,81 @@ fn flat_spectrum(value: f64) -> Result<Spectrum, CliError> {
         (Length::new(LAMBDA_MAX_NM * 1e-9), value),
     ])
     .map_err(err)
+}
+
+/// Reads the prescription named by `lens_file` (relative to the scene directory). Glass names
+/// resolve to the `glass/` directory beside the `lenses/` directory that holds the file.
+fn load_prescription(c: &CameraSection, base_dir: &Path) -> Result<Lens, CliError> {
+    let rel = c
+        .lens_file
+        .as_deref()
+        .ok_or_else(|| CliError("camera model lens needs lens_file".into()))?;
+    if c.focal_length_m.is_some() || c.f_number.is_some() {
+        return Err(CliError(
+            "camera model lens takes its focal length and f-number from the prescription; \
+             remove focal_length_m and f_number"
+                .into(),
+        ));
+    }
+    let path = base_dir.join(rel);
+    let glass_dir = path
+        .parent()
+        .and_then(Path::parent)
+        .map(|p| p.join("glass"))
+        .ok_or_else(|| CliError(format!("lens file has no lenses/ directory: {rel}")))?;
+    Lens::load(&path, &glass_dir).map_err(err)
+}
+
+/// Focuses `lens` on the object distance of `c` at [`LAMBDA_REF_M`] and derives the paraxial
+/// focal length, the entrance pupil and the working f-number. `thin_axes` are the thin-lens
+/// camera axes of the same scene; the lens frame reuses them with `z` reversed.
+///
+/// Terms: PH-08-047, PH-08-049
+pub fn build_lens_optics(
+    lens: Lens,
+    c: &CameraSection,
+    thin_axes: &[Vec3<f64>; 3],
+) -> Result<LensOptics, CliError> {
+    let lambda = Length::new(LAMBDA_REF_M);
+    let stop = lens.aperture_stop();
+    if stop != 0 {
+        return Err(CliError(format!(
+            "lens camera: the aperture stop must be the first surface (got surface {stop}); \
+             the entrance pupil of other stops is not computed yet (T-0050)"
+        )));
+    }
+    let lens_name = lens.name().to_string();
+    let entrance_pupil_diameter_m = 2.0 * lens.surfaces()[0].semi_aperture.value();
+    let focal_length_m = lens
+        .paraxial(lambda)
+        .map_err(err)?
+        .effective_focal_length
+        .value();
+    if !(focal_length_m.is_finite() && focal_length_m > 0.0) {
+        return Err(CliError(format!(
+            "lens {lens_name} is not converging at the reference wavelength (f = {focal_length_m} m)"
+        )));
+    }
+    if !(c.focus_distance_m.is_finite() && c.focus_distance_m > focal_length_m) {
+        return Err(CliError(
+            "focus_distance_m must exceed the focal length of the lens".into(),
+        ));
+    }
+    let camera = LensCamera::focused(
+        lens,
+        lambda,
+        Length::new(c.focus_distance_m),
+        Length::new(c.sensor_width_m),
+        Length::new(c.sensor_height_m),
+    )
+    .map_err(err)?;
+    let [ex, ey, ez] = *thin_axes;
+    Ok(LensOptics {
+        camera,
+        lens_name,
+        focal_length_m,
+        entrance_pupil_diameter_m,
+        f_number: focal_length_m / entrance_pupil_diameter_m,
+        axes: [ex, ey, ez * -1.0],
+    })
 }
