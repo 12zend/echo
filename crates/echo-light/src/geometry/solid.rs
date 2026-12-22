@@ -223,6 +223,18 @@ impl ConvexSolid {
         self.half_spaces.iter().all(|h| h.normal.dot(x) < h.offset)
     }
 
+    /// The solid moved by `shift` (metres).
+    ///
+    /// Terms: PH-08-002
+    pub fn translated(&self, shift: Vec3<f64>) -> Result<Self, SolidError> {
+        let hs: Vec<HalfSpace> = self
+            .half_spaces
+            .iter()
+            .map(|h| HalfSpace::new(h.normal, h.offset + h.normal.dot(shift)))
+            .collect();
+        Self::from_half_spaces(&hs)
+    }
+
     /// Volume of the part of the solid below the plane `z = height`.
     ///
     /// Terms: PH-08-002
