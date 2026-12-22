@@ -479,7 +479,10 @@ pub(crate) fn medium_after<'a>(
 /// medium. Other surfaces block shadow rays, as in the path tracer without media.
 ///
 /// Terms: PH-08-093
-fn is_index_matched_boundary<const N: usize>(primitive: &Primitive, lambdas: &[Length; N]) -> bool {
+pub(crate) fn is_index_matched_boundary<const N: usize>(
+    primitive: &Primitive,
+    lambdas: &[Length; N],
+) -> bool {
     let surface = &primitive.material.surface;
     primitive.material.interior.is_some()
         && matches!(surface, SpectralSurface::Dielectric { alpha, .. } if *alpha == 0.0)
@@ -547,7 +550,7 @@ pub(crate) fn shadow_transmittance<const N: usize>(
 
 /// Weight of a next-event sample of the solar disk, with light density `p_light` and BSDF
 /// density `p_bsdf` for the same direction.
-fn nee_weight(strategy: SunSampling, p_bsdf: f64, p_light: f64) -> f64 {
+pub(crate) fn nee_weight(strategy: SunSampling, p_bsdf: f64, p_light: f64) -> f64 {
     match strategy {
         SunSampling::Mis => power_heuristic(p_light, p_bsdf),
         SunSampling::NeeOnly => 1.0,
@@ -559,7 +562,11 @@ fn nee_weight(strategy: SunSampling, p_bsdf: f64, p_light: f64) -> f64 {
 ///
 /// `prev_bsdf_pdf` is `Some` only when the previous vertex ran next-event estimation, so the
 /// direction was also available to that strategy.
-fn bsdf_hit_weight(strategy: SunSampling, prev_bsdf_pdf: Option<f64>, p_light: f64) -> f64 {
+pub(crate) fn bsdf_hit_weight(
+    strategy: SunSampling,
+    prev_bsdf_pdf: Option<f64>,
+    p_light: f64,
+) -> f64 {
     match (strategy, prev_bsdf_pdf) {
         (SunSampling::NeeOnly, Some(_)) => 0.0,
         (SunSampling::Mis, Some(p_bsdf)) => power_heuristic(p_bsdf, p_light),
