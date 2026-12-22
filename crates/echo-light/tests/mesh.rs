@@ -356,7 +356,7 @@ fn glass_volume_matches_pappus_guldin_with_rounded_rim() {
     );
     let err = rel_err(est, exact);
     println!("glass (rounded rim): extrapolated {est:.9e}, Pappus {exact:.9e}, rel {err:.2e}");
-    // The rim arc is a 64-chord polygon per quarter, a further O(n^-2) error of about 1e-6.
+    // The rim arc is a 64-chord polygon per quarter: an extra O(n^-2) error, measured 1.9e-6.
     assert!(err < 1e-5, "relative error {err}");
     // The rounding removes material, so the volume must be below the sharp-rim value.
     assert!(est < glass_pappus(&CUP));
