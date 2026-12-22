@@ -1050,3 +1050,35 @@ fn single_crossing_light_path_matches_unidirectional_by_region() {
         "light tracer share {max_share} is too small for the test to be sensitive"
     );
 }
+
+/// A dispersive interface whose two media have the same index does not disperse: the path tracer
+/// carries all four wavelengths through it (no hero-only rule). Under a uniform environment of
+/// radiance 1 and a lossless interface, every channel of every path is then exactly 1. If the
+/// dispersion rule were applied, only the hero channel would survive (with weight N).
+///
+/// Terms: PH-08-008, PH-08-038
+#[test]
+fn same_index_pair_carries_all_wavelengths_without_dispersion() {
+    let glass = nbk7();
+    let mut scene = Scene::new(SpectralRadiance::new(1.0));
+    scene.push(Primitive::new(
+        Shape::Sphere(Sphere::new(v(0.0, 0.0, 0.0), 1.0)),
+        Material::surface(
+            SpectralSurface::dielectric_between(glass.clone(), Some(glass), 0.0).expect("range"),
+        ),
+    ));
+    let config = PathConfig::default();
+    let rng = Rng::new(0x0061_5A3E, 5);
+    for i in 0..2000_u32 {
+        let r = 0.9 * rng.uniform_f64(i, 1, 0).sqrt();
+        let phi = 2.0 * std::f64::consts::PI * rng.uniform_f64(i, 1, 1);
+        let target = v(r * phi.cos(), r * phi.sin(), 0.0);
+        let origin = v(0.0, 0.0, -5.0);
+        let ray = Ray::new(origin, target - origin);
+        let waves = SampledWavelengths::<4>::sample_hero(rng.uniform_f64(i, 1, 2));
+        let l = trace_path(&scene, ray, &waves, &rng, i, 0, &config);
+        for (c, x) in l.iter().enumerate() {
+            assert_close_abs(x.value(), 1.0, 1e-12, &format!("sample {i}, channel {c}"));
+        }
+    }
+}
