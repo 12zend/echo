@@ -11,7 +11,9 @@
 //! Terms: PH-18-054, PH-18-002
 
 use echo_core::units::{Length, Time};
-use echo_cosmos::earth::{EARTH_ANGULAR_VELOCITY_DEFAULT_RAD_S, EarthModel, default_params};
+use echo_cosmos::earth::{
+    EARTH_ANGULAR_VELOCITY_DEFAULT_RAD_S, EarthModel, SUN_GM_DEFAULT_SI, default_params,
+};
 use echo_cosmos::planet::Site;
 use echo_cosmos::time::{
     gmst_rad, gmst_rad_scaled, solar_day_only_rotation_rad, solar_day_rotation_rad_scaled,
@@ -23,35 +25,10 @@ const DEFAULT_OBLIQUITY_RAD: f64 = 0.409_092_600_600_582_9;
 /// 世界時と力学時の差（s）。テストの時刻に使う近似値（2000 年付近の値、約 69.184 s）。
 const DELTA_T_S: f64 = 69.184;
 
-/// `params/env/planet.toml` の範囲の行。テストでだけ広げる。
-const TILT_RANGE_LINE: &str = "range       = [0.04090926, 4.090926]";
-const TILT_RANGE_WIDE: &str = "range       = [0.0, 4.090926]";
-const SPIN_RANGE_LINE: &str = "range       = [7.292115024e-06, 7.292115024e-04]";
-const SPIN_RANGE_WIDE: &str = "range       = [-7.292115024e-04, 7.292115024e-04]";
-
-/// テスト用の定義。`planet.toml` の範囲だけを広げ、他は `params/` の本物を使う。
-fn widened_registry() -> Registry {
-    let planet = include_str!("../../../params/env/planet.toml");
-    assert!(planet.contains(TILT_RANGE_LINE) && planet.contains(SPIN_RANGE_LINE));
-    let planet = planet
-        .replace(TILT_RANGE_LINE, TILT_RANGE_WIDE)
-        .replace(SPIN_RANGE_LINE, SPIN_RANGE_WIDE);
-    Registry::from_toml_strs(&[
-        (
-            "core/constants.toml",
-            include_str!("../../../params/core/constants.toml"),
-        ),
-        (
-            "astro/sun.toml",
-            include_str!("../../../params/astro/sun.toml"),
-        ),
-        (
-            "astro/earth.toml",
-            include_str!("../../../params/astro/earth.toml"),
-        ),
-        ("env/planet.toml", &planet),
-    ])
-    .expect("registry")
+/// 本物の `params/` の定義（範囲もそのまま。傾き 0 と逆行自転を場面から指定できることを含む）。
+fn registry() -> Registry {
+    Registry::load_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../params"))
+        .expect("registry")
 }
 
 fn params_with(overrides: &[(&str, f64)]) -> ParamSet {
@@ -59,7 +36,7 @@ fn params_with(overrides: &[(&str, f64)]) -> ParamSet {
     for &(id, v) in overrides {
         ov.set(id, v);
     }
-    widened_registry().with_overrides(&ov).expect("params")
+    registry().with_overrides(&ov).expect("params")
 }
 
 fn model_with(overrides: &[(&str, f64)]) -> EarthModel {
@@ -390,4 +367,61 @@ fn spin_ratio_is_recorded_as_a_non_default_override() {
     let listed = params.non_default();
     let ids: Vec<&str> = listed.iter().map(|n| n.id.as_str()).collect();
     assert_eq!(ids, vec!["env.planet.axial_tilt"]);
+}
+
+/// 太陽の質量を 4 倍にすると 1 年は半分、軌道を 4 倍に広げると 8 倍になる（ケプラーの第三法則）。
+/// 近点から近点までの時間を、日心距離の極小の時刻から測る（平均運動の式は使わない）。
+#[test]
+fn year_length_follows_the_solar_mass_and_the_orbit_size() {
+    let gm = default_params()
+        .unwrap()
+        .get::<echo_cosmos::earth::GmQuantity>("astro.sun.gm")
+        .unwrap()
+        .value();
+    assert_eq!(gm, SUN_GM_DEFAULT_SI);
+    let a0 = default_params()
+        .unwrap()
+        .get::<Length>("astro.earth.semi_major_axis")
+        .unwrap()
+        .value();
+    let year_days = |model: &EarthModel, guess: f64| {
+        let r = |day: f64| {
+            let (p, _) = model
+                .heliocentric_state_si(Time::new(day * 86_400.0))
+                .unwrap();
+            (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt()
+        };
+        // 半径が平均を外向きに横切る時刻を 2 つ続けて求め、その間隔を取る。
+        let mid = 0.5
+            * ((0..2000)
+                .map(|k| r(guess * f64::from(k) / 2000.0))
+                .fold(f64::MAX, f64::min)
+                + (0..2000)
+                    .map(|k| r(guess * f64::from(k) / 2000.0))
+                    .fold(0.0, f64::max));
+        let crossing = |from: f64| {
+            let step = guess / 2000.0;
+            let mut t = from;
+            while !(r(t) < mid && r(t + step) >= mid) {
+                t += step;
+            }
+            let (mut lo, mut hi) = (t, t + step);
+            for _ in 0..60 {
+                let m = 0.5 * (lo + hi);
+                if r(m) < mid { lo = m } else { hi = m }
+            }
+            0.5 * (lo + hi)
+        };
+        let first = crossing(0.0);
+        crossing(first + 0.5 * guess) - first
+    };
+    let base = year_days(&model_with(&[]), 365.0);
+    assert!((base - 365.2596).abs() < 1e-2, "anomalistic year {base} d");
+    let heavy = year_days(&model_with(&[("astro.sun.gm", 4.0 * gm)]), 182.0);
+    assert!((heavy / base - 0.5).abs() < 1e-5, "ratio {}", heavy / base);
+    let wide = year_days(
+        &model_with(&[("astro.earth.semi_major_axis", 4.0 * a0)]),
+        2920.0,
+    );
+    assert!((wide / base - 8.0).abs() < 1e-4, "ratio {}", wide / base);
 }

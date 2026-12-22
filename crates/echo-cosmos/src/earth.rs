@@ -24,7 +24,7 @@
 //!
 //! Terms: PH-18-002, PH-18-054
 
-use echo_core::units::{Frequency, Length, Time, Velocity};
+use echo_core::units::{Acceleration, Area, Frequency, Length, Time, Velocity};
 use echo_params::{Overrides, ParamSet, Registry};
 use serde::Deserialize;
 
@@ -94,6 +94,17 @@ struct EmbElements {
     longitude_perihelion_deg: f64,
     longitude_perihelion_rate_deg_per_cy: f64,
 }
+
+/// GM の次元（m³ s⁻² = 加速度 × 面積）。パラメータの型付き取得に使う。
+///
+/// Terms: PH-18-002
+pub type GmQuantity = <Acceleration as core::ops::Mul<Area>>::Output;
+
+/// `astro.sun.gm` の既定値（m³ s⁻²）。平均運動の倍率の分母に使う。
+/// `params/astro/sun.toml` の既定値と同じであることを試験で確認する。
+///
+/// Terms: PH-18-002
+pub const SUN_GM_DEFAULT_SI: f64 = 1.327_124_4e20;
 
 /// パラメータから来る地球の定数（SI）。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -181,7 +192,20 @@ impl EarthModel {
             .get::<Length>("astro.earth.semi_major_axis")
             .map_err(data_err)?;
         // 表は au で書かれているので、長半径は同じ換算で au に戻して入れる。
+        let table_a_au = elements.a_au;
         elements.a_au = semi_major_axis.value() / astronomical_unit.value();
+        // 平均運動はケプラーの第三法則に従って n ∝ √GM / a^{3/2} で変える（既定では表の率のまま）。
+        // 近日点の移動の率は摂動によるもので、ここでは変えない。
+        let sun_gm = params
+            .get::<GmQuantity>("astro.sun.gm")
+            .map_err(data_err)?
+            .value();
+        let motion_ratio =
+            (sun_gm / SUN_GM_DEFAULT_SI).sqrt() * (table_a_au / elements.a_au).powf(1.5);
+        let anomalistic_rate =
+            elements.mean_longitude_rate_deg_per_cy - elements.longitude_perihelion_rate_deg_per_cy;
+        elements.mean_longitude_rate_deg_per_cy =
+            elements.longitude_perihelion_rate_deg_per_cy + anomalistic_rate * motion_ratio;
         elements.e = params
             .get_f64("astro.earth.eccentricity")
             .map_err(data_err)?;

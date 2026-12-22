@@ -101,13 +101,17 @@ pub fn render_dome(
         delta_t_s: pt.delta_t_s,
         north_azimuth_deg: pt.north_azimuth_deg,
     };
-    let earth = EarthModel::new().map_err(err)?;
+    let earth = EarthModel::from_params(params).map_err(err)?;
     let sun = atmos::sun_geometry(&place, &earth)?;
     let constants = PlanckConstants::from_params(params).map_err(err)?;
     let model = SunModel::from_params(params).map_err(err)?;
     let radius = params.get::<Length>("astro.sun.radius").map_err(err)?;
-    let au = params.get::<Length>("astro.au").map_err(err)?;
-    let disk = SunDisk::new(model, constants, sun.direction, angular_radius(radius, au));
+    let disk = SunDisk::new(
+        model,
+        constants,
+        sun.direction,
+        angular_radius(radius, sun.distance),
+    );
     let physical = atmos::physical_sky(params, &place, &earth, &file.atmosphere, &disk)?;
     let map = &physical.map;
 

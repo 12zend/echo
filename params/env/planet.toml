@@ -71,7 +71,7 @@ label       = "惑星の自転軸傾斜（既定：地球の黄道傾斜、J2000
 unit        = "rad"
 default     = 0.4090926006005829
 source      = "params/astro/earth.toml の astro.earth.obliquity と同じ（IAU 2006 ε0 = 84381.406″; USNO Circular 179 Table 5.1）。既定は地球の値"
-range       = [0.04090926, 4.090926]
+range       = [0.0, 3.141592653589793]
 propagation = ["consistent", "local", "direct"]
 affects     = []
 keyframable = false
@@ -82,7 +82,7 @@ label       = "惑星の自転角速度（既定：地球、恒星日周期か�
 unit        = "rad s^-1"
 default     = 7.292115024135738e-05
 source      = "導出量：2π / T、T = 0.99726968 d × 86400 s（JPL phys_par の sidereal rotation period）。基準（慣性系か春分点か）は本文未記載、相対約 1e-7 の不確かさ（見積もり）"
-range       = [7.292115024e-06, 7.292115024e-04]
+range       = [-7.292115024e-04, 7.292115024e-04]
 propagation = ["consistent", "local", "direct"]
 affects     = []
 keyframable = false
