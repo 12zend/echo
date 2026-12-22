@@ -3,6 +3,10 @@
 //!
 //! Terms: PH-30-037
 
+mod intersect;
+
+pub use intersect::{GpuHit, NO_HIT};
+
 use std::sync::mpsc;
 
 /// Counters per submission. Keeps each storage buffer at 64 MiB, below the
@@ -18,6 +22,7 @@ pub struct GpuContext {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::ComputePipeline,
+    intersect_pipeline: wgpu::ComputePipeline,
 }
 
 impl GpuContext {
@@ -61,10 +66,23 @@ impl GpuContext {
             compilation_options: Default::default(),
             cache: None,
         });
+        let intersect_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("intersect"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("intersect.wgsl").into()),
+        });
+        let intersect_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("intersect"),
+            layout: None,
+            module: &intersect_module,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
         Some(Self {
             device,
             queue,
             pipeline,
+            intersect_pipeline,
         })
     }
 
