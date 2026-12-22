@@ -29,6 +29,7 @@ wavelength_range_nm = [380, 780]
 bin_width_nm = 1
 samples_per_bin = 100
 temperatures_K = [193, 203, 213, 223, 233, 243, 253, 263, 273, 283, 293]
+raw_column_order = "293 K → 193 K（生データの列 2〜12）。CSV では 193 K → 293 K に並べ替える。"
 units_in = "cm² molecule⁻¹ (vacuum wavelength, nm)"
 units_out = "m² molecule⁻¹"
 conversion = "× 1e-4 (cm² → m²)"

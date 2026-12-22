@@ -293,6 +293,43 @@ fn isotropic_phase_matrix_is_textbook_rayleigh() {
     }
 }
 
+/// Closed form for randomly oriented anisotropic molecules, Hansen & Travis (1974), eq. 2.15:
+/// `Δ = (1 − ρ)/(1 + ρ/2)`, `Δ' = (1 − 2ρ)/(1 − ρ)`. Independent of the tensor average.
+#[test]
+fn anisotropic_phase_matrix_matches_hansen_travis_closed_form() {
+    for king in [1.0, 1.048, 1.2] {
+        let rho = depolarization_from_king(king);
+        let d = (1.0 - rho) / (1.0 + 0.5 * rho);
+        let dp = (1.0 - 2.0 * rho) / (1.0 - rho);
+        for mu in [-1.0, -0.7, -0.2, 0.0, 0.35, 0.8, 1.0] {
+            let p = phase_matrix(mu, king);
+            let expected = [
+                [
+                    0.75 * d * (1.0 + mu * mu) + 1.0 - d,
+                    -0.75 * d * (1.0 - mu * mu),
+                ],
+                [-0.75 * d * (1.0 - mu * mu), 0.75 * d * (1.0 + mu * mu)],
+            ];
+            for i in 0..2 {
+                for j in 0..2 {
+                    assert!(
+                        (p[i][j] - expected[i][j]).abs() < 1e-12,
+                        "P{i}{j} mu={mu} F={king}"
+                    );
+                }
+            }
+            assert!(
+                (p[2][2] - 1.5 * d * mu).abs() < 1e-12,
+                "P33 mu={mu} F={king}"
+            );
+            assert!(
+                (p[3][3] - 1.5 * d * dp * mu).abs() < 1e-12,
+                "P44 mu={mu} F={king}"
+            );
+        }
+    }
+}
+
 #[test]
 fn s3_sign_forward_backward_and_oblique() {
     // P44 = (3/2) cos θ for an isotropic molecule: + forward, − backward, and + at oblique 60°.
@@ -689,6 +726,35 @@ fn ozone_chappuis_band_has_expected_magnitude() {
         .unwrap()
         .value();
     assert!(s > 3e-25 && s < 6e-25, "σ(600 nm, 293 K) = {s:e} m²");
+}
+
+/// The raw file lists the temperatures from 293 K down to 193 K. These references are 1 nm box
+/// averages of the raw columns selected by the file header, computed outside the converter. At
+/// 380 nm (hot bands) the cross section grows with temperature, which exposes a reversed order;
+/// near 600 nm it hardly depends on temperature and would hide one.
+#[test]
+fn ozone_columns_are_assigned_to_the_right_temperature() {
+    for (lam, t, reference) in [
+        (380.0, 293.0, 6.317509e-28),
+        (380.0, 223.0, 1.493002e-28),
+        (600.0, 293.0, 5.043841e-25),
+        (600.0, 193.0, 5.120899e-25),
+    ] {
+        let s = absorption_cross_section(nm(lam), kelvin(t))
+            .unwrap()
+            .value();
+        assert!(
+            (s / reference - 1.0).abs() < 1e-5,
+            "σ({lam} nm, {t} K) = {s:e}, raw average {reference:e}"
+        );
+    }
+    let hot = absorption_cross_section(nm(380.0), kelvin(293.0))
+        .unwrap()
+        .value();
+    let cold = absorption_cross_section(nm(380.0), kelvin(203.0))
+        .unwrap()
+        .value();
+    assert!(hot > 3.0 * cold, "hot {hot:e}, cold {cold:e}");
 }
 
 #[test]

@@ -8,7 +8,8 @@ Source: Serdyuchenko, A., Gorshelev, V., Weber, M., Chehade, W., Burrows, J. P. 
 Steps (see meta.toml for the full description):
 1. Download the file (or use a local copy given with --input).
 2. Check MD5 and SHA-256 against the values in meta.toml.
-3. Read vacuum wavelength (nm) and 11 columns (193 K .. 293 K, cm² molecule⁻¹).
+3. Read vacuum wavelength (nm) and 11 columns (cm² molecule⁻¹). The raw order is
+   293 K .. 193 K (file header); it is reversed here to 193 K .. 293 K.
 4. For each integer wavelength λ in [380, 780] nm, average all samples with
    λ − 0.5 ≤ λ_sample < λ + 0.5 (the 0.01 nm grid gives exactly 100 samples per bin).
 5. Convert cm² to m² (× 1e-4) and write CSV. Negative values are kept as measured.
@@ -46,7 +47,7 @@ def digest(path, algo):
 
 
 def parse(path):
-    """Yield (wavelength_nm as int in 0.01 nm units, [12 values in cm²]) for numeric rows."""
+    """Yield (wavelength_nm as int in 0.01 nm units, [11 values in cm², 193 K .. 293 K]) for numeric rows."""
     with open(path, "r", encoding="ascii", errors="replace") as f:
         for line in f:
             parts = line.split()
@@ -56,7 +57,8 @@ def parse(path):
                 values = [float(x) for x in parts]
             except ValueError:
                 continue
-            yield values[0], values[1:]
+            # The raw columns run from 293 K (column 2) down to 193 K (column 12).
+            yield values[0], values[:0:-1]
 
 
 def main():
