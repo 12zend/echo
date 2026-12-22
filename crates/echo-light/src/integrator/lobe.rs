@@ -31,7 +31,8 @@ const STRIPE_DIMS: u32 = 1 << 16;
 /// Stripes per vertex depth (one per [`Kind`]).
 const STRIPES_PER_DEPTH: u32 = 4;
 /// Largest bounce depth whose stripes fit below `2^32`. Deeper vertices are rejected.
-pub(crate) const MAX_STRIPE_DEPTH: u32 = 16_000;
+pub(crate) const MAX_STRIPE_DEPTH: u32 =
+    (u32::MAX - MULTI_FIRST_DIM) / (STRIPE_DIMS * STRIPES_PER_DEPTH);
 
 /// Use of a stripe at a vertex.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

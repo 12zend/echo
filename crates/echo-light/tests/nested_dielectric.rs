@@ -1075,6 +1075,48 @@ fn absorbing_shell_split_matches_unidirectional_by_region() {
     );
 }
 
+/// A caustic that falls on rough metal: both halves of the split must use the same (multiple
+/// scattering) model of the metal.
+#[test]
+fn caustic_on_rough_metal_split_matches_unidirectional_by_region() {
+    let flat = |x: f64| spectrum(&[(360.0, x), (830.0, x)]);
+    let mut scene = Scene::new(SpectralRadiance::new(0.0));
+    scene.push(Primitive::new(
+        Shape::Sphere(Sphere::new(v(0.0, 0.0, 0.0), 1.0)),
+        Material::surface(SpectralSurface::dielectric(constant_index(1.5), 0.0).expect("range")),
+    ));
+    // Index 0 + 3i reflects everything, so what single scattering loses is not absorption.
+    scene.push(Primitive::new(
+        Shape::Plane(Plane::new(v(0.0, -1.2, 0.0), v(0.0, 1.0, 0.0))),
+        Material::surface(SpectralSurface::conductor(flat(0.0), flat(3.0), 0.8)),
+    ));
+    scene.set_sun(SunDisk::new(
+        sun_model(),
+        constants(),
+        v(3.0_f64.sqrt(), 1.0, 0.0).normalized(),
+        0.2,
+    ));
+    let light_config = LightConfig {
+        center: v(0.0, 0.0, 0.0),
+        radius: 1.0,
+        max_depth: 64,
+    };
+    let max_share = assert_split_by_region(
+        "rough metal",
+        &scene,
+        v(-2.2, 4.0, 3.0),
+        v(-2.2, -1.2, 0.0),
+        (24, 24),
+        2048,
+        8,
+        &light_config,
+    );
+    assert!(
+        max_share > 0.05,
+        "light tracer share {max_share} is too small"
+    );
+}
+
 /// Air, a dispersive glass plate and absorbing water over an emitting floor, seen obliquely.
 /// Closed form: `L = T1 T2 / (1 - R1 R2) · exp(-σ d / cos θ_w) / n_w²` (radiance 1 leaves the floor
 /// in water; the light reflected down is absorbed by the black floor).

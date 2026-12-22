@@ -190,6 +190,16 @@ impl SpectralSurface {
         Some(n_in / n_out)
     }
 
+    /// Whether the surface scatters into Dirac deltas only (a smooth conductor or dielectric).
+    ///
+    /// Terms: PH-08-085
+    pub fn is_specular(&self) -> bool {
+        match self {
+            Self::Lambert { .. } => false,
+            Self::Conductor { alpha, .. } | Self::Dielectric { alpha, .. } => *alpha == 0.0,
+        }
+    }
+
     /// Multiple-scattering model of a rough surface at `lambda`, `None` when the surface is
     /// smooth, Lambert, or set to [`Scattering::Single`]. Its conventions are those of
     /// [`Self::bsdf_at`] (the index on the `front_face` side is `eta_i`).

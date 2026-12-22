@@ -986,3 +986,74 @@ fn oblique_glass_plate_polarizes_transmitted_light() {
         }
     }
 }
+
+/// The same oblique plate with a slightly rough surface (α = 0.02) and dispersive glass: the
+/// multiple-scattering walk must approach the smooth closed form. This checks what a white furnace
+/// cannot: the order of the indices from outside and inside, the hero weight after a dispersive
+/// rough vertex, and the polarization of the single events.
+///
+/// Terms: PH-08-084, PH-08-033, PH-08-038
+#[test]
+fn slightly_rough_dispersive_plate_approaches_the_smooth_closed_form() {
+    let face = || Material::surface(SpectralSurface::dielectric(nbk7(), 0.02).expect("range"));
+    let zero = Spectrum::new(&[(Length::new(360e-9), 0.0), (Length::new(830e-9), 0.0)]).unwrap();
+    let mut scene = Scene::new(SpectralRadiance::new(0.0));
+    for (y, up) in [(0.0, 1.0), (-0.1, -1.0)] {
+        scene.push(Primitive::new(
+            Shape::Plane(Plane::new(v(0.0, y, 0.0), v(0.0, up, 0.0))),
+            face(),
+        ));
+    }
+    scene.push(Primitive::new(
+        Shape::Plane(Plane::new(v(0.0, -1.0, 0.0), v(0.0, 1.0, 0.0))),
+        Material::lambertian(zero).with_emission(SpectralRadiance::new(1.0)),
+    ));
+    let config = PathConfig {
+        rr_start_depth: u32::MAX,
+        ..PathConfig::default()
+    };
+    let rng = Rng::new(SEED, 78);
+    // The index of N-BK7 varies by 1.7 % over the range, so the mean index is close enough.
+    let n = 1.518;
+    for theta in [0.6_f64, 1.0] {
+        let (rs, rp) = closed_form_reflectances(n, theta);
+        let (ts, tp) = ((1.0 - rs) / (1.0 + rs), (1.0 - rp) / (1.0 + rp));
+        let dir = v(theta.sin(), -theta.cos(), 0.0);
+        let reference = v(theta.cos(), theta.sin(), 0.0);
+        let samples = 400_000;
+        let mut scalar = [0.0_f64; 2];
+        let mut sum = [0.0_f64; 4];
+        let mut sum_sq = [0.0_f64; 4];
+        for k in 0..samples {
+            let waves = SampledWavelengths::<N_WAVES>::sample_hero(rng.uniform_f64(1, k, 2));
+            let ray = Ray::new(v(0.0, 1.0, 0.0), dir);
+            let p = trace_path_polarized(&scene, ray, &waves, &rng, 0, k, &config, reference);
+            for j in 0..4 {
+                let x = p.iter().map(|st| st.s[j]).sum::<f64>() / N_WAVES as f64;
+                sum[j] += x;
+                sum_sq[j] += x * x;
+            }
+            let l = trace_path(&scene, ray, &waves, &rng, 0, k, &config);
+            let x = l.iter().map(|l| l.value()).sum::<f64>() / N_WAVES as f64;
+            scalar[0] += x;
+            scalar[1] += x * x;
+        }
+        let m = f64::from(samples);
+        // The scalar tracer averages R_s and R_p at each interface.
+        let r = 0.5 * (rs + rp);
+        let expected = [
+            (scalar, (1.0 - r) / (1.0 + r), "scalar"),
+            ([sum[0], sum_sq[0]], 0.5 * (tp + ts), "S0"),
+            ([sum[1], sum_sq[1]], 0.5 * (tp - ts), "S1"),
+            ([sum[2], sum_sq[2]], 0.0, "S2"),
+            ([sum[3], sum_sq[3]], 0.0, "S3"),
+        ];
+        for ([s1, s2], reference, what) in expected {
+            let mean = s1 / m;
+            let error = ((s2 / m - mean * mean).max(0.0) / m).sqrt();
+            eprintln!("θ = {theta}: {what} = {mean:.5} ± {error:.1e}, smooth {reference:.5}");
+            // Roughness and the mean index change the value at the level of a few α².
+            assert_close(mean, reference, 5.0 * error + 3e-3, what);
+        }
+    }
+}

@@ -33,6 +33,7 @@ use echo_core::spectral::SampledWavelengths;
 use echo_core::units::{Length, SpectralRadiance};
 use echo_optmat::bsdf::Bsdf;
 
+use super::lobe::{Draws, Kind, Vertex};
 use super::path::{Frame, is_dispersive, medium_after};
 use super::scene::Scene;
 use super::sun::SunDisk;
@@ -254,19 +255,27 @@ fn trace_light_path<C: CameraConnector>(
             rng.uniform_f64(index, 0, dim + 1),
             rng.uniform_f64(index, 0, dim + 2),
         ];
-        let hero = surface.bsdf_at(lambdas[0], front);
-        let s = hero.sample(wi_local, u)?;
-
-        if !s.is_delta {
+        // Decided from the surface, not from a trial sample: sampling a rough lobe can fail (a
+        // direction below the horizon), and dropping the path then would lose its light.
+        if !surface.is_specular() {
             // First non-specular vertex: connect to the camera and stop (ADR-0004).
             // Every earlier vertex was specular, so `depth` counts the specular vertices.
             if depth == 0 {
                 return None;
             }
+            let draws = Draws {
+                rng,
+                pixel: index,
+                sample: 0,
+                depth,
+            };
             return connect(
-                scene, connector, eye, surface, &lambdas, hit.point, hit.normal, wi, &power,
+                scene, connector, eye, surface, &lambdas, hit.point, hit.normal, wi, &power, &draws,
             );
         }
+
+        let hero = surface.bsdf_at(lambdas[0], front);
+        let s = hero.sample(wi_local, u)?;
 
         // Specular vertex.
         if !hero_only && is_dispersive(surface, &lambdas) {
@@ -337,6 +346,7 @@ fn connect<C: CameraConnector>(
     normal: Vec3<f64>,
     wi: Vec3<f64>,
     power: &[f64; N],
+    draws: &Draws,
 ) -> Option<(Sensor, [f64; N], [Length; N])> {
     let to_eye = eye - point;
     let dist = to_eye.norm_sq().sqrt();
@@ -368,12 +378,15 @@ fn connect<C: CameraConnector>(
     // Multiplying by it again would count the grazing factor twice.
     let geometry = cos_eye.abs() / (dist * dist);
 
+    // The same scattering model as the path tracer (multiple scattering on rough surfaces), so
+    // that the two halves of the split describe the same surface.
+    let vertex = Vertex::new(surface, lambdas, front_eye);
     let mut deposit = [0.0_f64; N];
     for i in 0..N {
         if power[i] == 0.0 {
             continue;
         }
-        let f = surface.bsdf_at(lambdas[i], front_eye).eval(wi_l, wo_l);
+        let f = vertex.eval(i, wi_l, wo_l, draws, Kind::SunNee);
         deposit[i] = power[i] * f * geometry * sensor.inv_jacobian;
     }
     Some((sensor, deposit, *lambdas))
