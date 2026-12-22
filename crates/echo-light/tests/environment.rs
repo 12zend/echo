@@ -137,6 +137,12 @@ fn estimate(scene: &Scene, origin: Vec3<f64>, dir: Vec3<f64>, config: &PathConfi
 }
 
 fn assert_five_sigma(mean: f64, err: f64, expected: f64, what: &str) {
+    eprintln!(
+        "REPORT {what}: mean {mean:.6}, expected {expected:.6}, standard error {err:.3e}, \
+         |diff| = {:.2} SE, SE/expected = {:.2e}",
+        (mean - expected).abs() / err.max(f64::MIN_POSITIVE),
+        err / expected.abs().max(f64::MIN_POSITIVE)
+    );
     let tol = SIGMA * err + 1e-12;
     assert!(
         (mean - expected).abs() <= tol,
@@ -524,6 +530,10 @@ fn polarized_sky_reflected_by_a_conductor_matches_the_field_propagation() {
 
     for (i, out) in tracer.iter().enumerate() {
         for (k, (&got, &want)) in out.s.iter().zip(expected.iter()).enumerate() {
+            eprintln!(
+                "REPORT mirror λ{i} S{k}: tracer {got:.12}, field {want:.12}, |diff| {:.2e}",
+                (got - want).abs()
+            );
             assert!(
                 (got - want).abs() <= 1e-10,
                 "λ{i} S{k}: tracer {got} vs field {want}"
@@ -607,6 +617,10 @@ fn sun_transmittance_scales_every_strategy_by_its_value() {
         let full = mean_for(None);
         let half = mean_for(Some(0.5));
         assert!(full > 0.0, "{strategy:?}: the Sun must light the plate");
+        eprintln!(
+            "REPORT sun {strategy:?}: full {full:.6e}, half {half:.6e}, relative error of half - full/2: {:.2e}",
+            (half - 0.5 * full).abs() / full
+        );
         assert!(
             (half - 0.5 * full).abs() <= 1e-12 * full,
             "{strategy:?}: {half} vs half of {full}"
