@@ -19,6 +19,7 @@
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use echo_core::math::Vec3;
+use echo_core::spectral::Spectrum;
 use echo_core::units::{Length, SpectralRadiance};
 use echo_optmat::emission::planck::PlanckConstants;
 use echo_optmat::emission::sun::SunModel;
@@ -63,6 +64,8 @@ pub struct SunDisk {
     inv_cap_area: f64,
     tangent: Vec3<f64>,
     bitangent: Vec3<f64>,
+    /// Uniform spectral transmittance over the disk (`None`: 1 everywhere, the default).
+    transmittance: Option<Spectrum>,
 }
 
 impl SunDisk {
@@ -93,7 +96,27 @@ impl SunDisk {
             inv_cap_area: 1.0 / (PI * tan_half * tan_half),
             tangent,
             bitangent,
+            transmittance: None,
         }
+    }
+
+    /// Multiplies the disk's spectral radiance by a uniform spectral transmittance `t(λ)` in
+    /// `[0, 1]`. Every estimator sees the disk through [`Self::radiance`], so next-event
+    /// estimation, BSDF sampling and the light tracer all scale by the same factor.
+    ///
+    /// # Panics
+    /// Panics if a control point of `transmittance` lies outside `[0, 1]`.
+    ///
+    /// Terms: PH-08-087
+    pub fn with_transmittance(mut self, transmittance: Spectrum) -> Self {
+        assert!(
+            transmittance
+                .points()
+                .all(|(_, t)| (0.0..=1.0).contains(&t)),
+            "sun transmittance must lie in [0, 1]"
+        );
+        self.transmittance = Some(transmittance);
+        self
     }
 
     /// Unit direction from the scene towards the disk centre.
@@ -128,8 +151,13 @@ impl SunDisk {
         }
         let sin2 = dir.cross(self.direction).norm_sq();
         let mu = (1.0 - sin2 / self.sin_half_sq).max(0.0).sqrt();
-        self.model
-            .disk_spectral_radiance(&self.constants, lambda, mu)
+        let radiance = self
+            .model
+            .disk_spectral_radiance(&self.constants, lambda, mu);
+        match &self.transmittance {
+            None => radiance,
+            Some(t) => radiance * t.eval(lambda),
+        }
     }
 
     /// Solid-angle density of sampling `dir` with [`Self::sample_direction`].

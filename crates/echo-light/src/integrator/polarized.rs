@@ -20,7 +20,9 @@
 //! medium scattering event depolarize completely.
 //!
 //! Media are depolarized (ADR-0005 §4): a scattering event applies `ideal_depolarizer`, and
-//! absorption is a scalar factor. The solar disk and the uniform environment are unpolarized.
+//! absorption is a scalar factor. The solar disk and a uniform environment are unpolarized. An
+//! environment map (T-0080) gives the sky its own Stokes vector, which is carried through the
+//! chain like the light of a vertex.
 //!
 //! Multiple scattering (T-0068, PH-08-084), an approximation. A rough surface with
 //! `Scattering::Multiple` samples the random walk of `echo_optmat::bsdf::multiscatter`.
@@ -41,8 +43,7 @@
 //! Units: the Stokes components use the SI value of [`SpectralRadiance`]
 //! (`SpectralRadiance::value`), so `S0` is the same radiance as the scalar tracer reports.
 //!
-//! Not implemented: the caustic split (`PathConfig::light_split` is rejected), and a
-//! uniform environment with a non-zero Stokes vector (the environment is unpolarized).
+//! Not implemented: the caustic split (`PathConfig::light_split` is rejected).
 //!
 //! Terms: PH-08-033, PH-08-079, PH-08-007, PH-08-085, PH-08-038, PH-08-087, PH-08-021, PH-08-022, PH-08-093
 
@@ -338,10 +339,26 @@ pub fn trace_path_polarized<const N: usize>(
         }
 
         let Some((hit, primitive)) = hit_pair else {
-            // Escape: the uniform environment and the Sun disk, both unpolarized.
+            // Escape: the environment and the Sun disk. The Sun is unpolarized. The environment is
+            // unpolarized unless a map gives it Stokes components (T-0080): then its vector is
+            // mapped from the sky frame into the incident frame of the last vertex, which is
+            // the frame `pending` starts from.
             for i in 0..N {
-                let env = scene.environment_at(lambdas[i]).value();
-                add_unpolarized(&mut out[i], &pending[i], beta[i] * env);
+                match scene.environment_map() {
+                    None => {
+                        let env = scene.environment_at(lambdas[i]).value();
+                        add_unpolarized(&mut out[i], &pending[i], beta[i] * env);
+                    }
+                    Some(map) => {
+                        let sky = map.radiance_stokes(lambdas[i], ray.dir).map(|s| s.value());
+                        let sky_to_incident = frame_change(&map.stokes_frame(ray.dir), &incident);
+                        let chain = pending[i].matmul(&sky_to_incident);
+                        let s = chain.apply_components(&[sky[0], sky[1], sky[2], 0.0]);
+                        for (o, v) in out[i].iter_mut().zip(s) {
+                            *o += beta[i] * v;
+                        }
+                    }
+                }
             }
             if let Some(sun) = scene.sun() {
                 if sun.contains(ray.dir) {

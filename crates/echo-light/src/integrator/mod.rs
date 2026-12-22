@@ -3,6 +3,7 @@
 //! Terms: PH-08-007, PH-08-085, PH-08-001, PH-08-002, PH-08-038, PH-08-087
 
 mod camera;
+mod environment;
 pub mod light;
 mod lobe;
 mod path;
@@ -12,6 +13,7 @@ mod sun;
 mod surface;
 
 pub use camera::Camera;
+pub use environment::EnvironmentMap;
 pub use path::{PathConfig, SunSampling, trace_path};
 pub use scene::{ClipHalfSpace, Material, Portal, Primitive, PrimitiveShape, Scene};
 pub use sun::{SunDisk, SunSample, angular_radius};

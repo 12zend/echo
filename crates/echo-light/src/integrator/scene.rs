@@ -9,6 +9,7 @@ use echo_core::math::Vec3;
 use echo_core::spectral::Spectrum;
 use echo_core::units::{Length, SpectralRadiance};
 
+use super::environment::EnvironmentMap;
 use super::sun::SunDisk;
 use super::surface::SpectralSurface;
 use crate::geometry::{ConvexSolid, Hit, Mesh, Ray, Shape};
@@ -299,6 +300,7 @@ pub struct Scene {
     environment: SpectralRadiance,
     /// Wavelength-dependent environment radiance, when set (overrides `environment`).
     environment_spectrum: Option<Spectrum>,
+    environment_map: Option<EnvironmentMap>,
     sun: Option<SunDisk>,
     ambient: Option<MediumSpec>,
     portals: Vec<Portal>,
@@ -313,6 +315,7 @@ impl Scene {
             primitives: Vec::new(),
             environment,
             environment_spectrum: None,
+            environment_map: None,
             sun: None,
             ambient: None,
             portals: Vec::new(),
@@ -429,6 +432,33 @@ impl Scene {
     /// Terms: PH-08-001
     pub fn set_environment(&mut self, spectrum: Spectrum) {
         self.environment_spectrum = Some(spectrum);
+    }
+
+    /// Replaces the environment by a table that depends on the direction and the wavelength
+    /// (T-0080). It overrides the uniform and the spectral environment.
+    ///
+    /// Terms: PH-08-024, PH-08-106
+    pub fn set_environment_map(&mut self, map: EnvironmentMap) {
+        self.environment_map = Some(map);
+    }
+
+    /// The direction-dependent environment, if one is set.
+    ///
+    /// Terms: PH-08-024
+    pub fn environment_map(&self) -> Option<&EnvironmentMap> {
+        self.environment_map.as_ref()
+    }
+
+    /// Environment spectral radiance seen in direction `dir` (unit, from the scene towards the
+    /// sky) at wavelength `lambda`: the environment map when one is set, otherwise
+    /// [`Self::environment_at`].
+    ///
+    /// Terms: PH-08-024, PH-08-001
+    pub fn environment_radiance_at(&self, lambda: Length, dir: Vec3<f64>) -> SpectralRadiance {
+        match &self.environment_map {
+            Some(map) => map.radiance(lambda, dir),
+            None => self.environment_at(lambda),
+        }
     }
 
     /// Uniform environment spectral radiance (the value used when no spectrum is set).

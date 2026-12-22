@@ -307,7 +307,7 @@ pub fn trace_path<const N: usize>(
                 power_heuristic(p_bsdf, scene.portal_solid_angle_pdf(x, ray.dir))
             });
             for ((l, b), &lambda) in radiance.iter_mut().zip(beta.values()).zip(&lambdas) {
-                *l += scene.environment_at(lambda) * (*b * w_env);
+                *l += scene.environment_radiance_at(lambda, ray.dir) * (*b * w_env);
             }
             // A ray that escapes inside the solar cone sees the disk.
             if let Some(sun) = scene.sun() {
@@ -468,7 +468,7 @@ pub fn trace_path<const N: usize>(
                         if f == 0.0 {
                             continue;
                         }
-                        let env = scene.environment_at(lambdas[i]);
+                        let env = scene.environment_radiance_at(lambdas[i], d);
                         contribution[i] = env * (b * f * wi.z.abs() * w / p_portal);
                         any = true;
                     }
