@@ -399,15 +399,19 @@ fn physical_sun_caustic_brighter_than_floor() {
         Shape::Sphere(Sphere::new(v(0.0, 1.0, 0.0), 1.0)),
         Material::surface(SpectralSurface::dielectric(nbk7(), 0.0).expect("N-BK7 range")),
     ));
-    scene.set_sun(sun_disk(v(0.3, 1.0, 0.2).normalized(), alpha));
-    let eye = v(3.0, 3.0, 6.0);
-    let connector = Pinhole::new(eye, v(0.0, 0.0, 0.0), 0.7, size);
+    // Zenith angle 60°: the focus falls beside the sphere (near x = -√3), not under it, so the
+    // camera sees it directly. With a high Sun the sphere itself hides the caustic.
+    let sun_dir = v(3.0_f64.sqrt(), 1.0, 0.0).normalized();
+    scene.set_sun(sun_disk(sun_dir, alpha));
+    let eye = v(-1.7, 5.0, 3.0);
+    let target = v(-1.7, 0.0, 0.0);
+    let connector = Pinhole::new(eye, target, 0.7, size);
     let paths = 64 * (size.0 * size.1) as u32;
 
     for seed in 0..3 {
         let img = render_light(&scene, &connector, size, paths, 400 + seed, &light_config());
         let vals: Vec<f64> = img.iter().map(pixel_mean).collect();
-        // Brightest 3x3 block mean against the mean of all pixels in the lower half.
+        // Brightest 3x3 block mean.
         let mut best = 0.0_f64;
         for y in 1..size.1 - 1 {
             for x in 1..size.0 - 1 {
@@ -420,29 +424,69 @@ fn physical_sun_caustic_brighter_than_floor() {
                 best = best.max(s / 9.0);
             }
         }
-        // Mean over the floor pixels that the eye sees directly (not through the sphere).
-        let camera = Camera::look_at(eye, v(0.0, 0.0, 0.0), v(0.0, 1.0, 0.0), 0.7);
-        let mut floor_sum = 0.0;
-        let mut floor_n = 0.0;
-        for y in 0..size.1 {
-            for x in 0..size.0 {
-                let ray = camera.primary_ray(x as f64 + 0.5, y as f64 + 0.5, size.0, size.1);
-                if let Some((hit, _)) = scene.intersect(&ray) {
-                    if hit.point.y.abs() < 1e-9 {
-                        floor_sum += vals[y * size.0 + x];
-                        floor_n += 1.0;
-                    }
-                }
-            }
-        }
-        let floor = floor_sum / floor_n;
+        // Floor in direct sunlight, in closed form: ρ sin²α cosθ_z ⟨B⟩. It does not come from
+        // the light tracer, whose image contains the caustic layer only.
+        let floor = expected_floor_radiance(0.5, alpha) * sun_dir.y;
         eprintln!(
-            "seed {seed}: brightest 3x3 block {best:.4e}, floor mean {floor:.4e}, ratio {:.3}",
+            "seed {seed}: brightest 3x3 block {best:.4e}, sunlit floor {floor:.4e}, ratio {:.3}",
             best / floor
         );
         assert!(
             best > floor,
-            "seed {seed}: brightest block {best} is not brighter than the floor mean {floor}"
+            "seed {seed}: brightest block {best} is not brighter than the sunlit floor {floor}"
         );
     }
+}
+
+/// Renders with and without the split from the same random numbers. Every path outside the
+/// class `E D S⁺ L` must be untouched, so the images must be bit-identical.
+fn assert_split_changes_nothing(scene: &Scene, camera: &Camera, seed: u64) {
+    let size = (8, 8);
+    let split_cfg = PathConfig {
+        light_split: true,
+        ..PathConfig::default()
+    };
+    let full = render(scene, camera, size, 256, seed, 4, &PathConfig::default());
+    let split = render(scene, camera, size, 256, seed, 4, &split_cfg);
+    let total: f64 = full.iter().map(pixel_mean).sum();
+    assert!(total > 0.0, "the class under test does not contribute");
+    for (a, b) in full.iter().zip(&split) {
+        assert_eq!(pixel_mean(a).to_bits(), pixel_mean(b).to_bits());
+    }
+}
+
+/// Glass interface at y = 1 over a diffuse floor, with a wide Sun overhead.
+fn covered_floor(alpha: f64) -> Scene {
+    let mut scene = Scene::new(SpectralRadiance::new(0.0));
+    scene.push(Primitive::new(
+        Shape::Plane(Plane::new(v(0.0, 1.0, 0.0), v(0.0, 1.0, 0.0))),
+        Material::surface(SpectralSurface::dielectric(constant_glass(1.5), 0.0).expect("range")),
+    ));
+    scene.push(Primitive::new(
+        Shape::Plane(Plane::new(v(0.0, 0.0, 0.0), v(0.0, 1.0, 0.0))),
+        Material::lambertian(flat_albedo(0.5)),
+    ));
+    scene.set_sun(sun_disk(v(0.0, 1.0, 0.0), alpha));
+    scene
+}
+
+/// `E S⁺ D S⁺ L` (a caustic seen through glass) stays in the path tracer. The eye is above the
+/// interface, so every path to the floor starts with a specular vertex.
+#[test]
+fn split_keeps_caustics_seen_through_glass() {
+    let camera = Camera::look_at(v(0.0, 3.0, 2.0), v(0.0, 0.0, 0.0), v(0.0, 1.0, 0.0), 0.3);
+    assert_split_changes_nothing(&covered_floor(0.2), &camera, 500);
+}
+
+/// `E D D S⁺ L` (light scattered from a caustic) stays in the path tracer. The eye sees only
+/// the underside of a diffuse ball, which cannot reach the Sun itself.
+#[test]
+fn split_keeps_light_scattered_from_a_caustic() {
+    let mut scene = covered_floor(0.2);
+    scene.push(Primitive::new(
+        Shape::Sphere(Sphere::new(v(0.0, 0.6, 0.0), 0.1)),
+        Material::lambertian(flat_albedo(0.5)),
+    ));
+    let camera = Camera::look_at(v(0.0, 0.2, 0.0), v(0.0, 0.6, 0.0), v(0.0, 0.0, 1.0), 0.1);
+    assert_split_changes_nothing(&scene, &camera, 501);
 }
