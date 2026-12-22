@@ -8,8 +8,10 @@
 //!
 //! Terms: PH-08-038
 
+use std::fmt;
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
 use echo_core::units::Length;
 use serde::Deserialize;
@@ -83,12 +85,51 @@ struct SellmeierFile {
     valid_range_um: [f64; 2],
 }
 
-/// A transparent material described by Sellmeier coefficients.
+/// How the refractive index of a [`Glass`] is evaluated.
+#[derive(Clone)]
+enum Model {
+    /// Sellmeier coefficients `B_i` and `C_i` (micrometres squared).
+    Sellmeier { b: [f64; 3], c_um2: [f64; 3] },
+    /// An index given by a function of wavelength: a formula with further inputs (for example
+    /// the IAPWS water formula at a fixed temperature and density) or a tabulated medium.
+    Function(Arc<dyn Fn(Length<f64>) -> f64 + Send + Sync>),
+}
+
+impl fmt::Debug for Model {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Sellmeier { b, c_um2 } => f
+                .debug_struct("Sellmeier")
+                .field("b", b)
+                .field("c_um2", c_um2)
+                .finish(),
+            Self::Function(_) => f.write_str("Function(..)"),
+        }
+    }
+}
+
+impl PartialEq for Model {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Sellmeier { b: b1, c_um2: c1 }, Self::Sellmeier { b: b2, c_um2: c2 }) => {
+                b1 == b2 && c1 == c2
+            }
+            // Two functions are equal only when they are the same object.
+            (Self::Function(f1), Self::Function(f2)) => Arc::ptr_eq(f1, f2),
+            _ => false,
+        }
+    }
+}
+
+/// A transparent material: a refractive index as a function of wavelength, valid over a
+/// stated range.
+///
+/// Either Sellmeier coefficients (data files, [`Glass::load`]) or a function of wavelength
+/// ([`Glass::from_function`]). Both are checked against the validity range in the same way.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Glass {
     name: String,
-    b: [f64; 3],
-    c_um2: [f64; 3],
+    model: Model,
     valid_range_um: [f64; 2],
 }
 
@@ -108,10 +149,31 @@ impl Glass {
         let file: GlassFile = toml::from_str(text)?;
         Ok(Self {
             name: file.name,
-            b: file.sellmeier.b,
-            c_um2: file.sellmeier.c_um2,
+            model: Model::Sellmeier {
+                b: file.sellmeier.b,
+                c_um2: file.sellmeier.c_um2,
+            },
             valid_range_um: file.sellmeier.valid_range_um,
         })
+    }
+
+    /// Material whose index is `index(lambda)` on the validity range `valid_range_um` (in
+    /// micrometres). Used for indices that come from a formula with further inputs or from a
+    /// table.
+    ///
+    /// The caller must make `index` finite on the whole range; the constructors of the
+    /// optical data types check both ends before they build a `Glass`.
+    ///
+    /// Terms: PH-08-038
+    pub fn from_function<F>(name: &str, valid_range_um: [f64; 2], index: F) -> Self
+    where
+        F: Fn(Length<f64>) -> f64 + Send + Sync + 'static,
+    {
+        Self {
+            name: name.to_owned(),
+            model: Model::Function(Arc::new(index)),
+            valid_range_um,
+        }
     }
 
     /// Material name as given in the data file.
@@ -136,15 +198,18 @@ impl Glass {
                 max_nm: max_um * 1.0e3,
             });
         }
-        let l2 = lambda_um * lambda_um;
-        let n2 = 1.0
-            + self
-                .b
-                .iter()
-                .zip(self.c_um2.iter())
-                .map(|(b, c)| b * l2 / (l2 - c))
-                .sum::<f64>();
-        Ok(n2.sqrt())
+        match &self.model {
+            Model::Sellmeier { b, c_um2 } => {
+                let l2 = lambda_um * lambda_um;
+                let n2 = 1.0
+                    + b.iter()
+                        .zip(c_um2.iter())
+                        .map(|(b, c)| b * l2 / (l2 - c))
+                        .sum::<f64>();
+                Ok(n2.sqrt())
+            }
+            Model::Function(index) => Ok(index(lambda)),
+        }
     }
 
     /// Abbe number `v_d = (n_d - 1) / (n_F - n_C)` (dimensionless).

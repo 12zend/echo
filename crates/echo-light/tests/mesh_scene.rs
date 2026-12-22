@@ -159,3 +159,41 @@ fn polarized_path_leaves_a_surface_into_its_exterior_medium() {
         "polarized S0 {mean} differs from the closed form {expected} by more than {SIGMA_LIMIT} σ (σ = {err:.1e})"
     );
 }
+
+/// The refraction angle at an air-to-water surface, with the IAPWS index, agrees with Snell law
+/// evaluated with the index from the formula itself (1e-12).
+///
+/// Terms: PH-08-008, PH-08-038
+#[test]
+fn water_surface_refracts_by_snell_law_with_iapws_index() {
+    use echo_core::units::{Density, Temperature};
+    use echo_optmat::bsdf::Bsdf;
+    use echo_optmat::transparent::WaterOptics;
+
+    let water = WaterOptics::load().expect("water data");
+    let t = Temperature::new(293.15);
+    let rho = Density::new(998.2);
+    let glass = water.glass_at(t, rho).expect("endorsed state");
+    let surface = SpectralSurface::dielectric(glass, 0.0).expect("range");
+    let lambda = Length::new(550.0e-9);
+    // Independent index: the formula itself, not the surface.
+    let n_water = water.optical_constants_at(lambda, t, rho).expect("range").n;
+    // Arriving from air (front face), transmitting into water. The lobe is chosen by u[2]: a
+    // value above the Fresnel reflectance (about 2 % at normal incidence) selects refraction.
+    for deg in [5.0_f64, 30.0, 60.0, 80.0] {
+        let theta = deg.to_radians();
+        let wo = v(theta.sin(), 0.0, theta.cos());
+        let bsdf: Bsdf = surface.bsdf_at(lambda, true);
+        let sample = bsdf.sample(wo, [0.0, 0.0, 0.5]).expect("transmitted lobe");
+        assert!(
+            sample.wi.z < 0.0,
+            "{deg} deg: the transmitted lobe goes into the water"
+        );
+        let sin_t = (sample.wi.x * sample.wi.x + sample.wi.y * sample.wi.y).sqrt();
+        let expected = theta.sin() / n_water;
+        assert!(
+            (sin_t - expected).abs() <= 1e-12,
+            "{deg} deg: sin theta_t = {sin_t}, Snell gives {expected}"
+        );
+    }
+}

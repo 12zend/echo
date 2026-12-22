@@ -15,7 +15,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use echo_core::spectral::{Spectrum, SpectrumError};
 use echo_core::units::{Density, InverseLength, Length, Temperature};
+
+use crate::dispersion::Glass;
 use serde::Deserialize;
 
 pub mod table;
@@ -45,6 +48,9 @@ pub enum OpticsError {
     Formula(WaterError),
     /// A tabulated table failed (input outside the table or a load error).
     Table(TableError),
+    /// A spectrum built from the optical constants was invalid (for example, the wavelengths
+    /// were not strictly increasing).
+    Spectrum(SpectrumError),
 }
 
 impl std::fmt::Display for OpticsError {
@@ -52,6 +58,7 @@ impl std::fmt::Display for OpticsError {
         match self {
             Self::Formula(e) => write!(f, "{e}"),
             Self::Table(e) => write!(f, "{e}"),
+            Self::Spectrum(e) => write!(f, "{e:?}"),
         }
     }
 }
@@ -68,6 +75,32 @@ impl From<TableError> for OpticsError {
     fn from(e: TableError) -> Self {
         Self::Table(e)
     }
+}
+
+impl From<SpectrumError> for OpticsError {
+    fn from(e: SpectrumError) -> Self {
+        Self::Spectrum(e)
+    }
+}
+
+/// Absorption coefficient `alpha(lambda)` of a table on the given wavelengths, as a spectrum
+/// for a participating medium (`MediumSpec` in echo-light takes `sigma_a` in m⁻¹).
+fn absorption_spectrum(
+    table: &SpectralTable,
+    lambdas: &[Length<f64>],
+) -> Result<Spectrum, OpticsError> {
+    let points = lambdas
+        .iter()
+        .map(|&lambda| Ok((lambda, table.absorption_at(lambda)?.value())))
+        .collect::<Result<Vec<_>, OpticsError>>()?;
+    Ok(Spectrum::new(&points)?)
+}
+
+/// Shrinks a validity range by a relative margin, so that the endpoints survive the round trip
+/// through the unit conversion of [`Length`].
+fn inner_range(range: [f64; 2]) -> [f64; 2] {
+    const MARGIN: f64 = 1.0e-9;
+    [range[0] * (1.0 + MARGIN), range[1] * (1.0 - MARGIN)]
 }
 
 /// Liquid water: `n` from IAPWS R9-97 (depends on temperature and density) and
@@ -109,6 +142,41 @@ impl WaterOptics {
             absorption: self.absorption.absorption_at(lambda)?,
         })
     }
+
+    /// Liquid water at `temperature` and `density` as a [`Glass`]: its index is the IAPWS R9-97
+    /// formula evaluated exactly at every wavelength (not interpolated), over the formula's
+    /// wavelength range.
+    ///
+    /// Fails if the state is outside the endorsed range of the formula.
+    ///
+    /// Terms: PH-08-038
+    pub fn glass_at(
+        &self,
+        temperature: Temperature<f64>,
+        density: Density<f64>,
+    ) -> Result<Glass, OpticsError> {
+        let ior = self.ior.clone();
+        let range = ior.lambda_range_um;
+        for lambda_um in range {
+            ior.refractive_index(Length::new(lambda_um * 1.0e-6), temperature, density)?;
+        }
+        Ok(Glass::from_function(
+            "water (IAPWS R9-97)",
+            range,
+            move |lambda| {
+                ior.refractive_index(lambda, temperature, density)
+                    .expect("the state and the wavelength range are checked by glass_at")
+            },
+        ))
+    }
+
+    /// Absorption coefficient spectrum (m⁻¹) of water on the given wavelengths, from the
+    /// 25 °C table. The spectrum interpolates linearly between the given wavelengths.
+    ///
+    /// Terms: PH-08-010
+    pub fn absorption_spectrum(&self, lambdas: &[Length<f64>]) -> Result<Spectrum, OpticsError> {
+        absorption_spectrum(&self.absorption, lambdas)
+    }
 }
 
 /// Ice Ih at 266.15 K (Warren & Brandt 2008): `n` and `k` both from the table.
@@ -140,6 +208,35 @@ impl IceOptics {
             n: self.table.n_at(lambda)?,
             absorption: self.table.absorption_at(lambda)?,
         })
+    }
+
+    /// Ice Ih as a [`Glass`]: the index is the table's, interpolated as in
+    /// [`SpectralTable::n_at`], over the table's wavelength range.
+    ///
+    /// Terms: PH-08-038
+    pub fn glass(&self) -> Result<Glass, OpticsError> {
+        let table = self.table.clone();
+        let (lo, hi) = table.range_um();
+        let range = [lo, hi];
+        for lambda_um in inner_range(range) {
+            table.n_at(Length::new(lambda_um * 1.0e-6))?;
+        }
+        Ok(Glass::from_function(
+            "ice Ih (Warren & Brandt 2008)",
+            range,
+            move |lambda| {
+                table
+                    .n_at(lambda)
+                    .expect("the wavelength range is checked by glass")
+            },
+        ))
+    }
+
+    /// Absorption coefficient spectrum (m⁻¹) of ice on the given wavelengths.
+    ///
+    /// Terms: PH-08-010
+    pub fn absorption_spectrum(&self, lambdas: &[Length<f64>]) -> Result<Spectrum, OpticsError> {
+        absorption_spectrum(&self.table, lambdas)
     }
 }
 
