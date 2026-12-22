@@ -19,12 +19,14 @@ use echo_core::math::Vec3;
 use echo_core::rng::Rng;
 use echo_core::spectral::{SampledWavelengths, Spectrum};
 use echo_core::units::{Length, SpectralRadiance};
-use echo_light::geometry::{Plane, Ray, Shape};
+use echo_light::geometry::{Plane, Ray, Shape, Sphere};
+use echo_light::integrator::light::{CameraConnector, LightConfig, Sensor, trace_light_sample};
 use echo_light::integrator::polarized::trace_path_polarized;
 use echo_light::integrator::{
     EnvironmentMap, Material, PathConfig, Portal, Primitive, Scene, SpectralSurface, SunDisk,
     SunSampling, trace_path,
 };
+use echo_optmat::dispersion::Glass;
 use echo_optmat::emission::planck::PlanckConstants;
 use echo_optmat::emission::sun::SunModel;
 use echo_optmat::fresnel::{ComplexIor, amplitudes};
@@ -257,6 +259,32 @@ fn zenith_angle_sky_irradiance_matches_the_closed_form() {
         &PathConfig::default(),
     );
     assert_five_sigma(mean, err, PI / 4.0, "zenith-angle sky, upward plate");
+}
+
+/// Sky lit on one side only: 1 for azimuths within 90° of `c = 2.0 rad`, at every elevation. A
+/// vertical plate facing azimuth `a` sees the lit half space rotated by `a − c`, so its radiance
+/// is `(1 + cos(a − c))/2`. The values for `a = c ± 60°`, and for the plates facing `±ŷ`, tell a
+/// mirrored or shifted azimuth from the right one.
+#[test]
+fn sky_lit_on_one_side_follows_the_azimuth_of_the_plate() {
+    let c = 2.0_f64;
+    let (lo, hi) = (c - FRAC_PI_2, c + FRAC_PI_2);
+    let map = sky_by_index(&[-FRAC_PI_2, FRAC_PI_2], &[lo, lo, hi, hi], |_, ia| {
+        [if ia == 1 || ia == 2 { 1.0 } else { 0.0 }, 0.0, 0.0]
+    });
+    let config = PathConfig::default();
+    for a in [c, c + 1.0, c - 1.0, c + PI, FRAC_PI_2, 1.5 * PI] {
+        let n = v(a.cos(), a.sin(), 0.0);
+        let scene = plate_scene(n, map.clone(), None);
+        let (mean, err) = estimate(&scene, n, -n, &config);
+        let expected = 0.5 * (1.0 + (a - c).cos());
+        assert_five_sigma(
+            mean,
+            err,
+            expected,
+            &format!("one-sided sky, azimuth {a:.3}"),
+        );
+    }
 }
 
 /// A window above the plate changes how the sky is sampled, not its expectation: both strategies
@@ -641,4 +669,57 @@ fn sun_transmittance_scales_the_disk_radiance() {
         assert!(a > 0.0);
         assert!((b - 0.5 * a).abs() <= 1e-12 * a, "{b} vs {}", 0.5 * a);
     }
+}
+
+/// Camera that accepts every point, so each light path that reaches the floor deposits.
+struct Overhead;
+
+impl CameraConnector for Overhead {
+    fn eye(&self, _u: [f64; 2]) -> Vec3<f64> {
+        v(4.0, 0.0, 3.0)
+    }
+
+    fn sensor(&self, _eye: Vec3<f64>, _point: Vec3<f64>) -> Option<Sensor> {
+        Some(Sensor {
+            x: 0.5,
+            y: 0.5,
+            inv_jacobian: 1.0,
+        })
+    }
+}
+
+/// The light tracer (caustic of a glass sphere on a floor) scales by the solar transmittance.
+#[test]
+fn sun_transmittance_scales_the_light_tracer() {
+    let glass = Glass::from_toml_str(
+        "name = \"const\"\n[sellmeier]\nB = [1.25, 0.0, 0.0]\nC_um2 = [0.0, 0.0, 0.0]\nvalid_range_um = [0.3, 2.0]\n",
+    )
+    .expect("constant glass");
+    let total = |t: Option<f64>| {
+        let mut scene = Scene::new(SpectralRadiance::new(0.0));
+        scene.set_sun(sun_at(v(0.3, 0.2, 0.9).normalized(), 0.01, t));
+        scene.push(Primitive::new(
+            Shape::Plane(Plane::new(v(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0))),
+            Material::lambertian(flat(0.5)),
+        ));
+        scene.push(Primitive::new(
+            Shape::Sphere(Sphere::new(v(0.0, 0.0, 1.0), 0.8)),
+            Material::surface(SpectralSurface::dielectric(glass.clone(), 0.0).expect("range")),
+        ));
+        let config = LightConfig {
+            center: v(0.0, 0.0, 1.0),
+            radius: 1.0,
+            max_depth: 32,
+        };
+        (0..2_000)
+            .filter_map(|k| trace_light_sample(&scene, &Overhead, &config, SEED, k))
+            .map(|s| s.deposit.iter().sum::<f64>())
+            .sum::<f64>()
+    };
+    let (full, half) = (total(None), total(Some(0.5)));
+    assert!(full > 0.0, "no light path reached the camera");
+    assert!(
+        (half / full - 0.5).abs() < 1e-12,
+        "half {half:e}, full {full:e}"
+    );
 }
