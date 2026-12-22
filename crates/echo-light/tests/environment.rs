@@ -440,15 +440,14 @@ fn meridian_here(d: Vec3<f64>) -> Vec3<f64> {
     }
 }
 
-/// A conductor mirror (z = 0) seen by a camera ray at polar angle θ and azimuth α. The mirror
-/// reflects the sky in direction `d1` (45° above the horizon, azimuth 60°, both nodes of the
-/// table). The sky is fully polarized with `ψ` relative to the meridian, `(I, Q, U) =
-/// (I, I cos 2ψ, I sin 2ψ)`. The tracer output must equal the field propagation.
+/// A tilted conductor mirror reflects the sky in the node direction `d1` (45° above the horizon,
+/// azimuth 60°). The camera ray is the specular partner `d0 = reflect(d1, n)`. The sky is fully
+/// polarized with `ψ` relative to the meridian, `(I, Q, U) = (I, I cos 2ψ, I sin 2ψ)`. The
+/// plane of incidence is then not the meridian plane, so the frame change from the sky to the
+/// incident frame is non-trivial. The tracer output must equal the field propagation.
 #[test]
 fn polarized_sky_reflected_by_a_conductor_matches_the_field_propagation() {
     let (n_r, n_k) = (0.2, 3.0);
-    let theta = 45.0_f64.to_radians();
-    let alpha = 60.0_f64.to_radians();
     let (elevations, azimuths) = grid(13, 12); // 15° elevation, 30° azimuth nodes
     let intensity = |e: f64| 1.0 + 0.1 * e.cos();
     let psi = |e: f64, a: f64| 0.3 + 0.4 * e.sin() + 0.25 * a.cos();
@@ -457,18 +456,28 @@ fn polarized_sky_reflected_by_a_conductor_matches_the_field_propagation() {
         [i, i * (2.0 * psi(e, a)).cos(), i * (2.0 * psi(e, a)).sin()]
     });
 
-    // Scene: one conductor mirror at z = 0, the camera above it, the sky in every direction.
+    // Tilted mirror (normal 30° from the zenith) and the sky node direction it reflects.
+    let (tilt, azimuth_n) = (30.0_f64.to_radians(), 20.0_f64.to_radians());
+    let n = v(
+        tilt.sin() * azimuth_n.cos(),
+        tilt.sin() * azimuth_n.sin(),
+        tilt.cos(),
+    );
+    let (e1, a1) = (45.0_f64.to_radians(), 60.0_f64.to_radians());
+    let d1 = dir_of(e1, a1);
+    assert!(
+        d1.dot(n) > 0.3,
+        "the sky node must be on the front side of the mirror"
+    );
+    let d0 = reflect(d1, n); // camera ray direction, arriving at the mirror
+    let theta = d1.dot(n).acos();
+
     let mut scene = Scene::new(SpectralRadiance::new(0.0));
     scene.set_environment_map(map);
     scene.push(Primitive::new(
-        Shape::Plane(Plane::new(v(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0))),
+        Shape::Plane(Plane::new(v(0.0, 0.0, 0.0), n)),
         Material::surface(SpectralSurface::conductor(flat(n_r), flat(n_k), 0.0)),
     ));
-    let d0 = v(
-        theta.sin() * alpha.cos(),
-        theta.sin() * alpha.sin(),
-        -theta.cos(),
-    );
     let ray = Ray::new(-d0 * 2.0, d0);
     let reference = v(1.0, 0.0, 0.0);
     let waves = SampledWavelengths::<4>::sample_hero(0.37);
@@ -486,10 +495,8 @@ fn polarized_sky_reflected_by_a_conductor_matches_the_field_propagation() {
 
     // Field propagation. The sky at d1 has propagation k_in = −d1. The mirror sends it to
     // k_out = −d0.
-    let d1 = reflect(d0, v(0.0, 0.0, 1.0));
     let k_in = -d1;
     let k_out = -d0;
-    let n = v(0.0, 0.0, 1.0);
     let s = k_in.cross(n).normalized();
     let p_in = k_in.cross(s);
     let p_out = k_out.cross(s);
