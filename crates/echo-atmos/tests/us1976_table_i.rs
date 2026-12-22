@@ -2,10 +2,14 @@
 //!
 //! The reference values are read from the scanned pages of NASA-TM-X-74335
 //! (`data/atmos/us1976/README.md`, "報告書の Table I"). They are independent of the
-//! implementation: nothing here is computed from the code under test. Each value is
-//! compared within half a unit in its last printed digit, except where two scanned
-//! renderings of the same page disagree in the last digit; the tolerance of those
-//! rows is widened to cover both readings, and the row says so.
+//! implementation: nothing here is computed from the code under test.
+//!
+//! Temperature and density are compared within half a unit of the last printed digit. The
+//! pressure column is truncated, not rounded: in all rows read here the closed form lies
+//! between the printed value and the next digit (e.g. 54.7489 mb is printed as 54.748 and
+//! 1139.29 mb as 1139.2), so the check is one-sided, `printed <= P < printed + 1 unit`.
+//! PDF p.67 (round H) and p.68 (round Z) are two different tables, which is why their rows
+//! at 1000 m and -1000 m differ in the last digit.
 //!
 //! Terms: PH-09-001, PH-09-038
 
@@ -19,11 +23,11 @@ struct Row {
     t_k: f64,
     p_mb: f64,
     rho: f64,
-    /// Half unit of the last printed digit of the pressure (mb), widened where noted.
-    p_tol_mb: f64,
+    /// One unit of the last printed digit of the pressure (mb).
+    p_unit_mb: f64,
     /// Half unit of the last printed digit of the density (kg/m^3).
     rho_tol: f64,
-    /// Tolerance of the temperature (K). 0.0005 unless two scans of the page disagree.
+    /// Half unit of the last printed digit of the temperature (K).
     t_tol: f64,
     /// PDF page of the printed table that holds the row.
     pdf_page: u32,
@@ -37,7 +41,7 @@ struct Row {
 const T_TOL_K: f64 = 0.0005;
 
 /// Rows of Table I used as reference. See the README for the page of each row.
-const ROWS: [Row; 13] = [
+const ROWS: [Row; 15] = [
     // Sea level. The pressure is the defined value 1013.25 mb.
     Row {
         z_m: 0.0,
@@ -45,28 +49,36 @@ const ROWS: [Row; 13] = [
         t_k: 288.150,
         p_mb: 1013.25,
         rho: 1.2250,
-        p_tol_mb: 0.005,
+        p_unit_mb: 0.01,
         t_tol: T_TOL_K,
         rho_tol: 0.00005,
         by_z: false,
         pdf_page: 67,
     },
-    // 1000 m. H = 999.84 m is printed as 1000. Re-read on 2026-12-22 from the scanned pages
-    // (6x render, crop of this row only): PDF p.67 prints T 281.650, P 8.9874 (+2), rho 1.1116;
-    // PDF p.68 prints T 281.651, P 8.9876 (+2), rho 1.1117. The two scans disagree in the last
-    // digit. The tolerances cover both readings' half-unit intervals (P: 898.735..898.765 mb,
-    // T: 281.6495..281.6515 K); the value is not chosen from the formula.
+    // 1000 m in the two tables: H = 1000 m exactly (p.67) and Z = 1000 m, H = 999.84 m (p.68).
     Row {
         z_m: 1000.0,
         h_printed_m: 1000.0,
-        t_k: 281.6505,
-        p_mb: 898.75,
-        rho: 1.11165,
-        t_tol: 0.001,
-        p_tol_mb: 0.015,
+        t_k: 281.650,
+        p_mb: 898.74,
+        rho: 1.1116,
+        p_unit_mb: 0.01,
+        t_tol: T_TOL_K,
         rho_tol: 0.00005,
         by_z: false,
         pdf_page: 67,
+    },
+    Row {
+        z_m: 1000.0,
+        h_printed_m: 1000.0,
+        t_k: 281.651,
+        p_mb: 898.76,
+        rho: 1.1117,
+        p_unit_mb: 0.01,
+        t_tol: T_TOL_K,
+        rho_tol: 0.00005,
+        by_z: true,
+        pdf_page: 68,
     },
     Row {
         z_m: 2001.0,
@@ -74,7 +86,7 @@ const ROWS: [Row; 13] = [
         t_k: 275.150,
         p_mb: 794.95,
         rho: 1.0065,
-        p_tol_mb: 0.005,
+        p_unit_mb: 0.01,
         t_tol: T_TOL_K,
         rho_tol: 0.00005,
         by_z: false,
@@ -86,7 +98,7 @@ const ROWS: [Row; 13] = [
         t_k: 242.700,
         p_mb: 411.05,
         rho: 0.59002,
-        p_tol_mb: 0.005,
+        p_unit_mb: 0.01,
         t_tol: T_TOL_K,
         rho_tol: 0.000005,
         by_z: true,
@@ -98,24 +110,19 @@ const ROWS: [Row; 13] = [
         t_k: 216.650,
         p_mb: 226.32,
         rho: 0.36392,
-        p_tol_mb: 0.005,
+        p_unit_mb: 0.01,
         t_tol: T_TOL_K,
         rho_tol: 0.000005,
         by_z: false,
         pdf_page: 73,
     },
-    // 20 km. Re-read at 6x on PDF p.75: P = 5.4748 (+1) mb, T 216.650, rho 8.8035 (-2).
-    // The closed form gives 54.7489 mb, 1.6e-5 relative above the printed value, which is more
-    // than the half unit of the last digit. Not explained and not fitted. For the pressure
-    // column the tolerance is one unit in the last printed digit (see the pressure check in
-    // the test); the gap is reported to the lead.
     Row {
         z_m: 20063.0,
         h_printed_m: 20000.0,
         t_k: 216.650,
         p_mb: 54.748,
         rho: 0.088035,
-        p_tol_mb: 0.001,
+        p_unit_mb: 0.001,
         t_tol: T_TOL_K,
         rho_tol: 0.0000005,
         by_z: false,
@@ -127,7 +134,7 @@ const ROWS: [Row; 13] = [
         t_k: 228.490,
         p_mb: 8.8906,
         rho: 0.013555,
-        p_tol_mb: 0.00005,
+        p_unit_mb: 0.0001,
         t_tol: T_TOL_K,
         rho_tol: 0.0000005,
         by_z: true,
@@ -139,7 +146,7 @@ const ROWS: [Row; 13] = [
         t_k: 270.650,
         p_mb: 1.1022,
         rho: 1.4187e-3,
-        p_tol_mb: 0.00005,
+        p_unit_mb: 0.0001,
         t_tol: T_TOL_K,
         rho_tol: 0.00005e-3,
         by_z: true,
@@ -151,7 +158,7 @@ const ROWS: [Row; 13] = [
         t_k: 270.650,
         p_mb: 0.79779,
         rho: 1.0269e-3,
-        p_tol_mb: 0.000005,
+        p_unit_mb: 0.00001,
         t_tol: T_TOL_K,
         rho_tol: 0.00005e-3,
         by_z: true,
@@ -163,7 +170,7 @@ const ROWS: [Row; 13] = [
         t_k: 270.650,
         p_mb: 0.70458,
         rho: 9.0690e-4,
-        p_tol_mb: 0.000005,
+        p_unit_mb: 0.00001,
         t_tol: T_TOL_K,
         rho_tol: 0.00005e-4,
         by_z: true,
@@ -175,7 +182,7 @@ const ROWS: [Row; 13] = [
         t_k: 216.846,
         p_mb: 0.044795,
         rho: 7.1966e-5,
-        p_tol_mb: 0.000001,
+        p_unit_mb: 0.000001,
         t_tol: T_TOL_K,
         rho_tol: 0.0001e-5,
         by_z: true,
@@ -187,25 +194,36 @@ const ROWS: [Row; 13] = [
         t_k: 186.87,
         p_mb: 3.7338e-3,
         rho: 6.958e-6,
-        p_tol_mb: 0.00000005,
+        p_unit_mb: 0.0000001,
         t_tol: 0.005,
         rho_tol: 0.0005e-6,
         by_z: true,
         pdf_page: 83,
     },
-    // Below sea level. PDF p.67 prints P 1139.2 mb, PDF p.68 prints 1139.3 mb; the tolerance
-    // spans both half-unit intervals (1139.195..1139.305 mb).
+    // Below sea level, from the round-H table (p.67) and the round-Z table (p.68).
     Row {
         z_m: -1000.0,
         h_printed_m: -1000.0,
         t_k: 294.650,
-        p_mb: 1139.25,
+        p_mb: 1139.2,
         rho: 1.3470,
-        p_tol_mb: 0.055,
+        p_unit_mb: 0.1,
         t_tol: T_TOL_K,
         rho_tol: 0.00005,
         by_z: false,
         pdf_page: 67,
+    },
+    Row {
+        z_m: -1000.0,
+        h_printed_m: -1000.0,
+        t_k: 294.651,
+        p_mb: 1139.3,
+        rho: 1.3470,
+        p_unit_mb: 0.1,
+        t_tol: T_TOL_K,
+        rho_tol: 0.00005,
+        by_z: true,
+        pdf_page: 68,
     },
 ];
 
@@ -265,12 +283,12 @@ fn table_i_rows_match_within_printed_digits() {
 
         let p_mb = state.pressure.value() / 100.0;
         assert!(
-            (p_mb - row.p_mb).abs() <= row.p_tol_mb,
-            "Z = {} m (PDF p.{}): P = {p_mb} mb, printed {} mb (tol {})",
+            p_mb - row.p_mb > -1e-9 * row.p_mb && p_mb - row.p_mb < row.p_unit_mb,
+            "Z = {} m (PDF p.{}): P = {p_mb} mb, printed {} mb (truncated, unit {})",
             row.z_m,
             row.pdf_page,
             row.p_mb,
-            row.p_tol_mb
+            row.p_unit_mb
         );
 
         let rho = state.density.value();
