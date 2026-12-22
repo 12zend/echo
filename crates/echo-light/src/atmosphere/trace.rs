@@ -8,6 +8,10 @@
 //!   change the path. The real-collision density is `σ_t e^{−τ}`, so the analog sampling is exact.
 //! - Absorption is a weight: at a real collision the path weight is multiplied by the albedo
 //!   `ω = σ_s / σ_t`. The NEE term carries the same `ω`.
+//! - Two scatterers (T-0083): at a real collision the molecules are chosen with probability
+//!   `σ_R / σ_s` and the aerosol otherwise. The chosen scatterer's matrix is used for the sun term,
+//!   for the direction sampling and for the weight. This is unbiased for the mixture
+//!   `Σ_k (σ_k/σ_s) P_k`. Without an aerosol layer no extra random number is drawn.
 //! - Scattering direction: `cos Θ` is sampled from `P11` (the isotropic density
 //!   `P11(μ)/2`), azimuth uniform. The weight is the matrix ratio `P(Θ) / P11(Θ)`, which is the
 //!   full Mueller matrix divided by the sampling density (`ADR-0005 §4`).
@@ -34,9 +38,10 @@
 
 use echo_core::rng::Rng;
 use echo_core::units::{Length, Radiance};
-use echo_optmat::molecular::phase::sample_cos_theta;
+use echo_optmat::molecular::phase::{Matrix4, sample_cos_theta};
 use rayon::prelude::*;
 
+use super::aerosol::AerosolPhase;
 use super::frame::{
     Vec3f, any_perpendicular, cross, depolarizer, dot, frame_rotation, identity,
     in_plane_reference, mat_mul, mat_scale, mat_vec, unit, vertex_phase,
@@ -263,11 +268,13 @@ fn trace_path(
             } else {
                 1.0
             };
-            // NEE toward the sun.
+            // The scatterer of this vertex: molecules or aerosol, by the scattering ratio.
+            let scatterer = choose_scatterer(atm, h, u);
+            // NEE toward the sun, with the matrix of the chosen scatterer.
             let t_sun = sun_transmittance_mc(atm, pos, to_sun, None, u);
             if t_sun > 0.0 {
                 let mu = dot(p_sun, p_out);
-                let phase = vertex_phase(mu, king);
+                let phase = scatterer_matrix(scatterer, mu, king);
                 // Column 0 of P is P · (F0, 0, 0, 0) in the sun frame.
                 let col0 = [phase[0][0], phase[1][0], phase[2][0], phase[3][0]];
                 let in_cur = if polarized {
@@ -282,8 +289,11 @@ fn trace_path(
                     total[c] += factor * obs[c];
                 }
             }
-            // Scattering: sample the sun-side direction p_in from P11.
-            let mu = sample_cos_theta(u(), king);
+            // Scattering: sample the sun-side direction p_in from P11 of the chosen scatterer.
+            let mu = match scatterer {
+                Scatterer::Air => sample_cos_theta(u(), king),
+                Scatterer::Aerosol(table) => table.sample_cos_theta(u()),
+            };
             let psi = 2.0 * std::f64::consts::PI * u();
             let a = any_perpendicular(p_out);
             let b = cross(p_out, a);
@@ -294,7 +304,7 @@ fn trace_path(
                 mu * p_out[2] + s * (psi.cos() * a[2] + psi.sin() * b[2]),
             ];
             let p_in = unit(p_in);
-            let phase = vertex_phase(mu, king);
+            let phase = scatterer_matrix(scatterer, mu, king);
             let p11 = phase[0][0];
             let sp_out = in_plane_reference(p_in, p_out);
             let r = frame_rotation(p_out, sp_out, cur);
@@ -345,6 +355,50 @@ fn trace_path(
         }
     }
     total
+}
+
+/// The scatterer chosen at a real collision. The choice is made with the probability `σ_k / σ_s`,
+/// and the phase matrix, the direction sampling and the weight all use the chosen scatterer. This
+/// is unbiased for the mixture `Σ_k (σ_k/σ_s) P_k`.
+///
+/// Terms: PH-08-013, PH-09-023
+#[derive(Clone, Copy)]
+enum Scatterer<'a> {
+    /// Molecules (Rayleigh, King factor of the settings).
+    Air,
+    /// Aerosol, with its tabulated phase matrix.
+    Aerosol(&'a AerosolPhase),
+}
+
+/// Chooses the scatterer at altitude `h`. Without an aerosol layer it draws no random number, so
+/// the molecular results keep their random sequence.
+///
+/// Terms: PH-08-013, PH-09-023
+fn choose_scatterer<'a>(
+    atm: &'a SphericalAtmosphere,
+    h: f64,
+    u: &mut dyn FnMut() -> f64,
+) -> Scatterer<'a> {
+    let Some(table) = atm.aerosol_phase() else {
+        return Scatterer::Air;
+    };
+    let sigma_air = atm.rayleigh_scattering(h);
+    let sigma_s = sigma_air + atm.aerosol_scattering(h);
+    if u() * sigma_s < sigma_air {
+        Scatterer::Air
+    } else {
+        Scatterer::Aerosol(table)
+    }
+}
+
+/// Mueller matrix of the chosen scatterer at `μ = cos Θ`, normalized to `∫ P11 dΩ/4π = 1`.
+///
+/// Terms: PH-08-013, PH-09-023
+fn scatterer_matrix(scatterer: Scatterer<'_>, mu: f64, king: f64) -> Matrix4 {
+    match scatterer {
+        Scatterer::Air => vertex_phase(mu, king),
+        Scatterer::Aerosol(table) => table.matrix(mu),
+    }
 }
 
 /// Transmittance from `position` to the sun, `exp(−τ)` along `to_sun`.

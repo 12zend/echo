@@ -2,6 +2,8 @@
 //!
 //! Contents:
 //! - [`shell`]: altitude profile, ray–shell geometry, optical depth, delta-tracking walk.
+//! - [`aerosol`]: aerosol phase matrix table (`P11, P12, P33, P34`), its sampling, and the
+//!   aerosol scattering as a second scatterer (T-0083).
 //! - [`frame`]: Stokes reference frames (scattering plane, meridian) and frame rotations.
 //! - [`trace`]: `trace_sky`, the backward polarized path tracer with next-event estimation.
 //!
@@ -15,10 +17,12 @@
 //!
 //! Terms: PH-08-021, PH-08-093, PH-08-106, PH-09-001
 
+pub mod aerosol;
 pub mod frame;
 pub mod refraction;
 pub mod shell;
 pub mod trace;
 
+pub use aerosol::{AerosolError, AerosolPhase};
 pub use shell::{AtmosphereNode, ShellError, SphericalAtmosphere, Walk};
 pub use trace::{Observer, SkyEstimate, SkySettings, SunBeam, sun_transmittance, trace_sky};

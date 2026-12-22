@@ -10,8 +10,10 @@
 //!
 //! Terms: PH-08-093, PH-08-022, PH-09-001
 
-use echo_core::units::{Area, Length, Temperature};
+use echo_core::units::{Area, InverseLength, Length, Temperature};
 use echo_optmat::molecular::NumberDensity;
+
+use super::aerosol::AerosolPhase;
 
 /// Gauss–Legendre nodes per shell piece used by [`SphericalAtmosphere::optical_depth`].
 pub const DEFAULT_QUADRATURE_POINTS: usize = 16;
@@ -50,6 +52,10 @@ pub enum ShellError {
     BadValue,
     /// The ozone cross section list does not have one entry per node.
     BadCrossSectionCount,
+    /// The aerosol coefficient lists do not have one entry per node.
+    BadAerosolCount,
+    /// An aerosol layer was already added to this atmosphere.
+    AerosolAlreadySet,
 }
 
 /// Spherical atmosphere with a Rayleigh (air) and an ozone absorption cross section.
@@ -68,9 +74,13 @@ pub struct SphericalAtmosphere {
     air: Vec<f64>,
     ozone: Vec<f64>,
     temperature: Vec<f64>,
-    /// Absorption coefficient at each node, `n_O3 · σ_O3` (m⁻¹).
+    /// Absorption coefficient at each node, `n_O3 · σ_O3` plus the aerosol absorption (m⁻¹).
     absorption: Vec<f64>,
     sigma_rayleigh: f64,
+    /// Aerosol scattering coefficient at each node (m⁻¹). All zeros without an aerosol layer.
+    aerosol_scattering_nodes: Vec<f64>,
+    /// Aerosol phase matrix. `None` for a purely molecular atmosphere.
+    aerosol_phase: Option<AerosolPhase>,
 }
 
 impl SphericalAtmosphere {
@@ -142,7 +152,74 @@ impl SphericalAtmosphere {
                 .map(|(n, s)| n.ozone_number_density.value() * s.value())
                 .collect(),
             sigma_rayleigh: sigma_rayleigh.value(),
+            aerosol_scattering_nodes: vec![0.0; nodes.len()],
+            aerosol_phase: None,
         })
+    }
+
+    /// Adds an aerosol layer (second scatterer) to a molecular atmosphere.
+    ///
+    /// `scattering` and `absorption` are the aerosol scattering and absorption coefficients at
+    /// each node, in the order of the nodes given to [`SphericalAtmosphere::new`]. They are
+    /// interpolated like the molecular terms: scattering log-linearly, and absorption as part of
+    /// the node-wise sum with the ozone term. `phase` is the aerosol phase matrix, used by the
+    /// path tracer when it chooses the aerosol as the scatterer.
+    ///
+    /// # Errors
+    /// Returns [`ShellError`] when the lists do not have one entry per node, a value is negative
+    /// or not finite, or an aerosol layer is already present.
+    ///
+    /// Terms: PH-08-014, PH-08-024, PH-09-023
+    pub fn with_aerosol(
+        mut self,
+        scattering: &[InverseLength],
+        absorption: &[InverseLength],
+        phase: AerosolPhase,
+    ) -> Result<Self, ShellError> {
+        if self.aerosol_phase.is_some() {
+            return Err(ShellError::AerosolAlreadySet);
+        }
+        let n = self.altitudes.len();
+        if scattering.len() != n || absorption.len() != n {
+            return Err(ShellError::BadAerosolCount);
+        }
+        let ok = |v: f64| v.is_finite() && v >= 0.0;
+        if scattering.iter().any(|s| !ok(s.value())) || absorption.iter().any(|a| !ok(a.value())) {
+            return Err(ShellError::BadValue);
+        }
+        self.aerosol_scattering_nodes = scattering.iter().map(|s| s.value()).collect();
+        for (node, a) in self.absorption.iter_mut().zip(absorption) {
+            *node += a.value();
+        }
+        self.aerosol_phase = Some(phase);
+        Ok(self)
+    }
+
+    /// Aerosol phase matrix, or `None` when the atmosphere has no aerosol layer.
+    ///
+    /// Terms: PH-08-014
+    pub fn aerosol_phase(&self) -> Option<&AerosolPhase> {
+        self.aerosol_phase.as_ref()
+    }
+
+    /// Molecular (Rayleigh) scattering coefficient `n_air(h) σ_R` (m⁻¹).
+    ///
+    /// Terms: PH-08-013
+    pub fn rayleigh_scattering(&self, h: f64) -> f64 {
+        if h >= self.top_altitude() {
+            return 0.0;
+        }
+        self.air_number_density(h) * self.sigma_rayleigh
+    }
+
+    /// Aerosol scattering coefficient at altitude `h` (m⁻¹). Zero without an aerosol layer.
+    ///
+    /// Terms: PH-08-014, PH-09-023
+    pub fn aerosol_scattering(&self, h: f64) -> f64 {
+        if self.aerosol_phase.is_none() || h >= self.top_altitude() {
+            return 0.0;
+        }
+        self.interpolate(&self.aerosol_scattering_nodes, h)
     }
 
     /// Planet radius `R` (m).
@@ -194,7 +271,7 @@ impl SphericalAtmosphere {
         if h >= self.top_altitude() {
             return 0.0;
         }
-        self.air_number_density(h) * self.sigma_rayleigh
+        self.air_number_density(h) * self.sigma_rayleigh + self.aerosol_scattering(h)
     }
 
     /// Absorption coefficient `σ_a(h)` (m⁻¹).
@@ -223,7 +300,8 @@ impl SphericalAtmosphere {
     ///
     /// Terms: PH-08-093
     pub fn majorant(&self, k: usize) -> f64 {
-        let s = self.sigma_rayleigh * self.air[k].max(self.air[k + 1]);
+        let s = self.sigma_rayleigh * self.air[k].max(self.air[k + 1])
+            + self.aerosol_scattering_nodes[k].max(self.aerosol_scattering_nodes[k + 1]);
         let a = self.absorption[k].max(self.absorption[k + 1]);
         s + a
     }
