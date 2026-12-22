@@ -60,9 +60,9 @@ fn make_shapes(rng: &Rng, offset: Vec3<f64>) -> Vec<Shape> {
                 Shape::Sphere(Sphere::new(c, r))
             }
             2 => {
-                let p = point_in_box(rng, i, 0, offset);
+                // Background plane 30 m from the camera, so the 10 m box stays visible.
                 let n = uniform_sphere_direction(u(rng, i, 3), u(rng, i, 4));
-                Shape::Plane(Plane::new(p, n))
+                Shape::Plane(Plane::new(offset + n * 30.0, n))
             }
             _ => {
                 let v0 = point_in_box(rng, i, 0, offset);
@@ -189,6 +189,8 @@ fn scene_scale(shapes: &[Shape], frame: Vec3<f64>) -> f64 {
 struct Report {
     both_hit_same: usize,
     both_miss: usize,
+    /// Matched hits per shape kind, `[sphere, plane, triangle]`.
+    hits_by_kind: [usize; 3],
     /// Object or hit/miss mismatches whose CPU margin is within `delta`, by label.
     edge: BTreeMap<&'static str, usize>,
     /// Mismatches whose CPU margin exceeds `delta`. Must be zero.
@@ -251,6 +253,11 @@ fn compare(rays: &[Ray], shapes: &[Shape], frame: Vec3<f64>, gpu: &[GpuHit]) -> 
             continue;
         };
         rep.both_hit_same += 1;
+        rep.hits_by_kind[match shapes[idx] {
+            Shape::Sphere(_) => 0,
+            Shape::Plane(_) => 1,
+            Shape::Triangle(_) => 2,
+        }] += 1;
         let t_gpu = f64::from(g.t);
         let n_gpu = Vec3::new(
             f64::from(g.normal[0]),
@@ -396,4 +403,38 @@ fn cpu_reference_matches_scene_type() {
         let b = cpu_nearest(ray, &shapes).map(|c| c.0);
         assert_eq!(a, b);
     }
+}
+
+/// Exact ties: coincident shapes give the same `t`. `Scene` lets the later shape win
+/// (the interval is closed), and the GPU must agree. Random rays never produce exact
+/// ties, so this case is checked explicitly.
+#[test]
+fn exact_ties_resolve_like_cpu_scene() {
+    let Some(ctx) = context_or_skip("exact_ties_resolve_like_cpu_scene") else {
+        return;
+    };
+    let c = Vec3::new(0.0, 0.0, 10.0);
+    let v0 = Vec3::new(-1.0, -1.0, 5.0);
+    let v1 = Vec3::new(1.0, -1.0, 5.0);
+    let v2 = Vec3::new(0.0, 1.0, 5.0);
+    let shapes = [
+        Shape::Sphere(Sphere::new(c, 2.0)),
+        Shape::Sphere(Sphere::new(c, 2.0)),
+        Shape::Triangle(Triangle::new(v0, v1, v2)),
+        Shape::Triangle(Triangle::new(v0, v1, v2)),
+    ];
+    let origin = Vec3::zero();
+    // Along +z the two triangles tie at t = 5 and the two spheres at t = 8.
+    // The triangles are nearer, so the later triangle (index 3) must win.
+    let rays = [
+        Ray::new(origin, Vec3::new(0.0, 0.0, 1.0)),
+        Ray::new(origin, Vec3::new(0.0, 0.0, 1.0)),
+    ];
+    let gpu = ctx.intersect_batch(&rays, &shapes);
+    for (ray, g) in rays.iter().zip(&gpu) {
+        let cpu = cpu_nearest(ray, &shapes).map(|c| c.2 as u32);
+        let got = g.is_hit().then_some(g.object);
+        assert_eq!(got, cpu, "tie resolution differs from CPU Scene");
+    }
+    assert_eq!(gpu[0].object, 3, "later triangle must win the exact tie");
 }
