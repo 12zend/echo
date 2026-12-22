@@ -137,8 +137,27 @@ pub struct MultiscatterSample {
     pub wi: Vec3<f64>,
     /// Unbiased throughput `f |cos θ_i| / pdf` (dimensionless), radiance convention.
     pub value: f64,
-    /// Approximate density for MIS only. It is positive for every returned `wi`.
+    /// Approximate density for MIS only. It is positive for every returned `wi`. It equals
+    /// [`Multiscatter::pdf_approx`] of the same `(wo, wi)`, which is the function the
+    /// integrator uses on both sides of an MIS pair.
     pub pdf_approx: f64,
+    /// Number of microfacet events of the walk (phase samples before the exit). One event is
+    /// a single-scattering exit, which the polarized tracer treats with a Mueller shape.
+    pub events: u32,
+}
+
+/// Sample of one walk for several conductor channels at once (see
+/// [`Multiscatter::sample_conductor_channels`]).
+///
+/// Terms: PH-08-084
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChannelSample<const N: usize> {
+    /// Outgoing light direction, shared by all channels.
+    pub wi: Vec3<f64>,
+    /// Per-channel throughput `f_k |cos θ_i| / pdf` of the same walk.
+    pub values: [f64; N],
+    /// Number of microfacet events of the walk.
+    pub events: u32,
 }
 
 impl Multiscatter {
@@ -198,12 +217,39 @@ impl Multiscatter {
         max_bounces: u32,
         uniform: &mut impl FnMut() -> f64,
     ) -> f64 {
+        self.eval_walk(wi, wo, max_bounces, uniform).0
+    }
+
+    /// The estimate of [`Multiscatter::eval`] split into the single-event term (the term of the
+    /// first intersection, which is one phase scattering) and the rest, `(single, rest)`. The sum
+    /// is the estimate of `eval` for the same random numbers, up to rounding.
+    ///
+    /// Terms: PH-08-084
+    pub fn eval_split(
+        &self,
+        wi: Vec3<f64>,
+        wo: Vec3<f64>,
+        uniform: &mut impl FnMut() -> f64,
+    ) -> (f64, f64) {
+        let (total, single) = self.eval_walk(wi, wo, MAX_BOUNCES, uniform);
+        (single, total - single)
+    }
+
+    /// Shared walk of [`Multiscatter::eval_bounces`] and [`Multiscatter::eval_split`]. Returns
+    /// `(total, first intersection term)`.
+    fn eval_walk(
+        &self,
+        wi: Vec3<f64>,
+        wo: Vec3<f64>,
+        max_bounces: u32,
+        uniform: &mut impl FnMut() -> f64,
+    ) -> (f64, f64) {
         let Some(frame) = Frame::new(self, wo) else {
-            return 0.0;
+            return (0.0, 0.0);
         };
         let wi_u = frame.map(wi);
         if wi_u.z == 0.0 || wi_u.z.is_nan() {
-            return 0.0;
+            return (0.0, 0.0);
         }
         let ggx = Ggx::new(frame.alpha);
         let mut h = 1.0_f64;
@@ -213,7 +259,8 @@ impl Multiscatter {
         let mut parity = false;
         let mut weight = 1.0_f64;
         let mut sum = 0.0_f64;
-        for _ in 0..max_bounces {
+        let mut first = 0.0_f64;
+        for step in 0..max_bounces {
             let Some(lam) = signed_lambda(&ggx, w) else {
                 break;
             };
@@ -226,7 +273,11 @@ impl Multiscatter {
             // Eq. (41): term at this intersection, with the exit direction fixed.
             let o_walk = if parity { mirror(wi_u) } else { wi_u };
             let p = phase_density_any(self, top, bot, -w, o_walk);
-            sum += weight * p * gdist(&ggx, o_walk, h);
+            let term = weight * p * gdist(&ggx, o_walk, h);
+            sum += term;
+            if step == 0 {
+                first = term;
+            }
             // Alg. 7: sample the next direction at this intersection.
             let Some((w_next, wt, transmitted)) = phase_sample_any(self, top, bot, -w, uniform)
             else {
@@ -244,7 +295,8 @@ impl Multiscatter {
         }
         // Eq. (43): f_flux(wi, wo) cos θ_o = E[sum]. Here cos θ_o is |wi.z| of the
         // exit direction, then conversion to radiance.
-        sum / wi_u.z.abs() * radiance_factor(frame.top, frame.bot, wi_u)
+        let rad = radiance_factor(frame.top, frame.bot, wi_u);
+        (sum / wi_u.z.abs() * rad, first / wi_u.z.abs() * rad)
     }
 
     /// Stochastic estimate of `f(wi, wo)` with the default [`MAX_BOUNCES`] cap.
@@ -273,7 +325,8 @@ impl Multiscatter {
         let mut bot = frame.bot;
         let mut parity = false;
         let mut weight = 1.0_f64;
-        for _ in 0..max_bounces {
+        // `events` is the number of phase samples so far, which is the loop index.
+        for events in 0..max_bounces {
             let lam = signed_lambda(&ggx, w)?;
             let leave = leave_probability(lam, h);
             let u = uniform();
@@ -286,6 +339,7 @@ impl Multiscatter {
                     wi,
                     value,
                     pdf_approx,
+                    events,
                 });
             }
             h = height_step(h, lam, u);
@@ -298,6 +352,71 @@ impl Multiscatter {
                 std::mem::swap(&mut top, &mut bot);
                 parity = !parity;
             }
+        }
+        None
+    }
+
+    /// Approximate MIS density of the direction `wi` for the incident direction `wo`, the
+    /// function used on both sides of an MIS pair: [`MultiscatterSample::pdf_approx`] of a
+    /// sample with `wi` equals this value. Positive for every `wi` with `wi.z != 0`, and zero
+    /// for `wo.z == 0`.
+    ///
+    /// Terms: PH-08-084
+    pub fn pdf_approx(&self, wo: Vec3<f64>, wi: Vec3<f64>) -> f64 {
+        let Some(frame) = Frame::new(self, wo) else {
+            return 0.0;
+        };
+        let ggx = Ggx::new(frame.alpha);
+        mixture_pdf(&ggx, frame.wo, frame.map(wi))
+    }
+
+    /// Samples one random walk of a conductor and returns the throughput of every channel
+    /// `k` for the same walk: channel `k` uses `fresnels[k]` in place of the Fresnel term of
+    /// each event. The walk does not depend on the Fresnel term (Alg. 4), so this is the walk
+    /// of [`Multiscatter::sample_bounces`] for each channel, with the same random numbers.
+    /// Consumes the same random numbers as [`Multiscatter::sample_bounces`] for the first
+    /// channel.
+    ///
+    /// Terms: PH-08-084
+    pub fn sample_conductor_channels<const N: usize>(
+        alpha: f64,
+        fresnels: &[ConductorFresnel; N],
+        wo: Vec3<f64>,
+        uniform: &mut impl FnMut() -> f64,
+    ) -> Option<ChannelSample<N>> {
+        assert_alpha(alpha);
+        let fresnel = *fresnels.first()?;
+        let frame = Frame::new(&Multiscatter::Conductor { fresnel, alpha }, wo)?;
+        let ggx = Ggx::new(alpha);
+        let mut h = 1.0_f64;
+        let mut w = -frame.wo;
+        let mut weights = [1.0_f64; N];
+        // `events` is the number of phase samples so far, which is the loop index.
+        for events in 0..MAX_BOUNCES {
+            let lam = signed_lambda(&ggx, w)?;
+            let leave = leave_probability(lam, h);
+            let u = uniform();
+            if u >= 1.0 - leave {
+                // A conductor never flips the frame, so the exit is `w` in the upper frame.
+                return Some(ChannelSample {
+                    wi: frame.unmap(w),
+                    values: weights,
+                    events,
+                });
+            }
+            h = height_step(h, lam, u);
+            // The same three draws as `phase_sample_any` for a conductor.
+            let (u1, u2, _u3) = (uniform(), uniform(), uniform());
+            let i = -w;
+            let mvn = sample_visible_normal(&ggx, i, u1, u2);
+            let cos_im = i.dot(mvn);
+            if cos_im.is_nan() || cos_im <= 0.0 {
+                return None;
+            }
+            for (wk, f) in weights.iter_mut().zip(fresnels) {
+                *wk *= fresnel_conductor(*f, cos_im);
+            }
+            w = mvn * (2.0 * cos_im) - i;
         }
         None
     }
