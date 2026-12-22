@@ -25,6 +25,7 @@ use echo_light::integrator::polarized::trace_path_polarized;
 use echo_light::integrator::{
     Camera, Material, PathConfig, Primitive, Scene, SpectralSurface, SunDisk, render, trace_path,
 };
+use echo_light::volume::MediumSpec;
 use echo_optmat::dispersion::Glass;
 use echo_optmat::emission::planck::PlanckConstants;
 use echo_optmat::emission::sun::SunModel;
@@ -1008,11 +1009,139 @@ fn assert_split_by_region(
 /// Terms: PH-08-051, PH-08-008, PH-08-087
 #[test]
 fn single_crossing_light_path_matches_unidirectional_by_region() {
-    let mut scene = Scene::new(SpectralRadiance::new(0.0));
-    scene.push(Primitive::new(
+    assert_single_crossing(Primitive::new(
         Shape::Plane(Plane::new(v(0.0, 0.0, 0.0), v(0.0, 1.0, 0.0))),
         Material::surface(SpectralSurface::dielectric(constant_index(1.5), 0.0).expect("range")),
     ));
+}
+
+/// An absorbing glass shell around a clear water core, lit by a wide Sun over a diffuse floor. The
+/// light leaves the core through its exterior side and must be absorbed again in the shell.
+///
+/// The eye is in the air: the path tracer starts camera rays in the ambient medium, so a camera
+/// inside an absorbing body is not supported yet.
+#[test]
+fn absorbing_shell_split_matches_unidirectional_by_region() {
+    let (glass, water) = (constant_index(1.5), constant_index(1.333));
+    let absorber = MediumSpec::new(
+        spectrum(&[(360.0, 0.8), (830.0, 0.8)]),
+        spectrum(&[(360.0, 0.0), (830.0, 0.0)]),
+        0.0,
+    )
+    .expect("medium");
+    let mut scene = Scene::new(SpectralRadiance::new(0.0));
+    scene.push(Primitive::new(
+        Shape::Sphere(Sphere::new(v(0.0, 0.0, 0.0), 1.0)),
+        Material::surface(SpectralSurface::dielectric(glass.clone(), 0.0).expect("range"))
+            .with_interior(absorber.clone()),
+    ));
+    scene.push(Primitive::new(
+        Shape::Sphere(Sphere::new(v(0.0, 0.0, 0.0), 0.7)),
+        Material::surface(
+            SpectralSurface::dielectric_between(water, Some(glass), 0.0).expect("range"),
+        )
+        .with_exterior(absorber),
+    ));
+    scene.push(Primitive::new(
+        Shape::Plane(Plane::new(v(0.0, -1.2, 0.0), v(0.0, 1.0, 0.0))),
+        Material::lambertian(spectrum(&[(360.0, 0.5), (830.0, 0.5)])),
+    ));
+    scene.set_sun(SunDisk::new(
+        sun_model(),
+        constants(),
+        v(3.0_f64.sqrt(), 1.0, 0.0).normalized(),
+        0.2,
+    ));
+    let light_config = LightConfig {
+        center: v(0.0, 0.0, 0.0),
+        radius: 1.0,
+        max_depth: 64,
+    };
+    // The camera looks at the caustic beside the sphere.
+    let max_share = assert_split_by_region(
+        "absorbing shell",
+        &scene,
+        v(-2.2, 4.0, 3.0),
+        v(-2.2, -1.2, 0.0),
+        (24, 24),
+        512,
+        6,
+        &light_config,
+    );
+    assert!(
+        max_share > 0.05,
+        "light tracer share {max_share} is too small"
+    );
+}
+
+/// Air, a dispersive glass plate and absorbing water over an emitting floor, seen obliquely.
+/// Closed form: `L = T1 T2 / (1 - R1 R2) · exp(-σ d / cos θ_w) / n_w²` (radiance 1 leaves the floor
+/// in water; the light reflected down is absorbed by the black floor).
+#[test]
+fn air_glass_absorbing_water_matches_fresnel_and_beer_lambert() {
+    let (glass, water) = (nbk7(), water_like());
+    let (sigma, depth) = (0.7, 1.0);
+    let absorber = MediumSpec::new(
+        spectrum(&[(360.0, sigma), (830.0, sigma)]),
+        spectrum(&[(360.0, 0.0), (830.0, 0.0)]),
+        0.0,
+    )
+    .expect("medium");
+    let mut scene = Scene::new(SpectralRadiance::new(0.0));
+    scene.push(Primitive::new(
+        Shape::Plane(Plane::new(v(0.0, 0.0, 0.0), v(0.0, 1.0, 0.0))),
+        Material::surface(SpectralSurface::dielectric(glass.clone(), 0.0).expect("range")),
+    ));
+    scene.push(Primitive::new(
+        Shape::Plane(Plane::new(v(0.0, -0.1, 0.0), v(0.0, -1.0, 0.0))),
+        Material::surface(
+            SpectralSurface::dielectric_between(glass.clone(), Some(water.clone()), 0.0)
+                .expect("range"),
+        )
+        .with_exterior(absorber),
+    ));
+    scene.push(Primitive::new(
+        Shape::Plane(Plane::new(v(0.0, -0.1 - depth, 0.0), v(0.0, 1.0, 0.0))),
+        Material::lambertian(spectrum(&[(360.0, 0.0), (830.0, 0.0)]))
+            .with_emission(SpectralRadiance::new(1.0)),
+    ));
+    let config = PathConfig {
+        rr_start_depth: u32::MAX,
+        ..PathConfig::default()
+    };
+    let rng = Rng::new(0x0064_0501, 9);
+    for u in [0.2, 0.6] {
+        let waves = SampledWavelengths::<1>::sample_hero(u);
+        let nm = waves.nm()[0];
+        let (ng, nw) = (index_at(&glass, nm), index_at(&water, nm));
+        for theta in [0.5_f64, 1.2] {
+            let cos_g = (1.0 - (theta.sin() / ng).powi(2)).sqrt();
+            let cos_w = (1.0 - (theta.sin() / nw).powi(2)).sqrt();
+            let r1 = fresnel_unpolarized(1.0, ng, theta.cos());
+            let r2 = fresnel_unpolarized(ng, nw, cos_g);
+            let expected = (1.0 - r1) * (1.0 - r2) / (1.0 - r1 * r2)
+                * (-sigma * depth / cos_w).exp()
+                / (nw * nw);
+            let ray = Ray::new(v(0.0, 1.0, 0.0), v(theta.sin(), -theta.cos(), 0.0));
+            let count = 100_000_u32;
+            let (mut sum, mut sum_sq) = (0.0, 0.0);
+            for k in 0..count {
+                let l = trace_path(&scene, ray, &waves, &rng, 0, k, &config)[0].value();
+                sum += l;
+                sum_sq += l * l;
+            }
+            let m = f64::from(count);
+            let mean = sum / m;
+            let se = ((sum_sq / m - mean * mean).max(0.0) / m).sqrt();
+            eprintln!("{nm:.0} nm, {theta} rad: {mean:.6} ± {se:.1e}, closed form {expected:.6}");
+            assert!((mean - expected).abs() < 5.0 * se + 1e-12);
+        }
+    }
+}
+
+fn assert_single_crossing(interface: Primitive) {
+    let mut scene = Scene::new(SpectralRadiance::new(0.0));
+    scene.push(interface);
     // A finite diffuse ball inside the glass, so that the light tracer's bounding sphere covers
     // every lit point (an infinite floor would be lit far outside the emitting disk).
     let ball_center = v(0.0, -2.0, 0.0);

@@ -15,8 +15,12 @@ use echo_core::math::Vec3;
 use echo_core::rng::Rng;
 use echo_core::spectral::{SampledWavelengths, Spectrum};
 use echo_core::units::{Length, SpectralRadiance};
-use echo_light::geometry::{Mesh, Plane, Ray, Shape, TriangleMesh};
-use echo_light::integrator::{Material, PathConfig, Portal, Primitive, Scene, trace_path};
+use echo_light::geometry::{Mesh, Plane, Ray, Shape, Sphere, TriangleMesh};
+use echo_light::integrator::{
+    Material, PathConfig, Portal, Primitive, Scene, SpectralSurface, trace_path,
+};
+use echo_light::volume::MediumSpec;
+use echo_optmat::dispersion::Glass;
 
 fn v(x: f64, y: f64, z: f64) -> Vec3<f64> {
     Vec3::new(x, y, z)
@@ -192,7 +196,7 @@ fn two_openings_of_equal_area_agree_with_one_window() {
         ..PathConfig::default()
     };
     let ray = Ray::new(x0 + n * 2.0, -n);
-    let rng = Rng::new(0x0064_0302, 6);
+    let rng = Rng::new(0x0064_0301, 6);
     let mut values = Vec::with_capacity(COUNT as usize);
     for i in 0..COUNT {
         let waves = SampledWavelengths::<4>::sample_hero(rng.uniform_f64(i, 0, 0));
@@ -237,4 +241,83 @@ fn window_irradiance_matches_polygon_formula_with_and_without_openings() {
         "opening NEE off: {mean_off} vs {expected} ({:.2} sigma)",
         (mean_off - expected).abs() / err_off
     );
+}
+
+/// Receiver radiance with one more object in the room or outside it, with and without the
+/// opening strategy: `(mean, standard error)` for each.
+fn with_object(object: impl Fn() -> Primitive, max_depth: u32) -> [(f64, f64); 2] {
+    let (mut scene, x0, n) = room(true);
+    scene.push(object());
+    let ray = Ray::new(x0 + n * 0.05, -n);
+    let rng = Rng::new(0x0064_0302, 6);
+    [(true, 200_000_u32), (false, 1_500_000)].map(|(portal_sampling, count)| {
+        let config = PathConfig {
+            max_depth,
+            rr_start_depth: 100,
+            portal_sampling,
+            ..PathConfig::default()
+        };
+        let (mut sum, mut sum_sq) = (0.0, 0.0);
+        for k in 0..count {
+            let waves = SampledWavelengths::<4>::sample_hero(rng.uniform_f64(1, k, 0));
+            let l = trace_path(&scene, ray, &waves, &rng, 0, k, &config)
+                .iter()
+                .map(|l| l.value())
+                .sum::<f64>()
+                / 4.0;
+            sum += l;
+            sum_sq += l * l;
+        }
+        let m = f64::from(count);
+        let mean = sum / m;
+        (mean, ((sum_sq / m - mean * mean) / m).sqrt())
+    })
+}
+
+fn assert_strategies_agree(what: &str, [on, off]: [(f64, f64); 2]) {
+    let z = (on.0 - off.0) / (on.1 * on.1 + off.1 * off.1).sqrt();
+    eprintln!("{what}: with openings {on:.5?}, BSDF only {off:.5?}, z {z:.2}");
+    assert!(off.1 / off.0 < 0.02, "{what}: too noisy to be sensitive");
+    assert!(z.abs() < 5.0, "{what}: {on:?} vs {off:?} ({z} sigma)");
+}
+
+/// An object outside the window hides part of the sky. The shadow ray must therefore go on
+/// beyond the opening.
+#[test]
+fn object_beyond_the_window_blocks_the_sky() {
+    let free = window_corners();
+    let (_, x0, n) = room(true);
+    let unobstructed = polygon_irradiance(x0, n, &free) / std::f64::consts::PI;
+    let result = with_object(
+        || {
+            Primitive::new(
+                Shape::Sphere(Sphere::new(v(0.6, 4.0, 0.0), 1.0)),
+                Material::lambertian(flat(0.0)),
+            )
+        },
+        2,
+    );
+    assert_strategies_agree("object beyond the window", result);
+    assert!(result[0].0 < 0.8 * unobstructed, "the object hides nothing");
+}
+
+/// The light crosses an index-matched boundary (a body of absorbing gas) on its way. Both the
+/// opening sample and the BSDF sample go straight through it, so they must share the MIS weight.
+#[test]
+fn index_matched_medium_between_window_and_receiver() {
+    let result = with_object(
+        || {
+            let glass = Glass::from_toml_str(
+                "name = \"n1\"\n[sellmeier]\nB = [0.0, 0.0, 0.0]\nC_um2 = [0.0, 0.0, 0.0]\nvalid_range_um = [0.3, 2.0]\n",
+            )
+            .expect("index one");
+            Primitive::new(
+                Shape::Sphere(Sphere::new(v(0.2, 1.1, -0.1), 0.5)),
+                Material::surface(SpectralSurface::dielectric(glass, 0.0).expect("range"))
+                    .with_interior(MediumSpec::new(flat(1.0), flat(0.0), 0.0).expect("medium")),
+            )
+        },
+        8,
+    );
+    assert_strategies_agree("index-matched medium", result);
 }

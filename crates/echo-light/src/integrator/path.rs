@@ -420,7 +420,13 @@ pub fn trace_path<const N: usize>(
         // opening is then weighted against it (see the escape branch above).
         let portal_nee =
             config.portal_sampling && !scene.portals().is_empty() && !dispersive && !s.is_delta;
-        portal_prev = portal_nee.then_some((s.pdf, hit.point));
+        // As for the Sun, an index-matched boundary lets the opening sample of the previous vertex
+        // straight through, so the escape past it keeps that vertex's MIS partner.
+        if portal_nee {
+            portal_prev = Some((s.pdf, hit.point));
+        } else if !(s.is_delta && is_index_matched_boundary(primitive, &lambdas)) {
+            portal_prev = None;
+        }
         if portal_nee {
             let portal_dim = PORTAL_FIRST_DIM + 3 * depth;
             let point = scene.sample_portal_point(
@@ -465,8 +471,7 @@ pub fn trace_path<const N: usize>(
                         let nee_medium =
                             medium_after(scene, primitive, front_face, wi.z < 0.0, medium);
                         let origin = offset_ray_origin(hit.point, leave_normal);
-                        let (tr, _) =
-                            shadow_transmittance_until(scene, origin, d, r, nee_medium, &lambdas);
+                        let (tr, _) = shadow_transmittance(scene, origin, d, nee_medium, &lambdas);
                         for ((l, c), t) in radiance.iter_mut().zip(contribution).zip(tr) {
                             *l += c * t;
                         }
@@ -593,28 +598,11 @@ pub(crate) fn shadow_transmittance<const N: usize>(
     medium: Option<&MediumSpec>,
     lambdas: &[Length; N],
 ) -> ([f64; N], bool) {
-    shadow_transmittance_until(scene, origin, dir, f64::INFINITY, medium, lambdas)
-}
-
-/// [`shadow_transmittance`] with the geometry considered only up to the distance `t_max`
-/// (an opening sample at that distance). The medium beyond `t_max` is still attenuated to
-/// infinity, as for an escaping ray.
-///
-/// Terms: PH-08-001, PH-08-093
-pub(crate) fn shadow_transmittance_until<const N: usize>(
-    scene: &Scene,
-    origin: Vec3<f64>,
-    dir: Vec3<f64>,
-    t_max: f64,
-    medium: Option<&MediumSpec>,
-    lambdas: &[Length; N],
-) -> ([f64; N], bool) {
     // Bounds the number of boundaries a shadow ray may cross (a finite scene has few).
     const MAX_CROSSINGS: u32 = 64;
     let mut tr = [1.0; N];
     let mut through = false;
     let mut ray = Ray::new(origin, dir);
-    ray.t_max = t_max;
     let mut medium = medium;
     for _ in 0..MAX_CROSSINGS {
         match scene.intersect(&ray) {
@@ -645,7 +633,6 @@ pub(crate) fn shadow_transmittance_until<const N: usize>(
                 };
                 medium = medium_after(scene, primitive, hit.front_face, true, medium);
                 ray = Ray::new(offset_ray_origin(hit.point, leave), dir);
-                ray.t_max = t_max - hit.t;
             }
         }
     }
