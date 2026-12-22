@@ -38,8 +38,11 @@ use super::sun::SunDisk;
 use super::surface::SpectralSurface;
 use crate::geometry::{Ray, offset_ray_origin};
 
-/// Stream reserved for the light tracer (distinct from the path tracer's stream 1).
-const STREAM_LIGHT: u32 = 2;
+/// Stream reserved for the light tracer. Distinct from the path tracer (1) and from the CLI's
+/// camera, path and sensor streams (2, 3, 4).
+const STREAM_LIGHT: u32 = 5;
+/// Stream of the eye (pupil) sample of each light path. Separate from [`STREAM_LIGHT`].
+const STREAM_EYE: u32 = 6;
 /// Number of hero wavelengths, as in the path tracer.
 const N: usize = super::HERO_WAVELENGTHS;
 
@@ -61,13 +64,38 @@ pub struct Sensor {
 
 /// Camera side of the connection of a diffuse vertex (implemented by the camera model).
 ///
+/// The eye is a point on the entrance pupil. Each light path draws one eye, uniformly by area
+/// over the pupil (density `1 / A`). The pixel value that results is the average over the
+/// pupil of the radiance of the eye ray, the same quantity as the path tracer's pixel value.
+/// No extra weight is needed: each deposit is the pinhole deposit of its own eye, and the
+/// uniform draw supplies the mean over the pupil (ADR-0004).
+///
 /// Terms: PH-08-001
 pub trait CameraConnector: Sync {
-    /// Position of the eye (pinhole), in metres.
-    fn eye(&self) -> Vec3<f64>;
-    /// Sensor position of the eye ray through `point`, or `None` when `point` is behind the
-    /// camera.
-    fn sensor(&self, point: Vec3<f64>) -> Option<Sensor>;
+    /// Eye on the pupil for the lens sample `u` in `[0, 1)²`, in world metres. A pinhole
+    /// ignores `u`.
+    fn eye(&self, u: [f64; 2]) -> Vec3<f64>;
+    /// Sensor position of the eye ray from `eye` through `point`, with `dx dy / dω` at that
+    /// eye. `None` when the ray does not reach the sensor (behind the camera, or outside the
+    /// sensor).
+    fn sensor(&self, eye: Vec3<f64>, point: Vec3<f64>) -> Option<Sensor>;
+}
+
+/// Contribution of one light path that reaches the camera.
+///
+/// `deposit[i]` is the radiance (`W sr⁻¹ m⁻² m⁻¹`) that the eye ray through `sensor` carries at
+/// wavelength `lambdas[i]`, multiplied by the eye-ray Jacobian `dx dy / dω`. A path that
+/// carries only the hero wavelength has zeros in the other slots.
+///
+/// Terms: PH-08-051
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LightSample {
+    /// Pixel position of the eye ray, with `dx dy / dω`.
+    pub sensor: Sensor,
+    /// Radiance deposit per hero wavelength (unit pixel area).
+    pub deposit: [f64; N],
+    /// The sampled wavelengths of the path.
+    pub lambdas: [Length; N],
 }
 
 /// Light-tracer parameters.
@@ -102,19 +130,14 @@ pub fn render_light<C: CameraConnector>(
 ) -> Vec<[SpectralRadiance; N]> {
     assert!(paths > 0, "paths must be positive");
     let mut acc = vec![[0.0_f64; N]; width * height];
-    if let Some(sun) = scene.sun() {
-        let rng = Rng::new(seed, STREAM_LIGHT);
-        for k in 0..paths {
-            if let Some((sensor, deposit)) =
-                trace_light_path(scene, sun, connector, config, &rng, k)
-            {
-                let px = sensor.x.floor();
-                let py = sensor.y.floor();
-                if px >= 0.0 && py >= 0.0 && (px as usize) < width && (py as usize) < height {
-                    let slot = &mut acc[py as usize * width + px as usize];
-                    for (a, d) in slot.iter_mut().zip(deposit) {
-                        *a += d / f64::from(paths);
-                    }
+    for k in 0..paths {
+        if let Some(s) = trace_light_sample(scene, connector, config, seed, k) {
+            let px = s.sensor.x.floor();
+            let py = s.sensor.y.floor();
+            if px >= 0.0 && py >= 0.0 && (px as usize) < width && (py as usize) < height {
+                let slot = &mut acc[py as usize * width + px as usize];
+                for (a, d) in slot.iter_mut().zip(s.deposit) {
+                    *a += d / f64::from(paths);
                 }
             }
         }
@@ -124,9 +147,43 @@ pub fn render_light<C: CameraConnector>(
         .collect()
 }
 
-/// One light path. Returns the sensor position and the deposit per wavelength.
+/// Traces light path number `index` of the stream `seed` and returns its contribution to the
+/// camera. Returns `None` when the path has no specular vertex before its first diffuse vertex,
+/// when that diffuse vertex is the first vertex (it belongs to the path tracer), or when the
+/// path does not reach the camera.
+///
+/// The path is a pure function of `(seed, index)`, so the caller may split the indices in any
+/// way; it fixes the summation order to keep results independent of the thread count.
+///
+/// Terms: PH-08-051, PH-08-085
+pub fn trace_light_sample<C: CameraConnector>(
+    scene: &Scene,
+    connector: &C,
+    config: &LightConfig,
+    seed: u64,
+    index: u32,
+) -> Option<LightSample> {
+    let sun = scene.sun()?;
+    let rng = Rng::new(seed, STREAM_LIGHT);
+    let eye_rng = Rng::new(seed, STREAM_EYE);
+    let eye = connector.eye([
+        eye_rng.uniform_f64(index, 0, 0),
+        eye_rng.uniform_f64(index, 0, 1),
+    ]);
+    let (sensor, deposit, lambdas) =
+        trace_light_path(scene, sun, connector, config, &rng, index, eye)?;
+    Some(LightSample {
+        sensor,
+        deposit,
+        lambdas,
+    })
+}
+
+/// One light path from the eye `eye`. Returns the sensor position, the deposit per wavelength
+/// and the wavelengths.
 ///
 /// Terms: PH-08-051
+#[allow(clippy::too_many_arguments)]
 fn trace_light_path<C: CameraConnector>(
     scene: &Scene,
     sun: &SunDisk,
@@ -134,7 +191,8 @@ fn trace_light_path<C: CameraConnector>(
     config: &LightConfig,
     rng: &Rng,
     index: u32,
-) -> Option<(Sensor, [f64; N])> {
+    eye: Vec3<f64>,
+) -> Option<(Sensor, [f64; N], [Length; N])> {
     let u_hero = rng.uniform_f64(index, 0, 0);
     let waves = SampledWavelengths::<N>::sample_hero(u_hero);
     let lambdas = waves.wavelengths();
@@ -186,7 +244,7 @@ fn trace_light_path<C: CameraConnector>(
                 return None;
             }
             return connect(
-                scene, connector, surface, &lambdas, hit.point, hit.normal, wi, &power,
+                scene, connector, eye, surface, &lambdas, hit.point, hit.normal, wi, &power,
             );
         }
 
@@ -237,19 +295,20 @@ fn trace_light_path<C: CameraConnector>(
     None
 }
 
-/// Connects the diffuse vertex `point` to the eye and returns the deposit per wavelength.
+/// Connects the diffuse vertex `point` to the eye `eye` and returns the sensor position, the
+/// deposit per wavelength and the wavelengths.
 #[allow(clippy::too_many_arguments)]
 fn connect<C: CameraConnector>(
     scene: &Scene,
     connector: &C,
+    eye: Vec3<f64>,
     surface: &SpectralSurface,
     lambdas: &[Length; N],
     point: Vec3<f64>,
     normal: Vec3<f64>,
     wi: Vec3<f64>,
     power: &[f64; N],
-) -> Option<(Sensor, [f64; N])> {
-    let eye = connector.eye();
+) -> Option<(Sensor, [f64; N], [Length; N])> {
     let to_eye = eye - point;
     let dist = to_eye.norm_sq().sqrt();
     let wo = to_eye * (1.0 / dist);
@@ -257,7 +316,7 @@ fn connect<C: CameraConnector>(
     if cos_eye == 0.0 {
         return None;
     }
-    let sensor = connector.sensor(point)?;
+    let sensor = connector.sensor(eye, point)?;
 
     // Visibility of the eye ray.
     let leave = if cos_eye > 0.0 { normal } else { -normal };
@@ -284,7 +343,7 @@ fn connect<C: CameraConnector>(
         let f = surface.bsdf_at(lambdas[i], front_eye).eval(wi_l, wo_l);
         deposit[i] = power[i] * f * geometry * sensor.inv_jacobian;
     }
-    Some((sensor, deposit))
+    Some((sensor, deposit, *lambdas))
 }
 
 /// Orthonormal basis `(t, b)` completing the unit vector `n` (Duff et al. 2017).

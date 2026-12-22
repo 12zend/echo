@@ -138,12 +138,12 @@ impl Pinhole {
 }
 
 impl CameraConnector for Pinhole {
-    fn eye(&self) -> Vec3<f64> {
+    fn eye(&self, _u: [f64; 2]) -> Vec3<f64> {
         self.eye
     }
 
-    fn sensor(&self, point: Vec3<f64>) -> Option<Sensor> {
-        let w = point - self.eye;
+    fn sensor(&self, eye: Vec3<f64>, point: Vec3<f64>) -> Option<Sensor> {
+        let w = point - eye;
         let depth = w.dot(self.forward);
         if depth <= 0.0 {
             return None;
