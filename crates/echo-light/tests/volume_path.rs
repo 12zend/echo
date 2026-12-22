@@ -19,6 +19,10 @@
 //! Statistics: Monte Carlo means are checked within 5 standard errors (SE from the per-path
 //! spread). Seeds are fixed, so the tests are deterministic.
 //!
+//! Test values, not defaults: the medium coefficients (σ_a, σ_s, g) and the disk half-angle of
+//! the slab test (0.1 rad, so BSDF samples hit the disk often) are chosen for the tests. The
+//! solar values of the other tests come from `params/`.
+//!
 //! Terms: PH-08-021, PH-08-022, PH-08-093, PH-08-051, PH-08-087
 
 use std::f64::consts::PI;
