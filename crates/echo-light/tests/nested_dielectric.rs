@@ -216,7 +216,10 @@ fn light_checksum(scene: &Scene) -> u64 {
 /// Pinned checksums of the baseline (see the module documentation).
 const BASELINE_SCALAR: u64 = 0x2b5e_b8bc_4d52_6231;
 const BASELINE_POLARIZED: u64 = 0x9150_c210_2350_51a5;
-const BASELINE_LIGHT: u64 = 0xf34b_7109_17ab_b7ca;
+// Re-pinned at T-0061 when the power factor of the light tracer was corrected to multiply by
+// (η_t/η_i)² (ADR-0004 §1). The old division and the new product agree on every path with an
+// even number of crossings, so the change is rounding-level only, not a physical change.
+const BASELINE_LIGHT: u64 = 0xdb98_8f5c_216e_1b66;
 
 #[test]
 fn exterior_none_output_is_bit_identical_to_baseline() {
@@ -389,7 +392,11 @@ fn same_index_on_both_sides_does_not_bend_even_when_dispersive() {
     for nm in LAMBDAS_NM {
         for front in [true, false] {
             // Arriving from the normal side (going down) or from the inside (going up).
-            let arrival_n = if front { v(0.0, 1.0, 0.0) } else { v(0.0, -1.0, 0.0) };
+            let arrival_n = if front {
+                v(0.0, 1.0, 0.0)
+            } else {
+                v(0.0, -1.0, 0.0)
+            };
             let travel = if front { travel } else { v(0.6, 0.8, 0.0) };
             let wo = -travel;
             let wo_local = v(wo.dot(v(1.0, 0.0, 0.0)), 0.0, wo.dot(arrival_n));
@@ -400,7 +407,12 @@ fn same_index_on_both_sides_does_not_bend_even_when_dispersive() {
             assert!(s.is_delta && s.wi.z < 0.0, "transmitted lobe expected");
             let wi = v(1.0, 0.0, 0.0) * s.wi.x + arrival_n * s.wi.z;
             assert_close_abs((wi - travel).norm_sq().sqrt(), 0.0, 1e-12, "direction");
-            assert_close_abs(s.value, 1.0, 1e-12, "throughput of an index-matched interface");
+            assert_close_abs(
+                s.value,
+                1.0,
+                1e-12,
+                "throughput of an index-matched interface",
+            );
         }
     }
 }
@@ -433,8 +445,18 @@ fn three_layer_chain_from_outside_matches_snell_and_lateral_shift() {
             assert_close_abs(steps[0].point.x, x1, 1e-12, "plane 1 lateral position");
             assert_close_abs(steps[1].point.x, x2, 1e-12, "plane 2 lateral position");
             assert_close_abs(steps[2].point.x, x3, 1e-12, "plane 3 lateral position");
-            assert_close_abs(steps[1].cos_in, (1.0 - sg * sg).sqrt(), 1e-12, "angle in glass");
-            assert_close_abs(steps[2].cos_in, (1.0 - sw_direct * sw_direct).sqrt(), 1e-12, "angle in water");
+            assert_close_abs(
+                steps[1].cos_in,
+                (1.0 - sg * sg).sqrt(),
+                1e-12,
+                "angle in glass",
+            );
+            assert_close_abs(
+                steps[2].cos_in,
+                (1.0 - sw_direct * sw_direct).sqrt(),
+                1e-12,
+                "angle in water",
+            );
             // Leaving into vacuum, the exit angle is the incidence angle again.
             let exit = steps[2].next.dir;
             assert_close_abs(exit.x.abs(), sa, 1e-12, "exit angle");
@@ -471,8 +493,18 @@ fn three_layer_chain_from_inside_matches_snell_and_lateral_shift() {
             assert_close_abs(steps[0].point.x, x3, 1e-12, "plane 3 lateral position");
             assert_close_abs(steps[1].point.x, x2, 1e-12, "plane 2 lateral position");
             assert_close_abs(steps[2].point.x, x1, 1e-12, "plane 1 lateral position");
-            assert_close_abs(steps[1].cos_in, (1.0 - sw * sw).sqrt(), 1e-12, "angle in water");
-            assert_close_abs(steps[2].cos_in, (1.0 - sg * sg).sqrt(), 1e-12, "angle in glass");
+            assert_close_abs(
+                steps[1].cos_in,
+                (1.0 - sw * sw).sqrt(),
+                1e-12,
+                "angle in water",
+            );
+            assert_close_abs(
+                steps[2].cos_in,
+                (1.0 - sg * sg).sqrt(),
+                1e-12,
+                "angle in glass",
+            );
             assert_close_abs(steps[2].next.dir.x.abs(), sa, 1e-12, "exit angle into air");
         }
     }
@@ -599,7 +631,11 @@ fn brewster_reflection_from_inside_and_outside_is_fully_polarized() {
     let config = PathConfig::default();
     let rng = Rng::new(0x0061_00B5, 2);
     for camera_in_water in [true, false] {
-        let (n_cam, n_other): (f64, f64) = if camera_in_water { (1.333, 1.5) } else { (1.5, 1.333) };
+        let (n_cam, n_other): (f64, f64) = if camera_in_water {
+            (1.333, 1.5)
+        } else {
+            (1.5, 1.333)
+        };
         let scene = brewster_scene(&glass, &water, camera_in_water);
         // Brewster: tan θ = n_other / n_cam (the camera side is the incident side).
         let theta_b = (n_other / n_cam).atan();
@@ -633,8 +669,8 @@ fn brewster_reflection_from_inside_and_outside_is_fully_polarized() {
                     }
                 }
             }
-            let dop = (total[1] * total[1] + total[2] * total[2] + total[3] * total[3]).sqrt()
-                / total[0];
+            let dop =
+                (total[1] * total[1] + total[2] * total[2] + total[3] * total[3]).sqrt() / total[0];
             eprintln!(
                 "camera in {}: θ {theta:.4}, DOP {dop:.12}, closed form {expected:.12}",
                 if camera_in_water { "water" } else { "glass" }
@@ -883,6 +919,132 @@ fn shell_caustic_split_matches_unidirectional_by_region() {
         );
     }
     eprintln!("largest light-tracer share of a block: {max_share:.4}");
+    assert!(
+        max_share > 0.005,
+        "light tracer share {max_share} is too small for the test to be sensitive"
+    );
+}
+
+/// Caustic split compared with the unidirectional tracer, block by block, within 5σ (the same
+/// procedure as `shell_caustic_split_matches_unidirectional_by_region`), for a given scene,
+/// camera and light configuration. Returns the largest light-tracer share of a block.
+#[allow(clippy::too_many_arguments)]
+fn assert_split_by_region(
+    label: &str,
+    scene: &Scene,
+    eye: Vec3<f64>,
+    target: Vec3<f64>,
+    size: (usize, usize),
+    spp: u32,
+    seeds: u64,
+    light_config: &LightConfig,
+) -> f64 {
+    const GRID: usize = 4;
+    let camera = Camera::look_at(eye, target, v(0.0, 1.0, 0.0), 0.7);
+    let connector = PinholeCam::new(eye, target, 0.7, size);
+    let uni_cfg = PathConfig::default();
+    let split_cfg = PathConfig {
+        light_split: true,
+        ..PathConfig::default()
+    };
+    let blocks = GRID * GRID;
+    let mut uni = vec![Vec::new(); blocks];
+    let mut split = vec![Vec::new(); blocks];
+    let mut light_only = vec![Vec::new(); blocks];
+    for seed in 0..seeds {
+        let u = render(scene, &camera, size, spp, 500 + seed, 4, &uni_cfg);
+        let p = render(scene, &camera, size, spp, 500 + seed, 4, &split_cfg);
+        let l = render_light(
+            scene,
+            &connector,
+            size,
+            spp * size.0 as u32 * size.1 as u32,
+            600 + seed,
+            light_config,
+        );
+        let u_img: Vec<f64> = u.iter().map(pixel_mean).collect();
+        let s_img: Vec<f64> = p
+            .iter()
+            .zip(&l)
+            .map(|(a, b)| pixel_mean(a) + pixel_mean(b))
+            .collect();
+        let l_img: Vec<f64> = l.iter().map(pixel_mean).collect();
+        for b in 0..blocks {
+            let (bx, by) = (b % GRID, b / GRID);
+            uni[b].push(block_mean(&u_img, size, GRID, bx, by));
+            split[b].push(block_mean(&s_img, size, GRID, bx, by));
+            light_only[b].push(block_mean(&l_img, size, GRID, bx, by));
+        }
+    }
+    let mut max_share = 0.0_f64;
+    for b in 0..blocks {
+        let (mu, eu) = mean_and_error(&uni[b]);
+        let (ms, es) = mean_and_error(&split[b]);
+        let (ml, _) = mean_and_error(&light_only[b]);
+        let sigma = (eu * eu + es * es).sqrt();
+        max_share = max_share.max(ml / mu);
+        eprintln!(
+            "{label} block {b:2}: unidirectional {mu:.5e} ± {eu:.1e}, split {ms:.5e} ± {es:.1e}, \
+             |diff|/σ = {:.2}, light share {:.4}",
+            (mu - ms).abs() / sigma,
+            ml / mu
+        );
+        assert!(
+            (mu - ms).abs() <= SIGMA_LIMIT * sigma,
+            "{label} block {b}: |{mu} - {ms}| exceeds {SIGMA_LIMIT} σ = {}",
+            SIGMA_LIMIT * sigma
+        );
+    }
+    max_share
+}
+
+/// The light tracer with an odd number of interface crossings. The sun enters the glass through
+/// a single plane (one transmission, from air into glass), then lights a diffuse floor inside the
+/// glass, which the camera (also inside the glass) sees directly. The path `L S D E` has one
+/// transmission, so the power factor of the light tracer does not cancel in pairs: its
+/// `η²` handling must be right for a single crossing. The unidirectional tracer (BSDF sampling
+/// through the plane) is the reference.
+///
+/// Terms: PH-08-051, PH-08-008, PH-08-087
+#[test]
+fn single_crossing_light_path_matches_unidirectional_by_region() {
+    let mut scene = Scene::new(SpectralRadiance::new(0.0));
+    scene.push(Primitive::new(
+        Shape::Plane(Plane::new(v(0.0, 0.0, 0.0), v(0.0, 1.0, 0.0))),
+        Material::surface(SpectralSurface::dielectric(constant_index(1.5), 0.0).expect("range")),
+    ));
+    // A finite diffuse ball inside the glass, so that the light tracer's bounding sphere covers
+    // every lit point (an infinite floor would be lit far outside the emitting disk).
+    let ball_center = v(0.0, -2.0, 0.0);
+    scene.push(Primitive::new(
+        Shape::Sphere(Sphere::new(ball_center, 1.0)),
+        Material::lambertian(spectrum(&[(360.0, 0.5), (830.0, 0.5)])),
+    ));
+    scene.set_sun(SunDisk::new(
+        sun_model(),
+        constants(),
+        v(0.5, 1.0, 0.2).normalized(),
+        0.2,
+    ));
+    // The emitting disk must cover the sun rays before the refraction at the plane as well as
+    // the ball: a ray that bends at the plane lands on the ball from a plane point up to ~2 m
+    // away, so the bounding sphere is taken around the plane patch that matters.
+    let light_config = LightConfig {
+        center: v(0.0, -1.0, 0.0),
+        radius: 4.0,
+        max_depth: 64,
+    };
+    let max_share = assert_split_by_region(
+        "single crossing",
+        &scene,
+        v(0.0, -0.5, 3.5),
+        ball_center,
+        (24, 24),
+        512,
+        6,
+        &light_config,
+    );
+    eprintln!("single crossing: largest light-tracer share of a block: {max_share:.4}");
     assert!(
         max_share > 0.005,
         "light tracer share {max_share} is too small for the test to be sensitive"

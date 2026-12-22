@@ -288,10 +288,13 @@ fn trace_light_path<C: CameraConnector>(
                 Some(si) if si.is_delta => {
                     let mut w = si.value;
                     if transmitted {
-                        // Radiance weight to power weight: remove η² (see module docs).
+                        // Radiance weight to power weight (ADR-0004 §1): the sampled value carries
+                        // (η_o/η_w)² with η_o on the light side (`eta_i`), so the power is
+                        // multiplied by (η_w/η_o)² = (eta_t/eta_i)². Dividing here would make an
+                        // odd number of crossings wrong (the even ones cancel either way).
                         if let Bsdf::SmoothDielectric { eta_i, eta_t } = bsdf_i {
                             let ratio = eta_t / eta_i;
-                            w /= ratio * ratio;
+                            w *= ratio * ratio;
                         }
                     }
                     w
