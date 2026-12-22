@@ -29,6 +29,7 @@ trybuild = "1"
 wgpu = "31"
 pollster = "1"
 bytemuck = "1"
+exr = { version = "1.74", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

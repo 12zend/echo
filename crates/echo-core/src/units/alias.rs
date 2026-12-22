@@ -13,6 +13,11 @@ use super::{Dim, Quantity, Scalar};
 /// Terms: PH-01-040
 pub type Length<T = f64> = Quantity<Dim<P1, Z0, Z0, Z0, Z0, Z0, Z0>, T>;
 
+/// Inverse length (`L^-1`), SI unit `m^-1`. Absorption, scattering and extinction coefficients.
+///
+/// Terms: PH-08-093
+pub type InverseLength<T = f64> = Quantity<Dim<N1, Z0, Z0, Z0, Z0, Z0, Z0>, T>;
+
 /// Area, L^2 (m^2).
 ///
 /// Terms: PH-01-040

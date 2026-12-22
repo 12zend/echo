@@ -17,6 +17,7 @@
 //!
 //! Terms: PH-28-004, PH-20-002, PH-20-004, PH-20-015, PH-28-008
 
+pub mod cfa;
 pub mod expected;
 pub mod noise;
 pub mod readout;

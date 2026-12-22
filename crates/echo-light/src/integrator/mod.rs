@@ -5,6 +5,7 @@
 mod camera;
 pub mod light;
 mod path;
+pub mod polarized;
 mod scene;
 mod sun;
 mod surface;

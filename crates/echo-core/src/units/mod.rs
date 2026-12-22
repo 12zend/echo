@@ -26,8 +26,9 @@ mod scalar;
 
 pub use alias::{
     Acceleration, AmountOfSubstance, AngularMomentum, Area, Density, Dimensionless, ElectricCharge,
-    ElectricCurrent, Energy, Force, Frequency, Length, LuminousIntensity, Mass, Momentum, Power,
-    Pressure, Radiance, Seconds, SpectralRadiance, Temperature, Time, Velocity, Volume,
+    ElectricCurrent, Energy, Force, Frequency, InverseLength, Length, LuminousIntensity, Mass,
+    Momentum, Power, Pressure, Radiance, Seconds, SpectralRadiance, Temperature, Time, Velocity,
+    Volume,
 };
 pub use dim::{Dim, DimSig, Dimension};
 pub use quantity::Quantity;

@@ -11,6 +11,8 @@
 //! Terms: PH-28-013, PH-16-013
 
 pub mod color;
+pub mod demosaic;
+pub mod exr;
 pub mod pfm;
 pub mod ppm;
 pub mod white_balance;
