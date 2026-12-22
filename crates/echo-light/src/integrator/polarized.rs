@@ -326,8 +326,8 @@ pub fn trace_path_polarized<const N: usize>(
 
         let Some((hit, primitive)) = hit_pair else {
             // Escape: the uniform environment and the Sun disk, both unpolarized.
-            let env = scene.environment().value();
             for i in 0..N {
+                let env = scene.environment_at(lambdas[i]).value();
                 add_unpolarized(&mut out[i], &pending[i], beta[i] * env);
             }
             if let Some(sun) = scene.sun() {

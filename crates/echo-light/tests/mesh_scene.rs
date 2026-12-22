@@ -303,3 +303,111 @@ fn icosphere_hits_converge_to_the_analytic_sphere() {
         worst
     );
 }
+
+/// Linear ramp environment `0.2` at 360 nm to `0.8` at 830 nm, evaluated by hand (not by
+/// `Spectrum::eval`): the reference for the escape radiance of each wavelength.
+fn ramp_environment(lambda: Length) -> f64 {
+    let nm = lambda.value() * 1e9;
+    0.2 + 0.6 * (nm - 360.0) / (830.0 - 360.0)
+}
+
+fn ramp_spectrum() -> Spectrum {
+    let pts = [(360.0, 0.2), (830.0, 0.8)];
+    let points: Vec<(Length, f64)> = pts
+        .iter()
+        .map(|&(nm, value)| (Length::new(nm * 1e-9), value))
+        .collect();
+    Spectrum::new(&points).expect("ramp spectrum")
+}
+
+/// A ray that escapes returns the environment at each of its hero wavelengths, for the scalar
+/// and the polarized path tracer, and a convex diffuse sphere of albedo 1 (which sends every
+/// ray to the environment after one bounce) returns it too.
+///
+/// Terms: PH-08-001, PH-08-085
+#[test]
+fn spectral_environment_is_seen_per_wavelength() {
+    let mut empty = Scene::new(SpectralRadiance::new(1.0));
+    empty.set_environment(ramp_spectrum());
+    let mut sphere = Scene::new(SpectralRadiance::new(1.0));
+    sphere.set_environment(ramp_spectrum());
+    sphere.push(Primitive::new(
+        Shape::Sphere(Sphere::new(v(0.0, 0.0, 0.0), 1.0)),
+        Material::lambertian(flat(1.0)),
+    ));
+    let config = PathConfig::default();
+    let rng = Rng::new(0x0064_0201, 5);
+    let ray = Ray::new(v(0.0, 0.0, -5.0), v(0.0, 0.0, 1.0));
+    for i in 0..8_u32 {
+        let waves = SampledWavelengths::<4>::sample_hero(rng.uniform_f64(i, 0, 0));
+        let lambdas: [Length; 4] = waves.wavelengths();
+        let escaped = trace_path(&empty, ray, &waves, &rng, i, 0, &config);
+        for (k, lambda) in lambdas.iter().enumerate() {
+            let expected = ramp_environment(*lambda);
+            assert!(
+                (escaped[k].value() - expected).abs() <= 1e-12,
+                "escape at {} nm: {} vs {expected}",
+                lambda.value() * 1e9,
+                escaped[k].value()
+            );
+        }
+        // The sphere (diffuse, albedo 1) hit from outside: the ray leaves to the environment.
+        let through_sphere = trace_path(&sphere, ray, &waves, &rng, i, 0, &config);
+        for (k, lambda) in lambdas.iter().enumerate() {
+            let expected = ramp_environment(*lambda);
+            assert!(
+                (through_sphere[k].value() - expected).abs() <= 1e-12,
+                "sphere at {} nm: {} vs {expected}",
+                lambda.value() * 1e9,
+                through_sphere[k].value()
+            );
+        }
+        let st = trace_path_polarized(&empty, ray, &waves, &rng, i, 0, &config, v(1.0, 0.0, 0.0));
+        for (k, lambda) in lambdas.iter().enumerate() {
+            let expected = ramp_environment(*lambda);
+            assert!(
+                (st[k].s[0] - expected).abs() <= 1e-12,
+                "polarized escape at {} nm: S0 {} vs {expected}",
+                lambda.value() * 1e9,
+                st[k].s[0]
+            );
+        }
+    }
+}
+
+/// A constant spectrum gives bit-identical output to the uniform environment (the path of a
+/// scene without a spectrum is unchanged).
+///
+/// Terms: PH-08-001
+#[test]
+fn constant_spectral_environment_is_bit_identical_to_uniform() {
+    let mut uniform = Scene::new(SpectralRadiance::new(0.7));
+    let mut spectral = Scene::new(SpectralRadiance::new(0.7));
+    spectral.set_environment(flat(0.7));
+    for scene in [&mut uniform, &mut spectral] {
+        scene.push(Primitive::new(
+            Shape::Sphere(Sphere::new(v(0.0, 0.0, 0.0), 1.0)),
+            Material::surface(
+                SpectralSurface::dielectric(constant_index(1.5), 0.0).expect("range"),
+            ),
+        ));
+    }
+    let config = PathConfig::default();
+    let rng = Rng::new(0x0064_0202, 5);
+    for i in 0..64_u32 {
+        let waves = SampledWavelengths::<4>::sample_hero(rng.uniform_f64(i, 0, 0));
+        let ray = Ray::new(
+            v(0.0, 0.0, -5.0),
+            v(0.3 * (rng.uniform_f64(i, 0, 1) - 0.5), 0.0, 1.0),
+        );
+        let a = trace_path(&uniform, ray, &waves, &rng, i, 0, &config);
+        let b = trace_path(&spectral, ray, &waves, &rng, i, 0, &config);
+        for k in 0..4 {
+            assert_eq!(
+                a[k].value().to_bits(),
+                b[k].value().to_bits(),
+                "sample {i}, channel {k}"
+            );
+        }
+    }
+}

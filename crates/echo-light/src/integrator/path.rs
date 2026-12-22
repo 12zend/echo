@@ -277,9 +277,8 @@ pub fn trace_path<const N: usize>(
         }
 
         let Some((hit, primitive)) = hit_pair else {
-            let env = scene.environment();
-            for (l, b) in radiance.iter_mut().zip(beta.values()) {
-                *l += env * *b;
+            for ((l, b), &lambda) in radiance.iter_mut().zip(beta.values()).zip(&lambdas) {
+                *l += scene.environment_at(lambda) * *b;
             }
             // A ray that escapes inside the solar cone sees the disk.
             if let Some(sun) = scene.sun() {

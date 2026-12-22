@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use echo_core::math::Vec3;
 use echo_core::spectral::Spectrum;
-use echo_core::units::SpectralRadiance;
+use echo_core::units::{Length, SpectralRadiance};
 
 use super::sun::SunDisk;
 use super::surface::SpectralSurface;
@@ -223,6 +223,8 @@ impl Primitive {
 pub struct Scene {
     primitives: Vec<Primitive>,
     environment: SpectralRadiance,
+    /// Wavelength-dependent environment radiance, when set (overrides `environment`).
+    environment_spectrum: Option<Spectrum>,
     sun: Option<SunDisk>,
     ambient: Option<MediumSpec>,
 }
@@ -235,6 +237,7 @@ impl Scene {
         Self {
             primitives: Vec::new(),
             environment,
+            environment_spectrum: None,
             sun: None,
             ambient: None,
         }
@@ -279,11 +282,30 @@ impl Scene {
         self.primitives.push(primitive);
     }
 
-    /// Uniform environment spectral radiance.
+    /// Replaces the uniform environment by a spectral one: the radiance seen by a ray that
+    /// escapes is `spectrum(λ)` at its hero wavelength (the same unit as the uniform value).
+    ///
+    /// Terms: PH-08-001
+    pub fn set_environment(&mut self, spectrum: Spectrum) {
+        self.environment_spectrum = Some(spectrum);
+    }
+
+    /// Uniform environment spectral radiance (the value used when no spectrum is set).
     ///
     /// Terms: PH-08-001
     pub fn environment(&self) -> SpectralRadiance {
         self.environment
+    }
+
+    /// Environment spectral radiance at `lambda`: the spectrum set by
+    /// [`Self::set_environment`], or the uniform value.
+    ///
+    /// Terms: PH-08-001
+    pub fn environment_at(&self, lambda: Length) -> SpectralRadiance {
+        match &self.environment_spectrum {
+            Some(spectrum) => SpectralRadiance::new(spectrum.eval(lambda)),
+            None => self.environment,
+        }
     }
 
     /// Nearest hit over all primitives, with the hit primitive.
