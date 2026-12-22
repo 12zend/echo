@@ -16,6 +16,12 @@ use echo_optmat::molecular::NumberDensity;
 /// Gauss–Legendre nodes per shell piece used by [`SphericalAtmosphere::optical_depth`].
 pub const DEFAULT_QUADRATURE_POINTS: usize = 16;
 
+/// Relative tolerance on the radial component `b + s` at a lower-sphere crossing. Crossings
+/// with a smaller inward speed are tangent contacts and are not counted. Scale `1e-7 R`
+/// (0.6 m for the Earth) is far above the rounding of the roots and far below any grazing depth
+/// that matters.
+const GRAZE_TOLERANCE: f64 = 1e-7;
+
 /// One altitude node of the profile.
 ///
 /// Terms: PH-09-001
@@ -42,13 +48,17 @@ pub enum ShellError {
     BadAltitudes,
     /// A density or temperature is negative or not finite.
     BadValue,
+    /// The ozone cross section list does not have one entry per node.
+    BadCrossSectionCount,
 }
 
 /// Spherical atmosphere with a Rayleigh (air) and an ozone absorption cross section.
 ///
-/// The scattering coefficient is `σ_s(h) = n_air(h) · σ_R`. The absorption coefficient is
-/// `σ_a(h) = n_O3(h) · σ_O3`. The cross sections are per molecule and fixed in this version
-/// (the ozone cross section does not depend on temperature here; see `trace` module docs).
+/// The scattering coefficient is `σ_s(h) = n_air(h) · σ_R`, with one Rayleigh cross section for
+/// all nodes. The absorption coefficient is `σ_a(h) = n_O3(h) · σ_O3(T(h))`. The ozone cross
+/// section is given per node, evaluated by the caller at the node temperature. Between nodes the
+/// product `n_O3 · σ_O3` is interpolated log-linearly, so the majorant of each shell is its
+/// larger endpoint value.
 ///
 /// Terms: PH-08-024, PH-08-093
 #[derive(Debug, Clone)]
@@ -58,26 +68,29 @@ pub struct SphericalAtmosphere {
     air: Vec<f64>,
     ozone: Vec<f64>,
     temperature: Vec<f64>,
+    /// Absorption coefficient at each node, `n_O3 · σ_O3` (m⁻¹).
+    absorption: Vec<f64>,
     sigma_rayleigh: f64,
-    sigma_ozone: f64,
 }
 
 impl SphericalAtmosphere {
     /// Builds the atmosphere.
     ///
-    /// `sigma_rayleigh` is the per-molecule Rayleigh scattering cross section and
-    /// `sigma_ozone` the per-molecule ozone absorption cross section (`0` for no absorption).
+    /// `sigma_rayleigh` is the per-molecule Rayleigh scattering cross section. `sigma_ozone` holds
+    /// the per-molecule ozone absorption cross section at each node, in the order of `nodes`, and
+    /// must be evaluated by the caller at that node's temperature. Zeros mean no absorption.
     ///
     /// # Errors
     /// Returns [`ShellError`] when the node list is too short, the altitudes are not ascending
-    /// from the ground, or a value is negative or non-finite.
+    /// from the ground, a value is negative or non-finite, or `sigma_ozone` does not have one
+    /// entry per node.
     ///
     /// Terms: PH-09-001, PH-08-024
     pub fn new(
         radius: Length,
         nodes: &[AtmosphereNode],
         sigma_rayleigh: Area,
-        sigma_ozone: Area,
+        sigma_ozone: &[Area],
     ) -> Result<Self, ShellError> {
         if nodes.len() < 2 {
             return Err(ShellError::TooFewNodes);
@@ -105,7 +118,13 @@ impl SphericalAtmosphere {
                 return Err(ShellError::BadValue);
             }
         }
-        if !ok(sigma_rayleigh.value()) || !ok(sigma_ozone.value()) {
+        if !ok(sigma_rayleigh.value()) {
+            return Err(ShellError::BadValue);
+        }
+        if sigma_ozone.len() != nodes.len() {
+            return Err(ShellError::BadCrossSectionCount);
+        }
+        if sigma_ozone.iter().any(|s| !ok(s.value())) {
             return Err(ShellError::BadValue);
         }
         Ok(Self {
@@ -117,8 +136,12 @@ impl SphericalAtmosphere {
                 .map(|n| n.ozone_number_density.value())
                 .collect(),
             temperature: nodes.iter().map(|n| n.temperature.value()).collect(),
+            absorption: nodes
+                .iter()
+                .zip(sigma_ozone)
+                .map(|(n, s)| n.ozone_number_density.value() * s.value())
+                .collect(),
             sigma_rayleigh: sigma_rayleigh.value(),
-            sigma_ozone: sigma_ozone.value(),
         })
     }
 
@@ -181,7 +204,7 @@ impl SphericalAtmosphere {
         if h >= self.top_altitude() {
             return 0.0;
         }
-        self.ozone_number_density(h) * self.sigma_ozone
+        self.interpolate(&self.absorption, h)
     }
 
     /// Extinction coefficient `σ_t(h) = σ_s(h) + σ_a(h)` (m⁻¹).
@@ -195,11 +218,13 @@ impl SphericalAtmosphere {
     ///
     /// Each component is monotone on a shell (log-linear or linear between non-negative nodes),
     /// so its supremum is at an endpoint. The sum of the two endpoint suprema bounds the sum.
+    /// `σ_a` is interpolated as the product `n_O3 · σ_O3` at the nodes, so its endpoint values
+    /// are the stored `absorption` entries.
     ///
     /// Terms: PH-08-093
     pub fn majorant(&self, k: usize) -> f64 {
         let s = self.sigma_rayleigh * self.air[k].max(self.air[k + 1]);
-        let a = self.sigma_ozone * self.ozone[k].max(self.ozone[k + 1]);
+        let a = self.absorption[k].max(self.absorption[k + 1]);
         s + a
     }
 
@@ -211,11 +236,13 @@ impl SphericalAtmosphere {
     /// Terms: PH-08-093, PH-08-022
     pub fn optical_depth(
         &self,
-        origin: [f64; 3],
+        origin: [Length; 3],
         dir: [f64; 3],
-        length: f64,
+        length: Length,
         points: usize,
     ) -> f64 {
+        let origin = si(origin);
+        let length = length.value();
         let nodes = gauss_legendre(points);
         let mut pos = origin;
         let mut on_node = self.node_at(norm(pos) - self.radius);
@@ -255,7 +282,42 @@ impl SphericalAtmosphere {
         tau
     }
 
+    /// Where a ray from `origin` along `dir` first meets the atmosphere.
+    ///
+    /// Inside or on the top, the result is `origin` itself and the node it lies on, if any. Above
+    /// the top, the ray is moved to its entry point on the top sphere, which is then a node
+    /// (`Some(shell_count())`). A ray that never meets the top gives `None`. Positions are SI
+    /// metres; direction is a unit vector.
+    ///
+    /// Terms: PH-08-093
+    pub fn entry_point(
+        &self,
+        origin: [f64; 3],
+        dir: [f64; 3],
+    ) -> Option<([f64; 3], Option<usize>)> {
+        let h = norm(origin) - self.radius;
+        if h <= self.top_altitude() + 1e-3 {
+            return Some((origin, self.node_at(h)));
+        }
+        let r_top = self.radius + self.top_altitude();
+        let b = dot(origin, dir);
+        let c = dot(origin, origin) - r_top * r_top;
+        let disc = b * b - c;
+        if disc < 0.0 {
+            return None;
+        }
+        // Smaller root: the first contact with the top sphere. Non-positive means it is behind.
+        let s = -b - disc.sqrt();
+        if s <= 0.0 {
+            return None;
+        }
+        Some((add_scaled(origin, dir, s), Some(self.altitudes.len() - 1)))
+    }
+
     /// Free flight of a photon from `origin` along `dir` by delta tracking with shell majorants.
+    ///
+    /// This is the low-level sampler in SI metres. The public typed entry points are
+    /// `trace_sky` and `sun_transmittance`.
     ///
     /// `start_node` must be `Some(j)` only if `origin` is exactly on node `j` (for example the
     /// point where a previous flight hit the ground, `Some(0)`). A collision point is never on a
@@ -349,7 +411,12 @@ impl SphericalAtmosphere {
         } else {
             p2 - r_hi * r_hi
         };
-        let lo = smallest_positive_root(b, c_lo);
+        // A lower sphere is crossed only when the ray moves inward through it (`b + s < 0`). A
+        // ray that only touches it (the tangent ray at the ground or at a node) does not enter
+        // the shell below. Its double root is then rounding noise, and a tangent ray at the
+        // ground must not stop there.
+        let tangent_tol = GRAZE_TOLERANCE * self.radius;
+        let lo = smallest_positive_root(b, c_lo).filter(|&l| b + l < -tangent_tol);
         let hi = smallest_positive_root(b, c_hi);
         match (lo, hi) {
             (Some(l), Some(h)) if l <= h => {
@@ -438,6 +505,11 @@ enum Crossing {
     Upper,
     Ground,
     None,
+}
+
+/// Converts typed Cartesian coordinates to SI metres.
+fn si(p: [Length; 3]) -> [f64; 3] {
+    [p[0].value(), p[1].value(), p[2].value()]
 }
 
 /// Log-linear interpolation between two node values (linear when either is zero).

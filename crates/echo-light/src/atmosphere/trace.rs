@@ -33,6 +33,7 @@
 //! Terms: PH-08-021, PH-08-093, PH-08-106, PH-08-013
 
 use echo_core::rng::Rng;
+use echo_core::units::{Length, Radiance};
 use echo_optmat::molecular::phase::sample_cos_theta;
 use rayon::prelude::*;
 
@@ -40,7 +41,11 @@ use super::frame::{
     Vec3f, any_perpendicular, cross, depolarizer, dot, frame_rotation, identity,
     in_plane_reference, mat_mul, mat_scale, mat_vec, unit, vertex_phase,
 };
-use super::shell::{SphericalAtmosphere, Walk};
+use super::shell::{DEFAULT_QUADRATURE_POINTS, SphericalAtmosphere, Walk};
+
+/// Number of paths summed in one parallel block. The blocks are added in index order, so the
+/// result does not depend on the number of threads, and only one block is held in memory.
+pub const CHUNK_PATHS: usize = 4096;
 
 /// Hard cap on the number of scattering and ground vertices of one path.
 ///
@@ -51,24 +56,27 @@ pub const MAX_VERTICES: usize = 10_000;
 /// Unpolarized collimated sunlight.
 ///
 /// `flux` is the irradiance normal to the beam (`F0`). The table convention `πF` with `F = 1`
-/// gives `F0 = π`.
+/// gives `F0 = π`. The output of [`trace_sky`] has the same unit as `flux`.
 ///
 /// Terms: PH-08-106
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SunBeam {
     /// Propagation direction of the light (unit vector, pointing away from the sun).
     pub propagation: Vec3f,
-    /// Irradiance normal to the beam (W m⁻² in any consistent unit).
-    pub flux: f64,
+    /// Irradiance normal to the beam (`F0`). Radiance and irradiance have the same dimension.
+    pub flux: Radiance,
 }
 
 /// Observer position and the propagation direction of the light it receives.
 ///
+/// The position may be inside the atmosphere, on its top, or outside it. An outside observer
+/// sees only the part of its ray that enters the top sphere.
+///
 /// Terms: PH-08-106
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Observer {
-    /// Position (m). The local vertical is the radial direction of this position.
-    pub position: Vec3f,
+    /// Position from the planet centre. The local vertical is its radial direction.
+    pub position: [Length; 3],
     /// Propagation direction of the light that reaches the observer (unit vector).
     pub propagation: Vec3f,
 }
@@ -101,6 +109,10 @@ pub struct SkySettings {
     pub paths: u64,
     /// Seed of the counter-based generator.
     pub seed: u64,
+    /// Upper limit on the vertices of one path (atmospheric scatterings and ground reflections,
+    /// each with its sun term). `None` is unlimited, up to [`MAX_VERTICES`]. `Some(1)` keeps only
+    /// single scattering, which the integrator tests use.
+    pub max_scatterings: Option<u32>,
 }
 
 struct Sampler {
@@ -133,38 +145,56 @@ pub fn trace_sky(
     assert!(settings.king >= 1.0, "King factor must be >= 1");
     assert!(settings.paths > 0, "at least one path is needed");
     let rng = Rng::new(settings.seed, 0);
-    let contributions: Vec<[f64; 4]> = (0..settings.paths)
-        .into_par_iter()
-        .map(|i| trace_path(atmosphere, sun, observer, settings, &rng, i as u32))
-        .collect();
-    summarize(&contributions)
+    let mut acc = Accumulator::default();
+    let mut start = 0u64;
+    while start < settings.paths {
+        let end = (start + CHUNK_PATHS as u64).min(settings.paths);
+        // Paths of one block run in parallel. Their values are then added in index order, so the
+        // sum does not depend on the number of threads.
+        let block: Vec<[f64; 4]> = (start..end)
+            .into_par_iter()
+            .map(|i| trace_path(atmosphere, sun, observer, settings, &rng, i as u32))
+            .collect();
+        for v in &block {
+            acc.push(v);
+        }
+        start = end;
+    }
+    acc.finish()
 }
 
-fn summarize(values: &[[f64; 4]]) -> SkyEstimate {
-    let n = values.len() as f64;
-    let mut sum = [0.0; 4];
-    let mut sum_sq = [0.0; 4];
-    for v in values {
-        for c in 0..4 {
-            sum[c] += v[c];
-            sum_sq[c] += v[c] * v[c];
+/// Running mean and sum of squared deviations (Welford), added in a fixed order.
+#[derive(Default)]
+struct Accumulator {
+    n: u64,
+    mean: [f64; 4],
+    m2: [f64; 4],
+}
+
+impl Accumulator {
+    fn push(&mut self, v: &[f64; 4]) {
+        self.n += 1;
+        let n = self.n as f64;
+        for ((mean, m2), &x) in self.mean.iter_mut().zip(self.m2.iter_mut()).zip(v) {
+            let d = x - *mean;
+            *mean += d / n;
+            *m2 += d * (x - *mean);
         }
     }
-    let mut mean = [0.0; 4];
-    let mut std_error = [0.0; 4];
-    for c in 0..4 {
-        mean[c] = sum[c] / n;
-        let var = if n > 1.0 {
-            ((sum_sq[c] / n - mean[c] * mean[c]) * n / (n - 1.0)).max(0.0)
-        } else {
-            0.0
-        };
-        std_error[c] = (var / n).sqrt();
-    }
-    SkyEstimate {
-        stokes: mean,
-        std_error,
-        paths: values.len() as u64,
+
+    fn finish(self) -> SkyEstimate {
+        let mut std_error = [0.0; 4];
+        if self.n > 1 {
+            let n = self.n as f64;
+            for (se, m2) in std_error.iter_mut().zip(self.m2) {
+                *se = (m2 / (n - 1.0) / n).max(0.0).sqrt();
+            }
+        }
+        SkyEstimate {
+            stokes: self.mean,
+            std_error,
+            paths: self.n,
+        }
     }
 }
 
@@ -183,26 +213,42 @@ fn trace_path(
     };
     let p_sun = unit(sun.propagation);
     let to_sun = [-p_sun[0], -p_sun[1], -p_sun[2]];
-    let f0 = sun.flux;
+    let f0 = sun.flux.value();
     let albedo = settings.ground_albedo;
     let king = settings.king;
     let polarized = settings.polarized;
 
     let p_obs = unit(observer.propagation);
-    let up_obs = unit(observer.position);
+    let obs_pos = [
+        observer.position[0].value(),
+        observer.position[1].value(),
+        observer.position[2].value(),
+    ];
+    let up_obs = unit(obs_pos);
     // Observer frame: Q reference is the meridian (local vertical ⊥ propagation).
     let observer_ref = in_plane_reference(up_obs, p_obs);
+
+    let d0 = [-p_obs[0], -p_obs[1], -p_obs[2]];
+    // An observer above the top sees only the part of the ray inside the atmosphere. A ray that
+    // misses the atmosphere carries nothing.
+    let Some((entry, entry_node)) = atm.entry_point(obs_pos, d0) else {
+        return [0.0; 4];
+    };
 
     let mut tmat = identity();
     let mut cur = observer_ref;
     let mut p_out = p_obs;
-    let mut x = observer.position;
-    // Node state of the current position: the observer may sit on the top or the ground.
-    let mut on_node = atm.node_at(norm(observer.position) - atm.radius());
-    let mut d = [-p_obs[0], -p_obs[1], -p_obs[2]];
+    let mut x = entry;
+    // Node state of the entry point: it may lie exactly on the top or the ground.
+    let mut on_node = entry_node;
+    let mut d = d0;
     let mut total = [0.0; 4];
+    let cap = settings
+        .max_scatterings
+        .map_or(MAX_VERTICES, |m| (m as usize).min(MAX_VERTICES));
+    let mut vertices = 0usize;
 
-    for _ in 0..MAX_VERTICES {
+    while vertices < cap {
         let start_dir = d;
         let start_node = on_node;
         let mut uniform = || sampler.next_uniform();
@@ -218,7 +264,7 @@ fn trace_path(
                 1.0
             };
             // NEE toward the sun.
-            let t_sun = sun_transmittance(atm, pos, to_sun, None, u);
+            let t_sun = sun_transmittance_mc(atm, pos, to_sun, None, u);
             if t_sun > 0.0 {
                 let mu = dot(p_sun, p_out);
                 let phase = vertex_phase(mu, king);
@@ -270,12 +316,14 @@ fn trace_path(
             Walk::Collision(pos) => {
                 x = pos;
                 on_node = None;
+                vertices += 1;
             }
             Walk::Ground(pos) => {
+                vertices += 1;
                 let n_hat = unit(pos);
                 let mu_s = -dot(p_sun, n_hat);
                 if mu_s > 0.0 {
-                    let t_sun = sun_transmittance(atm, pos, to_sun, Some(0), &mut uniform);
+                    let t_sun = sun_transmittance_mc(atm, pos, to_sun, Some(0), &mut uniform);
                     let value = albedo / std::f64::consts::PI * f0 * mu_s * t_sun;
                     let obs = mat_vec(&tmat, [value, 0.0, 0.0, 0.0]);
                     for c in 0..4 {
@@ -299,12 +347,58 @@ fn trace_path(
     total
 }
 
+/// Transmittance from `position` to the sun, `exp(−τ)` along `to_sun`.
+///
+/// The optical depth is the deterministic quadrature of
+/// [`SphericalAtmosphere::optical_depth`], from the entry point on the top sphere to its exit.
+/// The result is 0 when the planet blocks the sun, and 1 when the ray misses the atmosphere.
+///
+/// Terms: PH-08-093, PH-08-024
+pub fn sun_transmittance(
+    atmosphere: &SphericalAtmosphere,
+    position: [Length; 3],
+    to_sun: Vec3f,
+) -> f64 {
+    let o = [
+        position[0].value(),
+        position[1].value(),
+        position[2].value(),
+    ];
+    let d = unit(to_sun);
+    if planet_blocks(atmosphere.radius(), o, d) {
+        return 0.0;
+    }
+    let Some((start, _)) = atmosphere.entry_point(o, d) else {
+        return 1.0;
+    };
+    let r_top = atmosphere.radius() + atmosphere.top_altitude();
+    let b = dot(start, d);
+    let c = dot(start, start) - r_top * r_top;
+    // The larger root of s² + 2bs + c = 0 is where the ray leaves the top sphere.
+    let length = (-b + (b * b - c).max(0.0).sqrt()).max(0.0);
+    if length <= 0.0 {
+        return 1.0;
+    }
+    let start_typed = [
+        Length::new(start[0]),
+        Length::new(start[1]),
+        Length::new(start[2]),
+    ];
+    let tau = atmosphere.optical_depth(
+        start_typed,
+        d,
+        Length::new(length),
+        DEFAULT_QUADRATURE_POINTS,
+    );
+    (-tau).exp()
+}
+
 /// Transmittance from `origin` to the sun (direction `to_sun`), 0 if the planet blocks it.
 ///
 /// Ratio tracking with the shell majorants gives an unbiased estimate.
 ///
 /// Terms: PH-08-093
-fn sun_transmittance(
+fn sun_transmittance_mc(
     atm: &SphericalAtmosphere,
     origin: [f64; 3],
     to_sun: [f64; 3],
@@ -332,7 +426,11 @@ fn sun_transmittance(
     }
 }
 
-/// Whether the ray from `origin` in `dir` enters the sphere of `radius` ahead of the origin.
+/// Whether the ray from `origin` in `dir` runs into the sphere of `radius`.
+///
+/// The sphere is hit when the far root is ahead (`s₂ > 0`) and the near root is not behind the
+/// origin (`s₁ ≥ 0`, or `s₁ = 0` from the surface itself). A ray that starts on the ground and
+/// points into the planet is therefore blocked, while one that leaves the ground upward is not.
 fn planet_blocks(radius: f64, origin: [f64; 3], dir: [f64; 3]) -> bool {
     let b = dot(origin, dir);
     let c = dot(origin, origin) - radius * radius;
@@ -340,9 +438,11 @@ fn planet_blocks(radius: f64, origin: [f64; 3], dir: [f64; 3]) -> bool {
     if disc < 0.0 {
         return false;
     }
-    // Smaller root of s² + 2bs + c = 0. Roots within 1e-3 m are the surface we stand on.
-    let s = -b - disc.sqrt();
-    s > 1e-3
+    let root = disc.sqrt();
+    let near = -b - root;
+    let far = -b + root;
+    // Roots within 1e-3 m of zero are the surface the origin stands on.
+    far > 1e-3 && near > -1e-3
 }
 
 /// Cosine-weighted direction in the hemisphere about `n` (pdf `cos θ / π`).

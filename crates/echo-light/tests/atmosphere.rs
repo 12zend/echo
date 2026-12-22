@@ -6,7 +6,7 @@
 //! (`data/validation/rayleigh_tables/natraj_points.tsv`).
 
 use echo_core::rng::Rng;
-use echo_core::units::{Area, Length, Temperature};
+use echo_core::units::{Area, Length, Radiance, Temperature};
 use echo_light::atmosphere::frame::{
     Vec3f, cross, dot, frame_rotation, in_plane_reference, mat_vec, unit, vertex_phase,
 };
@@ -40,7 +40,7 @@ fn natraj_atmosphere() -> SphericalAtmosphere {
         Length::new(PLANET_RADIUS),
         &nodes,
         Area::new(1.0),
-        Area::new(0.0),
+        &vec![Area::new(0.0); nodes.len()],
     )
     .expect("valid profile")
 }
@@ -59,7 +59,7 @@ fn uniform_atmosphere(n: f64) -> SphericalAtmosphere {
         Length::new(PLANET_RADIUS),
         &nodes,
         Area::new(1.0),
-        Area::new(0.0),
+        &vec![Area::new(0.0); nodes.len()],
     )
     .expect("valid profile")
 }
@@ -69,7 +69,7 @@ fn sun_for(mu0: f64) -> SunBeam {
     let s0 = (1.0 - mu0 * mu0).sqrt();
     SunBeam {
         propagation: [s0, 0.0, -mu0],
-        flux: std::f64::consts::PI,
+        flux: Radiance::new(std::f64::consts::PI),
     }
 }
 
@@ -85,7 +85,7 @@ fn observer_for(direction: &str, mu: f64, phi_deg: f64) -> Observer {
         (PLANET_RADIUS, -mu)
     };
     Observer {
-        position: [0.0, 0.0, z],
+        position: [Length::new(0.0), Length::new(0.0), Length::new(z)],
         propagation: [s * phi.cos(), s * phi.sin(), pz],
     }
 }
@@ -97,6 +97,7 @@ fn settings(albedo: f64, paths: u64, seed: u64) -> SkySettings {
         polarized: true,
         paths,
         seed,
+        max_scatterings: None,
     }
 }
 
@@ -148,7 +149,12 @@ fn uniform_shell_chord_matches_closed_form() {
     for &offset in &[10_000.0, 60_000.0, 110_000.0] {
         let b = PLANET_RADIUS + offset;
         let z0 = (r_top * r_top - b * b).sqrt();
-        let tau = atm.optical_depth([b, 0.0, z0], [0.0, 0.0, -1.0], 2.0 * z0, 16);
+        let tau = atm.optical_depth(
+            [Length::new(b), Length::new(0.0), Length::new(z0)],
+            [0.0, 0.0, -1.0],
+            Length::new(2.0 * z0),
+            16,
+        );
         let exact = n * 2.0 * z0;
         assert!(
             ((tau - exact) / exact).abs() < 1e-12,
@@ -162,8 +168,12 @@ fn uniform_shell_chord_matches_closed_form() {
 fn exponential_column_matches_closed_form() {
     let atm = natraj_atmosphere();
     let (h1, h2) = (2_000.0, 50_000.0);
-    let origin = [0.0, 0.0, PLANET_RADIUS + h2];
-    let tau = atm.optical_depth(origin, [0.0, 0.0, -1.0], h2 - h1, 16);
+    let origin = [
+        Length::new(0.0),
+        Length::new(0.0),
+        Length::new(PLANET_RADIUS + h2),
+    ];
+    let tau = atm.optical_depth(origin, [0.0, 0.0, -1.0], Length::new(h2 - h1), 16);
     let n0 = 1.0 / SCALE_HEIGHT;
     let exact = n0 * SCALE_HEIGHT * ((-h1 / SCALE_HEIGHT).exp() - (-h2 / SCALE_HEIGHT).exp());
     assert!(
@@ -179,9 +189,13 @@ fn slant_optical_depth_is_quadrature_converged() {
     let atm = natraj_atmosphere();
     let mu: f64 = 0.2;
     let s = (1.0 - mu * mu).sqrt();
-    let origin = [0.0, 0.0, PLANET_RADIUS + TOP_ALTITUDE];
+    let origin = [
+        Length::new(0.0),
+        Length::new(0.0),
+        Length::new(PLANET_RADIUS + TOP_ALTITUDE),
+    ];
     let dir = [s, 0.0, -mu];
-    let length = 2.0 * (PLANET_RADIUS + TOP_ALTITUDE) * mu;
+    let length = Length::new(2.0 * (PLANET_RADIUS + TOP_ALTITUDE) * mu);
     let t16 = atm.optical_depth(origin, dir, length, 16);
     let t48 = atm.optical_depth(origin, dir, length, 48);
     assert!(
@@ -200,8 +214,14 @@ fn optical_depth_is_reciprocal() {
     let dir = [s, 0.0, -mu];
     let length = 150_000.0;
     let b = [a[0] + length * dir[0], a[1], a[2] + length * dir[2]];
-    let forward = atm.optical_depth(a, dir, length, 16);
-    let backward = atm.optical_depth(b, [-dir[0], -dir[1], -dir[2]], length, 16);
+    let typed = |p: [f64; 3]| [Length::new(p[0]), Length::new(p[1]), Length::new(p[2])];
+    let forward = atm.optical_depth(typed(a), dir, Length::new(length), 16);
+    let backward = atm.optical_depth(
+        typed(b),
+        [-dir[0], -dir[1], -dir[2]],
+        Length::new(length),
+        16,
+    );
     assert!(
         ((forward - backward) / forward).abs() < 1e-8,
         "forward {forward} backward {backward}"
