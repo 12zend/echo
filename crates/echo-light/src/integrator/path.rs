@@ -107,6 +107,11 @@ pub struct PathConfig {
     /// vertices, then the Sun by BSDF sampling). The light tracer ([`crate::integrator::light`])
     /// supplies them. Off by default, so the default path tracer is unchanged.
     pub light_split: bool,
+    /// Next-event estimation of the environment through the openings of the scene (T-0064).
+    /// Off gives the same expectation with BSDF sampling alone. No effect without openings.
+    ///
+    /// Terms: PH-08-001
+    pub portal_sampling: bool,
 }
 
 impl Default for PathConfig {
@@ -116,6 +121,7 @@ impl Default for PathConfig {
             rr_start_depth: 3,
             sun_sampling: SunSampling::Mis,
             light_split: false,
+            portal_sampling: true,
         }
     }
 }
@@ -130,6 +136,9 @@ const SUN_FIRST_DIM: u32 = 1 << 24;
 const FIRST_MEDIUM_DIM: u32 = 1 << 25;
 /// Random numbers per medium event: component, distance, two phase numbers, roulette.
 const DIMS_PER_MEDIUM_EVENT: u32 = 8;
+/// First dimension of the opening samples, disjoint from the other ranges. Three numbers per
+/// bounce: the opening, and the two coordinates on it.
+const PORTAL_FIRST_DIM: u32 = 1 << 26;
 
 /// Radiance estimate of one path for each of the sampled wavelengths.
 ///
@@ -152,6 +161,9 @@ pub fn trace_path<const N: usize>(
     // Hero BSDF pdf of the previous bounce, when that vertex ran next-event estimation of the
     // solar disk. `None` after a specular vertex, or when the strategy did not run there.
     let mut sun_mis_prev: Option<f64> = None;
+    // BSDF pdf of the previous surface vertex's sampled direction and that vertex, when the
+    // opening strategy ran there (for the MIS weight of an escape through an opening).
+    let mut portal_prev: Option<(f64, Vec3<f64>)> = None;
     let lambdas: [Length; N] = wavelengths.wavelengths();
     // Class tracking for the caustic split. `chain` is 0 before the first vertex, 1 while the
     // path is `E D S*` (first vertex non-specular, then specular only), 2 once the path left
@@ -202,6 +214,9 @@ pub fn trace_path<const N: usize>(
                 let pos = ray.at(t.value());
                 let phase = spec.phase();
                 chain = 2;
+                // The opening strategy did not run at this point, so an escape from here has no
+                // MIS partner.
+                portal_prev = None;
 
                 // Next-event estimation of the Sun from the scattering point.
                 let mut nee_ran = false;
@@ -277,8 +292,13 @@ pub fn trace_path<const N: usize>(
         }
 
         let Some((hit, primitive)) = hit_pair else {
+            // An escape through an opening is MIS-weighted against the opening sample of the
+            // vertex it leaves from (with no opening sample there, the weight is 1).
+            let w_env = portal_prev.map_or(1.0, |(p_bsdf, x)| {
+                power_heuristic(p_bsdf, scene.portal_solid_angle_pdf(x, ray.dir))
+            });
             for ((l, b), &lambda) in radiance.iter_mut().zip(beta.values()).zip(&lambdas) {
-                *l += scene.environment_at(lambda) * *b;
+                *l += scene.environment_at(lambda) * (*b * w_env);
             }
             // A ray that escapes inside the solar cone sees the disk.
             if let Some(sun) = scene.sun() {
@@ -393,6 +413,66 @@ pub fn trace_path<const N: usize>(
                 }
             }
             sun_mis_prev = Some(s.pdf);
+        }
+
+        // Next-event estimation of the environment through the openings (T-0064). It runs at
+        // every non-specular, non-dispersive vertex, and the escape of the BSDF sample through an
+        // opening is then weighted against it (see the escape branch above).
+        let portal_nee =
+            config.portal_sampling && !scene.portals().is_empty() && !dispersive && !s.is_delta;
+        portal_prev = portal_nee.then_some((s.pdf, hit.point));
+        if portal_nee {
+            let portal_dim = PORTAL_FIRST_DIM + 3 * depth;
+            let point = scene.sample_portal_point(
+                rng.uniform_f64(pixel, sample, portal_dim),
+                rng.uniform_f64(pixel, sample, portal_dim + 1),
+                rng.uniform_f64(pixel, sample, portal_dim + 2),
+            );
+            if let Some(point) = point {
+                let to = point - hit.point;
+                let r = to.norm();
+                let d = to * (1.0 / r);
+                let wi = frame.to_local(d);
+                let p_portal = scene.portal_solid_angle_pdf(hit.point, d);
+                if p_portal > 0.0 {
+                    let p_bsdf = hero.pdf(wi, wo_local);
+                    let w = power_heuristic(p_portal, p_bsdf);
+                    let mut contribution = [SpectralRadiance::new(0.0); N];
+                    let mut any = false;
+                    for i in 0..N {
+                        let b = beta.values()[i];
+                        if b == 0.0 {
+                            continue;
+                        }
+                        let f = if i == 0 {
+                            hero.eval(wi, wo_local)
+                        } else {
+                            surface.bsdf_at(lambdas[i], front_face).eval(wi, wo_local)
+                        };
+                        if f == 0.0 {
+                            continue;
+                        }
+                        let env = scene.environment_at(lambdas[i]);
+                        contribution[i] = env * (b * f * wi.z.abs() * w / p_portal);
+                        any = true;
+                    }
+                    if any {
+                        let leave_normal = if d.dot(hit.normal) >= 0.0 {
+                            hit.normal
+                        } else {
+                            -hit.normal
+                        };
+                        let nee_medium =
+                            medium_after(scene, primitive, front_face, wi.z < 0.0, medium);
+                        let origin = offset_ray_origin(hit.point, leave_normal);
+                        let (tr, _) =
+                            shadow_transmittance_until(scene, origin, d, r, nee_medium, &lambdas);
+                        for ((l, c), t) in radiance.iter_mut().zip(contribution).zip(tr) {
+                            *l += c * t;
+                        }
+                    }
+                }
+            }
         }
 
         let mut factor = [0.0; N];
@@ -513,11 +593,28 @@ pub(crate) fn shadow_transmittance<const N: usize>(
     medium: Option<&MediumSpec>,
     lambdas: &[Length; N],
 ) -> ([f64; N], bool) {
+    shadow_transmittance_until(scene, origin, dir, f64::INFINITY, medium, lambdas)
+}
+
+/// [`shadow_transmittance`] with the geometry considered only up to the distance `t_max`
+/// (an opening sample at that distance). The medium beyond `t_max` is still attenuated to
+/// infinity, as for an escaping ray.
+///
+/// Terms: PH-08-001, PH-08-093
+pub(crate) fn shadow_transmittance_until<const N: usize>(
+    scene: &Scene,
+    origin: Vec3<f64>,
+    dir: Vec3<f64>,
+    t_max: f64,
+    medium: Option<&MediumSpec>,
+    lambdas: &[Length; N],
+) -> ([f64; N], bool) {
     // Bounds the number of boundaries a shadow ray may cross (a finite scene has few).
     const MAX_CROSSINGS: u32 = 64;
     let mut tr = [1.0; N];
     let mut through = false;
     let mut ray = Ray::new(origin, dir);
+    ray.t_max = t_max;
     let mut medium = medium;
     for _ in 0..MAX_CROSSINGS {
         match scene.intersect(&ray) {
@@ -548,6 +645,7 @@ pub(crate) fn shadow_transmittance<const N: usize>(
                 };
                 medium = medium_after(scene, primitive, hit.front_face, true, medium);
                 ray = Ray::new(offset_ray_origin(hit.point, leave), dir);
+                ray.t_max = t_max - hit.t;
             }
         }
     }

@@ -214,6 +214,65 @@ impl Primitive {
     }
 }
 
+/// An opening (window) through which the environment is seen: a parallelogram
+/// `origin + a edge_u + b edge_v`, `a, b` in `[0, 1]`, with no surface of its own. Rays that
+/// pass through it escape (they miss every primitive), and the path tracer samples its points
+/// for next-event estimation of the environment (T-0064, PH-08-001).
+///
+/// Terms: PH-08-001, PH-08-087
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Portal {
+    /// Corner of the parallelogram, in metres.
+    pub origin: Vec3<f64>,
+    /// First edge vector, in metres.
+    pub edge_u: Vec3<f64>,
+    /// Second edge vector, in metres.
+    pub edge_v: Vec3<f64>,
+}
+
+impl Portal {
+    /// Parallelogram with corner `origin` and edges `edge_u`, `edge_v`.
+    ///
+    /// Terms: PH-08-001
+    pub fn new(origin: Vec3<f64>, edge_u: Vec3<f64>, edge_v: Vec3<f64>) -> Self {
+        Self {
+            origin,
+            edge_u,
+            edge_v,
+        }
+    }
+
+    /// Area in square metres.
+    ///
+    /// Terms: PH-08-001
+    pub fn area(&self) -> f64 {
+        self.edge_u.cross(self.edge_v).norm()
+    }
+
+    /// Distance `t > 0` at which the ray `x + t d` (`d` unit) crosses the parallelogram, if it
+    /// does. Crossings at the boundary count as inside.
+    ///
+    /// Terms: PH-08-001
+    pub fn crossing(&self, x: Vec3<f64>, d: Vec3<f64>) -> Option<f64> {
+        let n = self.edge_u.cross(self.edge_v);
+        let denom = d.dot(n);
+        if denom == 0.0 {
+            return None;
+        }
+        let t = (self.origin - x).dot(n) / denom;
+        if t <= 0.0 {
+            return None;
+        }
+        let q = x + d * t - self.origin;
+        let nn = n.dot(n);
+        let a = q.cross(self.edge_v).dot(n) / nn;
+        let b = self.edge_u.cross(q).dot(n) / nn;
+        const EPS: f64 = 1e-12;
+        let inside = (-EPS..=1.0 + EPS).contains(&a) && (-EPS..=1.0 + EPS).contains(&b);
+        inside.then_some(t)
+    }
+}
+
 /// Scene for the path tracer: primitives plus a uniform environment.
 ///
 /// Rays that miss every primitive see the environment radiance. Linear search (BVH later).
@@ -227,6 +286,7 @@ pub struct Scene {
     environment_spectrum: Option<Spectrum>,
     sun: Option<SunDisk>,
     ambient: Option<MediumSpec>,
+    portals: Vec<Portal>,
 }
 
 impl Scene {
@@ -240,6 +300,7 @@ impl Scene {
             environment_spectrum: None,
             sun: None,
             ambient: None,
+            portals: Vec::new(),
         }
     }
 
@@ -273,6 +334,71 @@ impl Scene {
     /// Terms: PH-08-087
     pub fn sun(&self) -> Option<&SunDisk> {
         self.sun.as_ref()
+    }
+
+    /// Adds an opening through which the environment is seen.
+    ///
+    /// Terms: PH-08-001
+    pub fn add_portal(&mut self, portal: Portal) {
+        self.portals.push(portal);
+    }
+
+    /// The openings of the scene.
+    ///
+    /// Terms: PH-08-001
+    pub fn portals(&self) -> &[Portal] {
+        &self.portals
+    }
+
+    /// Point on the openings, chosen with probability proportional to area (`u_select` in
+    /// `[0, 1)`) and uniform on the chosen parallelogram (`a`, `b` in `[0, 1)`). Its area density
+    /// is `1 / total_area` for every opening.
+    ///
+    /// Terms: PH-08-001
+    pub fn sample_portal_point(&self, u_select: f64, a: f64, b: f64) -> Option<Vec3<f64>> {
+        let total = self.total_portal_area();
+        if total <= 0.0 {
+            return None;
+        }
+        let mut target = u_select * total;
+        let last = self.portals.len() - 1;
+        for (k, portal) in self.portals.iter().enumerate() {
+            let area = portal.area();
+            // The last opening also takes the rounding remainder.
+            if target < area || k == last {
+                return Some(portal.origin + portal.edge_u * a + portal.edge_v * b);
+            }
+            target -= area;
+        }
+        None
+    }
+
+    /// Total area of the openings, in square metres.
+    ///
+    /// Terms: PH-08-001
+    pub fn total_portal_area(&self) -> f64 {
+        self.portals.iter().map(Portal::area).sum()
+    }
+
+    /// Solid-angle density of the direction `dir` (unit) from `x` under the opening sampling:
+    /// the sum over the openings that the ray crosses of `t² / (A_total |cos|)`, where `t` is the
+    /// distance to the crossing and `cos` the angle with the opening's normal. Zero when no
+    /// opening is crossed.
+    ///
+    /// Terms: PH-08-001
+    pub fn portal_solid_angle_pdf(&self, x: Vec3<f64>, dir: Vec3<f64>) -> f64 {
+        let total = self.total_portal_area();
+        if total <= 0.0 {
+            return 0.0;
+        }
+        self.portals
+            .iter()
+            .filter_map(|portal| {
+                let t = portal.crossing(x, dir)?;
+                let cos = (portal.edge_u.cross(portal.edge_v).normalized().dot(dir)).abs();
+                (cos > 0.0).then(|| t * t / (total * cos))
+            })
+            .sum()
     }
 
     /// Adds a primitive.
