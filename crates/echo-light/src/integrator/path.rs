@@ -37,9 +37,10 @@
 //! - No collision before the surface gives the survival weight `e^{−σ_t d} / P̄(t > d)` and the
 //!   path reaches the surface. Multiple scattering is never truncated; only roulette is applied.
 //! - A material's [`Material::interior`](super::Material) gives the medium a ray enters when it
-//!   crosses the surface from outside; crossing back gives the ambient medium.
+//!   crosses the surface from outside. Leaving from inside gives [`Material::exterior`](super::Material)
+//!   (T-0064), or the ambient medium when there is none.
 //! - The Sun's shadow ray crosses only index-matched smooth dielectric boundaries that carry an
-//!   interior medium (`n = 1`, no refraction); other surfaces block it, as before. Its
+//!   interior or exterior medium (`n = 1`, no refraction); other surfaces block it, as before. Its
 //!   transmittance along the media is part of the estimate ([`shadow_transmittance`]).
 //!
 //! Caustic split (ADR-0004): a path that reaches the Sun with no scattering event and only
@@ -450,7 +451,8 @@ pub fn trace_path<const N: usize>(
 ///
 /// A ray that does not cross the surface (`transmitted == false`) keeps `current`. A ray that
 /// crosses from outside (`front_face`) enters the material's interior, or the ambient medium if
-/// the material has none. A ray that crosses from inside leaves into the ambient medium.
+/// the material has none. A ray that crosses from inside leaves into the material's exterior,
+/// or the ambient medium if the material has none.
 ///
 /// Terms: PH-08-093
 pub(crate) fn medium_after<'a>(
@@ -470,7 +472,11 @@ pub(crate) fn medium_after<'a>(
             .as_ref()
             .or(scene.ambient_medium())
     } else {
-        scene.ambient_medium()
+        primitive
+            .material
+            .exterior
+            .as_ref()
+            .or(scene.ambient_medium())
     }
 }
 
@@ -485,7 +491,7 @@ pub(crate) fn is_index_matched_boundary<const N: usize>(
     lambdas: &[Length; N],
 ) -> bool {
     let surface = &primitive.material.surface;
-    primitive.material.interior.is_some()
+    (primitive.material.interior.is_some() || primitive.material.exterior.is_some())
         && matches!(surface, SpectralSurface::Dielectric { alpha, .. } if *alpha == 0.0)
         && lambdas.iter().all(|&l| {
             surface

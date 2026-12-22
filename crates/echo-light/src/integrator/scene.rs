@@ -32,6 +32,12 @@ pub struct Material {
     ///
     /// Terms: PH-08-093
     pub interior: Option<MediumSpec>,
+    /// Participating medium on the outside of the surface (`None`: the scene's ambient medium).
+    /// A ray leaving the surface from inside continues in this medium. A ray arriving from
+    /// outside is not affected: it keeps the medium it travels in.
+    ///
+    /// Terms: PH-08-093
+    pub exterior: Option<MediumSpec>,
 }
 
 impl Material {
@@ -50,6 +56,7 @@ impl Material {
             surface,
             emission: SpectralRadiance::new(0.0),
             interior: None,
+            exterior: None,
         }
     }
 
@@ -58,6 +65,15 @@ impl Material {
     /// Terms: PH-08-093
     pub fn with_interior(mut self, medium: MediumSpec) -> Self {
         self.interior = Some(medium);
+        self
+    }
+
+    /// Puts a participating medium on the outside of the surface. A ray leaving the surface from
+    /// inside continues in this medium instead of the ambient one.
+    ///
+    /// Terms: PH-08-093
+    pub fn with_exterior(mut self, medium: MediumSpec) -> Self {
+        self.exterior = Some(medium);
         self
     }
 
