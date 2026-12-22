@@ -1,0 +1,21 @@
+# 月の量（params/astro/moon.toml）
+#
+# 出典（本文で確認した範囲）：
+#   - 月の GM：JPL 太陽系天体の定数表 https://ssd.jpl.nasa.gov/astro_par.html の "Moon" 行
+#     4902.800118 km³ s⁻²（DE440、Park et al. 2021, AJ 161, 105 を引用）。不確かさは表に記載なし。
+#
+# 注意：月の平均半径（1737.4 km、NSSDC fact sheet）、軌道長半径（384 400 km）、離心率（0.0549）、
+#       軌道傾斜（5.145°）は、本文で確認できなかったため未登録（T-0072 報告参照）。
+#       朔望月（29.530589 日）は照合用とし、登録しない（カードの指示）。
+# 注意：range は反事実パラメータの仮の許容範囲（既定値の 1/10〜10 倍）。
+
+[astro.moon.gm]
+label       = "月の質量パラメータ"
+unit        = "m^3 s^-2"
+default     = 4.902800118e12
+source      = "JPL astro_par (DE440, Park et al. 2021 AJ 161 105) Moon GM 4902.800118 km3 s-2; https://ssd.jpl.nasa.gov/astro_par.html（不確かさ未記載）"
+range       = [4.902800118e11, 4.902800118e13]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-002", "PH-18-052"]

@@ -1,0 +1,71 @@
+# シーンの惑星の環境量（params/env/planet.toml）
+#
+# 既定値は地球の値（params/astro/earth.toml と同じ値）。既定 = 現実。
+# 注意：TOML は参照を持たないため、値は重複して書く。両者の一致は
+#       crates/echo-params/tests/astro_params.rs で確認する。
+#
+# 出典：
+#   - gm・equatorial_radius・axial_tilt・angular_velocity：params/astro/earth.toml の出典に同じ。
+#   - surface_gravity は導出量。GM / R_eq² で、自転による遠心力を含まない赤道上の値
+#     （地表の重力加速度の規約値 g_n = 9.80665 m s⁻² は単位換算用であり、既定値には使わない。ADR-0003 §1）。
+#     値は次の式と一致する：env.planet.surface_gravity = env.planet.gm / env.planet.equatorial_radius²。
+#     テストで 1e-12 の相対誤差内の一致を確認する。
+#   - angular_velocity は恒星日の周期 T = 0.99726968 d（JPL phys_par）から ω = 2π / T。
+#
+# 注意：range は反事実パラメータの仮の許容範囲（既定値の 1/10〜10 倍）。
+
+[env.planet.gm]
+label       = "惑星の質量パラメータ（既定：地球）"
+unit        = "m^3 s^-2"
+default     = 3.98600435507e14
+source      = "params/astro/earth.toml と同じ（JPL astro_par, DE440）。既定は地球の値"
+range       = [3.98600435507e13, 3.98600435507e15]
+propagation = ["consistent", "local", "direct"]
+affects     = ["env.planet.surface_gravity"]
+keyframable = false
+terms       = ["PH-18-002"]
+
+[env.planet.equatorial_radius]
+label       = "惑星の赤道半径（既定：地球）"
+unit        = "m"
+default     = 6378136.6
+uncertainty = 0.1
+source      = "params/astro/earth.toml と同じ（JPL phys_par、赤道半径 6378.1366 km）。既定は地球の値"
+range       = [6.3781366e5, 6.3781366e7]
+propagation = ["consistent", "local", "direct"]
+affects     = ["env.planet.surface_gravity"]
+keyframable = false
+terms       = ["PH-18-002"]
+
+[env.planet.surface_gravity]
+label       = "赤道上の表面重力（GM / R²、既定：地球）"
+unit        = "m s^-2"
+default     = 9.798286553478626
+source      = "導出量：env.planet.gm / env.planet.equatorial_radius²（自転の遠心力を含まない）。値は JPL phys_par と astro_par の入力から計算（T-0072）"
+range       = [0.9798286553478626, 97.98286553478626]
+propagation = ["consistent", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-002"]
+
+[env.planet.axial_tilt]
+label       = "惑星の自転軸傾斜（既定：地球の黄道傾斜）"
+unit        = "rad"
+default     = 0.4090926006005829
+source      = "params/astro/earth.toml の astro.earth.obliquity と同じ（IAU 2006 ε0 = 84381.406″; USNO Circular 179 Table 5.1）。既定は地球の値"
+range       = [0.04090926, 4.090926]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-054"]
+
+[env.planet.angular_velocity]
+label       = "惑星の自転角速度（既定：地球の恒星日）"
+unit        = "rad s^-1"
+default     = 7.292115024135738e-05
+source      = "導出量：2π / T、T = 0.99726968 d × 86400 s（JPL phys_par の恒星日周期）。既定は地球の値"
+range       = [7.292115024e-06, 7.292115024e-04]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-054"]

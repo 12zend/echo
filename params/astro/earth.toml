@@ -1,0 +1,102 @@
+# 地球の量（params/astro/earth.toml）
+#
+# 出典（本文で確認した範囲）：
+#   - 地球の GM：JPL 太陽系天体の定数表 https://ssd.jpl.nasa.gov/astro_par.html の "Earth" 行
+#     398600.435507 km³ s⁻²（DE440、Park et al. 2021, AJ 161, 105 を引用）。不確かさは表に記載なし。
+#     IAU 2015 B3 の公称値 (GM)ᴺ_E = 3.986 004 × 10^14 m³ s⁻² とは桁が一致する（公称値は規約値）。
+#   - 赤道半径・平均半径：JPL 惑星の物理定数 https://ssd.jpl.nasa.gov/planets/phys_par.html
+#     赤道半径 6378.1366 km ±0.0001、平均半径 6371.0084 km ±0.0001。
+#     IAU 2015 B3 の公称赤道半径 R_eE = 6.3781 × 10^6 m とも一致する。
+#   - 自転周期：同じ JPL 表の恒星日 0.99726968 d から ω = 2π / T を導出（env.planet.angular_velocity を参照）。
+#   - 黄道傾斜（黄道の平均傾斜 = 平均黄道傾斜、J2000）：IAU 2006 の値 ε₀ = 84381.406″
+#     （23°26′21.406″）。USNO Circular No. 179（Kaplan 2005）arXiv:astro-ph/0602086、Table 5.1
+#     "Mean obliquity 84381.448 (old) → 84381.406 (new)" で確認。
+#     注意：旧値 84381.448″（23.4392911°）は IAU 1976/1980 系の値であり、IAU 2006 の値ではない。
+#   - 公転の離心率・近日点黄経：JPL 近似位置 https://ssd.jpl.nasa.gov/planets/approx_pos.html
+#     Table 1（地球・月重心 EM Bary, 1800–2050 AD、Standish & Williams 1992）。
+#     注意：NSSDC Earth fact sheet の e = 0.01671022（出典不明、Simon et al. 1994 と推定、未確認）とは 1.0×10⁻⁶ 食い違う。
+#     本ファイルは地球単独ではなく地球・月重心の値である点に注意。
+#   - 軌道長半径：同じ JPL 近似位置の EM Bary a = 1.00000261 au を IAU 2012 B2 の au で m に換算。
+#
+# 注意：range は反事実パラメータの仮の許容範囲（既定値の 1/10〜10 倍）。最終範囲はリードが決める。
+# 注意：本ファイルは地球の天体量（軌道と形状）。シーンの惑星の値は params/env/planet.toml にあり、既定値は本ファイルと同じ値。
+# 注意：扁平率と極半径、月の軌道要素は、本文の確認が取れなかったため未登録（T-0072 報告参照）。
+
+[astro.earth.gm]
+label       = "地球の質量パラメータ"
+unit        = "m^3 s^-2"
+default     = 3.98600435507e14
+source      = "JPL astro_par (DE440, Park et al. 2021 AJ 161 105) Earth GM 398600.435507 km3 s-2; https://ssd.jpl.nasa.gov/astro_par.html（不確かさ未記載）"
+range       = [3.98600435507e13, 3.98600435507e15]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-002"]
+
+[astro.earth.equatorial_radius]
+label       = "地球の赤道半径"
+unit        = "m"
+default     = 6378136.6
+uncertainty = 0.1  # ±0.0001 km
+source      = "JPL 惑星の物理定数 https://ssd.jpl.nasa.gov/planets/phys_par.html（赤道半径 6378.1366 km ±0.0001）; 照合 IAU 2015 B3 R_eE = 6.3781e6 m"
+range       = [6.3781366e5, 6.3781366e7]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-002"]
+
+[astro.earth.mean_radius]
+label       = "地球の平均半径"
+unit        = "m"
+default     = 6371008.4
+uncertainty = 0.1  # ±0.0001 km
+source      = "JPL 惑星の物理定数 https://ssd.jpl.nasa.gov/planets/phys_par.html（平均半径 6371.0084 km ±0.0001）"
+range       = [6.3710084e5, 6.3710084e7]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-002"]
+
+[astro.earth.obliquity]
+label       = "地球の黄道傾斜角（J2000 平均）"
+unit        = "rad"
+default     = 0.4090926006005829
+source      = "IAU 2006 J2000 mean obliquity ε0 = 84381.406″ = 23°26′21.406″ (23.43927944°); USNO Circular No. 179 (Kaplan 2005) arXiv:astro-ph/0602086 Table 5.1（新値）; Hilton et al. 2006 の帰属は未確認"
+range       = [0.04090926, 4.090926]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-054"]
+
+[astro.earth.semi_major_axis]
+label       = "地球・月重心の公転軌道長半径（J2000）"
+unit        = "m"
+default     = 149598261150.4425
+source      = "JPL 近似位置 https://ssd.jpl.nasa.gov/planets/approx_pos.html Table 1, EM Bary a = 1.00000261 au（Standish & Williams 1992）× IAU 2012 B2 1 au = 149 597 870 700 m"
+range       = [1.4959826115e10, 1.4959826115e12]
+propagation = ["consistent", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-002", "PH-18-054"]
+
+[astro.earth.eccentricity]
+label       = "地球・月重心の公転離心率（J2000）"
+unit        = "1"
+default     = 0.01671123
+source      = "JPL 近似位置 https://ssd.jpl.nasa.gov/planets/approx_pos.html Table 1, EM Bary e = 0.01671123（Standish & Williams 1992）。NSSDC fact sheet 0.01671022 とは食い違う（未確認の出典）"
+range       = [0.001671123, 0.1671123]
+propagation = ["consistent", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-054", "PH-18-002"]
+
+[astro.earth.perihelion_longitude]
+label       = "地球・月重心の近日点黄経（J2000）"
+unit        = "rad"
+default     = 1.7966014740491711
+source      = "JPL 近似位置 https://ssd.jpl.nasa.gov/planets/approx_pos.html Table 1, EM Bary ϖ = 102.93768193° （Standish & Williams 1992）、ラジアンに換算"
+range       = [0.17966014740491711, 17.966014740491711]
+propagation = ["consistent", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-054"]

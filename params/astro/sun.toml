@@ -49,3 +49,38 @@ propagation = ["consistent", "local", "direct"]
 affects     = []
 keyframable = false
 terms       = ["PH-08-058"]
+
+# --- T-0072 で追加：太陽の質量パラメータと光度（公称値） ---
+#
+# 出典：
+#   - (GM)☉^N = 1.327 124 4 × 10^20 m³ s⁻²、L☉^N = 3.828 × 10^26 W。
+#     IAU 2015 Resolution B3 Recommendation 3 の表（"SOLAR CONVERSION CONSTANTS"）、
+#     Mamajek et al., arXiv:1510.07674（本文で確認）。
+#   - 照合：JPL 太陽系天体の定数表 https://ssd.jpl.nasa.gov/astro_par.html の GM_sun
+#     1.32712440041279419 × 10^20 m³ s⁻²（DE440、Park et al. 2021, AJ 161, 105）と一致。
+# 注意：L☉^N は「平均放射光度」を有効数字で丸めた公称値（B3 注 4）。不確かさ 0 として扱う。
+# 注意：公称値は換算のための規約値（B3 Recommends 1）。
+
+[astro.sun.gm]
+label       = "太陽の質量パラメータ（公称）"
+unit        = "m^3 s^-2"
+default     = 1.3271244e20
+uncertainty = 0.0  # IAU 2015 B3 公称値（規約値）
+source      = "IAU 2015 Resolution B3 Recommendation 3 公称値 (GM)☉^N = 1.327 124 4e20 m3 s-2; Mamajek et al. arXiv:1510.07674（本文確認）; 照合 JPL astro_par (DE440, Park et al. 2021 AJ 161 105)"
+range       = [1.3271244e19, 1.3271244e21]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-002"]
+
+[astro.sun.luminosity]
+label       = "太陽光度（公称）"
+unit        = "W"
+default     = 3.828e26
+uncertainty = 0.0  # IAU 2015 B3 公称値（規約値）
+source      = "IAU 2015 Resolution B3 Recommendation 3 公称値 L☉^N = 3.828e26 W（表 SOLAR CONVERSION CONSTANTS）; Mamajek et al. arXiv:1510.07674（本文確認）"
+range       = [3.828e25, 3.828e27]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-058", "PH-18-054"]
