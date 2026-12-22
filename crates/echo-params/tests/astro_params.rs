@@ -46,7 +46,12 @@ fn required_ids_are_registered_with_units() {
         ("astro.earth.eccentricity", "1"),
         ("astro.earth.perihelion_longitude", "rad"),
         ("astro.moon.gm", "m^3 s^-2"),
+        ("astro.moon.mean_radius", "m"),
+        ("astro.moon.semi_major_axis", "m"),
+        ("astro.moon.eccentricity", "1"),
+        ("astro.moon.inclination", "rad"),
         ("env.planet.gm", "m^3 s^-2"),
+        ("env.planet.mean_radius", "m"),
         ("env.planet.equatorial_radius", "m"),
         ("env.planet.surface_gravity", "m s^-2"),
         ("env.planet.axial_tilt", "rad"),
@@ -91,6 +96,7 @@ fn planet_defaults_equal_earth_values() {
             "env.planet.equatorial_radius",
             "astro.earth.equatorial_radius",
         ),
+        ("env.planet.mean_radius", "astro.earth.mean_radius"),
         ("env.planet.axial_tilt", "astro.earth.obliquity"),
     ] {
         assert_eq!(
@@ -182,4 +188,55 @@ fn eccentricity_is_dimensionless_and_gm_is_not() {
     let r = registry();
     assert!(r.get_f64("astro.earth.eccentricity").is_ok());
     assert!(r.get_f64("astro.sun.gm").is_err());
+}
+
+/// JPL sats/elem (DE405/LE405) mean-element period of the Moon, in days.
+const MOON_PERIOD_JPL_D: f64 = 27.322;
+
+/// Two-body period of the Moon around the Earth-Moon system, in days.
+fn moon_period_days(gm_earth: f64, gm_moon: f64, a_m: f64) -> f64 {
+    2.0 * PI * (a_m.powi(3) / (gm_earth + gm_moon)).sqrt() / DAY_S
+}
+
+#[test]
+fn moon_mean_values_match_jpl() {
+    // Literal values from the JPL pages (sats/phys_par, sats/elem); the registry must hold them.
+    let r = registry();
+    assert_eq!(value(&r, "astro.moon.mean_radius"), 1737.4e3);
+    assert_eq!(value(&r, "astro.moon.semi_major_axis"), 384_400.0e3);
+    assert_eq!(value(&r, "astro.moon.eccentricity"), 0.0554);
+    assert!(rel(value(&r, "astro.moon.inclination"), 5.16_f64.to_radians()) < 1e-12);
+    // GM 4902.800 +/- 0.001 km^3 s^-2 (JPL sats/phys_par, DE440); the registry holds 4902.800118.
+    let gm_km = value(&r, "astro.moon.gm") / 1e9;
+    assert!((gm_km - 4902.800).abs() <= 0.001, "GM = {gm_km} km^3 s^-2");
+}
+
+#[test]
+fn moon_two_body_period_matches_jpl_within_0p2_percent() {
+    // Two-body period 2 pi sqrt(a^3 / (GM_E + GM_M)) against 27.322 d (JPL mean-element period).
+    // The residual is -0.137 %, from the solar perturbation and the mean-element definition.
+    // The tolerance is 0.2 %.
+    let r = registry();
+    let p = moon_period_days(
+        value(&r, "astro.earth.gm"),
+        value(&r, "astro.moon.gm"),
+        value(&r, "astro.moon.semi_major_axis"),
+    );
+    assert!(
+        rel(p, MOON_PERIOD_JPL_D) < 2e-3,
+        "two-body period {p:.4} d vs {MOON_PERIOD_JPL_D} d ({:.3} %)",
+        100.0 * (p - MOON_PERIOD_JPL_D) / MOON_PERIOD_JPL_D
+    );
+}
+
+#[test]
+fn moon_period_test_is_sensitive_to_lunar_mass() {
+    // With the Earth GM alone (no lunar mass) the period is 27.452 d, +0.475 %, outside the tolerance.
+    let r = registry();
+    let earth_only = moon_period_days(
+        value(&r, "astro.earth.gm"),
+        0.0,
+        value(&r, "astro.moon.semi_major_axis"),
+    );
+    assert!(rel(earth_only, MOON_PERIOD_JPL_D) > 2e-3);
 }

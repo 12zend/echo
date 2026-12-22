@@ -1,21 +1,72 @@
 # 月の量（params/astro/moon.toml）
 #
-# 出典（本文で確認した範囲）：
-#   - 月の GM：JPL 太陽系天体の定数表 https://ssd.jpl.nasa.gov/astro_par.html の "Moon" 行
-#     4902.800118 km³ s⁻²（DE440、Park et al. 2021, AJ 161, 105 を引用）。不確かさは表に記載なし。
+# 出典（本文で確認）：
+#   - GM・平均半径：JPL 衛星の物理定数 https://ssd.jpl.nasa.gov/sats/phys_par/ の Moon 行
+#     平均半径 1737.4 ± 0.1 km（参照：Archinal et al. 2018、IAU WGCCRE 2015 報告）、
+#     GM 4902.800 ± 0.001 km³ s⁻²（DE440）。GM の桁は JPL 太陽系天体の定数表
+#     https://ssd.jpl.nasa.gov/astro_par.html の 4902.800118 km³ s⁻² を採用（Park et al. 2021, AJ 161, 105）。
+#   - 平均軌道要素：JPL 衛星の軌道要素 https://ssd.jpl.nasa.gov/sats/elem/ の Moon 行
+#     （DE405/LE405、黄道面、元期 2000-01-01.5 TDB）：a = 384400 km、e = 0.0554、i = 5.16°。
+#     同ページは「平均要素は暦の計算には使わない」と注記。実際の軌道は太陽の摂動で変わる。
+#     ω = 318.15°、M = 135.27°、昇交点 125.08°、周期 27.322 d、近点の周期 5.997 yr、交点の周期 18.600 yr は
+#     登録せず、テスト（tests/astro_params.rs）に照合値として書く。
 #
-# 注意：月の平均半径（1737.4 km、NSSDC fact sheet）、軌道長半径（384 400 km）、離心率（0.0549）、
-#       軌道傾斜（5.145°）は、本文で確認できなかったため未登録（T-0072 報告参照）。
-#       朔望月（29.530589 日）は照合用とし、登録しない（カードの指示）。
 # 注意：range は反事実パラメータの仮の許容範囲（既定値の 1/10〜10 倍）。
+# 注意：扁平率、極半径は未検証で未登録（惑星は当面球で扱う）。
 
 [astro.moon.gm]
 label       = "月の質量パラメータ"
 unit        = "m^3 s^-2"
 default     = 4.902800118e12
-source      = "JPL astro_par (DE440, Park et al. 2021 AJ 161 105) Moon GM 4902.800118 km3 s-2; https://ssd.jpl.nasa.gov/astro_par.html（不確かさ未記載）"
+uncertainty = 1.0e9  # ±0.001 km³ s⁻²（JPL sats/phys_par）
+source      = "JPL astro_par (DE440, Park et al. 2021 AJ 161 105) Moon GM 4902.800118 km3 s-2; https://ssd.jpl.nasa.gov/astro_par.html。不確かさは JPL sats/phys_par の ±0.001 km3 s-2"
 range       = [4.902800118e11, 4.902800118e13]
 propagation = ["consistent", "local", "direct"]
 affects     = []
 keyframable = false
 terms       = ["PH-18-002", "PH-18-052"]
+
+[astro.moon.mean_radius]
+label       = "月の平均半径"
+unit        = "m"
+default     = 1737400.0
+uncertainty = 100.0  # ±0.1 km
+source      = "JPL sats/phys_par https://ssd.jpl.nasa.gov/sats/phys_par/ Moon mean radius 1737.4 ± 0.1 km（参照 Archinal et al. 2018, IAU WGCCRE 2015）"
+range       = [173740.0, 17374000.0]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-052"]
+
+[astro.moon.semi_major_axis]
+label       = "月の平均軌道長半径"
+unit        = "m"
+default     = 3.844e8
+source      = "JPL sats/elem https://ssd.jpl.nasa.gov/sats/elem/ Moon a = 384400 km（DE405/LE405、黄道基準、平均要素）"
+range       = [3.844e7, 3.844e9]
+propagation = ["consistent", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-002", "PH-18-052"]
+
+[astro.moon.eccentricity]
+label       = "月の平均離心率"
+unit        = "1"
+default     = 0.0554
+source      = "JPL sats/elem https://ssd.jpl.nasa.gov/sats/elem/ Moon e = 0.0554（DE405/LE405、平均要素）"
+range       = [0.00554, 0.554]
+propagation = ["consistent", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-002", "PH-18-052"]
+
+[astro.moon.inclination]
+label       = "月の軌道の黄道に対する平均傾斜"
+unit        = "rad"
+default     = 0.09005898940290741
+source      = "JPL sats/elem https://ssd.jpl.nasa.gov/sats/elem/ Moon i = 5.16°（黄道基準、DE405/LE405、平均要素）、ラジアンに換算"
+range       = [0.009005898940290741, 0.9005898940290741]
+propagation = ["consistent", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-052"]

@@ -2,17 +2,23 @@
 #
 # 既定値は地球の値（params/astro/earth.toml と同じ値）。既定 = 現実。
 # 注意：TOML は参照を持たないため、値は重複して書く。両者の一致は
-#       crates/echo-params/tests/astro_params.rs で確認する。
+#       crates/echo-params/tests/astro_params.rs で確認する（ビット一致）。
 #
 # 出典：
-#   - gm・equatorial_radius・axial_tilt・angular_velocity：params/astro/earth.toml の出典に同じ。
-#   - surface_gravity は導出量。GM / R_eq² で、自転による遠心力を含まない赤道上の値
-#     （地表の重力加速度の規約値 g_n = 9.80665 m s⁻² は単位換算用であり、既定値には使わない。ADR-0003 §1）。
-#     値は次の式と一致する：env.planet.surface_gravity = env.planet.gm / env.planet.equatorial_radius²。
-#     テストで 1e-12 の相対誤差内の一致を確認する。
-#   - angular_velocity は恒星日の周期 T = 0.99726968 d（JPL phys_par）から ω = 2π / T。
+#   - gm・equatorial_radius・mean_radius・axial_tilt：params/astro/earth.toml の出典に同じ
+#     （JPL astro_par / phys_par、IAU 2006 ε0 = 84381.406″）。
+#   - surface_gravity は導出量 GM / R_eq²。自転の遠心力と扁平を含まない（球の式）。
+#     同じ式を平均半径で計算すると GM / R_mean² = 9.820 m s⁻²。実際の地表の平均重力は
+#     扁平と遠心力を含むが、その出典は本文で確認していないため値は書かない。
+#     単位換算用の標準重力 g_n = 9.80665 m s⁻² は既定に使わない（ADR-0003 §1）。
+#     テストで式との一致（相対 1e-12）を確認する。
+#   - angular_velocity は JPL phys_par の "sidereal rotation period" 0.99726968 d（86164.0 s）から
+#     ω = 2π / T。注意：この周期が慣性系（恒星）に対する自転か、春分点に対する恒星時かは
+#     JPL の本文に明記されていない。両者の差は歳差（約 50″ yr⁻¹）から約 0.009 s 日⁻¹、
+#     相対で約 1e-7 と見積もる（未確認の見積もり）。ω の桁はこの範囲で不確か。
 #
 # 注意：range は反事実パラメータの仮の許容範囲（既定値の 1/10〜10 倍）。
+# 注意：扁平率と極半径は未登録（惑星は当面球で扱う）。
 
 [env.planet.gm]
 label       = "惑星の質量パラメータ（既定：地球）"
@@ -37,11 +43,23 @@ affects     = ["env.planet.surface_gravity"]
 keyframable = false
 terms       = ["PH-18-002"]
 
+[env.planet.mean_radius]
+label       = "惑星の平均半径（既定：地球、球として扱う）"
+unit        = "m"
+default     = 6371008.4
+uncertainty = 0.1
+source      = "params/astro/earth.toml の astro.earth.mean_radius と同じ（JPL phys_par、平均半径 6371.0084 km ±0.0001）。既定は地球の値"
+range       = [6.3710084e5, 6.3710084e7]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-002"]
+
 [env.planet.surface_gravity]
-label       = "赤道上の表面重力（GM / R²、既定：地球）"
+label       = "赤道上の表面重力（GM / R_eq²、遠心力と扁平を含まない、既定：地球）"
 unit        = "m s^-2"
 default     = 9.798286553478626
-source      = "導出量：env.planet.gm / env.planet.equatorial_radius²（自転の遠心力を含まない）。値は JPL phys_par と astro_par の入力から計算（T-0072）"
+source      = "導出量：env.planet.gm / env.planet.equatorial_radius²。入力は JPL astro_par と phys_par（T-0072）"
 range       = [0.9798286553478626, 97.98286553478626]
 propagation = ["consistent", "direct"]
 affects     = []
@@ -49,7 +67,7 @@ keyframable = false
 terms       = ["PH-18-002"]
 
 [env.planet.axial_tilt]
-label       = "惑星の自転軸傾斜（既定：地球の黄道傾斜）"
+label       = "惑星の自転軸傾斜（既定：地球の黄道傾斜、J2000 平均）"
 unit        = "rad"
 default     = 0.4090926006005829
 source      = "params/astro/earth.toml の astro.earth.obliquity と同じ（IAU 2006 ε0 = 84381.406″; USNO Circular 179 Table 5.1）。既定は地球の値"
@@ -60,10 +78,10 @@ keyframable = false
 terms       = ["PH-18-054"]
 
 [env.planet.angular_velocity]
-label       = "惑星の自転角速度（既定：地球の恒星日）"
+label       = "惑星の自転角速度（既定：地球、恒星日周期から）"
 unit        = "rad s^-1"
 default     = 7.292115024135738e-05
-source      = "導出量：2π / T、T = 0.99726968 d × 86400 s（JPL phys_par の恒星日周期）。既定は地球の値"
+source      = "導出量：2π / T、T = 0.99726968 d × 86400 s（JPL phys_par の sidereal rotation period）。基準（慣性系か春分点か）は本文未記載、相対約 1e-7 の不確かさ（見積もり）"
 range       = [7.292115024e-06, 7.292115024e-04]
 propagation = ["consistent", "local", "direct"]
 affects     = []

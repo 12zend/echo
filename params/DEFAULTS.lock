@@ -1,3 +1,3 @@
 # 既定値ハッシュ（echo-params の Registry::defaults_hash、SHA-256）。
 # 既定値を変更する場合はリード承認を得てから、'cargo test -p echo-params --test golden' の actual の値でこの行を置き換えてコミットする。
-fbd6f4a0378a57b9b41a05c3e44363ad02d860ba840b93d2fccf5f79310a4c9b
+c2556387346f9f944e8bcd874f57ad01f0052efcfd04848dae7b89ff778a51e1
