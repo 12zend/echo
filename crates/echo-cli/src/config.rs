@@ -34,6 +34,35 @@ pub struct SceneFile {
     /// Preview (non-physical display) options.
     #[serde(default)]
     pub preview: PreviewSection,
+    /// Output options beyond the RAW, preview and metadata (T-0065). Absent means none.
+    #[serde(default)]
+    pub output: OutputSection,
+}
+
+/// Output options (T-0065).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputSection {
+    /// Writes `spectral.exr`: the irradiance per wavelength bin, the physical stage with no
+    /// develop step (ADR-0003 §4).
+    #[serde(default)]
+    pub spectral_exr: bool,
+    /// Width of the wavelength bins (nm). Default 5 nm; the sampled range is 360–830 nm.
+    #[serde(default = "default_bin_width_nm")]
+    pub bin_width_nm: f64,
+}
+
+fn default_bin_width_nm() -> f64 {
+    5.0
+}
+
+impl Default for OutputSection {
+    fn default() -> Self {
+        Self {
+            spectral_exr: false,
+            bin_width_nm: default_bin_width_nm(),
+        }
+    }
 }
 
 /// Preview options. They change only the sRGB preview, never the RAW.
@@ -93,6 +122,13 @@ pub struct CameraSection {
     pub up: [f64; 3],
     /// `"thin_lens"` or `"lens"` (sequential spherical lens, T-0035).
     pub model: String,
+    /// Ideal linear polarizer in front of the sensor (T-0065), angle in degrees. Zero is the
+    /// camera `x` axis (`RenderSetup::axes[0]`); the angle is measured towards the second Stokes
+    /// axis `propagation × reference` (ADR-0005). Only `"thin_lens"`; it renders the polarized
+    /// path tracer and cannot be combined with `caustics = "light_tracer"`, `sensor.cfa` or
+    /// `output.spectral_exr`. Absent means no polarizer.
+    #[serde(default)]
+    pub polarizer_deg: Option<f64>,
     /// Focal length `f` (m). Required for `"thin_lens"`, forbidden for `"lens"`.
     #[serde(default)]
     pub focal_length_m: Option<f64>,
@@ -148,6 +184,22 @@ pub struct SphereSection {
     pub albedo: Option<f64>,
     /// GGX roughness `α` of a conductor (`"copper"`). Zero is a smooth mirror.
     pub ggx_alpha: Option<f64>,
+    /// Homogeneous medium inside the sphere (T-0065). Absent means no medium inside.
+    #[serde(default)]
+    pub interior: Option<InteriorSection>,
+}
+
+/// Participating medium inside a sphere. Coefficients are `[wavelength (nm), value]` points,
+/// the value in m⁻¹ (the same unit as `sigma_a` and `sigma_s` of `echo_light::volume`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InteriorSection {
+    /// Absorption coefficient `σ_a` (m⁻¹) at wavelengths in nm.
+    pub sigma_a: Vec<[f64; 2]>,
+    /// Scattering coefficient `σ_s` (m⁻¹) at wavelengths in nm.
+    pub sigma_s: Vec<[f64; 2]>,
+    /// Henyey–Greenstein asymmetry `g` in `(−1, 1)`.
+    pub g: f64,
 }
 
 /// Sensor. The values are test values, not measured data.
@@ -168,6 +220,26 @@ pub struct SensorSection {
     pub black_level_dn: u16,
     /// ADC bit depth, `1..=16`.
     pub adc_bits: u32,
+    /// Colour filter array phase: `"rggb"`, `"grbg"`, `"gbrg"` or `"bggr"` (T-0065). Absent means
+    /// a monochrome sensor, the same as before the CFA existed.
+    #[serde(default)]
+    pub cfa: Option<String>,
+    /// Per-channel QE of the CFA (test values, flat over wavelength, in `[0, 1]`). Required with
+    /// `cfa`; the flat `qe` above is then not used.
+    #[serde(default)]
+    pub cfa_qe: Option<ChannelQeSection>,
+}
+
+/// Flat per-channel quantum efficiency of a CFA sensor (test values).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChannelQeSection {
+    /// Red channel QE.
+    pub r: f64,
+    /// Green channel QE.
+    pub g: f64,
+    /// Blue channel QE.
+    pub b: f64,
 }
 
 /// Exposure rule.

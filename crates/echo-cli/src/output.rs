@@ -6,6 +6,10 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+use echo_core::units::SpectralRadiance;
+use echo_observer::output::exr::{
+    SpectralImage, SpectralMetadata, parameter_hash, write_spectral_exr,
+};
 use echo_observer::output::write_ppm;
 use serde_json::{Value, json};
 
@@ -19,8 +23,13 @@ pub const RAW_FILE: &str = "raw.pgm";
 pub const PREVIEW_FILE: &str = "preview.ppm";
 /// File name of the reproduction metadata.
 pub const METADATA_FILE: &str = "metadata.json";
+/// File name of the spectral EXR (written only with `output.spectral_exr`).
+pub const SPECTRAL_FILE: &str = "spectral.exr";
 
-/// Writes the three outputs into `dir` (created if needed).
+/// Writes the outputs into `dir` (created if needed): RAW, preview, metadata, and the spectral
+/// EXR when it is on.
+///
+/// Terms: PH-28-004
 pub fn write_outputs(dir: &Path, setup: &RenderSetup, frame: &Frame) -> Result<(), CliError> {
     fs::create_dir_all(dir).map_err(err)?;
     write_raw(&dir.join(RAW_FILE), frame, setup.sensor.adc_max())?;
@@ -28,9 +37,71 @@ pub fn write_outputs(dir: &Path, setup: &RenderSetup, frame: &Frame) -> Result<(
     let mut out = BufWriter::new(file);
     write_ppm(&frame.preview, frame.develop, &mut out).map_err(err)?;
     out.flush().map_err(err)?;
+    if let (Some(bins), Some(values)) = (&setup.spectral, &frame.spectral) {
+        let values: Vec<SpectralRadiance<f32>> = values
+            .iter()
+            .map(|&v| SpectralRadiance::new(v as f32))
+            .collect();
+        let metadata = SpectralMetadata {
+            scene_name: setup.title.clone(),
+            seed: setup.seed,
+            parameter_hash: parameter_hash(&setup.defaults_hash),
+        };
+        let image = SpectralImage::new(
+            frame.width,
+            frame.height,
+            bins.bins.clone(),
+            values,
+            metadata,
+        )
+        .map_err(err)?;
+        write_spectral_exr(dir.join(SPECTRAL_FILE), &image).map_err(err)?;
+    }
     let text = serde_json::to_string_pretty(&metadata(setup, frame)).map_err(err)?;
     fs::write(dir.join(METADATA_FILE), text + "\n").map_err(err)?;
     Ok(())
+}
+
+/// Metadata of the T-0065 options: spectral EXR, CFA and polarizer (`"off"` when absent).
+fn option_metadata(setup: &RenderSetup, frame: &Frame) -> (Value, Value, Value) {
+    let spectral = match &setup.spectral {
+        Some(bins) => json!({
+            "file": SPECTRAL_FILE,
+            "bin_width_nm": bins.width_nm,
+            "bins": bins.bins.len(),
+            "range_nm": [360.0, 830.0],
+            "values": "spectral irradiance per bin, W m^-2 nm^-1 in the file (SI per metre in the API)",
+            "develop": "none (physical stage)",
+        }),
+        None => json!("off"),
+    };
+    let cfa = match &setup.cfa {
+        Some(cfa) => json!({
+            "pattern": format!("{:?}", cfa.pattern).to_lowercase(),
+            "qe_test_values": {
+                "r": cfa.qe_values[0],
+                "g": cfa.qe_values[1],
+                "b": cfa.qe_values[2],
+            },
+            "qe_note": "flat over wavelength, test values (not a sensor profile)",
+            "raw": "expected photoelectrons of the recorded channel at each photosite",
+            "preview": "bilinear demosaic of channel values divided by their QE, sensor-space RGB, no colour matrix (non-physical)",
+            "preview_white_balance": "not applied",
+            "develop_exposure": frame.develop.exposure,
+        }),
+        None => json!("off"),
+    };
+    let polarizer = match setup.polarizer {
+        Some(angle) => json!({
+            "angle_deg": angle.to_degrees(),
+            "reference": "sensor x axis (camera frame axes[0]); second axis = propagation x reference",
+            "law": "ideal linear polarizer, I = (S0 + S1 cos 2θ + S2 sin 2θ) / 2",
+            "estimator": "polarized path tracer (ADR-0005); Lambert and media depolarize, the Sun and the environment are unpolarized",
+            "raw_and_preview": "the RAW and the preview are the intensity through the polarizer",
+        }),
+        None => json!("off"),
+    };
+    (spectral, cfa, polarizer)
 }
 
 /// Writes the RAW frame as a binary PGM (P5). Samples above 255 are two bytes, big-endian, as the format requires.
@@ -85,6 +156,12 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
         }),
         None => json!(null),
     };
+    let (spectral_exr, cfa, polarizer_block) = option_metadata(setup, frame);
+    let transport = if setup.polarizer.is_some() {
+        "unidirectional polarized path tracer (Stokes, Mueller), 4 hero wavelengths, NEE + BSDF with power-heuristic MIS, RR from depth 3"
+    } else {
+        "unidirectional path tracer, 4 hero wavelengths, NEE + BSDF with power-heuristic MIS, RR from depth 3"
+    };
     json!({
         "title": setup.title,
         "seed": setup.seed,
@@ -93,7 +170,7 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
         "height": setup.height,
         "model": {
             "sun": "T0 (uniform-temperature blackbody disk, grey-atmosphere Eddington limb law u = 3/5)",
-            "transport": "unidirectional path tracer, 4 hero wavelengths, NEE + BSDF with power-heuristic MIS, RR from depth 3",
+            "transport": transport,
             "camera": match &setup.lens {
                 Some(_) => "sequential spherical lens (T-0035 lens camera; one wavelength per sample)",
                 None => "thin lens (paraxial camera equation, uniform-radiance form)",
@@ -140,6 +217,9 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
             "white_balance": white_balance,
             "note": "non-physical display mapping (linear sRGB, then sRGB encoding, clipped)",
         },
+        "spectral_exr": spectral_exr,
+        "cfa": cfa,
+        "polarizer": polarizer_block,
     })
 }
 
@@ -178,6 +258,16 @@ fn non_physical_items(setup: &RenderSetup) -> Vec<String> {
         "sensor QE is a flat test value, and gain, full well, read noise, black level and ADC are test values".to_owned(),
         "preview develop factor maps the on-axis unoccluded ground luminance to 18 % grey".to_owned(),
     ];
+    if setup.cfa.is_some() {
+        items.push(
+            "CFA channel QE values are test values (flat over wavelength), and the CFA preview is sensor-space RGB without a colour matrix".to_owned(),
+        );
+    }
+    if setup.materials.iter().any(|m| m.contains("interior")) {
+        items.push(
+            "sphere interior medium coefficients are test inputs, not material data".to_owned(),
+        );
+    }
     if setup.materials.iter().any(|m| m.contains("copper")) {
         items.push(
             "copper GGX alpha is a test roughness value (n, k are sourced, see materials)"

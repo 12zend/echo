@@ -7,17 +7,20 @@
 use std::path::Path;
 
 use echo_core::math::Vec3;
-use echo_core::spectral::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, Spectrum};
+use echo_core::spectral::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, LAMBDA_RANGE_NM, Spectrum};
 use echo_core::units::{Area, Frequency, Length, SpectralRadiance, Time};
 use echo_light::geometry::{Plane, Shape, Sphere};
 use echo_light::integrator::light::LightConfig;
 use echo_light::integrator::{
     Material, PathConfig, Primitive, Scene, SpectralSurface, SunDisk, angular_radius,
 };
+use echo_light::volume::MediumSpec;
 use echo_observer::camera::ThinLensCamera;
 use echo_observer::lens::Lens;
 use echo_observer::lens_camera::LensCamera;
+use echo_observer::output::exr::SpectralBin;
 use echo_observer::sensor::SensorParams;
+use echo_observer::sensor::cfa::{BayerPattern, ChannelQe};
 use echo_optmat::dispersion::Glass;
 use echo_optmat::emission::planck::PlanckConstants;
 use echo_optmat::emission::sun::SunModel;
@@ -25,7 +28,7 @@ use echo_optmat::metal::MetalIor;
 use echo_params::{NonDefault, Overrides, Registry};
 
 use crate::caustics::bounding_sphere;
-use crate::config::{CameraSection, SceneFile};
+use crate::config::{CameraSection, InteriorSection, SceneFile};
 use crate::{CliError, err};
 
 /// Wavelength at which a sequential lens is focused and its paraxial values are taken: the
@@ -52,6 +55,66 @@ pub struct LensOptics {
     /// axes; `z` is `-forward`, because the lens's light travels in `+z` and the object is at
     /// negative `z`. The sensor sits at `z = last vertex + sensor distance`.
     pub axes: [Vec3<f64>; 3],
+}
+
+/// Colour filter array of the sensor (T-0065). Test QE values, flat over wavelength.
+pub struct CfaSetup {
+    /// Phase of the Bayer tile.
+    pub pattern: BayerPattern,
+    /// Per-channel QE spectra (flat).
+    pub qe: ChannelQe,
+    /// The flat QE values `[R, G, B]` as written in the scene file.
+    pub qe_values: [f64; 3],
+}
+
+/// Wavelength bins of the spectral EXR (T-0065): `[360, 830)` nm split into bins of equal width,
+/// the last bin clipped to 830 nm.
+pub struct SpectralBins {
+    /// Bins in ascending order.
+    pub bins: Vec<SpectralBin>,
+    /// Lower edge of the first bin (nm).
+    pub lower_nm: f64,
+    /// Nominal bin width (nm).
+    pub width_nm: f64,
+}
+
+impl SpectralBins {
+    /// Index of the bin that contains `lambda`. The sampled range is `[360, 830)` nm, so the
+    /// index is always in range.
+    pub fn index(&self, lambda: Length) -> usize {
+        let nm = lambda.value() * 1e9;
+        let k = ((nm - self.lower_nm) / self.width_nm).floor();
+        (k.max(0.0) as usize).min(self.bins.len() - 1)
+    }
+}
+
+/// Bins of `width_nm` over the sampled range (T-0065).
+///
+/// # Errors
+/// Returns an error for a width outside `(0, 470]` nm.
+pub fn spectral_bins(width_nm: f64) -> Result<SpectralBins, CliError> {
+    if !(width_nm.is_finite() && width_nm > 0.0 && width_nm <= LAMBDA_RANGE_NM) {
+        return Err(CliError(format!(
+            "bin_width_nm must be in (0, {LAMBDA_RANGE_NM}], got {width_nm}"
+        )));
+    }
+    let lower = LAMBDA_MIN_NM;
+    let count = ((LAMBDA_MAX_NM - lower) / width_nm).ceil() as usize;
+    let bins = (0..count)
+        .map(|k| {
+            let a = lower + k as f64 * width_nm;
+            let b = (a + width_nm).min(LAMBDA_MAX_NM);
+            SpectralBin {
+                center: Length::new(0.5 * (a + b) * 1e-9),
+                width: Length::new((b - a) * 1e-9),
+            }
+        })
+        .collect();
+    Ok(SpectralBins {
+        bins,
+        lower_nm: lower,
+        width_nm,
+    })
 }
 
 /// Everything the renderer needs. Built once from a scene file.
@@ -109,6 +172,14 @@ pub struct RenderSetup {
     pub caustic_light: Option<LightConfig>,
     /// Whether the preview is adapted from the Sun's white to D65 (T-0041).
     pub white_balance: bool,
+    /// Colour filter array (T-0065). `Some` makes the RAW a Bayer mosaic.
+    pub cfa: Option<CfaSetup>,
+    /// Spectral EXR bins (T-0065). `Some` writes `spectral.exr`.
+    pub spectral: Option<SpectralBins>,
+    /// Ideal linear polarizer angle (rad), measured from the camera `x` axis
+    /// ([`RenderSetup::axes`]`[0]`) towards the second Stokes axis (T-0065). `Some` renders the
+    /// polarized path tracer.
+    pub polarizer: Option<f64>,
 }
 
 /// Parses `text` as a scene file and builds the setup. Relative paths in the file are resolved
@@ -210,6 +281,22 @@ fn build_inner(
         Some(o) => o.axes,
         None => thin_axes,
     };
+    let polarizer = match file.camera.polarizer_deg {
+        None => None,
+        Some(deg) => {
+            if !deg.is_finite() {
+                return Err(CliError("polarizer_deg must be finite".into()));
+            }
+            if lens_optics.is_some() {
+                return Err(CliError(
+                    "polarizer_deg needs camera model = \"thin_lens\" (the polarized tracer \
+                     is not connected to the sequential lens yet, T-0065)"
+                        .into(),
+                ));
+            }
+            Some(deg.to_radians())
+        }
+    };
     let pitch = (
         Length::new(file.camera.sensor_width_m / r.width as f64),
         Length::new(file.camera.sensor_height_m / r.height as f64),
@@ -268,6 +355,16 @@ fn build_inner(
             }
             other => return Err(CliError(format!("unknown sphere material: {other}"))),
         };
+        let material = match &sphere.interior {
+            None => material,
+            Some(interior) => {
+                materials.push(format!(
+                    "sphere interior: homogeneous medium (sigma_a, sigma_s in m^-1, g = {}), test input",
+                    interior.g
+                ));
+                material.with_interior(medium_of(interior)?)
+            }
+        };
         scene.push(Primitive::new(
             Shape::Sphere(Sphere::new(
                 Vec3::new(sphere.center[0], sphere.center[1], sphere.center[2]),
@@ -298,6 +395,21 @@ fn build_inner(
         return Err(CliError(
             "caustics = \"light_tracer\" needs the thin lens: a multi-surface lens cannot connect a \
              point to the image directly (T-0050)"
+                .into(),
+        ));
+    }
+    if caustic_on && (polarizer.is_some() || file.sensor.cfa.is_some() || file.output.spectral_exr)
+    {
+        return Err(CliError(
+            "caustics = \"light_tracer\" accumulates only the scalar, unpolarized, full-band \
+             image: it cannot be combined with polarizer_deg, sensor.cfa or output.spectral_exr"
+                .into(),
+        ));
+    }
+    if file.preview.white_balance.is_some() && file.sensor.cfa.is_some() {
+        return Err(CliError(
+            "preview.white_balance is not applied to the CFA preview (sensor-space RGB); \
+             remove one of them"
                 .into(),
         ));
     }
@@ -365,6 +477,50 @@ fn build_inner(
         adc_bits: s.adc_bits,
     };
     let qe = flat_spectrum(s.qe)?;
+    let cfa = match s.cfa.as_deref() {
+        None => None,
+        Some(name) => {
+            let pattern = match name {
+                "rggb" => BayerPattern::Rggb,
+                "grbg" => BayerPattern::Grbg,
+                "gbrg" => BayerPattern::Gbrg,
+                "bggr" => BayerPattern::Bggr,
+                other => {
+                    return Err(CliError(format!(
+                        "unknown cfa pattern: {other} (rggb, grbg, gbrg or bggr)"
+                    )));
+                }
+            };
+            let q = s.cfa_qe.as_ref().ok_or_else(|| {
+                CliError("sensor.cfa needs sensor.cfa_qe (test values per channel)".into())
+            })?;
+            for (what, v) in [("cfa_qe.r", q.r), ("cfa_qe.g", q.g), ("cfa_qe.b", q.b)] {
+                check_unit_interval(what, v)?;
+                if v == 0.0 {
+                    // The CFA preview divides by the channel QE.
+                    return Err(CliError(format!("{what} must be positive")));
+                }
+            }
+            materials.push(format!(
+                "sensor: CFA {name}, flat test QE r/g/b = {}/{}/{}",
+                q.r, q.g, q.b
+            ));
+            Some(CfaSetup {
+                pattern,
+                qe: ChannelQe::new(
+                    flat_spectrum(q.r)?,
+                    flat_spectrum(q.g)?,
+                    flat_spectrum(q.b)?,
+                ),
+                qe_values: [q.r, q.g, q.b],
+            })
+        }
+    };
+    let spectral = if file.output.spectral_exr {
+        Some(spectral_bins(file.output.bin_width_nm)?)
+    } else {
+        None
+    };
 
     Ok(RenderSetup {
         title: file.meta.title.clone(),
@@ -392,7 +548,32 @@ fn build_inner(
         caustic_light,
         white_balance,
         lens: lens_optics,
+        cfa,
+        spectral,
+        polarizer,
     })
+}
+
+/// Homogeneous medium of an interior section (coefficients in m⁻¹ at wavelengths in nm).
+fn medium_of(i: &InteriorSection) -> Result<MediumSpec, CliError> {
+    let spectrum = |points: &[[f64; 2]], what: &str| -> Result<Spectrum, CliError> {
+        if points.is_empty() {
+            return Err(CliError(format!(
+                "interior {what} needs at least one point"
+            )));
+        }
+        let pts: Vec<(Length, f64)> = points
+            .iter()
+            .map(|p| (Length::new(p[0] * 1e-9), p[1]))
+            .collect();
+        Spectrum::new(&pts).map_err(err)
+    };
+    MediumSpec::new(
+        spectrum(&i.sigma_a, "sigma_a")?,
+        spectrum(&i.sigma_s, "sigma_s")?,
+        i.g,
+    )
+    .map_err(err)
 }
 
 /// Complex index of copper `(n, k)` as spectra over the sampled range, every 5 nm, from the

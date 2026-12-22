@@ -13,24 +13,38 @@
 //! and the preview XYZ uses `mean [ BAND · E_i · x̄(λ_i) ]`, with the same weighting. Both are
 //! averaged per sample, so the wavelength-dependent weights are applied before averaging.
 //!
+//! Every one of the four slots counts, also after a dispersive vertex. The path tracer then
+//! carries only the hero and multiplies it by 4, so the slots are `[4 L_hero, 0, 0, 0]` for that
+//! path. Summing the slots is unbiased; reading only slot 0 would count the hero four times.
+//!
+//! Options of T-0065. The spectral EXR (`output.spectral_exr`) bins the slot irradiances
+//! `BAND · E_i / (4 spp · Δλ_bin)` (physical, no develop). The CFA (`sensor.cfa`) keeps the
+//! per-channel `μ_c` at each photosite and demosaics a preview in sensor space. The polarizer
+//! (`camera.polarizer_deg`) replaces `L_i` by the transmitted intensity of an ideal linear
+//! polarizer, `½ (S0 + S1 cos 2θ + S2 sin 2θ)` from the polarized path tracer (ADR-0005).
+//!
 //! Random numbers. The camera stream is keyed by pixel and sample (jitter, hero, lens). The
 //! path tracer uses its own stream, and the sensor noise uses a third one. Results do not
 //! depend on the thread count.
 //!
-//! Terms: PH-08-001, PH-08-038, PH-08-085, PH-08-087, PH-28-001, PH-28-007, PH-20-004, PH-28-004
+//! Terms: PH-08-001, PH-08-038, PH-08-085, PH-08-087, PH-28-001, PH-28-007, PH-20-004, PH-28-004,
+//! PH-28-010, PH-08-033
 
 use echo_core::math::Vec3;
 use echo_core::rng::Rng;
 use echo_core::spectral::{LAMBDA_RANGE_NM, SampledWavelengths, cie1931_2deg};
-use echo_core::units::Length;
+use echo_core::units::{Length, SpectralRadiance};
 use echo_light::geometry::Ray;
+use echo_light::integrator::polarized::trace_path_polarized;
 use echo_light::integrator::trace_path;
 use echo_observer::camera::{camera_equation_spectral_irradiance, sample_unit_disk};
+use echo_observer::output::demosaic::bilinear;
 use echo_observer::output::white_balance::{self, SourceWhite, WhiteBalanceRecord};
 use echo_observer::output::{Develop, LinearSrgbImage};
-use echo_observer::sensor::read_frame;
+use echo_observer::sensor::cfa::{BayerPattern, Channel};
+use echo_observer::sensor::{expected_photoelectrons, read_frame};
 
-use crate::setup::{LensOptics, RenderSetup};
+use crate::setup::{CfaSetup, LensOptics, RenderSetup};
 use crate::{CliError, caustics, err, reference};
 
 /// Random stream of the camera (jitter, hero wavelength, lens sample).
@@ -41,6 +55,8 @@ const STREAM_PATH: u32 = 3;
 const STREAM_SENSOR: u32 = 4;
 /// Width of the sampled wavelength range in metres (`470 nm`).
 pub(crate) const BAND_M: f64 = LAMBDA_RANGE_NM * 1e-9;
+/// Luminance of an 18 % grey card, the target of the CFA preview develop step.
+const MID_GREY: f64 = 0.18;
 
 /// Result of one render.
 pub struct Frame {
@@ -50,7 +66,8 @@ pub struct Frame {
     pub height: usize,
     /// RAW digital numbers, row-major from the top row.
     pub raw: Vec<u16>,
-    /// Expected photoelectrons per pixel before noise (for checks).
+    /// Expected photoelectrons per photosite before noise (for checks). With a CFA, each value
+    /// is the channel the photosite records.
     pub expected_e: Vec<f64>,
     /// Linear sRGB preview, before the develop step.
     pub preview: LinearSrgbImage,
@@ -58,6 +75,9 @@ pub struct Frame {
     pub develop: Develop,
     /// Record of the preview white balance, when it was applied.
     pub white_balance: Option<WhiteBalanceRecord>,
+    /// Spectral irradiance per bin, bin-major as the EXR stores it (`bin * w * h + pixel`), in
+    /// W m⁻² m⁻¹. `None` without the spectral output.
+    pub spectral: Option<Vec<f64>>,
 }
 
 /// Renders `setup` with `threads` worker threads.
@@ -68,11 +88,12 @@ pub struct Frame {
 ///
 /// Terms: PH-08-001, PH-28-004, PH-28-009
 pub fn render(setup: &RenderSetup, threads: usize) -> Result<Frame, CliError> {
-    let (mut expected_e, mut xyz) = estimate(setup, threads)?;
+    let total = setup.width * setup.height;
+    let (mut mu, mut xyz, spectral_pixels) = estimate(setup, threads)?;
     if let Some(light) = &setup.caustic_light {
         let (mu_light, xyz_light) = caustics::light_image(setup, light, threads)?;
-        for (a, b) in expected_e.iter_mut().zip(mu_light) {
-            *a += b;
+        for (a, b) in mu.iter_mut().zip(mu_light) {
+            a[0] += b;
         }
         for (a, b) in xyz.iter_mut().zip(xyz_light) {
             for k in 0..3 {
@@ -80,20 +101,42 @@ pub fn render(setup: &RenderSetup, threads: usize) -> Result<Frame, CliError> {
             }
         }
     }
+    let spectral = setup
+        .spectral
+        .as_ref()
+        .map(|bins| to_bin_major(&spectral_pixels, total, bins.bins.len()));
     let mut record = None;
-    if setup.white_balance {
-        let source =
-            white_balance::sun_white_xyz(&setup.sun_model, &setup.constants).map_err(err)?;
-        let (adapted, rec) =
-            white_balance::white_balance(&xyz, SourceWhite::Illuminant(source)).map_err(err)?;
-        xyz = adapted;
-        record = Some(rec);
-    }
-    let raw = read_frame(&setup.sensor, &expected_e, setup.seed, STREAM_SENSOR).map_err(err)?;
-    let preview = LinearSrgbImage::from_xyz(setup.width, setup.height, &xyz).map_err(err)?;
-    let develop = Develop {
-        exposure: reference::preview_exposure(setup),
+    let (expected_e, preview, develop) = match &setup.cfa {
+        None => {
+            let expected: Vec<f64> = mu.iter().map(|m| m[0]).collect();
+            if setup.white_balance {
+                let source = white_balance::sun_white_xyz(&setup.sun_model, &setup.constants)
+                    .map_err(err)?;
+                let (adapted, rec) =
+                    white_balance::white_balance(&xyz, SourceWhite::Illuminant(source))
+                        .map_err(err)?;
+                xyz = adapted;
+                record = Some(rec);
+            }
+            let preview =
+                LinearSrgbImage::from_xyz(setup.width, setup.height, &xyz).map_err(err)?;
+            let develop = Develop {
+                exposure: reference::preview_exposure(setup),
+            };
+            (expected, preview, develop)
+        }
+        Some(cfa) => {
+            let expected = mosaic(cfa.pattern, setup.width, setup.height, &mu);
+            let rgb = cfa_preview_pixels(cfa, setup.width, setup.height, &expected)?;
+            let preview =
+                LinearSrgbImage::from_linear_srgb(setup.width, setup.height, rgb).map_err(err)?;
+            let develop = Develop {
+                exposure: cfa_preview_exposure(setup, cfa),
+            };
+            (expected, preview, develop)
+        }
     };
+    let raw = read_frame(&setup.sensor, &expected_e, setup.seed, STREAM_SENSOR).map_err(err)?;
     Ok(Frame {
         width: setup.width,
         height: setup.height,
@@ -102,41 +145,125 @@ pub fn render(setup: &RenderSetup, threads: usize) -> Result<Frame, CliError> {
         preview,
         develop,
         white_balance: record,
+        spectral,
     })
 }
 
-/// Expected photoelectrons and preview XYZ per pixel, row-major.
-fn estimate(setup: &RenderSetup, threads: usize) -> Result<(Vec<f64>, Vec<[f64; 3]>), CliError> {
+/// Per-channel photoelectrons, preview XYZ and pixel-major spectral irradiance (stride
+/// `max(bins, 1)`), as returned by [`estimate`].
+type Estimate = (Vec<[f64; 3]>, Vec<[f64; 3]>, Vec<f64>);
+
+/// Expected photoelectrons per channel and preview XYZ per pixel, row-major, and the spectral
+/// irradiance per pixel and bin (pixel-major, stride `max(bins, 1)`).
+fn estimate(setup: &RenderSetup, threads: usize) -> Result<Estimate, CliError> {
     let total = setup.width * setup.height;
-    let mut mu = vec![0.0; total];
+    let nb = setup.spectral.as_ref().map_or(0, |s| s.bins.len());
+    let stride = nb.max(1);
+    let mut mu = vec![[0.0; 3]; total];
     let mut xyz = vec![[0.0; 3]; total];
+    let mut spectral = vec![0.0; total * stride];
     let threads = threads.clamp(1, total);
     let chunk = total.div_ceil(threads);
     std::thread::scope(|scope| {
-        for (chunk_index, (mu_chunk, xyz_chunk)) in
-            mu.chunks_mut(chunk).zip(xyz.chunks_mut(chunk)).enumerate()
-        {
+        let chunks = mu
+            .chunks_mut(chunk)
+            .zip(xyz.chunks_mut(chunk))
+            .zip(spectral.chunks_mut(chunk * stride));
+        for (chunk_index, ((mu_chunk, xyz_chunk), bin_chunk)) in chunks.enumerate() {
             scope.spawn(move || {
                 let base = chunk_index * chunk;
-                for (offset, (m, c)) in mu_chunk.iter_mut().zip(xyz_chunk.iter_mut()).enumerate() {
+                let pixels = mu_chunk.iter_mut().zip(xyz_chunk.iter_mut());
+                for (offset, ((m, c), bins)) in pixels.zip(bin_chunk.chunks_mut(stride)).enumerate()
+                {
                     let index = base + offset;
-                    let (m_value, c_value) = shade_pixel(
+                    let out = shade_pixel(
                         setup,
                         index as u32,
                         index % setup.width,
                         index / setup.width,
                     );
-                    *m = m_value;
-                    *c = c_value;
+                    *m = out.mu;
+                    *c = out.xyz;
+                    bins[..nb].copy_from_slice(&out.bins);
                 }
             });
         }
     });
-    Ok((mu, xyz))
+    Ok((mu, xyz, spectral))
 }
 
-/// Expected photoelectrons and preview XYZ of one pixel.
-fn shade_pixel(setup: &RenderSetup, pixel: u32, px: usize, py: usize) -> (f64, [f64; 3]) {
+/// Unnormalised sums of one pixel over its samples.
+struct Sums {
+    /// `Σ e QE λ / (h c)` per channel. Without a CFA only index 0 is used (the flat QE).
+    mu: [f64; 3],
+    /// `Σ e x̄`, `Σ e ȳ`, `Σ e z̄`.
+    xyz: [f64; 3],
+    /// `Σ e` per spectral bin (empty without the spectral output).
+    bins: Vec<f64>,
+}
+
+/// One pixel after normalisation.
+struct PixelOut {
+    mu: [f64; 3],
+    xyz: [f64; 3],
+    bins: Vec<f64>,
+}
+
+impl Sums {
+    fn new(setup: &RenderSetup) -> Self {
+        let nb = setup.spectral.as_ref().map_or(0, |s| s.bins.len());
+        Self {
+            mu: [0.0; 3],
+            xyz: [0.0; 3],
+            bins: vec![0.0; nb],
+        }
+    }
+}
+
+/// Adds the spectral irradiance `e` (W m⁻² m⁻¹) of one wavelength sample to the sums.
+fn add_sample(sums: &mut Sums, setup: &RenderSetup, lambda: Length, e: f64) {
+    let (h_planck, c_light) = (setup.constants.h.value(), setup.constants.c.value());
+    match &setup.cfa {
+        None => {
+            sums.mu[0] += e * setup.qe.eval(lambda) * lambda.value() / (h_planck * c_light);
+        }
+        Some(cfa) => {
+            for channel in [Channel::R, Channel::G, Channel::B] {
+                sums.mu[channel.index()] +=
+                    e * cfa.qe.get(channel).eval(lambda) * lambda.value() / (h_planck * c_light);
+            }
+        }
+    }
+    let [x_bar, y_bar, z_bar] = cie1931_2deg().eval(lambda);
+    sums.xyz[0] += e * x_bar;
+    sums.xyz[1] += e * y_bar;
+    sums.xyz[2] += e * z_bar;
+    if let Some(spectral) = &setup.spectral {
+        sums.bins[spectral.index(lambda)] += e;
+    }
+}
+
+/// Normalises the sums of a pixel. `norm` is the per-sample weight of the estimator and
+/// `exposure_area` the pixel area times the exposure time.
+fn finish(sums: Sums, setup: &RenderSetup, norm: f64, exposure_area: f64) -> PixelOut {
+    let bins = match &setup.spectral {
+        None => Vec::new(),
+        Some(spectral) => sums
+            .bins
+            .iter()
+            .zip(&spectral.bins)
+            .map(|(&sum, bin)| norm * sum / bin.width.value())
+            .collect(),
+    };
+    PixelOut {
+        mu: sums.mu.map(|m| norm * m * exposure_area),
+        xyz: [sums.xyz[0] * norm, sums.xyz[1] * norm, sums.xyz[2] * norm],
+        bins,
+    }
+}
+
+/// Expected photoelectrons per channel and preview XYZ of one pixel.
+fn shade_pixel(setup: &RenderSetup, pixel: u32, px: usize, py: usize) -> PixelOut {
     if let Some(lens) = &setup.lens {
         return shade_pixel_lens(setup, lens, pixel, px, py);
     }
@@ -148,12 +275,9 @@ fn shade_pixel(setup: &RenderSetup, pixel: u32, px: usize, py: usize) -> (f64, [
     let m = cam.magnification();
     let n = cam.f_number();
     let v = cam.sensor_distance().value();
-    let (h_planck, c_light) = (setup.constants.h.value(), setup.constants.c.value());
     let exposure_area = setup.sensor.pixel_area.value() * setup.sensor.exposure.value();
-    let cmf = cie1931_2deg();
 
-    let mut mu_sum = 0.0;
-    let mut xyz_sum = [0.0; 3];
+    let mut sums = Sums::new(setup);
     for s in 0..setup.spp {
         let jx = camera_rng.uniform_f64(pixel, s, 0);
         let jy = camera_rng.uniform_f64(pixel, s, 1);
@@ -167,30 +291,63 @@ fn shade_pixel(setup: &RenderSetup, pixel: u32, px: usize, py: usize) -> (f64, [
         let sy = (py as f64 + jy - 0.5 * h) * pitch_y;
         let ray = primary_ray(setup, sx, sy, lens);
         let waves = SampledWavelengths::<4>::sample_hero(u_hero);
-        let radiance = trace_path(&setup.scene, ray, &waves, &path_rng, pixel, s, &setup.path);
+        let radiance = thin_lens_radiance(setup, ray, &waves, &path_rng, pixel, s);
 
         let field_angle = (sx * sx + sy * sy).sqrt().atan2(v);
         let lambdas = waves.wavelengths();
         for i in 0..4 {
             let e =
                 camera_equation_spectral_irradiance(radiance[i], 1.0, n, m, field_angle).value();
-            let lambda = lambdas[i];
-            mu_sum += e * setup.qe.eval(lambda) * lambda.value() / (h_planck * c_light);
-            let [x_bar, y_bar, z_bar] = cmf.eval(lambda);
-            xyz_sum[0] += e * x_bar;
-            xyz_sum[1] += e * y_bar;
-            xyz_sum[2] += e * z_bar;
+            add_sample(&mut sums, setup, lambdas[i], e);
         }
     }
 
     let norm = BAND_M / (f64::from(setup.spp) * 4.0);
-    (
-        norm * mu_sum * exposure_area,
-        [xyz_sum[0] * norm, xyz_sum[1] * norm, xyz_sum[2] * norm],
-    )
+    finish(sums, setup, norm, exposure_area)
 }
 
-/// Expected photoelectrons and preview XYZ of one pixel through a sequential lens (T-0050).
+/// Radiance of the four slots of one thin-lens sample. With a polarizer, each slot is the
+/// transmitted intensity of the ideal polarizer (ADR-0005 §4; the polarized tracer returns the
+/// Stokes vector of each slot in the frame whose reference is the sensor `x` axis).
+fn thin_lens_radiance(
+    setup: &RenderSetup,
+    ray: Ray,
+    waves: &SampledWavelengths<4>,
+    rng: &Rng,
+    pixel: u32,
+    sample: u32,
+) -> [SpectralRadiance; 4] {
+    match setup.polarizer {
+        None => trace_path(&setup.scene, ray, waves, rng, pixel, sample, &setup.path),
+        Some(angle) => {
+            let stokes = trace_path_polarized(
+                &setup.scene,
+                ray,
+                waves,
+                rng,
+                pixel,
+                sample,
+                &setup.path,
+                setup.axes[0],
+            );
+            std::array::from_fn(|i| {
+                SpectralRadiance::new(polarizer_transmission(stokes[i].s, angle))
+            })
+        }
+    }
+}
+
+/// Intensity transmitted by an ideal linear polarizer (`S0`, `S1`, `S2` as in [`echo_light`]'s
+/// Stokes convention). The transmission axis is at `angle` (rad) from the Stokes reference axis,
+/// so `I = ½ (S0 + S1 cos 2θ + S2 sin 2θ)`.
+///
+/// Terms: PH-08-033
+pub fn polarizer_transmission(s: [f64; 4], angle: f64) -> f64 {
+    let (sin2, cos2) = (2.0 * angle).sin_cos();
+    0.5 * (s[0] + s[1] * cos2 + s[2] * sin2)
+}
+
+/// Expected photoelectrons per channel and preview XYZ of one pixel through a sequential lens (T-0050).
 ///
 /// Each sample jitters its sensor point in the pixel and draws a point on the cap of the first
 /// surface ([`echo_observer::lens_camera::LensCamera::sample_ray`]). The refraction depends on
@@ -208,17 +365,14 @@ fn shade_pixel_lens(
     pixel: u32,
     px: usize,
     py: usize,
-) -> (f64, [f64; 3]) {
+) -> PixelOut {
     let camera_rng = Rng::new(setup.seed, STREAM_CAMERA);
     let path_rng = Rng::new(setup.seed, STREAM_PATH);
     let (w, h) = (setup.width as f64, setup.height as f64);
     let (pitch_x, pitch_y) = (setup.pitch.0.value(), setup.pitch.1.value());
-    let (h_planck, c_light) = (setup.constants.h.value(), setup.constants.c.value());
     let exposure_area = setup.sensor.pixel_area.value() * setup.sensor.exposure.value();
-    let cmf = cie1931_2deg();
 
-    let mut mu_sum = 0.0;
-    let mut xyz_sum = [0.0; 3];
+    let mut sums = Sums::new(setup);
     for s in 0..setup.spp {
         let jx = camera_rng.uniform_f64(pixel, s, 0);
         let jy = camera_rng.uniform_f64(pixel, s, 1);
@@ -244,18 +398,11 @@ fn shade_pixel_lens(
             None => 0.0,
         };
         let e = sample.weight.value() * radiance;
-        mu_sum += e * setup.qe.eval(lambda) * lambda.value() / (h_planck * c_light);
-        let [x_bar, y_bar, z_bar] = cmf.eval(lambda);
-        xyz_sum[0] += e * x_bar;
-        xyz_sum[1] += e * y_bar;
-        xyz_sum[2] += e * z_bar;
+        add_sample(&mut sums, setup, lambda, e);
     }
 
     let norm = BAND_M / f64::from(setup.spp);
-    (
-        norm * mu_sum * exposure_area,
-        [xyz_sum[0] * norm, xyz_sum[1] * norm, xyz_sum[2] * norm],
-    )
+    finish(sums, setup, norm, exposure_area)
 }
 
 /// World-space ray of a lens-camera object-space ray (lens frame of [`LensOptics::axes`]).
@@ -278,4 +425,67 @@ fn primary_ray(setup: &RenderSetup, sx: f64, sy: f64, lens: (f64, f64)) -> Ray {
     let origin: Vec3<f64> = setup.eye + ex * r.origin.x + ey * r.origin.y + ez * r.origin.z;
     let dir: Vec3<f64> = ex * r.direction.x + ey * r.direction.y + ez * r.direction.z;
     Ray::new(origin, dir)
+}
+
+/// The channel values of each photosite of the Bayer mosaic, row-major.
+fn mosaic(pattern: BayerPattern, width: usize, height: usize, mu: &[[f64; 3]]) -> Vec<f64> {
+    (0..width * height)
+        .map(|p| {
+            let channel = pattern.channel_at(p % width, p / width);
+            mu[p][channel.index()]
+        })
+        .collect()
+}
+
+/// Demosaiced CFA preview, in sensor space (non-physical, ADR-0003 §4). Each photosite value is
+/// divided by its channel's QE first, so the three channels are in the same units. A flat,
+/// equal QE for the three channels therefore gives a neutral preview of a neutral scene.
+fn cfa_preview_pixels(
+    cfa: &CfaSetup,
+    width: usize,
+    height: usize,
+    mosaic: &[f64],
+) -> Result<Vec<[f64; 3]>, CliError> {
+    let normalised: Vec<f64> = mosaic
+        .iter()
+        .enumerate()
+        .map(|(p, &v)| {
+            let channel = cfa.pattern.channel_at(p % width, p / width);
+            v / cfa.qe_values[channel.index()]
+        })
+        .collect();
+    bilinear(cfa.pattern, width, height, &normalised).map_err(err)
+}
+
+/// Develop factor of the CFA preview. It maps the on-axis unoccluded ground to 18 % grey, using
+/// the mean over the channels of the QE-normalised expectation (non-physical, written to the
+/// metadata).
+fn cfa_preview_exposure(setup: &RenderSetup, cfa: &CfaSetup) -> f64 {
+    let table = reference::axis_irradiance_table(setup);
+    let mean: f64 = [Channel::R, Channel::G, Channel::B]
+        .into_iter()
+        .map(|channel| {
+            let mu = expected_photoelectrons(
+                &table,
+                cfa.qe.get(channel),
+                setup.sensor.pixel_area,
+                setup.sensor.exposure,
+            )
+            .expect("axis irradiance table is valid");
+            mu / cfa.qe_values[channel.index()]
+        })
+        .sum::<f64>()
+        / 3.0;
+    MID_GREY / mean
+}
+
+/// Rearranges pixel-major spectral values into the bin-major layout of the EXR.
+fn to_bin_major(pixel_major: &[f64], total: usize, bins: usize) -> Vec<f64> {
+    let mut out = vec![0.0; total * bins];
+    for p in 0..total {
+        for k in 0..bins {
+            out[k * total + p] = pixel_major[p * bins + k];
+        }
+    }
+    out
 }

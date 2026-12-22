@@ -1,0 +1,69 @@
+# T-0065 の出力オプションをまとめて使うデモ。first_light と同じ太陽・地面・球に、次を加える。
+#   - [output] spectral_exr: 5 nm ビンの分光放射照度（現像なし）を spectral.exr に書く。
+#   - [sensor] cfa: RGGB のベイヤー配列の RAW（チャネルごとの QE はテスト用の値）。
+#   - [camera] polarizer_deg: 理想の直線偏光フィルタ（0° はセンサー x 軸）。
+#   - 球の interior: 吸収する媒質（σ_a は m⁻¹、波長は nm）。値はテスト用。
+#
+# 注意: caustics = "light_tracer"、CFA、偏光子、分光 EXR は互いに併用できないもの（偏光子と
+# CFA の併用は未実装。caustics との併用はエラー）。このデモは caustics を使わない。
+#
+# 実行: cargo run --release -p echo-cli -- render scenes/options_demo.echo.toml --out <dir>
+
+[meta]
+title = "T-0065 options demo"
+note = "太陽（天頂角 40°）、テスト用の灰色地面、N-BK7 の球（内部に弱い吸収）、RGGB・偏光子・分光 EXR。"
+
+[render]
+width = 64
+height = 64
+spp = 64
+seed = 65
+
+[camera]
+eye = [0.0, 2.0, 0.0]
+target = [0.0, 0.0, 0.0]
+up = [0.0, 0.0, -1.0]
+model = "thin_lens"
+focal_length_m = 0.05
+f_number = 8.0
+focus_distance_m = 2.0
+sensor_width_m = 0.015
+sensor_height_m = 0.015
+# 0° はセンサー x 軸。偏光子の軸を変えると球の縁の偏光が変わる。
+polarizer_deg = 0.0
+
+[sun]
+zenith_deg = 40.0
+azimuth_deg = 0.0
+
+[ground]
+albedo = 0.18
+
+[[sphere]]
+center = [0.0, 0.05, 0.0]
+radius_m = 0.05
+material = "n-bk7"
+glass_file = "../data/optics/glass/N-BK7.toml"
+# 内部の媒質（テスト用）。係数の単位は m⁻¹、波長は nm。
+interior = { sigma_a = [[360.0, 2.0], [830.0, 2.0]], sigma_s = [[360.0, 0.0], [830.0, 0.0]], g = 0.0 }
+
+[output]
+spectral_exr = true
+bin_width_nm = 5.0
+
+[sensor]
+# テスト用の値。実在センサーの値ではない。
+qe = 0.5
+gain_e_per_dn = 1000.0
+full_well_e = 6.5e7
+read_noise_e_rms = 10.0
+dark_rate_e_per_s = 0.0
+black_level_dn = 64
+adc_bits = 16
+# RGGB。チャネルごとの QE は平坦なテスト値（実在センサーのプロファイルではない）。
+cfa = "rggb"
+cfa_qe = { r = 0.45, g = 0.5, b = 0.55 }
+
+[exposure]
+rule = "sunny16"
+iso = 100.0
