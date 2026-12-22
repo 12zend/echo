@@ -33,11 +33,12 @@ use echo_core::spectral::SampledWavelengths;
 use echo_core::units::{Length, SpectralRadiance};
 use echo_optmat::bsdf::Bsdf;
 
-use super::path::{Frame, is_dispersive};
-use super::scene::Scene;
+use super::path::{Frame, is_dispersive, medium_after};
+use super::scene::{Primitive, Scene};
 use super::sun::SunDisk;
 use super::surface::SpectralSurface;
 use crate::geometry::{Ray, offset_ray_origin};
+use crate::volume::{MediumSpec, attenuation};
 
 /// Stream reserved for the light tracer. Distinct from the path tracer (1) and from the CLI's
 /// camera, path and sensor streams (2, 3, 4).
@@ -216,11 +217,29 @@ fn trace_light_path<C: CameraConnector>(
         *p = sun.radiance(lambda, sample.dir).value() * area / sample.pdf;
     }
 
+    // Ambient medium: the Sun is at infinity, so its light is attenuated by the whole
+    // ambient medium (zero wherever σ_t > 0), as in the path tracer's shadow rays.
+    let mut medium: Option<&MediumSpec> = scene.ambient_medium();
+    if let Some(spec) = medium {
+        let sigma_t = spec.at(&lambdas).sigma_t();
+        for (p, s) in power.iter_mut().zip(sigma_t) {
+            *p *= attenuation(s.value(), f64::INFINITY);
+        }
+    }
+
     let mut ray = Ray::new(origin, -sample.dir);
     let mut hero_only = false;
 
     for depth in 0..config.max_depth {
         let (hit, primitive) = scene.intersect(&ray)?;
+        // The segment from the previous vertex to this one lies in `medium`: Beer–Lambert
+        // transmittance (no scattering: a scattered path is not of this class, ADR-0004).
+        if let Some(spec) = medium {
+            let sigma_t = spec.at(&lambdas).sigma_t();
+            for (p, s) in power.iter_mut().zip(sigma_t) {
+                *p *= attenuation(s.value(), hit.t);
+            }
+        }
         let surface = &primitive.material.surface;
         // Direction toward the previous vertex (the light side).
         let wi = -ray.dir;
@@ -245,7 +264,16 @@ fn trace_light_path<C: CameraConnector>(
                 return None;
             }
             return connect(
-                scene, connector, eye, surface, &lambdas, hit.point, hit.normal, wi, &power,
+                scene,
+                connector,
+                eye,
+                surface,
+                &lambdas,
+                hit.point,
+                hit.normal,
+                wi,
+                &power,
+                (primitive, medium),
             );
         }
 
@@ -291,13 +319,15 @@ fn trace_light_path<C: CameraConnector>(
         } else {
             -hit.normal
         };
+        medium = medium_after(scene, primitive, front, transmitted, medium);
         ray = Ray::new(offset_ray_origin(hit.point, leave_normal), next);
     }
     None
 }
 
 /// Connects the diffuse vertex `point` to the eye `eye` and returns the sensor position, the
-/// deposit per wavelength and the wavelengths.
+/// deposit per wavelength and the wavelengths. `vertex` is the hit primitive and the medium the
+/// light arrives through; the eye segment is attenuated by the medium on the eye side.
 #[allow(clippy::too_many_arguments)]
 fn connect<C: CameraConnector>(
     scene: &Scene,
@@ -309,6 +339,7 @@ fn connect<C: CameraConnector>(
     normal: Vec3<f64>,
     wi: Vec3<f64>,
     power: &[f64; N],
+    (primitive, medium_light): (&Primitive, Option<&MediumSpec>),
 ) -> Option<(Sensor, [f64; N], [Length; N])> {
     let to_eye = eye - point;
     let dist = to_eye.norm_sq().sqrt();
@@ -340,13 +371,31 @@ fn connect<C: CameraConnector>(
     // Multiplying by it again would count the grazing factor twice.
     let geometry = cos_eye.abs() / (dist * dist);
 
+    // Medium of the eye segment: the light-side medium, or the one beyond the surface when the
+    // eye lies on the other side.
+    let front_light = wi.dot(normal) > 0.0;
+    let eye_medium = medium_after(
+        scene,
+        primitive,
+        front_light,
+        front_eye != front_light,
+        medium_light,
+    );
+    let eye_t: [f64; N] = match eye_medium {
+        Some(spec) => spec
+            .at(lambdas)
+            .sigma_t()
+            .map(|s| attenuation(s.value(), dist)),
+        None => [1.0; N],
+    };
+
     let mut deposit = [0.0_f64; N];
     for i in 0..N {
         if power[i] == 0.0 {
             continue;
         }
         let f = surface.bsdf_at(lambdas[i], front_eye).eval(wi_l, wo_l);
-        deposit[i] = power[i] * f * geometry * sensor.inv_jacobian;
+        deposit[i] = power[i] * f * geometry * sensor.inv_jacobian * eye_t[i];
     }
     Some((sensor, deposit, *lambdas))
 }

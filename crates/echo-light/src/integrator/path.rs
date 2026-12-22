@@ -216,7 +216,7 @@ pub fn trace_path<const N: usize>(
                     );
                     let p_phase = phase.value(ray.dir.dot(light.dir));
                     let w = nee_weight(config.sun_sampling, p_phase, light.pdf);
-                    let tr = shadow_transmittance(scene, pos, light.dir, Some(spec), &lambdas);
+                    let (tr, _) = shadow_transmittance(scene, pos, light.dir, Some(spec), &lambdas);
                     let mut contribution = [SpectralRadiance::new(0.0); N];
                     for i in 0..N {
                         let b = beta.values()[i];
@@ -337,7 +337,12 @@ pub fn trace_path<const N: usize>(
         let sun_nee = scene
             .sun()
             .filter(|_| config.sun_sampling != SunSampling::BsdfOnly && !dispersive && !s.is_delta);
-        sun_mis_prev = None;
+        // An index-matched boundary (`n = 1`, no refraction) is a specular vertex that the
+        // shadow ray of the previous vertex also crossed, so the BSDF escape past it keeps the
+        // previous vertex's MIS partner. Any other vertex ends that partner.
+        if !(s.is_delta && is_index_matched_boundary(primitive, &lambdas)) {
+            sun_mis_prev = None;
+        }
         if let Some(sun) = sun_nee {
             let sun_dim = SUN_FIRST_DIM + 2 * depth;
             let light = sun.sample_direction(
@@ -377,9 +382,14 @@ pub fn trace_path<const N: usize>(
                 // medium it starts in.
                 let nee_medium = medium_after(scene, primitive, front_face, wi.z < 0.0, medium);
                 let origin = offset_ray_origin(hit.point, leave_normal);
-                let tr = shadow_transmittance(scene, origin, light.dir, nee_medium, &lambdas);
-                for ((l, c), t) in radiance.iter_mut().zip(contribution).zip(tr) {
-                    *l += c * t;
+                let (tr, through) =
+                    shadow_transmittance(scene, origin, light.dir, nee_medium, &lambdas);
+                // E D S⁺ L: the caustic split takes this path from the light tracer.
+                let split_class = config.light_split && chain == 1 && deltas == 0 && through;
+                if !split_class {
+                    for ((l, c), t) in radiance.iter_mut().zip(contribution).zip(tr) {
+                        *l += c * t;
+                    }
                 }
             }
             sun_mis_prev = Some(s.pdf);
@@ -481,8 +491,10 @@ fn is_index_matched_boundary<const N: usize>(primitive: &Primitive, lambdas: &[L
 }
 
 /// Transmittance of a shadow ray from `origin` along `dir` to the Sun (at infinity), per
-/// sampled wavelength. Zero where the ray is blocked. Without media and without index-matched
-/// boundaries this is `1` or `0` per wavelength, exactly the visibility test of the path tracer.
+/// sampled wavelength, and whether the ray passed an index-matched boundary (a specular vertex
+/// of the caustic split class). Zero where the ray is blocked. Without media and without
+/// index-matched boundaries this is `1` or `0` per wavelength, exactly the visibility test of
+/// the path tracer.
 ///
 /// Terms: PH-08-093, PH-08-087
 pub(crate) fn shadow_transmittance<const N: usize>(
@@ -491,10 +503,11 @@ pub(crate) fn shadow_transmittance<const N: usize>(
     dir: Vec3<f64>,
     medium: Option<&MediumSpec>,
     lambdas: &[Length; N],
-) -> [f64; N] {
+) -> ([f64; N], bool) {
     // Bounds the number of boundaries a shadow ray may cross (a finite scene has few).
     const MAX_CROSSINGS: u32 = 64;
     let mut tr = [1.0; N];
+    let mut through = false;
     let mut ray = Ray::new(origin, dir);
     let mut medium = medium;
     for _ in 0..MAX_CROSSINGS {
@@ -506,12 +519,13 @@ pub(crate) fn shadow_transmittance<const N: usize>(
                         tr[i] *= attenuation(sigma_t[i], f64::INFINITY);
                     }
                 }
-                return tr;
+                return (tr, through);
             }
             Some((hit, primitive)) => {
                 if !is_index_matched_boundary(primitive, lambdas) {
-                    return [0.0; N];
+                    return ([0.0; N], through);
                 }
+                through = true;
                 if let Some(spec) = medium {
                     let sigma_t = spec.at(lambdas).sigma_t().map(|s| s.value());
                     for i in 0..N {
@@ -528,7 +542,7 @@ pub(crate) fn shadow_transmittance<const N: usize>(
             }
         }
     }
-    [0.0; N]
+    ([0.0; N], through)
 }
 
 /// Weight of a next-event sample of the solar disk, with light density `p_light` and BSDF
