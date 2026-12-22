@@ -102,6 +102,12 @@ fn settings(albedo: f64, paths: u64, seed: u64) -> SkySettings {
 
 type Point = (String, f64, f64, f64, f64, [f64; 3], usize);
 
+/// Points of the table, with `[I, Q, U]` converted to the ADR-0005 frame.
+///
+/// The tables follow Hovenier & van der Mee: `l` lies in the meridian plane, `r` is perpendicular
+/// to it, and the propagation direction is `r × l` (Encyclopedia of Mathematics, "Stokes
+/// parameters", eq. a1). ADR-0005 uses `e1 × e2 = p`. With `e1 = l` this gives `e2 = −r`, so
+/// `S2 = 2 Re(E1 E2*) = −U`, while `I` and `Q` are unchanged.
 fn load_points() -> Vec<Point> {
     let text = include_str!("../../../data/validation/rayleigh_tables/natraj_points.tsv");
     let mut out = Vec::new();
@@ -120,7 +126,7 @@ fn load_points() -> Vec<Point> {
             [
                 f[5].parse().unwrap(),
                 f[6].parse().unwrap(),
-                f[7].parse().unwrap(),
+                -f[7].parse::<f64>().unwrap(),
             ],
             f[8].parse().unwrap(),
         ));
@@ -410,10 +416,7 @@ fn trace_sky_is_bit_identical_across_threads() {
 ///
 /// Points: the UP geometry `μ0 = 0.6, μ = 0.6, φ = 60°` at the three albedos, and the DN geometry
 /// `μ0 = 0.2, μ = 0.6, φ = 90°` at albedo 0. Each value must agree with the table within 5 standard
-/// errors of the Monte Carlo estimate. `I` and `Q` are compared with sign. `U` is compared in
-/// magnitude only here: the sign of `U` differs from the table under the conventions of
-/// `data/validation/rayleigh_tables/README.md`, and the signed comparison is the ignored test
-/// `natraj_u_sign_follows_table` (open item for the lead).
+/// errors of the Monte Carlo estimate, with sign (see [`load_points`] for the sign of `U`).
 #[test]
 fn natraj_subset_matches_tables() {
     let atm = natraj_atmosphere();
@@ -428,12 +431,7 @@ fn natraj_subset_matches_tables() {
             &settings(*albedo, 200_000, 3),
         );
         for (c, &ref_c) in reference.iter().enumerate() {
-            let (value, expected) = if c == 2 {
-                (est.stokes[c].abs(), ref_c.abs())
-            } else {
-                (est.stokes[c], ref_c)
-            };
-            let d = value - expected;
+            let d = est.stokes[c] - ref_c;
             assert!(
                 d.abs() <= 5.0 * est.std_error[c] + 1e-6,
                 "{dir} A={albedo} mu0={mu0} mu={mu} phi={phi} line={line} comp {c}: est {} ref {} se {}",
@@ -442,34 +440,6 @@ fn natraj_subset_matches_tables() {
                 est.std_error[c]
             );
         }
-    }
-}
-
-/// Signed `U` of the same subset. Fails at present: the sign of `U` is opposite to the table
-/// (the magnitudes agree). Kept as an ignored, failing test so that the open item stays visible.
-/// Do not change the convention to make it pass without a derivation from the definitions.
-#[test]
-#[ignore = "open: signed U is opposite to the table, see data/validation/rayleigh_tables/README.md"]
-fn natraj_u_sign_follows_table() {
-    let atm = natraj_atmosphere();
-    for (dir, albedo, mu0, mu, phi, reference, line) in load_points().iter().filter(|p| {
-        (p.0 == "UP" && p.2 == 0.6 && p.3 == 0.6 && p.4 == 60.0)
-            || (p.0 == "DN" && p.2 == 0.2 && p.3 == 0.6 && p.4 == 90.0 && p.1 == 0.0)
-    }) {
-        let est = trace_sky(
-            &atm,
-            &sun_for(*mu0),
-            &observer_for(dir, *mu, *phi),
-            &settings(*albedo, 4_000_000, 7),
-        );
-        let d = est.stokes[2] - reference[2];
-        assert!(
-            d.abs() <= 5.0 * est.std_error[2],
-            "{dir} A={albedo} mu0={mu0} mu={mu} phi={phi} line={line}: U est {} ref {} se {}",
-            est.stokes[2],
-            reference[2],
-            est.std_error[2]
-        );
     }
 }
 
