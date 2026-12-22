@@ -307,3 +307,43 @@ fn split_matches_unidirectional_in_a_room_with_a_window() {
         "light tracer share {max_share} is too small for the test to be sensitive"
     );
 }
+
+/// A pane of glass between the Sun and the emission disk would lose its light in both halves of
+/// the split, so it is refused.
+#[test]
+#[should_panic(expected = "specular object lies on the Sun side")]
+fn specular_object_on_the_sun_side_is_refused() {
+    use echo_light::geometry::{Annulus, Shape, Sphere};
+    use echo_light::integrator::light::{CameraConnector, LightConfig, Sensor, render_light};
+    struct Eye;
+    impl CameraConnector for Eye {
+        fn eye(&self, _: [f64; 2]) -> Vec3<f64> {
+            Vec3::new(0.0, 0.0, 9.0)
+        }
+        fn sensor(&self, _: Vec3<f64>, _: Vec3<f64>) -> Option<Sensor> {
+            None
+        }
+    }
+    let glass = || {
+        let text = "name = \"n\"\n[sellmeier]\nB = [1.25, 0.0, 0.0]\nC_um2 = [0.0, 0.0, 0.0]\nvalid_range_um = [0.3, 2.0]\n";
+        let glass = echo_optmat::dispersion::Glass::from_toml_str(text).expect("glass");
+        Material::surface(SpectralSurface::dielectric(glass, 0.0).expect("range"))
+    };
+    let mut scene = Scene::new(SpectralRadiance::new(0.0));
+    let (up, zero) = (Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 0.0, 0.0));
+    scene.push(Primitive::new(
+        Shape::Sphere(Sphere::new(zero, 1.0)),
+        glass(),
+    ));
+    scene.push(Primitive::new(
+        Shape::Annulus(Annulus::new(up * 5.0, up, 0.0, 10.0)),
+        glass(),
+    ));
+    scene.set_sun(SunDisk::new(sun_model(), constants(), up, 0.005));
+    let config = LightConfig {
+        center: zero,
+        radius: 1.0,
+        max_depth: 8,
+    };
+    render_light(&scene, &Eye, (2, 2), 16, 1, &config);
+}

@@ -342,7 +342,9 @@ fn light_tracer_alone_matches_closed_form_floor() {
     let eye = v(0.0, 0.5, 6.0);
     let connector = Pinhole::new(eye, v(0.0, 0.0, 0.0), 0.5, size);
     let cfg = LightConfig {
-        center: v(0.0, 0.0, 0.0),
+        // Raised by 1 m so that the whole tilted emission disk lies above the plate (at y = 0 its
+        // lower edge dips under it, and that light would be lost).
+        center: v(0.0, 1.0, 0.0),
         radius: 8.0,
         max_depth: 8,
     };

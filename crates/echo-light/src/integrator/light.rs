@@ -106,8 +106,8 @@ pub struct LightSample {
 /// The emission disk covers the sphere of centre `center` and radius `radius`. Objects of the
 /// scene may lie outside this sphere: a Sun ray from an emission point that is blocked by an
 /// object on the Sun side of the disk is dropped (T-0071). Specular objects on that side are not
-/// supported: their light paths would not be of the class `E D S⁺ L` that the light tracer
-/// represents.
+/// supported and panic: their light would be missing from both halves of the split. The
+/// sphere must contain every specular object of the scene that the Sun can reach.
 ///
 /// Terms: PH-08-051
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -218,8 +218,15 @@ fn trace_light_path<C: CameraConnector>(
     // The Sun's ray from the emission point toward the Sun must be free (T-0071). Objects beyond
     // the disk are not reached by the ray below, but they block the Sun for the path tracer's
     // escape of the same class, so the path is dropped here as well. Any hit blocks: a specular
-    // object beyond the disk is not represented by this method (see the module docs).
-    if scene.intersect(&Ray::new(origin, sample.dir)).is_some() {
+    // object beyond the disk is not represented by this method and is an error.
+    if let Some((_, blocker)) = scene.intersect(&Ray::new(origin, sample.dir)) {
+        // Neither half of the split would carry the light that such an object passes on, and the
+        // image would silently be too dark.
+        assert!(
+            !blocker.material.surface.is_specular(),
+            "a specular object lies on the Sun side of the light tracer's emission disk; \
+             enlarge the bounding sphere to contain it"
+        );
         return None;
     }
 
