@@ -5,17 +5,143 @@
 //! reduced-variable constants, the endorsed validity range, and the source and
 //! licence text. Queries outside the endorsed range are errors, not extrapolations.
 //!
-//! Only the real index is provided here. The visible absorption of water is not
-//! included: the candidate source (Pope & Fry 1997) has no licence statement that
-//! was found, so it is not imported (see `data/optics/liquid/README.md`).
+//! Absorption: water uses the Segelstein (1981) `k` table (CC0 1.0 via
+//! refractiveindex.info); ice uses the Warren & Brandt (2008) `n` and `k` table.
+//! Pope & Fry (1997) is used only as an independent comparison, not imported
+//! (see `data/optics/liquid/README.md`).
 //!
 //! Terms: PH-08-038
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use echo_core::units::{Density, Length, Temperature};
+use echo_core::units::{Density, InverseLength, Length, Temperature};
 use serde::Deserialize;
+
+pub mod table;
+
+pub use table::{SpectralTable, TableError};
+
+/// Optical constants of a transparent medium at one wavelength: the refractive
+/// index `n` (dimensionless) and the absorption coefficient `alpha` (inverse metres,
+/// `alpha = 4 pi k / lambda`).
+///
+/// This is the common output of the water and ice types in this module.
+///
+/// Terms: PH-08-010, PH-08-038
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OpticalConstants {
+    /// Real refractive index `n` (dimensionless).
+    pub n: f64,
+    /// Absorption coefficient `alpha` (inverse metres).
+    pub absorption: InverseLength<f64>,
+}
+
+/// Errors from [`WaterOptics`] and [`IceOptics`]: either the refractive-index
+/// formula or a tabulated absorption table.
+#[derive(Debug)]
+pub enum OpticsError {
+    /// The IAPWS R9-97 formula failed (input outside the endorsed range or a load error).
+    Formula(WaterError),
+    /// A tabulated table failed (input outside the table or a load error).
+    Table(TableError),
+}
+
+impl std::fmt::Display for OpticsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Formula(e) => write!(f, "{e}"),
+            Self::Table(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for OpticsError {}
+
+impl From<WaterError> for OpticsError {
+    fn from(e: WaterError) -> Self {
+        Self::Formula(e)
+    }
+}
+
+impl From<TableError> for OpticsError {
+    fn from(e: TableError) -> Self {
+        Self::Table(e)
+    }
+}
+
+/// Liquid water: `n` from IAPWS R9-97 (depends on temperature and density) and
+/// `k` from the Segelstein (1981) table (25 °C, 298 K), used for absorption only.
+///
+/// Terms: PH-08-010, PH-08-038
+#[derive(Clone, Debug, PartialEq)]
+pub struct WaterOptics {
+    ior: WaterIor,
+    absorption: SpectralTable,
+}
+
+impl WaterOptics {
+    /// Loads both formulations from the repository data directory.
+    ///
+    /// Terms: PH-08-010
+    pub fn load() -> Result<Self, OpticsError> {
+        let dir = default_data_dir();
+        Ok(Self {
+            ior: WaterIor::load_from(&dir.join("water_r97.toml"))?,
+            absorption: SpectralTable::load(&dir.join("water_segelstein.csv"))?,
+        })
+    }
+
+    /// Optical constants at `lambda`, temperature `temperature` and density `density`.
+    ///
+    /// The absorption comes from the 25 °C table, so the coefficient does not follow
+    /// the temperature argument; that is a limit of the data set, not of this function.
+    ///
+    /// Terms: PH-08-010, PH-08-038
+    pub fn optical_constants_at(
+        &self,
+        lambda: Length<f64>,
+        temperature: Temperature<f64>,
+        density: Density<f64>,
+    ) -> Result<OpticalConstants, OpticsError> {
+        Ok(OpticalConstants {
+            n: self.ior.refractive_index(lambda, temperature, density)?,
+            absorption: self.absorption.absorption_at(lambda)?,
+        })
+    }
+}
+
+/// Ice Ih at 266.15 K (Warren & Brandt 2008): `n` and `k` both from the table.
+///
+/// Terms: PH-08-010, PH-08-038
+#[derive(Clone, Debug, PartialEq)]
+pub struct IceOptics {
+    table: SpectralTable,
+}
+
+impl IceOptics {
+    /// Loads the table from the repository data directory.
+    ///
+    /// Terms: PH-08-010
+    pub fn load() -> Result<Self, OpticsError> {
+        Ok(Self {
+            table: SpectralTable::load(&default_data_dir().join("ice_warren2008.csv"))?,
+        })
+    }
+
+    /// Optical constants of ice at `lambda`.
+    ///
+    /// Terms: PH-08-010, PH-08-038
+    pub fn optical_constants_at(
+        &self,
+        lambda: Length<f64>,
+    ) -> Result<OpticalConstants, OpticsError> {
+        Ok(OpticalConstants {
+            n: self.table.n_at(lambda)?,
+            absorption: self.table.absorption_at(lambda)?,
+        })
+    }
+}
 
 /// Errors from loading the water formulation or evaluating it.
 #[derive(Debug)]
