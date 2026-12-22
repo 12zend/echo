@@ -10,7 +10,8 @@
 //! vertex, is connected to the camera. It adds `Φ f G / J` to the pixel, where
 //!
 //! - `f` is the BSDF of `D` for the light direction and the eye direction,
-//! - `G = |cos θ_light| |cos θ_eye| / r²`, and the eye ray must be unoccluded,
+//! - `G = |cos θ_eye| / r²` (the light-side cosine is carried by the arrival density, see
+//!   below), and the eye ray must be unoccluded,
 //! - `J = dω / dx dy` is the solid-angle Jacobian of the pinhole.
 //!
 //! No Jacobian of the specular map from the emission point to `D` is applied: the arrival
@@ -333,7 +334,11 @@ fn connect<C: CameraConnector>(
     let frame = Frame::new(arrival);
     let wi_l = frame.to_local(wi);
     let wo_l = frame.to_local(wo);
-    let geometry = wi.dot(normal).abs() * cos_eye.abs() / (dist * dist);
+    // Only the eye-side cosine. The light-side cosine `|wi · n|` is not a factor here: the rays
+    // that arrive at `D` after the specular chain have the arrival density of the irradiance at
+    // `D`, which already carries `cos θ_light` (no Jacobian of the specular map, ADR-0004).
+    // Multiplying by it again would count the grazing factor twice.
+    let geometry = cos_eye.abs() / (dist * dist);
 
     let mut deposit = [0.0_f64; N];
     for i in 0..N {
