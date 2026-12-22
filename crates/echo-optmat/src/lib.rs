@@ -9,5 +9,6 @@ pub mod emission;
 pub mod fresnel;
 pub mod metal;
 pub mod microfacet;
+pub mod mie;
 pub mod thinfilm;
 pub mod transparent;
