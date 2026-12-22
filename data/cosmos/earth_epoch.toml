@@ -1,0 +1,46 @@
+# 地球・月重心（EM Bary）の平均軌道要素と、その変化率（T-0073）
+#
+# 出典（本文で確認）：
+#   JPL 近似惑星位置 https://ssd.jpl.nasa.gov/planets/approx_pos.html の Table 1、
+#   行 "EM Bary"（Standish & Williams 1992）。有効範囲 1800 AD〜2050 AD。
+#   表の値（上段が元期の値、下段が1世紀あたりの変化率）：
+#     a    = 1.00000261 au      ȧ = 0.00000562 au/cy
+#     e    = 0.01671123         ė = -0.00004392 /cy
+#     I    = -0.00001531 deg    İ = -0.01294668 deg/cy
+#     L    = 100.46457166 deg   L̇ = 35999.37244981 deg/cy
+#     ϖ    = 102.93768193 deg   ϖ̇ = 0.32327364 deg/cy
+#     Ω    = 0.0（変化なし。黄道面を基準とする）
+#   T = (JD(TDB) − 2451545.0) / 36525。M = L − ϖ、ケプラー方程式 M = E − e sin E。
+#   JPL の注記：「平均黄経の誤差は黄経で名目 20 角秒、黄緯で 8 角秒、距離で 6000 km」。
+#   これは太陽系の他の天体の摂動を含むため、この近似の誤差の見積もりとして使う。
+#   au の換算は IAU 2012 Resolution B2（1 au = 149 597 870 700 m、定義値）。
+#   params/astro/earth.toml の a・e・ϖ・黄道傾斜と一致することは
+#   crates/echo-cosmos/tests/earth_epoch.rs で確認する。
+#
+# 注意：この表は地球単独ではなく地球・月重心の軌道である。地球の中心の軌道との差は
+#       月の揺れ（約 4670 km、太陽方向で約 0.0018°）で、本モデルは入れない。
+# 注意：表の「ϖ」は春分点（J2000 の平均春分点）から測った近日点の黄経。
+
+[source]
+name = "JPL approximate planetary positions, Table 1 (EM Bary)"
+url = "https://ssd.jpl.nasa.gov/planets/approx_pos.html"
+reference = "Standish & Williams 1992"
+valid_from = "1800-01-01"
+valid_to = "2050-01-01"
+epoch = "J2000.0 (JD 2451545.0 TDB)"
+nominal_error_longitude_arcsec = 20.0
+nominal_error_latitude_arcsec = 8.0
+nominal_error_distance_km = 6000.0
+
+[emb]
+a_au = 1.00000261
+a_rate_au_per_cy = 0.00000562
+e = 0.01671123
+e_rate_per_cy = -0.00004392
+inclination_deg = -0.00001531
+inclination_rate_deg_per_cy = -0.01294668
+mean_longitude_deg = 100.46457166
+mean_longitude_rate_deg_per_cy = 35999.37244981
+longitude_perihelion_deg = 102.93768193
+longitude_perihelion_rate_deg_per_cy = 0.32327364
+longitude_node_deg = 0.0
