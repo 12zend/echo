@@ -1,0 +1,298 @@
+//! Light tracer for the caustic split (ADR-0004, decision 1; PH-08-051).
+//!
+//! A light path starts on the solar disk: the direction `ω` is sampled on the disk of the Sun
+//! (solid-angle density `p_ω`), and the emission point on a disk of radius `R` covering the
+//! scene (area density `p_A = 1/(πR²)`). Its power is `Φ = L(λ, ω) cosθ / (p_ω p_A)` with
+//! `cosθ = 1` because the emitting disk is perpendicular to the ray. Specular vertices multiply
+//! the power by the transmittance or reflectance divided by the selection probability. For a
+//! dielectric transmission the radiance factor `η²` is removed, since the power (not the
+//! radiance) is carried. The first non-specular vertex `D`, reached after at least one specular
+//! vertex, is connected to the camera. It adds `Φ f G / J` to the pixel, where
+//!
+//! - `f` is the BSDF of `D` for the light direction and the eye direction,
+//! - `G = |cos θ_light| |cos θ_eye| / r²`, and the eye ray must be unoccluded,
+//! - `J = dω / dx dy` is the solid-angle Jacobian of the pinhole.
+//!
+//! No Jacobian of the specular map from the emission point to `D` is applied: the arrival
+//! density of the rays already represents the irradiance at `D` (ADR-0004).
+//!
+//! The paths traced here are exactly the class `E D S⁺ L`, which the path tracer discards when
+//! [`crate::integrator::PathConfig::light_split`] is on.
+//!
+//! Dispersion: at a vertex whose index depends on the wavelength, only the hero wavelength is
+//! carried, with weight `N`, as in the path tracer.
+//!
+//! Terms: PH-08-051, PH-08-085, PH-08-087
+
+use std::f64::consts::PI;
+
+use echo_core::math::Vec3;
+use echo_core::rng::Rng;
+use echo_core::spectral::SampledWavelengths;
+use echo_core::units::{Length, SpectralRadiance};
+use echo_optmat::bsdf::Bsdf;
+
+use super::path::{Frame, is_dispersive};
+use super::scene::Scene;
+use super::sun::SunDisk;
+use super::surface::SpectralSurface;
+use crate::geometry::{Ray, offset_ray_origin};
+
+/// Stream reserved for the light tracer (distinct from the path tracer's stream 1).
+const STREAM_LIGHT: u32 = 2;
+/// Number of hero wavelengths, as in the path tracer.
+const N: usize = super::HERO_WAVELENGTHS;
+
+/// Sensor position of an eye ray, with the inverse Jacobian of the pinhole.
+///
+/// `x`, `y` are continuous pixel coordinates with `(0, 0)` at the top-left corner.
+/// `inv_jacobian` is `dx dy / dω` (pixel units per steradian).
+///
+/// Terms: PH-08-001
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sensor {
+    /// Horizontal pixel coordinate.
+    pub x: f64,
+    /// Vertical pixel coordinate.
+    pub y: f64,
+    /// Reciprocal of the solid-angle Jacobian `dω / dx dy` of the pixel.
+    pub inv_jacobian: f64,
+}
+
+/// Camera side of the connection of a diffuse vertex (implemented by the camera model).
+///
+/// Terms: PH-08-001
+pub trait CameraConnector: Sync {
+    /// Position of the eye (pinhole), in metres.
+    fn eye(&self) -> Vec3<f64>;
+    /// Sensor position of the eye ray through `point`, or `None` when `point` is behind the
+    /// camera.
+    fn sensor(&self, point: Vec3<f64>) -> Option<Sensor>;
+}
+
+/// Light-tracer parameters.
+///
+/// The emission disk covers the sphere of centre `center` and radius `radius`, which must
+/// contain every object of the scene.
+///
+/// Terms: PH-08-051
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LightConfig {
+    /// Centre of the bounding sphere, in metres.
+    pub center: Vec3<f64>,
+    /// Radius of the bounding sphere, in metres.
+    pub radius: f64,
+    /// Hard cap on the number of specular bounces of one light path.
+    pub max_depth: u32,
+}
+
+/// Image of `paths` light paths, row-major, `width x height`, averaged over the paths.
+///
+/// Each pixel estimates the pixel-integrated radiance `∫ L dx dy` (unit pixel area), the same
+/// quantity as the path tracer's pixel value. The result is deterministic for a given `seed`.
+///
+/// Terms: PH-08-051
+pub fn render_light<C: CameraConnector>(
+    scene: &Scene,
+    connector: &C,
+    (width, height): (usize, usize),
+    paths: u32,
+    seed: u64,
+    config: &LightConfig,
+) -> Vec<[SpectralRadiance; N]> {
+    assert!(paths > 0, "paths must be positive");
+    let mut acc = vec![[0.0_f64; N]; width * height];
+    if let Some(sun) = scene.sun() {
+        let rng = Rng::new(seed, STREAM_LIGHT);
+        for k in 0..paths {
+            if let Some((sensor, deposit)) =
+                trace_light_path(scene, sun, connector, config, &rng, k)
+            {
+                let px = sensor.x.floor();
+                let py = sensor.y.floor();
+                if px >= 0.0 && py >= 0.0 && (px as usize) < width && (py as usize) < height {
+                    let slot = &mut acc[py as usize * width + px as usize];
+                    for (a, d) in slot.iter_mut().zip(deposit) {
+                        *a += d / f64::from(paths);
+                    }
+                }
+            }
+        }
+    }
+    acc.into_iter()
+        .map(|p| p.map(SpectralRadiance::new))
+        .collect()
+}
+
+/// One light path. Returns the sensor position and the deposit per wavelength.
+///
+/// Terms: PH-08-051
+fn trace_light_path<C: CameraConnector>(
+    scene: &Scene,
+    sun: &SunDisk,
+    connector: &C,
+    config: &LightConfig,
+    rng: &Rng,
+    index: u32,
+) -> Option<(Sensor, [f64; N])> {
+    let u_hero = rng.uniform_f64(index, 0, 0);
+    let waves = SampledWavelengths::<N>::sample_hero(u_hero);
+    let lambdas = waves.wavelengths();
+
+    // Direction on the Sun disk (`dir` points from the scene to the Sun).
+    let sample = sun.sample_direction(rng.uniform_f64(index, 0, 1), rng.uniform_f64(index, 0, 2));
+    // Emission point: uniform on the disk of radius R, perpendicular to `dir`, at distance 2R.
+    let (t, b) = orthonormal_basis(sample.dir);
+    let r = config.radius * rng.uniform_f64(index, 0, 3).sqrt();
+    let phi = 2.0 * PI * rng.uniform_f64(index, 0, 4);
+    let origin = config.center
+        + sample.dir * (2.0 * config.radius)
+        + t * (r * phi.cos())
+        + b * (r * phi.sin());
+    let area = PI * config.radius * config.radius;
+
+    // Power per wavelength: L cosθ / (p_ω p_A), with cosθ = 1 and p_A = 1/area.
+    let mut power = [0.0_f64; N];
+    for (p, &lambda) in power.iter_mut().zip(&lambdas) {
+        *p = sun.radiance(lambda, sample.dir).value() * area / sample.pdf;
+    }
+
+    let mut ray = Ray::new(origin, -sample.dir);
+    let mut hero_only = false;
+
+    for depth in 0..config.max_depth {
+        let (hit, primitive) = scene.intersect(&ray)?;
+        let surface = &primitive.material.surface;
+        // Direction toward the previous vertex (the light side).
+        let wi = -ray.dir;
+        let front = wi.dot(hit.normal) > 0.0;
+        let arrival_normal = if front { hit.normal } else { -hit.normal };
+        let frame = Frame::new(arrival_normal);
+        let wi_local = frame.to_local(wi);
+
+        let dim = 5 + 3 * depth;
+        let u = [
+            rng.uniform_f64(index, 0, dim),
+            rng.uniform_f64(index, 0, dim + 1),
+            rng.uniform_f64(index, 0, dim + 2),
+        ];
+        let hero = surface.bsdf_at(lambdas[0], front);
+        let s = hero.sample(wi_local, u)?;
+
+        if !s.is_delta {
+            // First non-specular vertex: connect to the camera and stop (ADR-0004).
+            // Every earlier vertex was specular, so `depth` counts the specular vertices.
+            if depth == 0 {
+                return None;
+            }
+            return connect(
+                scene, connector, surface, &lambdas, hit.point, hit.normal, wi, &power,
+            );
+        }
+
+        // Specular vertex.
+        if !hero_only && is_dispersive(surface, &lambdas) {
+            // Only the hero is carried from here on. The factor N compensates for the pdf 1/N.
+            hero_only = true;
+            for p in power.iter_mut().skip(1) {
+                *p = 0.0;
+            }
+            power[0] *= N as f64;
+        }
+
+        let transmitted = s.wi.z < 0.0;
+        for (i, p) in power.iter_mut().enumerate() {
+            if *p == 0.0 {
+                continue;
+            }
+            let bsdf_i: Bsdf = surface.bsdf_at(lambdas[i], front);
+            let w = match bsdf_i.sample(wi_local, u) {
+                Some(si) if si.is_delta => {
+                    let mut w = si.value;
+                    if transmitted {
+                        // Radiance weight to power weight: remove η² (see module docs).
+                        if let Bsdf::SmoothDielectric { eta_i, eta_t } = bsdf_i {
+                            let ratio = eta_t / eta_i;
+                            w /= ratio * ratio;
+                        }
+                    }
+                    w
+                }
+                _ => 0.0,
+            };
+            *p *= w;
+        }
+        if power.iter().all(|&p| p == 0.0) {
+            return None;
+        }
+
+        let next = frame.to_world(s.wi);
+        let leave_normal = if next.dot(hit.normal) >= 0.0 {
+            hit.normal
+        } else {
+            -hit.normal
+        };
+        ray = Ray::new(offset_ray_origin(hit.point, leave_normal), next);
+    }
+    None
+}
+
+/// Connects the diffuse vertex `point` to the eye and returns the deposit per wavelength.
+#[allow(clippy::too_many_arguments)]
+fn connect<C: CameraConnector>(
+    scene: &Scene,
+    connector: &C,
+    surface: &SpectralSurface,
+    lambdas: &[Length; N],
+    point: Vec3<f64>,
+    normal: Vec3<f64>,
+    wi: Vec3<f64>,
+    power: &[f64; N],
+) -> Option<(Sensor, [f64; N])> {
+    let eye = connector.eye();
+    let to_eye = eye - point;
+    let dist = to_eye.norm_sq().sqrt();
+    let wo = to_eye * (1.0 / dist);
+    let cos_eye = wo.dot(normal);
+    if cos_eye == 0.0 {
+        return None;
+    }
+    let sensor = connector.sensor(point)?;
+
+    // Visibility of the eye ray.
+    let leave = if cos_eye > 0.0 { normal } else { -normal };
+    let shadow = Ray::new(offset_ray_origin(point, leave), wo);
+    if let Some((h, _)) = scene.intersect(&shadow) {
+        if h.t < dist {
+            return None;
+        }
+    }
+
+    // BSDF on the eye side: the frame normal lies on the eye side.
+    let front_eye = cos_eye > 0.0;
+    let arrival = if front_eye { normal } else { -normal };
+    let frame = Frame::new(arrival);
+    let wi_l = frame.to_local(wi);
+    let wo_l = frame.to_local(wo);
+    let geometry = wi.dot(normal).abs() * cos_eye.abs() / (dist * dist);
+
+    let mut deposit = [0.0_f64; N];
+    for i in 0..N {
+        if power[i] == 0.0 {
+            continue;
+        }
+        let f = surface.bsdf_at(lambdas[i], front_eye).eval(wi_l, wo_l);
+        deposit[i] = power[i] * f * geometry * sensor.inv_jacobian;
+    }
+    Some((sensor, deposit))
+}
+
+/// Orthonormal basis `(t, b)` completing the unit vector `n` (Duff et al. 2017).
+fn orthonormal_basis(n: Vec3<f64>) -> (Vec3<f64>, Vec3<f64>) {
+    let sign = if n.z >= 0.0 { 1.0 } else { -1.0 };
+    let a = -1.0 / (sign + n.z);
+    let b = n.x * n.y * a;
+    let t = Vec3::new(1.0 + sign * n.x * n.x * a, sign * b, -sign * n.x);
+    let bt = Vec3::new(b, sign + n.y * n.y * a, -n.y);
+    (t, bt)
+}

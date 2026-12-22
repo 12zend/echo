@@ -3,6 +3,7 @@
 //! Terms: PH-08-007, PH-08-085, PH-08-001, PH-08-002, PH-08-038, PH-08-087
 
 mod camera;
+pub mod light;
 mod path;
 mod scene;
 mod sun;

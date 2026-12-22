@@ -74,6 +74,11 @@ pub struct PathConfig {
     pub rr_start_depth: u32,
     /// Strategy for the solar disk. Has no effect on scenes without a [`SunDisk`].
     pub sun_sampling: SunSampling,
+    /// Caustic split (ADR-0004): when set, the path tracer discards the contributions of the
+    /// paths of the exact class `E D S+ L` (first vertex non-specular, then only specular
+    /// vertices, then the Sun by BSDF sampling). The light tracer ([`crate::integrator::light`])
+    /// supplies them. Off by default, so the default path tracer is unchanged.
+    pub light_split: bool,
 }
 
 impl Default for PathConfig {
@@ -82,6 +87,7 @@ impl Default for PathConfig {
             max_depth: 256,
             rr_start_depth: 3,
             sun_sampling: SunSampling::Mis,
+            light_split: false,
         }
     }
 }
@@ -115,6 +121,11 @@ pub fn trace_path<const N: usize>(
     // solar disk. `None` after a specular vertex, or when the strategy did not run there.
     let mut sun_mis_prev: Option<f64> = None;
     let lambdas: [Length; N] = wavelengths.wavelengths();
+    // Class tracking for the caustic split. `chain` is 0 before the first vertex, 1 while the
+    // path is `E D S*` (first vertex non-specular, then specular only), 2 once the path left
+    // that class. `deltas` counts the specular vertices after the first one.
+    let mut chain: u8 = 0;
+    let mut deltas: u32 = 0;
 
     for depth in 0..config.max_depth {
         let Some((hit, primitive)) = scene.intersect(&ray) else {
@@ -124,7 +135,8 @@ pub fn trace_path<const N: usize>(
             }
             // A ray that escapes inside the solar cone sees the disk.
             if let Some(sun) = scene.sun() {
-                if sun.contains(ray.dir) {
+                let discarded = config.light_split && chain == 1 && deltas >= 1;
+                if sun.contains(ray.dir) && !discarded {
                     let p_light = sun.solid_angle_pdf(ray.dir);
                     let w = bsdf_hit_weight(config.sun_sampling, sun_mis_prev, p_light);
                     if w > 0.0 {
@@ -162,6 +174,15 @@ pub fn trace_path<const N: usize>(
         let hero = surface.bsdf_at(lambdas[0], front_face);
         let Some(s) = hero.sample(wo_local, u) else {
             break;
+        };
+        chain = match (chain, s.is_delta) {
+            (0, false) => 1,
+            (0, true) => 2,
+            (1, true) => {
+                deltas += 1;
+                1
+            }
+            _ => 2,
         };
 
         // Next-event estimation of the solar disk, from the throughput before this vertex.
@@ -295,7 +316,10 @@ fn power_heuristic(p: f64, q: f64) -> f64 {
 
 /// A wavelength-dependent direction appears only at a dielectric whose index differs
 /// between the sampled wavelengths.
-fn is_dispersive<const N: usize>(surface: &SpectralSurface, lambdas: &[Length; N]) -> bool {
+pub(crate) fn is_dispersive<const N: usize>(
+    surface: &SpectralSurface,
+    lambdas: &[Length; N],
+) -> bool {
     let mut first: Option<f64> = None;
     for &lambda in lambdas {
         let Some(n) = surface.dielectric_index(lambda) else {
@@ -311,14 +335,14 @@ fn is_dispersive<const N: usize>(surface: &SpectralSurface, lambdas: &[Length; N
 }
 
 /// Orthonormal frame with `z` along the normal (Duff et al. 2017, branchless basis).
-struct Frame {
+pub(crate) struct Frame {
     t: Vec3<f64>,
     b: Vec3<f64>,
     n: Vec3<f64>,
 }
 
 impl Frame {
-    fn new(n: Vec3<f64>) -> Self {
+    pub(crate) fn new(n: Vec3<f64>) -> Self {
         let sign = if n.z >= 0.0 { 1.0 } else { -1.0 };
         let a = -1.0 / (sign + n.z);
         let b = n.x * n.y * a;
@@ -327,11 +351,11 @@ impl Frame {
         Self { t, b: bt, n }
     }
 
-    fn to_local(&self, v: Vec3<f64>) -> Vec3<f64> {
+    pub(crate) fn to_local(&self, v: Vec3<f64>) -> Vec3<f64> {
         Vec3::new(v.dot(self.t), v.dot(self.b), v.dot(self.n))
     }
 
-    fn to_world(&self, v: Vec3<f64>) -> Vec3<f64> {
+    pub(crate) fn to_world(&self, v: Vec3<f64>) -> Vec3<f64> {
         self.t * v.x + self.b * v.y + self.n * v.z
     }
 }
