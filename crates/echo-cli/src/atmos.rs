@@ -351,12 +351,6 @@ pub fn solar_normal_irradiance(disk: &SunDisk, nm: &[f64]) -> Vec<f64> {
     sky::direct_horizontal_irradiance(disk, s, nm)
 }
 
-/// Number of retries of a `trace_sky` run whose code panics. The panic is an assertion of
-/// `echo-light`'s shell walk, reached by rare paths close to the ground at grazing angles (found
-/// with 2 × 10⁴ paths per run in the D1 geometry, see the report of T-0078). The retry uses a
-/// seed derived from the run's own seed, so the table stays deterministic; the retries are counted.
-pub const RETRY_LIMIT: u32 = 16;
-
 /// Settings of the sky table.
 ///
 /// Terms: PH-08-106
@@ -385,8 +379,6 @@ pub struct SkyTable {
     pub median_relative_std_error: f64,
     /// Number of `trace_sky` runs (directions × wavelengths).
     pub runs: usize,
-    /// Number of runs that were repeated with a derived seed after a panic of `trace_sky`.
-    pub retries: usize,
     /// Standard error of `I` at each node (same order as the map's values, W m⁻² sr⁻¹ m⁻¹).
     pub node_std_error: Vec<[f64; 3]>,
     /// Wavelength nodes (m), elevation nodes (rad) and azimuth nodes (rad), as in the map.
@@ -523,38 +515,21 @@ pub fn sky_table(
     let tasks: Vec<(usize, usize)> = (0..n_lambda)
         .flat_map(|li| (0..dirs.len()).map(move |di| (li, di)))
         .collect();
-    // Each run is retried with a derived seed if `trace_sky` panics (see `RETRY_LIMIT`). The
-    // retries are counted in the table and in the metadata.
-    let results: Vec<([f64; 4], [f64; 4], usize)> = tasks
+    let results: Vec<([f64; 4], [f64; 4])> = tasks
         .par_iter()
         .map(|&(li, di)| {
-            let base = run_seed(grid.seed, li, di);
-            for attempt in 0..=RETRY_LIMIT {
-                let seed = base ^ (attempt as u64).wrapping_mul(0xD1B5_4A32_D192_ED03);
-                let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    trace_direction(
-                        &spectral[li],
-                        radius_m,
-                        sun,
-                        north,
-                        dirs[di],
-                        grid.ground_albedo,
-                        grid.paths,
-                        seed,
-                    )
-                }));
-                if let Ok((st, se)) = run {
-                    return (st, se, attempt as usize);
-                }
-            }
-            panic!(
-                "trace_sky failed {} times for wavelength {li}, direction {di}",
-                RETRY_LIMIT + 1
-            );
+            trace_direction(
+                &spectral[li],
+                radius_m,
+                sun,
+                north,
+                dirs[di],
+                grid.ground_albedo,
+                grid.paths,
+                run_seed(grid.seed, li, di),
+            )
         })
         .collect();
-    let retries: usize = results.iter().map(|r| r.2).sum();
-    let results: Vec<([f64; 4], [f64; 4])> = results.into_iter().map(|(a, b, _)| (a, b)).collect();
 
     let az_nodes: Vec<(f64, usize)> = {
         let mut v: Vec<(f64, usize)> = (0..grid.azimuth_nodes)
@@ -662,7 +637,6 @@ pub fn sky_table(
         max_relative_std_error: max_rel,
         median_relative_std_error: median,
         runs: tasks.len(),
-        retries,
         node_std_error: sky_se,
         nodes,
     })
@@ -883,7 +857,8 @@ pub struct SkySummary {
     pub scattered_horizontal_lx: f64,
     /// Correlated colour temperature of the zenith radiance (K): the Planckian temperature whose
     /// CIE 1960 (u, v) is nearest to the zenith's, over 1000–40000 K.
-    pub zenith_cct_k: f64,
+    /// `None` when the colour has no correlated temperature (see [`closest_planckian_cct`]).
+    pub zenith_cct_k: Option<f64>,
     /// Chromaticity (x, y) of the zenith radiance, CIE 1931.
     pub zenith_xy: [f64; 2],
 }
@@ -964,7 +939,11 @@ const C2_M_K: f64 = 1.438_776_877e-2;
 /// and a clear sky lies far from it, so the fit is not used.
 ///
 /// Terms: PH-08-059
-fn closest_planckian_cct(xyz: [f64; 3], wl: &[Length], cmf: &echo_core::spectral::cie::Cmf) -> f64 {
+fn closest_planckian_cct(
+    xyz: [f64; 3],
+    wl: &[Length],
+    cmf: &echo_core::spectral::cie::Cmf,
+) -> Option<f64> {
     let uv = |v: [f64; 3]| {
         let d = v[0] + 15.0 * v[1] + 3.0 * v[2];
         (4.0 * v[0] / d, 6.0 * v[1] / d)
@@ -989,7 +968,9 @@ fn closest_planckian_cct(xyz: [f64; 3], wl: &[Length], cmf: &echo_core::spectral
         }
         t *= 1.002;
     }
-    best.1
+    // The nearest point is the end of the search range, or it is farther than the limit within
+    // which a correlated temperature is defined (CIE 15: Δuv ≤ 0.05).
+    (best.0 <= 0.05 && best.1 * 1.002 <= 40_000.0).then_some(best.1)
 }
 
 /// Trapezoid integral over `nm` of `values` per nm (`values` per metre times 1e-9 m per nm).
@@ -1041,8 +1022,6 @@ pub struct AtmosRecord {
     pub grid: SkyGrid,
     /// Number of `trace_sky` runs.
     pub runs: usize,
-    /// Number of runs repeated after a panic of `trace_sky` (see [`RETRY_LIMIT`]).
-    pub retries: usize,
     /// Largest and median relative standard errors of `I` over the table's sky nodes.
     pub max_relative_std_error: f64,
     /// Median relative standard error of `I` over the sky nodes.
@@ -1123,7 +1102,6 @@ pub fn physical_sky(
         model: section.model.clone(),
         grid,
         runs: table.runs,
-        retries: table.retries,
         max_relative_std_error: table.max_relative_std_error,
         median_relative_std_error: table.median_relative_std_error,
         summary,

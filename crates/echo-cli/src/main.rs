@@ -112,12 +112,14 @@ fn run_sky_dome(args: &[String]) -> Result<(), CliError> {
     let started = Instant::now();
     let report = echo_cli::dome::render_dome(&defaults, &file, utc.as_deref(), &out)?;
     eprintln!(
-        "sky dome: sun altitude {:.2}°, zenith luminance {:.4e} cd/m², max DoLP {:.3}, median DoLP {:.3}, zenith CCT {:.0} K, in {:.2} s -> {}",
+        "sky dome: sun altitude {:.2}°, zenith luminance {:.4e} cd/m², max DoLP {:.3}, median DoLP {:.3}, zenith CCT {}, in {:.2} s -> {}",
         report.sun_altitude_deg,
         report.zenith_luminance_cd_m2,
         report.max_dolp,
         report.median_dolp,
-        report.zenith_cct_k,
+        report
+            .zenith_cct_k
+            .map_or("undefined".to_owned(), |t| format!("{t:.0} K")),
         started.elapsed().as_secs_f64(),
         out.display()
     );

@@ -265,7 +265,7 @@ impl SphericalAtmosphere {
             }
             pos = add_scaled(pos, dir, piece);
             match crossing {
-                Crossing::Ground | Crossing::None => break,
+                Crossing::Ground => break,
                 Crossing::Lower => {
                     on_node = Some(k);
                     k -= 1;
@@ -345,10 +345,6 @@ impl SphericalAtmosphere {
         let mut k = self.initial_shell(pos, dir, on_node);
         loop {
             let (s_b, crossing) = self.next_crossing(pos, dir, k, on_node);
-            if !s_b.is_finite() {
-                // No sphere ahead: the ray has left the atmosphere and never returns.
-                return Walk::Escape;
-            }
             let sigma_max = self.majorant(k);
             if sigma_max > 0.0 {
                 let s_c = -(1.0 - uniform()).ln() / sigma_max;
@@ -365,7 +361,6 @@ impl SphericalAtmosphere {
             pos = add_scaled(pos, dir, s_b);
             match crossing {
                 Crossing::Ground => return Walk::Ground(pos),
-                Crossing::None => return Walk::Escape,
                 Crossing::Lower => {
                     on_node = Some(k);
                     k -= 1;
@@ -384,7 +379,7 @@ impl SphericalAtmosphere {
     /// Distance to the next shell boundary from `pos` in direction `dir`, while in shell `k`.
     ///
     /// `on_node` is the node whose sphere `pos` lies on exactly (the sphere just crossed). Its
-    /// quadratic constant is set to zero, so its root at distance zero is exact and excluded.
+    /// quadratic constant is set to zero, so its root at distance zero is exact.
     /// This avoids the rounding of `|p|² − r²` (about 1e-3 m near the grazing roots at `R = 8e10 m`).
     fn next_crossing(
         &self,
@@ -394,48 +389,46 @@ impl SphericalAtmosphere {
         on_node: Option<usize>,
     ) -> (f64, Crossing) {
         let b = dot(pos, dir);
-        if k == 0 && on_node == Some(0) && b < 0.0 {
-            // On the ground and heading into it: the crossing is at distance zero.
-            return (0.0, Crossing::Ground);
-        }
         let p2 = dot(pos, pos);
-        let r_lo = self.radius + self.altitudes[k];
-        let r_hi = self.radius + self.altitudes[k + 1];
+        // `|p|² − r²`, with the sign that shell `k` implies. A collision point can lie within the
+        // rounding of a node, where the computed difference is zero or has the wrong sign.
+        // Taking the wrong root there would send the ray through the planet.
         let c_lo = if on_node == Some(k) {
             0.0
         } else {
-            p2 - r_lo * r_lo
+            let r = self.radius + self.altitudes[k];
+            (p2 - r * r).max(0.0)
         };
         let c_hi = if on_node == Some(k + 1) {
             0.0
         } else {
-            p2 - r_hi * r_hi
+            let r = self.radius + self.altitudes[k + 1];
+            (p2 - r * r).min(0.0)
         };
-        // A lower sphere is crossed only when the ray moves inward through it (`b + s < 0`). A
-        // ray that only touches it (the tangent ray at the ground or at a node) does not enter
-        // the shell below. Its double root is then rounding noise, and a tangent ray at the
-        // ground must not stop there.
-        let tangent_tol = GRAZE_TOLERANCE * self.radius;
-        let lo = smallest_positive_root(b, c_lo).filter(|&l| b + l < -tangent_tol);
-        let hi = smallest_positive_root(b, c_hi);
-        match (lo, hi) {
-            (Some(l), Some(h)) if l <= h => {
-                if k == 0 {
-                    (l, Crossing::Ground)
+        // Upper sphere: the ray is inside it, so it leaves through the far root.
+        let root_hi = (b * b - c_hi).sqrt();
+        let hi = if b > 0.0 {
+            -c_hi / (b + root_hi)
+        } else {
+            root_hi - b
+        };
+        // Lower sphere: the ray is outside it, so it enters through the near root, and only when
+        // it moves inward there (`b + s = −√disc`). A ray that only touches the sphere does not
+        // enter the shell below, and a tangent ray at the ground must not stop there.
+        let disc_lo = b * b - c_lo;
+        if b < 0.0 && disc_lo > 0.0 {
+            let root_lo = disc_lo.sqrt();
+            let lo = c_lo / (root_lo - b);
+            if root_lo > GRAZE_TOLERANCE * self.radius && lo <= hi {
+                let crossing = if k == 0 {
+                    Crossing::Ground
                 } else {
-                    (l, Crossing::Lower)
-                }
+                    Crossing::Lower
+                };
+                return (lo, crossing);
             }
-            (_, Some(h)) => (h, Crossing::Upper),
-            (Some(l), None) => {
-                if k == 0 {
-                    (l, Crossing::Ground)
-                } else {
-                    (l, Crossing::Lower)
-                }
-            }
-            (None, None) => (f64::INFINITY, Crossing::None),
         }
+        (hi, Crossing::Upper)
     }
 
     /// Index of the node whose altitude is within 1 mm of `h`, if any.
@@ -504,7 +497,6 @@ enum Crossing {
     Lower,
     Upper,
     Ground,
-    None,
 }
 
 /// Converts typed Cartesian coordinates to SI metres.
@@ -519,27 +511,6 @@ fn log_linear(a: f64, b: f64, t: f64) -> f64 {
     } else {
         (1.0 - t) * a + t * b
     }
-}
-
-/// Smallest strictly positive root of `s² + 2 b s + c = 0`, the crossing of a ray with a sphere.
-///
-/// Uses the stable pair of roots `q` and `c / q`. A zero constant (the sphere the ray is on)
-/// gives the root `0`, which is excluded.
-fn smallest_positive_root(b: f64, c: f64) -> Option<f64> {
-    let disc = b * b - c;
-    if disc < 0.0 {
-        return None;
-    }
-    let sq = disc.sqrt();
-    let q = if b >= 0.0 { -(b + sq) } else { -b + sq };
-    let r1 = if q != 0.0 { c / q } else { f64::NAN };
-    let mut best: Option<f64> = None;
-    for r in [r1, q] {
-        if r.is_finite() && r > 0.0 {
-            best = Some(best.map_or(r, |x: f64| x.min(r)));
-        }
-    }
-    best
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {

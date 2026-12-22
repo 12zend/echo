@@ -420,6 +420,73 @@ fn window_light_on_the_open_desk_matches_the_polygon_formula() {
     );
 }
 
+/// The computed sky seen through the window: the light leaving the desk matches a quadrature of the
+/// sky table over the window, with and without sampling the opening. The sky depends on the
+/// direction, so a window sampled in the wrong place or a mirrored azimuth shows up here.
+#[test]
+fn computed_sky_through_the_window_matches_a_quadrature_over_the_window() {
+    let mut file = d1_file();
+    file.cups.clear();
+    file.render.caustics = None;
+    file.sun.enabled = false;
+    for q in &mut file.quads {
+        q.albedo = 0.0;
+    }
+    let setup = setup_of(&file).expect("builds without the Sun");
+    let map = setup.scene.environment_map().expect("computed sky");
+    let waves = SampledWavelengths::<4>::sample_hero(0.3);
+    let lambdas = waves.wavelengths();
+
+    let p = v(-0.2, 0.75, 0.1);
+    let window = &file.windows[0];
+    let (o, eu, ev) = (v3(window.origin), v3(window.edge_u), v3(window.edge_v));
+    let area_normal = eu.cross(ev);
+    let m = 400;
+    let mut expected = 0.0;
+    for i in 0..m {
+        for j in 0..m {
+            let (a, b) = (
+                (f64::from(i) + 0.5) / f64::from(m),
+                (f64::from(j) + 0.5) / f64::from(m),
+            );
+            let r = o + eu * a + ev * b - p;
+            let dist = r.norm();
+            let d = r * (1.0 / dist);
+            let d_omega = area_normal.dot(d).abs() / (dist * dist * f64::from(m * m));
+            let l: f64 = lambdas.iter().map(|&w| map.radiance(w, d).value()).sum();
+            expected += 0.5 / std::f64::consts::PI * d.y.max(0.0) * d_omega * l / 4.0;
+        }
+    }
+
+    let rng = Rng::new(78, 7);
+    let n = 60_000_u32;
+    for portal_sampling in [true, false] {
+        let config = echo_light::integrator::PathConfig {
+            portal_sampling,
+            ..Default::default()
+        };
+        let samples: Vec<f64> = (0..n)
+            .map(|k| {
+                let ray = Ray::new(p + v(0.0, 0.5, 0.0), v(0.0, -1.0, 0.0));
+                let l = trace_path(&setup.scene, ray, &waves, &rng, 0, k, &config);
+                l.iter().map(|x| x.value()).sum::<f64>() / 4.0
+            })
+            .collect();
+        let mean = samples.iter().sum::<f64>() / f64::from(n);
+        let var = samples.iter().map(|s| (s - mean).powi(2)).sum::<f64>() / (f64::from(n) - 1.0);
+        let sigma = (var / f64::from(n)).sqrt();
+        eprintln!(
+            "computed sky on the desk, portal {portal_sampling}: {mean:.5e} ± {:.1e} relative, quadrature {expected:.5e}, {:.2} σ",
+            sigma / mean,
+            (mean - expected).abs() / sigma
+        );
+        assert!(
+            (mean - expected).abs() <= 5.0 * sigma,
+            "{mean} vs {expected}"
+        );
+    }
+}
+
 fn v3(a: [f64; 3]) -> Vec3<f64> {
     Vec3::new(a[0], a[1], a[2])
 }

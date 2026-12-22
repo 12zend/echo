@@ -25,8 +25,10 @@
 
 use std::f64::consts::PI;
 
+use echo_core::rng::Rng;
 use echo_core::units::{Area, Length, Radiance, Temperature};
 use echo_light::atmosphere::frame::{Vec3f, cross, dot, unit};
+use echo_light::atmosphere::shell::Walk;
 use echo_light::atmosphere::{
     AtmosphereNode, Observer, SkySettings, SphericalAtmosphere, SunBeam, sun_transmittance,
     trace_sky,
@@ -848,4 +850,50 @@ fn timing_of_ten_thousand_paths() {
         est.stokes[0],
         dt * 40.0 * 400.0
     );
+}
+
+/// A collision point within rounding of a node, or of the ground, continues into the right shell.
+/// The start height is computed as zero (or a few ulp off a node) with no node given, as after a
+/// collision. Before the fix a downward ray from such a point passed through the planet.
+#[test]
+fn walk_from_a_point_within_rounding_of_a_node_stays_above_the_ground() {
+    let atm = earth_atmosphere(true);
+    let ulp = R_EARTH * f64::EPSILON;
+    let rng = Rng::new(77, 0);
+    for (case, base) in [0.0, 1_000.0, 20_000.0].into_iter().enumerate() {
+        for j in -2i32..=2 {
+            for i in 0..400u32 {
+                let mu = -1.0 + 2.0 * (f64::from(i) + 0.5) / 400.0;
+                let s = (1.0 - mu * mu).sqrt();
+                let y = R_EARTH + base + f64::from(j) * ulp;
+                let mut n = 0;
+                let mut uniform = || {
+                    n += 1;
+                    rng.uniform_f64(i, (case as u32) * 8 + (j + 2) as u32, n)
+                };
+                let end = atm.walk(
+                    [0.0, y, 0.0],
+                    [s, mu, 0.0],
+                    None,
+                    &mut uniform,
+                    &mut |u, _, r| u() < r,
+                );
+                match end {
+                    Walk::Collision(p) => {
+                        let h = norm(p) - R_EARTH;
+                        assert!(h > -1e-6, "base {base} ulp {j} mu {mu}: collision at {h} m");
+                    }
+                    Walk::Ground(p) => {
+                        assert!(
+                            mu < 0.0,
+                            "base {base} ulp {j} mu {mu}: ground on the way up"
+                        );
+                        assert!((norm(p) - R_EARTH).abs() < 1e-6);
+                    }
+                    // Steep downward rays always meet the ground or a molecule.
+                    Walk::Escape => assert!(mu > -0.1, "base {base} ulp {j} mu {mu}: escaped"),
+                }
+            }
+        }
+    }
 }

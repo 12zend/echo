@@ -79,7 +79,7 @@ pub struct DomeReport {
     /// Median degree of linear polarization over the pixels inside the circle, where `I > 0`.
     pub median_dolp: f64,
     /// Zenith colour temperature (K) from the record.
-    pub zenith_cct_k: f64,
+    pub zenith_cct_k: Option<f64>,
 }
 
 /// Renders the sky dome of `file` into `dir`. `utc` overrides the time of `[place_time]`.

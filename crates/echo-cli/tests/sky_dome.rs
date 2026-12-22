@@ -117,11 +117,8 @@ fn sky_dome_writes_the_three_images_and_the_metadata() {
     let meta: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("metadata.json")).unwrap()).unwrap();
     assert_eq!(meta["atmosphere"]["model"], "us1976");
-    assert!(
-        meta["atmosphere"]["photometry"]["zenith_cct_k"]
-            .as_f64()
-            .unwrap()
-            > 2000.0
-    );
+    // The zenith of an aerosol-free sky is bluer than any blackbody, so it has no correlated
+    // temperature and the metadata must not state one.
+    assert!(meta["atmosphere"]["photometry"]["zenith_cct_k"].is_null());
     let _ = std::fs::remove_dir_all(&dir);
 }

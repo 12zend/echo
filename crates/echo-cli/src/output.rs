@@ -305,8 +305,6 @@ pub fn atmosphere_metadata(a: &atmos::AtmosRecord) -> Value {
             "paths_per_run": a.grid.paths,
             "seed": a.grid.seed,
             "runs": a.runs,
-            "retries_after_trace_sky_panic": a.retries,
-            "retry_limit": atmos::RETRY_LIMIT,
             "max_relative_std_error_I": a.max_relative_std_error,
             "median_relative_std_error_I": a.median_relative_std_error,
             "below_horizon": "Lambertian ground, (A/pi) E_h, from the table's upper hemisphere and the direct sun (trace_sky does not take observers looking into the ground)",
@@ -319,7 +317,7 @@ pub fn atmosphere_metadata(a: &atmos::AtmosRecord) -> Value {
             "scattered_horizontal_lx": s.scattered_horizontal_lx,
             "zenith_cct_k": s.zenith_cct_k,
             "zenith_xy_cie1931": s.zenith_xy,
-            "cct_method": "nearest Planckian point in CIE 1960 (u, v), 1000–40000 K in steps of 0.2 %; the sky lies far from the locus, so the value is a nearest-point label, not a match",
+            "cct_method": "nearest Planckian point in CIE 1960 (u, v), 1000–40000 K in steps of 0.2 %; null when the nearest point is the end of the range or farther than 0.05 in (u, v)",
             "luminous_efficacy_lm_per_w": atmos::LUMINOUS_EFFICACY_LM_PER_W,
         },
         "parameters_in_effect": {
