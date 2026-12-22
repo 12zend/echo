@@ -40,11 +40,42 @@ fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The D1 scene file, parsed.
+/// The D1 scene file, parsed. Its physical sky (T-0078) uses 200 paths per run here, so that the
+/// tests build quickly; the accuracy of the sky table is checked in `tests/sky_table.rs`.
 fn d1_file() -> SceneFile {
     let text = std::fs::read_to_string(repo_root().join("scenes/d1_window_glass.echo.toml"))
         .expect("read D1 scene");
-    toml::from_str(&text).expect("parse D1 scene")
+    let mut table: toml::Value = toml::from_str(&text).expect("parse D1 scene");
+    table["atmosphere"]["paths"] = toml::Value::Integer(200);
+    toml::from_str(&toml::to_string(&table).unwrap()).expect("parse D1 scene")
+}
+
+/// D1 with the provisional sky of T-0063 (a uniform sky, `[sky]`) and the Sun given by zenith and
+/// azimuth, instead of the physical sky. The tests of the sun's disk and of the sky's shape and
+/// level use it, since their closed forms assume a uniform sky without attenuation.
+fn d1_provisional(sun_enabled: bool) -> SceneFile {
+    let table = d1_provisional_table(sun_enabled);
+    toml::from_str(&toml::to_string(&table).unwrap()).expect("parse provisional D1")
+}
+
+/// The TOML table of [`d1_provisional`], for tests that edit it further.
+fn d1_provisional_table(sun_enabled: bool) -> toml::Value {
+    let text = std::fs::read_to_string(repo_root().join("scenes/d1_window_glass.echo.toml"))
+        .expect("read D1 scene");
+    let mut table: toml::Value = toml::from_str(&text).expect("parse D1 scene");
+    let t = table.as_table_mut().unwrap();
+    t.remove("place_time");
+    t.remove("atmosphere");
+    let mut sun = toml::map::Map::new();
+    sun.insert("zenith_deg".into(), toml::Value::Float(60.0));
+    sun.insert("azimuth_deg".into(), toml::Value::Float(0.0));
+    sun.insert("enabled".into(), toml::Value::Boolean(sun_enabled));
+    t.insert("sun".into(), toml::Value::Table(sun));
+    let mut sky = toml::map::Map::new();
+    sky.insert("temperature_k".into(), toml::Value::Float(5772.0));
+    sky.insert("horizontal_ratio".into(), toml::Value::Float(0.15));
+    t.insert("sky".into(), toml::Value::Table(sky));
+    table
 }
 
 fn setup_of(file: &SceneFile) -> Result<RenderSetup, echo_cli::CliError> {
@@ -213,9 +244,27 @@ fn light_tracer_runs_on_the_cup_with_the_sun_side_check() {
     assert_eq!(frame.raw.len(), 24 * 24);
 }
 
+/// The physical D1 (T-0078): the Sun from the place and the time is at zenith 60.06° and world
+/// azimuth 0.27° (the task's 60° ± 1° and 0° ± 1°), and the record of the sky is present.
+#[test]
+fn d1_sun_from_the_place_and_time_is_the_stated_geometry() {
+    let file = d1_file();
+    let setup = setup_of(&file).expect("D1 builds with the physical sky");
+    let d = setup.sun_direction;
+    let zenith = d.y.clamp(-1.0, 1.0).acos().to_degrees();
+    let azimuth = d.z.atan2(d.x).to_degrees();
+    assert!((zenith - 60.0).abs() < 1.0, "zenith {zenith}");
+    assert!(azimuth.abs() < 1.0, "world azimuth {azimuth}");
+    let rec = setup.atmos.as_ref().expect("the physical sky is recorded");
+    assert!(setup.sky.is_none(), "the provisional sky is off in D1");
+    assert!(rec.summary.direct_horizontal_lx > rec.summary.scattered_horizontal_lx);
+    assert!(setup.scene.sun().is_some());
+}
+
 #[test]
 fn direct_sun_on_the_desk_is_the_closed_form_of_the_disk() {
-    let file = d1_file();
+    // The provisional sky and the Sun without transmittance: the closed form is the disk alone.
+    let file = d1_provisional(true);
     let setup = setup_of(&file).expect("D1 builds");
     let sun = setup.scene.sun().expect("the D1 scene has the Sun");
     let nm = sky::wavelengths_nm();
@@ -239,7 +288,8 @@ fn direct_sun_on_the_desk_is_the_closed_form_of_the_disk() {
 
 #[test]
 fn sky_has_the_blackbody_lambda_minus_four_shape_and_the_horizontal_ratio() {
-    let file = d1_file();
+    // The provisional sky of T-0063 (`[sky]`), which the physical sky of T-0078 replaces in D1.
+    let file = d1_provisional(true);
     let setup = setup_of(&file).expect("D1 builds");
     let record = setup.sky.expect("the D1 scene has a sky");
     let grid = grid_m();
@@ -302,9 +352,7 @@ fn window_light_on_the_open_desk_matches_the_polygon_formula() {
     // The D1 scene with no Sun and no cup, and black walls: the desk top sees only the sky through
     // the window, and the sky is uniform. The radiance leaving a Lambertian desk of albedo ρ is
     // L = ρ/π · E, with E = L_sky · Φ, Φ = ∫_window (n·ω) dΩ.
-    let text = std::fs::read_to_string(repo_root().join("scenes/d1_window_glass.echo.toml"))
-        .expect("read D1 scene");
-    let mut table: toml::Value = toml::from_str(&text).expect("parse");
+    let mut table = d1_provisional_table(true);
     {
         let t = table.as_table_mut().unwrap();
         t.remove("cup");

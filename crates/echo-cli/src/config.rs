@@ -20,8 +20,16 @@ pub struct SceneFile {
     pub params: BTreeMap<String, f64>,
     /// Camera: thin lens or sequential lens (see [`CameraSection`]).
     pub camera: CameraSection,
-    /// Sun direction. Its size and temperature come from `params/astro/`.
+    /// Sun direction. Its size and temperature come from `params/astro/`. With `place_time` the
+    /// direction comes from the place and the time instead (T-0078).
     pub sun: SunSection,
+    /// Place and time (T-0078). Absent means the sun is given by `[sun]` and the sky is the
+    /// provisional one (or black).
+    #[serde(default)]
+    pub place_time: Option<PlaceTimeSection>,
+    /// Physical atmosphere (T-0078), required with `place_time`.
+    #[serde(default)]
+    pub atmosphere: Option<AtmosphereSection>,
     /// Lambertian ground with a spectrally constant albedo.
     pub ground: GroundSection,
     /// Spheres, in order of appearance.
@@ -164,15 +172,71 @@ pub struct CameraSection {
     pub sensor_height_m: f64,
 }
 
+/// Place and time of the scene (T-0078). The sun is computed from them (`echo_cosmos`, T-0073).
+///
+/// Frames: `y` is the local vertical, the azimuth is measured from `+x` towards `+z`, and
+/// `north_azimuth_deg` is the world angle of geographic north (`0`: `+x` is north, `+z` is east).
+///
+/// Terms: PH-18-054
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlaceTimeSection {
+    /// Geodetic latitude (degrees, north positive).
+    pub latitude_deg: f64,
+    /// Longitude (degrees, east positive).
+    pub longitude_deg: f64,
+    /// Height above the ellipsoid (m).
+    #[serde(default)]
+    pub height_m: f64,
+    /// Time in UTC, `YYYY-MM-DDTHH:MM:SSZ`.
+    pub utc: String,
+    /// `TT − UT1` in seconds at the time of the render. An input: the scene's author takes the
+    /// value for the date from the IERS table.
+    pub delta_t_s: f64,
+    /// World angle of geographic north (degrees, from `+x` towards `+z`).
+    #[serde(default)]
+    pub north_azimuth_deg: f64,
+}
+
+/// The physical atmosphere (T-0078). Its parameters are the `env.atmos.*` and `env.planet.*`
+/// values in effect, changed through `[params]`.
+///
+/// Terms: PH-08-024, PH-08-106
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AtmosphereSection {
+    /// Atmosphere model. Only `"us1976"` (U.S. Standard Atmosphere 1976 with the mid-latitude
+    /// ozone table).
+    pub model: String,
+    /// Lambertian albedo of the ground outside the room, seen by the sky. A test value, not
+    /// measured.
+    pub ground_albedo: f64,
+    /// Number of paths of each `trace_sky` run of the sky table.
+    pub paths: u64,
+    /// Seed of the sky table's random numbers.
+    pub seed: u64,
+    /// Number of azimuth nodes of the sky table (even, at least 4).
+    #[serde(default = "default_azimuth_nodes")]
+    pub azimuth_nodes: usize,
+}
+
+fn default_azimuth_nodes() -> usize {
+    24
+}
+
 /// Sun direction. Zenith is measured from the ground normal (+y), azimuth from +x towards +z.
+///
+/// With `[place_time]` the zenith and the azimuth must be absent (the sun comes from the place and
+/// the time); without it they are required.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SunSection {
-    /// Zenith angle in degrees (0 < z < 90).
-    pub zenith_deg: f64,
-    /// Azimuth in degrees.
+    /// Zenith angle in degrees (0 < z < 90). Absent with `[place_time]`.
     #[serde(default)]
-    pub azimuth_deg: f64,
+    pub zenith_deg: Option<f64>,
+    /// Azimuth in degrees. Absent with `[place_time]`.
+    #[serde(default)]
+    pub azimuth_deg: Option<f64>,
     /// Whether the solar disk is in the scene. `false` keeps the direction (and the sky's
     /// normalisation, which is taken from the Sun) but adds no disk: a sky-only render, used by
     /// the tests (T-0063). The caustic estimator needs `true`.

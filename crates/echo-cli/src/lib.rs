@@ -13,6 +13,7 @@ use echo_params::{Overrides, ParamSet, Registry};
 pub mod atmos;
 pub mod caustics;
 pub mod config;
+pub mod dome;
 pub mod objects;
 pub mod output;
 pub mod reference;

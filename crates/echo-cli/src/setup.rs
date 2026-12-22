@@ -31,8 +31,9 @@ use echo_params::{NonDefault, Overrides, Registry};
 use crate::caustics::bounding_sphere_with_points;
 use crate::config::{CameraSection, InteriorSection, SceneFile};
 use crate::objects::{CupFrame, CupOptics, add_cup, bounding_points, cup_spec, world_ice};
-use crate::sky;
 use crate::{CliError, err};
+use crate::{atmos, sky};
+use echo_cosmos::earth::EarthModel;
 
 /// Wavelength at which a sequential lens is focused and its paraxial values are taken: the
 /// helium d line, 587.5618 nm (vacuum). The value is the one used by the observer tests; it is
@@ -185,6 +186,8 @@ pub struct RenderSetup {
     pub polarizer: Option<f64>,
     /// The provisional sky (T-0063). `None` is a black sky.
     pub sky: Option<SkyRecord>,
+    /// The physical sky of `[place_time]` and `[atmosphere]` (T-0078). `None` otherwise.
+    pub atmos: Option<atmos::AtmosRecord>,
 }
 
 /// The provisional sky of a scene, for the metadata (T-0063).
@@ -256,13 +259,55 @@ fn build_inner(
     let sun_radius = params.get::<Length>("astro.sun.radius").map_err(err)?;
     let au = params.get::<Length>("astro.au").map_err(err)?;
     let sun_half_angle = angular_radius(sun_radius, au);
-    let zenith = file.sun.zenith_deg;
-    if !(zenith > 0.0 && zenith < 90.0) {
-        return Err(CliError("sun zenith must be in (0, 90) degrees".into()));
-    }
-    let (sz, cz) = zenith.to_radians().sin_cos();
-    let (sa, ca) = file.sun.azimuth_deg.to_radians().sin_cos();
-    let sun_direction = Vec3::new(sz * ca, cz, sz * sa);
+    // Sun direction: from `[sun]` (zenith and azimuth), or from the place and the time with the
+    // physical sky (`[place_time]` and `[atmosphere]`, T-0078).
+    let place_info: Option<(atmos::Place, EarthModel)> = match (&file.place_time, &file.atmosphere)
+    {
+        (None, None) => None,
+        (Some(_), None) => {
+            return Err(CliError(
+                "[place_time] needs an [atmosphere] section".into(),
+            ));
+        }
+        (None, Some(_)) => {
+            return Err(CliError("[atmosphere] needs a [place_time] section".into()));
+        }
+        (Some(pt), Some(_)) => {
+            if file.sun.zenith_deg.is_some() || file.sun.azimuth_deg.is_some() {
+                return Err(CliError(
+                    "[sun] zenith_deg and azimuth_deg must be absent with [place_time]".into(),
+                ));
+            }
+            if file.sky.is_some() {
+                return Err(CliError(
+                    "[sky] cannot be combined with [place_time]".into(),
+                ));
+            }
+            let place = atmos::Place {
+                latitude_deg: pt.latitude_deg,
+                longitude_east_deg: pt.longitude_deg,
+                height_m: pt.height_m,
+                utc_seconds_j2000: atmos::parse_utc(&pt.utc)?,
+                delta_t_s: pt.delta_t_s,
+                north_azimuth_deg: pt.north_azimuth_deg,
+            };
+            Some((place, EarthModel::new().map_err(err)?))
+        }
+    };
+    let sun_direction = match &place_info {
+        Some((place, earth)) => atmos::sun_geometry(place, earth)?.direction,
+        None => {
+            let zenith = file.sun.zenith_deg.ok_or_else(|| {
+                CliError("[sun] zenith_deg is required without [place_time]".into())
+            })?;
+            if !(zenith > 0.0 && zenith < 90.0) {
+                return Err(CliError("sun zenith must be in (0, 90) degrees".into()));
+            }
+            let (sz, cz) = zenith.to_radians().sin_cos();
+            let (sa, ca) = file.sun.azimuth_deg.unwrap_or(0.0).to_radians().sin_cos();
+            Vec3::new(sz * ca, cz, sz * sa)
+        }
+    };
 
     // Camera and its axes in world coordinates.
     let (eye, thin_axes) = camera_axes(&file.camera);
@@ -510,7 +555,39 @@ fn build_inner(
     // Sun and sky. The sky's level is a ratio of the direct solar horizontal irradiance, so it
     // needs the Sun.
     let sun_model_disk = SunDisk::new(sun_model, constants, sun_direction, sun_half_angle);
-    let sun_disk = file.sun.enabled.then(|| sun_model_disk.clone());
+    // Physical sky (T-0078): the environment map and the disk's transmittance.
+    let physical = match (&place_info, &file.atmosphere) {
+        (Some((place, earth)), Some(section)) => Some(atmos::physical_sky(
+            &params,
+            place,
+            earth,
+            section,
+            &sun_model_disk,
+        )?),
+        _ => None,
+    };
+    let sun_disk = file.sun.enabled.then(|| match &physical {
+        Some(p) => sun_model_disk
+            .clone()
+            .with_transmittance(p.sun_transmittance.clone()),
+        None => sun_model_disk.clone(),
+    });
+    if let Some(p) = &physical {
+        scene.set_environment_map(p.map.clone());
+        let s = &p.record.summary;
+        materials.push(format!(
+            "sky: physical, {} (US1976 with ozone; Ciddor refractive index; Bodhaine King factor), \
+             Rayleigh scattering with polarization, ground albedo {}; sky table {} runs of {} paths, \
+             median relative standard error {:.2e}; direct horizontal {:.1} lx, scattered {:.1} lx",
+            p.record.model,
+            p.record.grid.ground_albedo,
+            p.record.runs,
+            p.record.grid.paths,
+            p.record.median_relative_std_error,
+            s.direct_horizontal_lx,
+            s.scattered_horizontal_lx
+        ));
+    }
     let sky = match &file.sky {
         None => None,
         Some(s) => {
@@ -719,6 +796,7 @@ fn build_inner(
         spectral,
         polarizer,
         sky,
+        atmos: physical.map(|p| p.record),
     })
 }
 

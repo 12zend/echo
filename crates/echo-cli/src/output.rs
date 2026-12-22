@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::render::Frame;
 use crate::setup::RenderSetup;
-use crate::{CliError, err};
+use crate::{CliError, atmos, err};
 
 /// File name of the RAW image.
 pub const RAW_FILE: &str = "raw.pgm";
@@ -196,15 +196,20 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
             }),
             None => json!("absent (sky-only render; the direction is a placeholder)"),
         },
-        "sky": match &setup.sky {
-            Some(s) => json!({
+        "sky": match (&setup.sky, &setup.atmos) {
+            (_, Some(_)) => json!("physical (see atmosphere)"),
+            (Some(s), None) => json!({
                 "shape": "blackbody at temperature_k times lambda^-4 (provisional, not measured)",
                 "temperature_k": s.temperature_k,
                 "horizontal_ratio_to_direct_sun": s.horizontal_ratio,
                 "scale": s.scale,
                 "note": "stand-in for the P2 atmosphere; no attenuation of the direct sun is applied",
             }),
-            None => json!("black"),
+            (None, None) => json!("black"),
+        },
+        "atmosphere": match &setup.atmos {
+            Some(a) => atmosphere_metadata(a),
+            None => json!("absent"),
         },
         "exposure": {
             "rule": "sunny16 (t = (N/16)^2 / ISO)",
@@ -263,6 +268,76 @@ fn camera_metadata(setup: &RenderSetup) -> Value {
     value
 }
 
+/// Atmosphere block of the metadata (T-0078): the place and time, the sun, the sky table settings,
+/// its errors, the photometric summary, and the parameters in effect.
+///
+/// Terms: PH-18-054, PH-08-024, PH-08-059
+pub fn atmosphere_metadata(a: &atmos::AtmosRecord) -> Value {
+    let s = &a.summary;
+    let sun = &a.sun;
+    json!({
+        "model": a.model,
+        "place": {
+            "latitude_deg": a.place.latitude_deg,
+            "longitude_east_deg": a.place.longitude_east_deg,
+            "height_m": a.place.height_m,
+            "utc_seconds_j2000": a.place.utc_seconds_j2000,
+            "delta_t_s": a.place.delta_t_s,
+            "north_azimuth_deg": a.place.north_azimuth_deg,
+            "source_delta_t": "input of the scene (TT − UT1)",
+        },
+        "sun": {
+            "tt_seconds_j2000": sun.tt_seconds_j2000,
+            "altitude_deg": sun.altitude_rad.to_degrees(),
+            "zenith_deg": 90.0 - sun.altitude_rad.to_degrees(),
+            "compass_azimuth_deg": sun.compass_azimuth_rad.to_degrees(),
+            "world_azimuth_deg": (a.place.north_azimuth_deg + sun.compass_azimuth_rad.to_degrees()).rem_euclid(360.0),
+            "world_direction": [sun.direction.x, sun.direction.y, sun.direction.z],
+            "transmittance_550nm": a.transmittance_550nm,
+            "transmittance_ratio_360_830nm": a.transmittance_ratio_360_830,
+            "disk_transmittance_note": "spectral only (the variation over the disk is not modelled; the disk is below 5° altitude only when the sun is low)",
+        },
+        "sky_table": {
+            "wavelengths_nm": "360 to 830 every 10 (48), linear in wavelength",
+            "elevation_nodes_deg": atmos::SKY_ELEVATIONS_DEG.to_vec(),
+            "azimuth_nodes": a.grid.azimuth_nodes,
+            "ground_albedo": a.grid.ground_albedo,
+            "paths_per_run": a.grid.paths,
+            "seed": a.grid.seed,
+            "runs": a.runs,
+            "retries_after_trace_sky_panic": a.retries,
+            "retry_limit": atmos::RETRY_LIMIT,
+            "max_relative_std_error_I": a.max_relative_std_error,
+            "median_relative_std_error_I": a.median_relative_std_error,
+            "below_horizon": "Lambertian ground, (A/pi) E_h, from the table's upper hemisphere and the direct sun (trace_sky does not take observers looking into the ground)",
+            "polarization_convention": "ADR-0005; meridian frame of the map",
+        },
+        "photometry": {
+            "direct_horizontal_w_m2": s.direct_horizontal_w_m2,
+            "scattered_horizontal_w_m2": s.scattered_horizontal_w_m2,
+            "direct_horizontal_lx": s.direct_horizontal_lx,
+            "scattered_horizontal_lx": s.scattered_horizontal_lx,
+            "zenith_cct_k": s.zenith_cct_k,
+            "zenith_xy_cie1931": s.zenith_xy,
+            "cct_method": "nearest Planckian point in CIE 1960 (u, v), 1000–40000 K in steps of 0.2 %; the sky lies far from the locus, so the value is a nearest-point label, not a match",
+            "luminous_efficacy_lm_per_w": atmos::LUMINOUS_EFFICACY_LM_PER_W,
+        },
+        "parameters_in_effect": {
+            "env.atmos.surface_pressure_pa": a.surface_pressure_pa,
+            "env.atmos.ozone.column.scale": a.ozone_column_scale,
+            "env.atmos.temperature_offset_k": a.temperature_offset_k,
+            "env.atmos.co2_mole_fraction": a.co2_fraction,
+            "profile_nodes": a.profile_nodes,
+        },
+        "not_modelled": [
+            "aerosols, clouds, and refraction by the atmosphere",
+            "the ozone absorption outside 380–780 nm (the table has no cross section there; taken as zero)",
+            "the sun's altitude variation over the disk (a point source in the sky)",
+            "the axial tilt of the Earth as a counterfactual (the solar position uses the fixed IAU 2006 obliquity)",
+        ],
+    })
+}
+
 /// Non-physical inputs of the render, as listed in the metadata.
 fn non_physical_items(setup: &RenderSetup) -> Vec<String> {
     let mut items = vec![
@@ -270,10 +345,15 @@ fn non_physical_items(setup: &RenderSetup) -> Vec<String> {
             "ground albedo {} is a flat test surface, not a material",
             setup.ground_albedo
         ),
-        match setup.sky {
-            None => "sky is black (environment radiance 0); the sky comes in P2".to_owned(),
-            Some(_) => "sky is a provisional spectral stand-in (blackbody times lambda^-4, scaled \
-                        to a horizontal-irradiance ratio of the sun); no direct-sun attenuation (P2)"
+        match (&setup.sky, &setup.atmos) {
+            (_, Some(_)) => "sky is the physical sky of the place and time (T-0078): no aerosols, \
+                             clouds or refraction; the solar disk is a point for the sky; the \
+                             ground below the horizon is Lambertian with the sky's irradiance"
+                .to_owned(),
+            (None, None) => "sky is black (environment radiance 0)".to_owned(),
+            (Some(_), None) => "sky is a provisional spectral stand-in (blackbody times lambda^-4, \
+                                scaled to a horizontal-irradiance ratio of the sun); no direct-sun \
+                                attenuation"
                 .to_owned(),
         },
         "sensor QE is a flat test value, and gain, full well, read noise, black level and ADC are test values".to_owned(),

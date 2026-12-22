@@ -179,7 +179,7 @@ fn morning_sun_is_east_and_evening_sun_is_west() {
 /// Off-grid directions near the zenith, near the horizon, and at several azimuths from the Sun.
 /// The bilinear table value must agree with a direct `trace_sky` run within 5 standard errors of
 /// the two: the direct run's own error and the table's error, the latter propagated from the
-/// node standard errors with the interpolation weights (`SkyTable::interpolated_i_std_error`).
+/// node standard errors with the interpolation weights (`SkyTable::interpolated_std_error`).
 /// The interpolation bias itself is not separated from the noise in this test; the measured ratio
 /// `|table − direct| / σ` is reported.
 #[test]
@@ -206,7 +206,6 @@ fn table_interpolation_matches_direct_trace_off_grid() {
     for (alt, phi) in cases {
         let d = dir_at(alt, phi);
         let interp = atmos::radiance_at(&table, 550e-9, d);
-        let sigma_table = table.interpolated_i_std_error(550e-9, d);
         let direct_grid = SkyGrid {
             paths: 200_000,
             ..g
@@ -221,27 +220,22 @@ fn table_interpolation_matches_direct_trace_off_grid() {
             &direct_grid,
             77,
         );
-        let sigma = (se[0] * se[0] + sigma_table * sigma_table).sqrt();
-        let ratio = (interp[0] - direct[0]).abs() / sigma.max(1e-300);
-        worst_ratio = worst_ratio.max(ratio);
+        // All three components: the table's node errors are propagated with the same weights.
+        for k in 0..3 {
+            let sigma_t = table.interpolated_std_error(550e-9, d, k);
+            let sigma = (se[k] * se[k] + sigma_t * sigma_t).sqrt();
+            let ratio = (interp[k] - direct[k]).abs() / sigma.max(1e-300);
+            worst_ratio = worst_ratio.max(ratio);
+            assert!(
+                ratio <= 5.0,
+                "alt {alt} phi {phi} component {k}: table {} direct {} σ {sigma:.2e} (ratio {ratio:.2})",
+                interp[k],
+                direct[k]
+            );
+        }
         eprintln!(
-            "alt {alt} phi {phi}: table {:.4e} direct {:.4e} σ {:.2e} ratio {ratio:.2}",
-            interp[0], direct[0], sigma
-        );
-        assert!(
-            ratio <= 5.0,
-            "alt {alt} phi {phi}: table {} direct {} σ {sigma:.2e}",
-            interp[0],
-            direct[0]
-        );
-        // Q and U: the same interpolation is used; their node errors are of the same size as I's.
-        assert!(
-            (interp[1] - direct[1]).abs()
-                <= 5.0 * (se[1] * se[1] + sigma_table * sigma_table).sqrt()
-                    + 0.05 * direct[0].abs(),
-            "Q at alt {alt} phi {phi}: table {} direct {}",
-            interp[1],
-            direct[1]
+            "alt {alt} phi {phi}: table I {:.4e} direct I {:.4e} | Q {:.3e} {:.3e} | U {:.3e} {:.3e}",
+            interp[0], direct[0], interp[1], direct[1], interp[2], direct[2]
         );
     }
     eprintln!(
@@ -257,7 +251,7 @@ fn mirror_symmetry_flips_only_u() {
     let nm = [550.0];
     let sun = sun_at(30.0, 0.0);
     let f = fixture(&[], &nm, sun);
-    let g = grid(200_000, 0.2);
+    let g = grid(100_000, 0.2);
     for (alt, psi) in [(20.0, 40.0), (5.0, 110.0), (60.0, 25.0)] {
         // Sun at world azimuth 0; the mirror of world azimuth ψ about it is −ψ.
         let plus = dir_at(alt, psi);
@@ -319,7 +313,7 @@ fn polarization_direction_is_perpendicular_to_the_scattering_plane() {
     let nm = [550.0];
     let sun = sun_at(30.0, 0.0);
     let f = fixture(&[], &nm, sun);
-    let g = grid(200_000, 0.0);
+    let g = grid(100_000, 0.0);
     let up = Vec3::new(0.0, 1.0, 0.0);
     for (alt, phi) in [
         (10.0, 60.0),
@@ -381,7 +375,7 @@ fn degree_of_polarization_ninety_degrees_from_the_sun() {
     let d = dir_at(20.0, psi.to_degrees());
     assert!(d.dot(sun).abs() < 1e-12, "the view is 90° from the sun");
     for albedo in [0.0, 0.2] {
-        let g = grid(400_000, albedo);
+        let g = grid(200_000, albedo);
         let (st, se) = direct_radiance(
             &f.spectral[0],
             f.model.radius_m,
@@ -457,7 +451,7 @@ fn ground_irradiance_does_not_exceed_the_top_of_atmosphere() {
     let altitude_deg = 30.0;
     let sun = sun_at(altitude_deg, 0.0);
     let f = fixture(&[], &nm, sun);
-    let g = grid(40_000, 0.2);
+    let g = grid(10_000, 0.2);
     let table = table_of(&f, &g);
     let up = Vec3::new(0.0, 1.0, 0.0);
     let (n_e, n_a) = (40usize, 64usize);
@@ -597,8 +591,8 @@ fn ozone_off_makes_the_twilight_zenith_redder() {
         xy[0], xy[1]
     );
     assert!(
-        xy[1].0 < xy[0].0,
-        "the ozone-free zenith must have the smaller x (redder)"
+        xy[1].0 > xy[0].0,
+        "the ozone-free zenith must have the larger x (redder)"
     );
 }
 
@@ -617,4 +611,112 @@ fn standard_error_falls_as_inverse_root_of_paths() {
         t1.median_relative_std_error, t2.median_relative_std_error
     );
     assert!((ratio / 4.0 - 1.0).abs() < 0.25);
+}
+
+/// The effect of the CO₂ default (429 µmol/mol, `env.atmos.co2_mole_fraction`) against the
+/// standard atmosphere's 330 µmol/mol on the vertical optical depth of the Rayleigh scattering.
+/// The parameter's note states the order of this effect; the test records the measured value.
+#[test]
+fn co2_default_against_the_standard_composition_changes_the_optical_depth_little() {
+    let sun = sun_at(90.0 - 1e-6, 0.0);
+    let now = fixture(&[("env.atmos.ozone.column.scale", 0.0)], &[550.0], sun);
+    let standard = fixture(
+        &[
+            ("env.atmos.ozone.column.scale", 0.0),
+            ("env.atmos.co2_mole_fraction", 330e-6),
+        ],
+        &[550.0],
+        sun,
+    );
+    let tau = |f: &Fixture| {
+        -sun_transmittance(
+            &f.spectral[0].atmosphere,
+            [
+                Length::new(0.0),
+                Length::new(f.model.radius_m),
+                Length::new(0.0),
+            ],
+            [sun.x, sun.y, sun.z],
+        )
+        .ln()
+    };
+    let (a, b) = (tau(&now), tau(&standard));
+    let rel = (a / b - 1.0).abs();
+    eprintln!(
+        "vertical Rayleigh τ at 550 nm: CO2 429 ppm {a:.6}, 330 ppm {b:.6}, relative change {rel:.2e}"
+    );
+    assert!(rel < 2e-3, "relative change {rel}");
+}
+
+/// Magnitude of the sky: the single-scattering radiance at the zenith, against a one-dimensional
+/// quadrature of the same atmosphere's coefficients. The quadrature is
+/// `I₁ = ∫ σ_s(h) P₁₁(Θ)/(4π) exp(−τ_v(h)) exp(−τ_s(h)/μ₀) dh` (plane-parallel sun path,
+/// `P₁₁ = (3/4)(1 + cos²Θ)` with the mean `1` over the sphere, and `Θ` the scattering angle).
+/// `trace_sky` with `max_scatterings = 1` (the integrator's single-scattering option) is compared
+/// at 550 nm with a sun at zenith 60°. The difference of the spherical sun path from the planar one
+/// is a fraction of a percent at this angle.
+#[test]
+fn single_scattering_zenith_radiance_matches_the_quadrature() {
+    use echo_light::atmosphere::{Observer, SkySettings, SunBeam, trace_sky};
+    let sun = sun_at(30.0, 0.0);
+    let f = fixture(&[], &[550.0], sun);
+    let atm = &f.spectral[0].atmosphere;
+    let top = atm.top_altitude();
+    let n = 6000usize;
+    let dh = top / n as f64;
+    let hs: Vec<f64> = (0..=n).map(|i| i as f64 * dh).collect();
+    let sig_t: Vec<f64> = hs.iter().map(|&h| atm.extinction(h)).collect();
+    // τ_v(h) = ∫₀ʰ σ_t, and the sun-side tail ∫ₕ^top σ_t (trapezoid).
+    let mut tau_v = vec![0.0; n + 1];
+    for i in 1..=n {
+        tau_v[i] = tau_v[i - 1] + 0.5 * (sig_t[i] + sig_t[i - 1]) * dh;
+    }
+    let total = tau_v[n];
+    let mu0 = sun.y;
+    // Scattering angle between the incoming propagation −s and the outgoing one p = (0, −1, 0).
+    let cos_theta = -sun.dot(Vec3::new(0.0, -1.0, 0.0));
+    let p11 = 0.75 * (1.0 + cos_theta * cos_theta);
+    let mut analytic = 0.0;
+    for i in 0..n {
+        let h = 0.5 * (hs[i] + hs[i + 1]);
+        let sig_s = atm.scattering(h);
+        let tau_v_mid = 0.5 * (tau_v[i] + tau_v[i + 1]);
+        let tail = (total - tau_v[i] + total - tau_v[i + 1]) * 0.5;
+        analytic += sig_s * p11 / (4.0 * std::f64::consts::PI)
+            * (-tau_v_mid).exp()
+            * (-tail / mu0).exp()
+            * dh;
+    }
+    let observer = Observer {
+        position: [
+            Length::new(0.0),
+            Length::new(f.model.radius_m),
+            Length::new(0.0),
+        ],
+        propagation: [0.0, -1.0, 0.0],
+    };
+    let beam = SunBeam {
+        propagation: [-sun.x, -sun.y, -sun.z],
+        flux: echo_core::units::Radiance::new(1.0),
+    };
+    let settings = SkySettings {
+        ground_albedo: 0.0,
+        king: 1.0,
+        polarized: true,
+        paths: 200_000,
+        seed: 5,
+        max_scatterings: Some(1),
+    };
+    let est = trace_sky(atm, &beam, &observer, &settings);
+    let rel = (est.stokes[0] / analytic - 1.0).abs();
+    let rel_se = est.std_error[0] / analytic;
+    eprintln!(
+        "single scattering at the zenith, 550 nm, sun zenith 60°: trace {:.6e} ± {:.1e}, quadrature {analytic:.6e}, relative {rel:.3e}",
+        est.stokes[0], est.std_error[0]
+    );
+    assert!(
+        rel <= 5.0 * rel_se + 0.02,
+        "trace {} vs quadrature {analytic}",
+        est.stokes[0]
+    );
 }

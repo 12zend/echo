@@ -351,6 +351,12 @@ pub fn solar_normal_irradiance(disk: &SunDisk, nm: &[f64]) -> Vec<f64> {
     sky::direct_horizontal_irradiance(disk, s, nm)
 }
 
+/// Number of retries of a `trace_sky` run whose code panics. The panic is an assertion of
+/// `echo-light`'s shell walk, reached by rare paths close to the ground at grazing angles (found
+/// with 2 × 10⁴ paths per run in the D1 geometry, see the report of T-0078). The retry uses a
+/// seed derived from the run's own seed, so the table stays deterministic; the retries are counted.
+pub const RETRY_LIMIT: u32 = 16;
+
 /// Settings of the sky table.
 ///
 /// Terms: PH-08-106
@@ -379,8 +385,10 @@ pub struct SkyTable {
     pub median_relative_std_error: f64,
     /// Number of `trace_sky` runs (directions × wavelengths).
     pub runs: usize,
+    /// Number of runs that were repeated with a derived seed after a panic of `trace_sky`.
+    pub retries: usize,
     /// Standard error of `I` at each node (same order as the map's values, W m⁻² sr⁻¹ m⁻¹).
-    pub node_i_std_error: Vec<f64>,
+    pub node_std_error: Vec<[f64; 3]>,
     /// Wavelength nodes (m), elevation nodes (rad) and azimuth nodes (rad), as in the map.
     pub nodes: SkyNodes,
 }
@@ -515,21 +523,38 @@ pub fn sky_table(
     let tasks: Vec<(usize, usize)> = (0..n_lambda)
         .flat_map(|li| (0..dirs.len()).map(move |di| (li, di)))
         .collect();
-    let results: Vec<([f64; 4], [f64; 4])> = tasks
+    // Each run is retried with a derived seed if `trace_sky` panics (see `RETRY_LIMIT`). The
+    // retries are counted in the table and in the metadata.
+    let results: Vec<([f64; 4], [f64; 4], usize)> = tasks
         .par_iter()
         .map(|&(li, di)| {
-            trace_direction(
-                &spectral[li],
-                radius_m,
-                sun,
-                north,
-                dirs[di],
-                grid.ground_albedo,
-                grid.paths,
-                run_seed(grid.seed, li, di),
-            )
+            let base = run_seed(grid.seed, li, di);
+            for attempt in 0..=RETRY_LIMIT {
+                let seed = base ^ (attempt as u64).wrapping_mul(0xD1B5_4A32_D192_ED03);
+                let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    trace_direction(
+                        &spectral[li],
+                        radius_m,
+                        sun,
+                        north,
+                        dirs[di],
+                        grid.ground_albedo,
+                        grid.paths,
+                        seed,
+                    )
+                }));
+                if let Ok((st, se)) = run {
+                    return (st, se, attempt as usize);
+                }
+            }
+            panic!(
+                "trace_sky failed {} times for wavelength {li}, direction {di}",
+                RETRY_LIMIT + 1
+            );
         })
         .collect();
+    let retries: usize = results.iter().map(|r| r.2).sum();
+    let results: Vec<([f64; 4], [f64; 4])> = results.into_iter().map(|(a, b, _)| (a, b)).collect();
 
     let az_nodes: Vec<(f64, usize)> = {
         let mut v: Vec<(f64, usize)> = (0..grid.azimuth_nodes)
@@ -559,7 +584,7 @@ pub fn sky_table(
 
     // Sky values: (I, Q, U) and standard error of I, per node, in the map's order.
     let mut sky_vals = vec![[0.0_f64; 3]; n_lambda * n_e * n_a];
-    let mut sky_se = vec![0.0_f64; n_lambda * n_e * n_a];
+    let mut sky_se = vec![[0.0_f64; 3]; n_lambda * n_e * n_a];
     let mut rels: Vec<f64> = Vec::new();
     let mut max_rel = 0.0_f64;
     for li in 0..n_lambda {
@@ -580,7 +605,7 @@ pub fn sky_table(
                 let idx =
                     (li * n_e + j) * n_a + az_nodes.iter().position(|x| x.1 == k).unwrap_or(0);
                 sky_vals[idx] = [e_n * st[0], e_n * st[1], e_n * sg * st[2]];
-                sky_se[idx] = e_n * se[0];
+                sky_se[idx] = [e_n * se[0], e_n * se[1], e_n * se[2]];
                 if st[0] > 0.0 {
                     max_rel = max_rel.max(se[0] / st[0]);
                     rels.push(se[0] / st[0]);
@@ -637,7 +662,8 @@ pub fn sky_table(
         max_relative_std_error: max_rel,
         median_relative_std_error: median,
         runs: tasks.len(),
-        node_i_std_error: sky_se,
+        retries,
+        node_std_error: sky_se,
         nodes,
     })
 }
@@ -766,7 +792,7 @@ impl SkyTable {
     /// bias is not included.
     ///
     /// Terms: PH-08-024
-    pub fn interpolated_i_std_error(&self, lambda_m: f64, dir: Vec3<f64>) -> f64 {
+    pub fn interpolated_std_error(&self, lambda_m: f64, dir: Vec3<f64>, component: usize) -> f64 {
         let n = &self.nodes;
         let d = dir.normalized();
         let (elev, azim) = self.elevation_azimuth(d);
@@ -780,7 +806,7 @@ impl SkyTable {
             for (ie, we) in [(e0, 1.0 - te), (e1, te)] {
                 for (ia, wa) in [(a0, 1.0 - ta), (a1, ta)] {
                     let w = wl * we * wa;
-                    let se = self.node_i_std_error[(le * ne + ie) * na + ia];
+                    let se = self.node_std_error[(le * ne + ie) * na + ia][component];
                     var += w * w * se * se;
                 }
             }
@@ -855,8 +881,11 @@ pub struct SkySummary {
     pub direct_horizontal_lx: f64,
     /// Scattered horizontal illuminance (lx).
     pub scattered_horizontal_lx: f64,
-    /// Correlated colour temperature of the zenith radiance (K), McCamy (1992).
+    /// Correlated colour temperature of the zenith radiance (K): the Planckian temperature whose
+    /// CIE 1960 (u, v) is nearest to the zenith's, over 1000–40000 K.
     pub zenith_cct_k: f64,
+    /// Chromaticity (x, y) of the zenith radiance, CIE 1931.
+    pub zenith_xy: [f64; 2],
 }
 
 /// Summary of the sky: horizontal irradiances, illuminances and the zenith colour temperature.
@@ -913,16 +942,54 @@ pub fn summarize(
         z += c[2] * zenith[k];
     }
     let s = x + y + z;
-    let (xc, yc) = (x / s, y / s);
-    let n = (xc - 0.3320) / (0.1858 - yc);
-    let cct = -449.0 * n.powi(3) + 3525.0 * n.powi(2) - 6823.3 * n + 5520.33;
+    let zenith_xy = [x / s, y / s];
+    let cct = closest_planckian_cct([x, y, z], &wl, cmf);
     SkySummary {
         direct_horizontal_w_m2: trapezoid(nm, &direct),
         scattered_horizontal_w_m2: trapezoid(nm, &e_sky),
         direct_horizontal_lx: lux(&direct),
         scattered_horizontal_lx: lux(&e_sky),
         zenith_cct_k: cct,
+        zenith_xy,
     }
+}
+
+/// Second radiation constant `c₂ = hc/k` (m K), CODATA 2018 (exact in the 2019 SI).
+const C2_M_K: f64 = 1.438_776_877e-2;
+
+/// Correlated colour temperature as the nearest point of the Planckian locus in the CIE 1960
+/// (u, v) diagram, from the sky's XYZ (unnormalised sums over the wavelength grid `wl`).
+///
+/// This is the minimum-distance definition. McCamy's cubic fit is accurate only near the locus,
+/// and a clear sky lies far from it, so the fit is not used.
+///
+/// Terms: PH-08-059
+fn closest_planckian_cct(xyz: [f64; 3], wl: &[Length], cmf: &echo_core::spectral::cie::Cmf) -> f64 {
+    let uv = |v: [f64; 3]| {
+        let d = v[0] + 15.0 * v[1] + 3.0 * v[2];
+        (4.0 * v[0] / d, 6.0 * v[1] / d)
+    };
+    let (u0, v0) = uv(xyz);
+    let mut best = (f64::INFINITY, 0.0);
+    let mut t = 1000.0_f64;
+    while t <= 40_000.0 {
+        let mut xyz_bb = [0.0_f64; 3];
+        for &l in wl {
+            let lam = l.value();
+            let b = lam.powi(-5) / ((C2_M_K / (lam * t)).exp() - 1.0);
+            let c = cmf.eval(l);
+            for j in 0..3 {
+                xyz_bb[j] += c[j] * b;
+            }
+        }
+        let (u, v) = uv(xyz_bb);
+        let dist = (u - u0).hypot(v - v0);
+        if dist < best.0 {
+            best = (dist, t);
+        }
+        t *= 1.002;
+    }
+    best.1
 }
 
 /// Trapezoid integral over `nm` of `values` per nm (`values` per metre times 1e-9 m per nm).
@@ -944,6 +1011,144 @@ pub fn transmittance_spectrum(ground_t: &[f64]) -> Result<Spectrum, CliError> {
         .map(|(&nm, &t)| (Length::new(nm * 1e-9), t))
         .collect();
     Spectrum::new(&points).map_err(err)
+}
+
+/// The physical sky of a scene: the environment map, the solar transmittance of the disk, and the
+/// record for the metadata.
+///
+/// Terms: PH-08-024, PH-08-087, PH-08-106
+pub struct PhysicalSky {
+    /// Environment map of the sky (and of the ground below the horizon).
+    pub map: EnvironmentMap,
+    /// Transmittance of the direct sunlight to the ground, on the sky grid, for the solar disk.
+    pub sun_transmittance: Spectrum,
+    /// Record for the metadata.
+    pub record: AtmosRecord,
+}
+
+/// What the render's metadata records about the physical sky (T-0078).
+///
+/// Terms: PH-18-054, PH-08-024
+#[derive(Debug, Clone, PartialEq)]
+pub struct AtmosRecord {
+    /// Place and time of the render.
+    pub place: Place,
+    /// Sun of the render.
+    pub sun: SunGeometry,
+    /// Model name, as written in the scene.
+    pub model: String,
+    /// Settings of the sky table.
+    pub grid: SkyGrid,
+    /// Number of `trace_sky` runs.
+    pub runs: usize,
+    /// Number of runs repeated after a panic of `trace_sky` (see [`RETRY_LIMIT`]).
+    pub retries: usize,
+    /// Largest and median relative standard errors of `I` over the table's sky nodes.
+    pub max_relative_std_error: f64,
+    /// Median relative standard error of `I` over the sky nodes.
+    pub median_relative_std_error: f64,
+    /// Photometric and colour summary.
+    pub summary: SkySummary,
+    /// Ground transmittance of the direct sun at 550 nm.
+    pub transmittance_550nm: f64,
+    /// Ratio `T(360 nm) / T(830 nm)` of the ground transmittance of the direct sun. The disk's
+    /// transmittance is spectral only: the variation over the disk's altitude (below 5°) is not
+    /// modelled, and this ratio records the spectral range that is used.
+    pub transmittance_ratio_360_830: f64,
+    /// Parameters in effect for the atmosphere (`env.atmos.*`, `env.planet.mean_radius`).
+    pub surface_pressure_pa: f64,
+    /// Ozone column scale in effect.
+    pub ozone_column_scale: f64,
+    /// Temperature offset in effect (K).
+    pub temperature_offset_k: f64,
+    /// CO₂ volume fraction in effect.
+    pub co2_fraction: f64,
+    /// Number of nodes of the atmosphere profile.
+    pub profile_nodes: usize,
+}
+
+/// Builds the physical sky of a scene: the atmosphere, the solar irradiance and transmittance, the
+/// sky table, and the record. `sun_disk` is the disk without transmittance.
+///
+/// Terms: PH-08-024, PH-08-087, PH-08-106, PH-18-054
+pub fn physical_sky(
+    params: &ParamSet,
+    place: &Place,
+    earth: &EarthModel,
+    section: &crate::config::AtmosphereSection,
+    sun_disk: &SunDisk,
+) -> Result<PhysicalSky, CliError> {
+    if section.model != "us1976" {
+        return Err(CliError(format!(
+            "unknown atmosphere model: {} (only us1976)",
+            section.model
+        )));
+    }
+    let sun = sun_geometry(place, earth)?;
+    let model = atmosphere_model(params)?;
+    let spectral = spectral_atmospheres(&model)?;
+    let nm = sky_wavelengths_nm();
+    let e_n = solar_normal_irradiance(sun_disk, &nm);
+    let ground_t = ground_transmittance(&spectral, model.radius_m, sun.direction);
+    let direct_h: Vec<f64> = e_n
+        .iter()
+        .zip(&ground_t)
+        .map(|(e, t)| e * t * sun.direction.y)
+        .collect();
+    let north_rad = place.north_azimuth_deg.to_radians();
+    let grid = SkyGrid {
+        ground_albedo: section.ground_albedo,
+        paths: section.paths,
+        seed: section.seed,
+        azimuth_nodes: section.azimuth_nodes,
+    };
+    let table = sky_table(
+        &spectral,
+        model.radius_m,
+        sun.direction,
+        north_rad,
+        &e_n,
+        &direct_h,
+        &grid,
+    )?;
+    let summary = summarize(&table, north_rad, sun.direction, &e_n, &ground_t, &nm);
+    let sun_transmittance = transmittance_spectrum(&ground_t)?;
+    let i550 = nm
+        .iter()
+        .position(|&x| (x - 550.0).abs() < 1e-9)
+        .unwrap_or(0);
+    let record = AtmosRecord {
+        place: *place,
+        sun,
+        model: section.model.clone(),
+        grid,
+        runs: table.runs,
+        retries: table.retries,
+        max_relative_std_error: table.max_relative_std_error,
+        median_relative_std_error: table.median_relative_std_error,
+        summary,
+        transmittance_550nm: ground_t[i550],
+        transmittance_ratio_360_830: ground_t[0]
+            / ground_t[ground_t.len() - 1].max(f64::MIN_POSITIVE),
+        surface_pressure_pa: params
+            .get::<Pressure>("env.atmos.surface_pressure")
+            .map_err(err)?
+            .value(),
+        ozone_column_scale: params
+            .get_f64("env.atmos.ozone.column.scale")
+            .map_err(err)?,
+        temperature_offset_k: params
+            .get::<Temperature>("env.atmos.temperature_offset")
+            .map_err(err)?
+            .value(),
+        co2_fraction: model.co2_fraction,
+        profile_nodes: model.profile.nodes().len(),
+    };
+    Ok(PhysicalSky {
+        map: table.map,
+        sun_transmittance,
+        record,
+    })
 }
 
 /// Radiance of the table at a direction, for tests and the dome image (I, Q, U).

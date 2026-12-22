@@ -1,0 +1,40 @@
+# 空のドーム画像（T-0078）。全天（地平線より上）を等距離射影の魚眼で描く。
+#
+# 実行: cargo run --release -p echo-cli -- sky-dome scenes/sky_dome.echo.toml --out <dir> --utc <時刻>
+#
+# 時刻は --utc で変える。既定の時刻は 2026-04-20 の 11:15 UTC（太陽高度 約 60°）。
+# 同じ場所・同じ日の他の時刻（約 20°、3°、−4° の太陽）:
+#   07:06 UTC（約 20°）、05:36 UTC（約 3°）、04:58 UTC（約 −4°）。太陽高度は出力のメタデータで確認する。
+# 場所は説明用（北緯 40°、東経 0°）で、実在の所在地ではない。
+#
+# 投影: 中心が天頂、上が北、右が西（天頂から見上げた図）。地平線より下は描かない。
+# 太陽円盤は描かない（空の計算では点とみなす）。
+# 出力: dome_preview.ppm（表示用の sRGB）、dolp.pgm（偏光度）、q_over_i.pgm（Q/I）、metadata.json。
+# 表示の白の輝度は表示用の値で、物理ではない（メタデータに記録する）。
+
+[meta]
+title = "sky dome (T-0078)"
+note = "北緯 40°、東経 0°、2026-04-20、US1976 の大気（オゾン・レイリー散乱・偏光つき）。エアロゾル・雲・屈折はなし。"
+
+[place_time]
+latitude_deg = 40.0
+longitude_deg = 0.0
+height_m = 0.0
+utc = "2026-04-20T11:15:00Z"
+# TT − UT1（s）。要確認（IERS の表で置き換える）。
+delta_t_s = 69.2
+north_azimuth_deg = 180.0
+
+[atmosphere]
+model = "us1976"
+# 屋外の地面の反射率（仮。出典なし）。
+ground_albedo = 0.2
+paths = 20000
+seed = 2026
+azimuth_nodes = 24
+
+[dome]
+width = 256
+height = 256
+# 表示の白（cd m⁻²）。表示用の値で、物理量ではない。
+white_luminance_cd_m2 = 10000.0
