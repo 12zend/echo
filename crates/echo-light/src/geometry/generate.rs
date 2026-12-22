@@ -13,7 +13,9 @@ use std::collections::HashMap;
 
 use echo_core::math::Vec3;
 
+use super::curved::{Annulus, Cylinder, Orientation, Torus};
 use super::mesh::{MeshError, TriangleMesh};
+use super::shape::Shape;
 
 /// Largest icosphere subdivision level accepted (20 * 4^6 = 81 920 triangles).
 const MAX_SUBDIVISIONS: u32 = 6;
@@ -257,6 +259,180 @@ impl CupSpec {
         let profile = [(0.0, t), (ri, t), (ri, fill_height), (0.0, fill_height)];
         revolve(&profile, self.segments)
     }
+
+    /// Exact curved surfaces of the glass, and of the water when `fill_height` is given.
+    ///
+    /// Unlike [`CupSpec::glass_mesh`], the faces are analytic (cylinders, annuli and torus
+    /// segments), so the refraction at the glass is not affected by facets. The glass
+    /// profile is the one of [`CupSpec::glass_profile`]. The bottom edge is sharp.
+    ///
+    /// The glass/water interface is one face per area: the inner wall below the water line is
+    /// a single face with glass inside and water outside, and the inner base is one disc. The
+    /// water line is at `fill_height` in `(bottom_thickness, height - rim_radius]`, so the
+    /// water never meets the rim. Each face's normal points into its `outside` region.
+    ///
+    /// Terms: PH-08-002
+    pub fn surfaces(&self, fill_height: Option<f64>) -> Result<CupSurfaces, MeshError> {
+        self.validate()?;
+        let (ro, ri, h, t, rho) = (
+            self.outer_radius,
+            self.inner_radius,
+            self.height,
+            self.bottom_thickness,
+            self.rim_radius,
+        );
+        let top_wall = h - rho;
+        if let Some(f) = fill_height {
+            if f.is_nan() || f <= t || f > top_wall {
+                return Err(MeshError::InvalidParameter);
+            }
+        }
+        let z = Vec3::new(0.0, 0.0, 1.0);
+        let origin = Vec3::zero();
+        let (glass, air) = (CupRegion::Glass, CupRegion::Air);
+        let water_line = fill_height.unwrap_or(t);
+        let below_region = if fill_height.is_some() {
+            CupRegion::Water
+        } else {
+            CupRegion::Air
+        };
+
+        let mut faces = Vec::new();
+        let mut push = |shape: Shape, inside: CupRegion, outside: CupRegion| {
+            faces.push(CupFace {
+                shape,
+                inside,
+                outside,
+            });
+        };
+        // Outer wall, from the base to the start of the outer rounding.
+        push(
+            Shape::Cylinder(Cylinder::new(origin, z, ro, top_wall, Orientation::Outward)),
+            glass,
+            air,
+        );
+        if rho > 0.0 {
+            // Outer rim: quarter tube from the outer equator up to the top.
+            push(
+                Shape::Torus(Torus::new(
+                    Vec3::new(0.0, 0.0, top_wall),
+                    z,
+                    ro - rho,
+                    rho,
+                    (0.0, std::f64::consts::FRAC_PI_2),
+                    Orientation::Outward,
+                )),
+                glass,
+                air,
+            );
+            // Inner rim: quarter tube from the top down to the inner wall.
+            push(
+                Shape::Torus(Torus::new(
+                    Vec3::new(0.0, 0.0, top_wall),
+                    z,
+                    ri + rho,
+                    rho,
+                    (std::f64::consts::FRAC_PI_2, std::f64::consts::PI),
+                    Orientation::Outward,
+                )),
+                glass,
+                air,
+            );
+        }
+        // Flat top of the rim, present when the wall is wider than twice the rounding.
+        if ro - rho > ri + rho {
+            push(
+                Shape::Annulus(Annulus::new(Vec3::new(0.0, 0.0, h), z, ri + rho, ro - rho)),
+                glass,
+                air,
+            );
+        }
+        // Inner wall below the water line (glass/water), then above it (glass/air).
+        if water_line > t {
+            push(
+                Shape::Cylinder(Cylinder::new(
+                    Vec3::new(0.0, 0.0, t),
+                    z,
+                    ri,
+                    water_line - t,
+                    Orientation::Inward,
+                )),
+                glass,
+                below_region,
+            );
+        }
+        if top_wall > water_line {
+            push(
+                Shape::Cylinder(Cylinder::new(
+                    Vec3::new(0.0, 0.0, water_line),
+                    z,
+                    ri,
+                    top_wall - water_line,
+                    Orientation::Inward,
+                )),
+                glass,
+                air,
+            );
+        }
+        // Inner base: glass below, water (or air) above.
+        push(
+            Shape::Annulus(Annulus::new(Vec3::new(0.0, 0.0, t), z, 0.0, ri)),
+            glass,
+            below_region,
+        );
+        // Outer base, facing down.
+        push(
+            Shape::Annulus(Annulus::new(origin, -z, 0.0, ro)),
+            glass,
+            air,
+        );
+        if let Some(f) = fill_height {
+            // Free water surface: water below, air above.
+            push(
+                Shape::Annulus(Annulus::new(Vec3::new(0.0, 0.0, f), z, 0.0, ri)),
+                CupRegion::Water,
+                air,
+            );
+        }
+        Ok(CupSurfaces { faces })
+    }
+}
+
+/// Material-free name of the region on one side of a cup surface.
+///
+/// Terms: PH-08-002
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CupRegion {
+    /// Air, the medium surrounding the cup.
+    Air,
+    /// The glass wall.
+    Glass,
+    /// The water filling the cavity.
+    Water,
+}
+
+/// One analytic surface of a cup with the regions on both of its sides.
+///
+/// The normal of `shape` points into `outside`, and `inside` is on the other side.
+///
+/// Terms: PH-08-002
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CupFace {
+    /// Geometry of the face.
+    pub shape: Shape,
+    /// Region the face bounds on the side opposite its normal.
+    pub inside: CupRegion,
+    /// Region on the side the normal points to.
+    pub outside: CupRegion,
+}
+
+/// All analytic faces of a cup, each labelled with its two regions.
+///
+/// Terms: PH-08-002
+#[derive(Debug, Clone, PartialEq)]
+pub struct CupSurfaces {
+    /// The faces. Together they bound the glass, and the water when present.
+    pub faces: Vec<CupFace>,
 }
 
 /// Flat disc at height `z` (metres) of `radius`, normal `+z`, as a triangle fan.

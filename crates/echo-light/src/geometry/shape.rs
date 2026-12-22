@@ -6,6 +6,7 @@
 
 use echo_core::math::Vec3;
 
+use super::curved::{Annulus, Cylinder, Torus};
 use super::ray::{Hit, Ray};
 
 /// Sphere in metres.
@@ -162,6 +163,12 @@ pub enum Shape {
     Plane(Plane),
     /// A triangle.
     Triangle(Triangle),
+    /// The lateral side of a finite cylinder (CPU only).
+    Cylinder(Cylinder),
+    /// A flat annulus, or a disc when the inner radius is zero (CPU only).
+    Annulus(Annulus),
+    /// A torus segment cut by meridian angles (CPU only).
+    Torus(Torus),
 }
 
 impl Shape {
@@ -173,6 +180,9 @@ impl Shape {
             Shape::Sphere(s) => s.intersect(ray),
             Shape::Plane(p) => p.intersect(ray),
             Shape::Triangle(t) => t.intersect(ray),
+            Shape::Cylinder(c) => c.intersect(ray),
+            Shape::Annulus(a) => a.intersect(ray),
+            Shape::Torus(t) => t.intersect(ray),
         }
     }
 }

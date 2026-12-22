@@ -5,6 +5,7 @@
 //! Positions are in metres (SI). Ray directions are unit vectors.
 
 mod bvh;
+mod curved;
 mod generate;
 mod mesh;
 mod offset;
@@ -13,7 +14,8 @@ mod sampling;
 mod scene;
 mod shape;
 
-pub use generate::{CupSpec, disc, icosphere, revolve};
+pub use curved::{Annulus, Cylinder, Orientation, Torus};
+pub use generate::{CupFace, CupRegion, CupSpec, CupSurfaces, disc, icosphere, revolve};
 pub use mesh::{Mesh, MeshError, MeshHit, TriangleMesh};
 pub use offset::offset_ray_origin;
 pub use ray::{Hit, Ray};

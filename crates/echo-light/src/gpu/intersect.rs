@@ -71,6 +71,11 @@ impl GpuContext {
 
     /// As [`GpuContext::intersect_batch`], with coordinates taken relative to `frame` (metres).
     ///
+    /// # Panics
+    ///
+    /// Panics if a shape is a cylinder, an annulus or a torus. The kernel has no code for them
+    /// yet, so those shapes are CPU-only (T-0069).
+    ///
     /// Terms: PH-30-037
     pub fn intersect_batch_in_frame(
         &self,
@@ -78,6 +83,11 @@ impl GpuContext {
         rays: &[Ray],
         shapes: &[Shape],
     ) -> Vec<GpuHit> {
+        assert!(
+            shapes.iter().all(gpu_supports),
+            "GPU intersection supports only sphere, plane and triangle; \
+             cylinder, annulus and torus are CPU-only (T-0069)"
+        );
         assert!(
             shapes.len() <= MAX_SHAPES,
             "too many shapes for the GPU object index"
@@ -212,6 +222,14 @@ impl GpuContext {
     }
 }
 
+/// `true` for the shape kinds the WGSL kernel implements.
+fn gpu_supports(shape: &Shape) -> bool {
+    matches!(
+        shape,
+        Shape::Sphere(_) | Shape::Plane(_) | Shape::Triangle(_)
+    )
+}
+
 fn storage_buffer(dev: &wgpu::Device, label: &str, size: u64, writable: bool) -> wgpu::Buffer {
     let mut usage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
     if writable {
@@ -267,6 +285,9 @@ fn encode_shapes(frame: Vec3<f64>, shapes: &[Shape]) -> Vec<f32> {
                     [[p[0], p[1], p[2], 0.0], [n[0], n[1], n[2], 0.0], [0.0; 4]],
                     1.0,
                 )
+            }
+            Shape::Cylinder(_) | Shape::Annulus(_) | Shape::Torus(_) => {
+                unreachable!("unsupported shapes are rejected by intersect_batch_in_frame")
             }
             Shape::Triangle(x) => {
                 let [a, b, c] = x.v.map(|v| rel(v, frame));

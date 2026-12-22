@@ -125,6 +125,9 @@ fn shape_margin(shape: &Shape, ray: &Ray) -> (f64, &'static str) {
                 (par, "plane-parallel")
             }
         }
+        Shape::Cylinder(_) | Shape::Annulus(_) | Shape::Torus(_) => {
+            unreachable!("GPU test scenes use only sphere, plane and triangle")
+        }
         Shape::Triangle(tr) => {
             let [a, b, c] = tr.v;
             let n = (b - a).cross(c - a).normalized();
@@ -175,6 +178,9 @@ fn scene_scale(shapes: &[Shape], frame: Vec3<f64>) -> f64 {
                 vec![x.center]
             }
             Shape::Plane(x) => vec![x.point],
+            Shape::Cylinder(_) | Shape::Annulus(_) | Shape::Torus(_) => {
+                unreachable!("GPU test scenes use only sphere, plane and triangle")
+            }
             Shape::Triangle(x) => x.v.to_vec(),
         };
         for p in pts {
@@ -256,6 +262,9 @@ fn compare(rays: &[Ray], shapes: &[Shape], frame: Vec3<f64>, gpu: &[GpuHit]) -> 
         rep.hits_by_kind[match shapes[idx] {
             Shape::Sphere(_) => 0,
             Shape::Plane(_) => 1,
+            Shape::Cylinder(_) | Shape::Annulus(_) | Shape::Torus(_) => {
+                unreachable!("GPU test scenes use only sphere, plane and triangle")
+            }
             Shape::Triangle(_) => 2,
         }] += 1;
         let t_gpu = f64::from(g.t);
@@ -282,6 +291,9 @@ fn compare(rays: &[Ray], shapes: &[Shape], frame: Vec3<f64>, gpu: &[GpuHit]) -> 
                 (n_gpu - n_cpu).norm(),
             ),
             Shape::Plane(_) => (K * U32_ROUNDOFF, (n_gpu - n_cpu).norm()),
+            Shape::Cylinder(_) | Shape::Annulus(_) | Shape::Torus(_) => {
+                unreachable!("GPU test scenes use only sphere, plane and triangle")
+            }
             Shape::Triangle(tr) => {
                 let [a, b, c] = tr.v;
                 let (e1, e2) = (b - a, c - a);
