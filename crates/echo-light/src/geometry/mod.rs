@@ -13,6 +13,7 @@ mod ray;
 mod sampling;
 mod scene;
 mod shape;
+mod solid;
 
 pub use curved::{Annulus, Cylinder, Orientation, Torus};
 pub use generate::{CupFace, CupRegion, CupSpec, CupSurfaces, disc, icosphere, revolve};
@@ -25,3 +26,4 @@ pub use sampling::{
 };
 pub use scene::Scene;
 pub use shape::{Plane, Shape, Sphere, Triangle};
+pub use solid::{ConvexSolid, HalfSpace, SolidError, irregular_cube};

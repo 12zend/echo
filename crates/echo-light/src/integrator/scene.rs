@@ -11,7 +11,7 @@ use echo_core::units::{Length, SpectralRadiance};
 
 use super::sun::SunDisk;
 use super::surface::SpectralSurface;
-use crate::geometry::{Hit, Mesh, Ray, Shape};
+use crate::geometry::{ConvexSolid, Hit, Mesh, Ray, Shape};
 use crate::volume::MediumSpec;
 
 /// Surface attributes used by the path tracer.
@@ -168,6 +168,11 @@ pub struct Primitive {
     pub material: Material,
     /// Optional half-space restriction of the shape's surface.
     pub clip: Option<ClipHalfSpace>,
+    /// Convex solids whose interior removes the hits of this primitive (T-0071): a water surface
+    /// does not exist inside the ice that floats in it.
+    ///
+    /// Terms: PH-08-002
+    pub excluded: Vec<ConvexSolid>,
 }
 
 impl Primitive {
@@ -179,6 +184,7 @@ impl Primitive {
             shape: shape.into(),
             material,
             clip: None,
+            excluded: Vec::new(),
         }
     }
 
@@ -190,25 +196,34 @@ impl Primitive {
         self
     }
 
+    /// Removes the hits strictly inside `solid` from this primitive (see [`Self::excluded`]).
+    ///
+    /// Terms: PH-08-002
+    pub fn excluding(mut self, solid: ConvexSolid) -> Self {
+        self.excluded.push(solid);
+        self
+    }
+
     /// Nearest admissible hit of this primitive in `ray`'s interval.
     ///
-    /// For a clipped shape, rejected hits are skipped by moving `t_min` just past them.
+    /// Rejected hits (outside the clip half-space, or inside an excluded solid) are skipped by
+    /// moving `t_min` just past them.
     ///
     /// Terms: PH-08-002
     pub fn intersect(&self, ray: &Ray) -> Option<Hit> {
         let mut query = *ray;
         loop {
             let hit = self.shape.intersect(&query)?;
-            match &self.clip {
-                Some(clip) if !clip.contains(hit.point) => {
-                    // The next root along the ray is strictly farther than `hit.t`.
-                    // `hit.t >= 0`, so incrementing the bit pattern moves to the next float.
-                    query.t_min = f64::from_bits(hit.t.to_bits() + 1);
-                    if query.t_min > query.t_max {
-                        return None;
-                    }
-                }
-                _ => return Some(hit),
+            let clipped = self.clip.as_ref().is_some_and(|c| !c.contains(hit.point));
+            let excluded = self.excluded.iter().any(|s| s.contains_strictly(hit.point));
+            if !clipped && !excluded {
+                return Some(hit);
+            }
+            // The next root along the ray is strictly farther than `hit.t`.
+            // `hit.t >= 0`, so incrementing the bit pattern moves to the next float.
+            query.t_min = f64::from_bits(hit.t.to_bits() + 1);
+            if query.t_min > query.t_max {
+                return None;
             }
         }
     }

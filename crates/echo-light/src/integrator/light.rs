@@ -103,8 +103,11 @@ pub struct LightSample {
 
 /// Light-tracer parameters.
 ///
-/// The emission disk covers the sphere of centre `center` and radius `radius`, which must
-/// contain every object of the scene.
+/// The emission disk covers the sphere of centre `center` and radius `radius`. Objects of the
+/// scene may lie outside this sphere: a Sun ray from an emission point that is blocked by an
+/// object on the Sun side of the disk is dropped (T-0071). Specular objects on that side are not
+/// supported: their light paths would not be of the class `E D S⁺ L` that the light tracer
+/// represents.
 ///
 /// Terms: PH-08-051
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -211,6 +214,14 @@ fn trace_light_path<C: CameraConnector>(
         + t * (r * phi.cos())
         + b * (r * phi.sin());
     let area = PI * config.radius * config.radius;
+
+    // The Sun's ray from the emission point toward the Sun must be free (T-0071). Objects beyond
+    // the disk are not reached by the ray below, but they block the Sun for the path tracer's
+    // escape of the same class, so the path is dropped here as well. Any hit blocks: a specular
+    // object beyond the disk is not represented by this method (see the module docs).
+    if scene.intersect(&Ray::new(origin, sample.dir)).is_some() {
+        return None;
+    }
 
     // Power per wavelength: L cosθ / (p_ω p_A), with cosθ = 1 and p_A = 1/area.
     let mut power = [0.0_f64; N];
