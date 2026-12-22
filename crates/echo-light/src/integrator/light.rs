@@ -34,7 +34,7 @@ use echo_core::units::{Length, SpectralRadiance};
 use echo_optmat::bsdf::Bsdf;
 
 use super::path::{Frame, is_dispersive, medium_after};
-use super::scene::{Primitive, Scene};
+use super::scene::Scene;
 use super::sun::SunDisk;
 use super::surface::SpectralSurface;
 use crate::geometry::{Ray, offset_ray_origin};
@@ -264,16 +264,7 @@ fn trace_light_path<C: CameraConnector>(
                 return None;
             }
             return connect(
-                scene,
-                connector,
-                eye,
-                surface,
-                &lambdas,
-                hit.point,
-                hit.normal,
-                wi,
-                &power,
-                (primitive, medium),
+                scene, connector, eye, surface, &lambdas, hit.point, hit.normal, wi, &power,
             );
         }
 
@@ -326,8 +317,12 @@ fn trace_light_path<C: CameraConnector>(
 }
 
 /// Connects the diffuse vertex `point` to the eye `eye` and returns the sensor position, the
-/// deposit per wavelength and the wavelengths. `vertex` is the hit primitive and the medium the
-/// light arrives through; the eye segment is attenuated by the medium on the eye side.
+/// deposit per wavelength and the wavelengths.
+///
+/// The eye segment needs no medium factor. The eye lies in the ambient medium, and the Sun's power
+/// is already zero at every wavelength where the ambient medium has σ_t > 0, so such a factor
+/// would be 1 wherever the power is nonzero. A diffuse vertex inside a closed medium cannot see
+/// the eye without crossing its boundary, which blocks the connection.
 #[allow(clippy::too_many_arguments)]
 fn connect<C: CameraConnector>(
     scene: &Scene,
@@ -339,7 +334,6 @@ fn connect<C: CameraConnector>(
     normal: Vec3<f64>,
     wi: Vec3<f64>,
     power: &[f64; N],
-    (primitive, medium_light): (&Primitive, Option<&MediumSpec>),
 ) -> Option<(Sensor, [f64; N], [Length; N])> {
     let to_eye = eye - point;
     let dist = to_eye.norm_sq().sqrt();
@@ -371,31 +365,13 @@ fn connect<C: CameraConnector>(
     // Multiplying by it again would count the grazing factor twice.
     let geometry = cos_eye.abs() / (dist * dist);
 
-    // Medium of the eye segment: the light-side medium, or the one beyond the surface when the
-    // eye lies on the other side.
-    let front_light = wi.dot(normal) > 0.0;
-    let eye_medium = medium_after(
-        scene,
-        primitive,
-        front_light,
-        front_eye != front_light,
-        medium_light,
-    );
-    let eye_t: [f64; N] = match eye_medium {
-        Some(spec) => spec
-            .at(lambdas)
-            .sigma_t()
-            .map(|s| attenuation(s.value(), dist)),
-        None => [1.0; N],
-    };
-
     let mut deposit = [0.0_f64; N];
     for i in 0..N {
         if power[i] == 0.0 {
             continue;
         }
         let f = surface.bsdf_at(lambdas[i], front_eye).eval(wi_l, wo_l);
-        deposit[i] = power[i] * f * geometry * sensor.inv_jacobian * eye_t[i];
+        deposit[i] = power[i] * f * geometry * sensor.inv_jacobian;
     }
     Some((sensor, deposit, *lambdas))
 }

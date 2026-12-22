@@ -39,6 +39,9 @@ use echo_optmat::emission::sun::SunModel;
 
 const SIGMA_LIMIT: f64 = 5.0;
 const DISK_HALF_ANGLE: f64 = 0.02;
+/// Test value (not the solar radius): a disk wide enough that the BSDF samples hit it often,
+/// so that a wrong MIS weight for a specular boundary shows up in the statistics.
+const SLAB_DISK_HALF_ANGLE: f64 = 0.1;
 /// Quadrature grid per disk dimension for the reference integrals.
 const DISK_GRID: u32 = 8;
 
@@ -263,9 +266,9 @@ fn absorbing_slab_over_floor_matches_beer_lambert() {
         Shape::Plane(Plane::new(v(0.0, H, 0.0), v(0.0, 1.0, 0.0))),
         dielectric(1.0, Some(slab)),
     ));
-    scene.set_sun(sun_at(dir, DISK_HALF_ANGLE));
+    scene.set_sun(sun_at(dir, SLAB_DISK_HALF_ANGLE));
 
-    let reference_sun = sun_at(dir, DISK_HALF_ANGLE);
+    let reference_sun = sun_at(dir, SLAB_DISK_HALF_ANGLE);
     let reference = tabulate(|lambda| {
         let sigma = sigma_a.eval(lambda);
         RHO / PI
