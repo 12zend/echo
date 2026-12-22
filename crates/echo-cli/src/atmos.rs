@@ -128,6 +128,9 @@ pub struct SunGeometry {
     pub direction: Vec3<f64>,
     /// `TT` of the render, in seconds from J2000.0 (`utc + ΔT`).
     pub tt_seconds_j2000: f64,
+    /// Distance from the site to the Sun at the render time (with parallax). Its apparent size
+    /// is `R / distance`, so the disk of the render follows the orbit (T-0082).
+    pub distance: Length,
 }
 
 /// Seconds from J2000.0 (2000-01-01 12:00:00) of a calendar date and time, on the same scale as
@@ -200,6 +203,7 @@ pub fn sun_geometry(place: &Place, earth: &EarthModel) -> Result<SunGeometry, Cl
         compass_azimuth_rad: compass,
         direction: Vec3::new(ch * cp, sh, ch * sp),
         tt_seconds_j2000: t_tt,
+        distance: h.distance,
     })
 }
 

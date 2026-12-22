@@ -258,7 +258,6 @@ fn build_inner(
     let sun_model = SunModel::from_params(&params).map_err(err)?;
     let sun_radius = params.get::<Length>("astro.sun.radius").map_err(err)?;
     let au = params.get::<Length>("astro.au").map_err(err)?;
-    let sun_half_angle = angular_radius(sun_radius, au);
     // Sun direction: from `[sun]` (zenith and azimuth), or from the place and the time with the
     // physical sky (`[place_time]` and `[atmosphere]`, T-0078).
     let place_info: Option<(atmos::Place, EarthModel)> = match (&file.place_time, &file.atmosphere)
@@ -291,11 +290,21 @@ fn build_inner(
                 delta_t_s: pt.delta_t_s,
                 north_azimuth_deg: pt.north_azimuth_deg,
             };
-            Some((place, EarthModel::new().map_err(err)?))
+            Some((place, EarthModel::from_params(&params).map_err(err)?))
         }
     };
-    let sun_direction = match &place_info {
-        Some((place, earth)) => atmos::sun_geometry(place, earth)?.direction,
+    let sun_geometry = match &place_info {
+        Some((place, earth)) => Some(atmos::sun_geometry(place, earth)?),
+        None => None,
+    };
+    // The apparent size of the Sun follows its distance at the render time (T-0082). Without
+    // `[place_time]` the Sun is at 1 au.
+    let sun_half_angle = match &sun_geometry {
+        Some(geometry) => angular_radius(sun_radius, geometry.distance),
+        None => angular_radius(sun_radius, au),
+    };
+    let sun_direction = match &sun_geometry {
+        Some(geometry) => geometry.direction,
         None => {
             let zenith = file.sun.zenith_deg.ok_or_else(|| {
                 CliError("[sun] zenith_deg is required without [place_time]".into())
