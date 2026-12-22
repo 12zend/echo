@@ -10,10 +10,13 @@
 //! - header attributes `spectralLayoutVersion = "1.0"` (Table 2, p.8) and
 //!   `emissiveUnits` from the four values in Table 3 (p.8).
 //!
-//! The values are spectral irradiance, `W m^-2 m^-1` (dimension `W m^-3`). The paper's
-//! `emissiveUnits` table lists no per-metre density, so the density unit is recorded
-//! in the extra attribute `echoValueUnit` and the value written to `emissiveUnits` is
-//! `W.m^-2` (see [`SpectralMetadata`] and the report for T-0053).
+//! Units (paper §3.1, p.3): "Le(λ) is expressed in W · m−2 · sr−1 · nm−1". Table 3
+//! lists `emissiveUnits` without the spectral part, so the value written is `W.m^-2`.
+//! The file stores the per-nanometre value, and the spectral part is recorded in the
+//! extra attribute `echoValueUnit = "W.m^-2.nm^-1"`. The API uses SI per metre
+//! (`W m^-2 m^-1`); the conversion (×1e-9 on write, ×1e9 on read, in f64 and then
+//! rounded to f32) happens at the file boundary. See [`to_file_value`] and
+//! [`from_file_value`] for the rules at the ends of the f32 range.
 //!
 //! No develop stage is applied (ADR-0003 §4). The file stores the physical values.
 //!
@@ -43,8 +46,35 @@ pub const EMISSIVE_UNITS: &str = "W.m^-2";
 /// Extra attribute: the full unit of the stored values, including the per-metre density.
 pub const VALUE_UNIT_ATTRIBUTE: &str = "echoValueUnit";
 
-/// Value of [`VALUE_UNIT_ATTRIBUTE`].
-pub const VALUE_UNIT: &str = "W.m^-2.m^-1";
+/// Value of [`VALUE_UNIT_ATTRIBUTE`]: the unit of the values stored in the file.
+pub const VALUE_UNIT: &str = "W.m^-2.nm^-1";
+
+/// Converts an SI value (`W m^-2 m^-1`) to the file value (`W m^-2 nm^-1`).
+///
+/// The product is computed in f64 (`v × 1e-9`) and then rounded to f32. Consequences:
+/// - Values whose file value is below the f32 subnormal range (`< 1.4e-45`, that is SI
+///   values below about `1.4e-36`) become `0`. Subnormal SI values, and SI values whose
+///   file value is subnormal (SI below about `1.2e-29`), keep fewer significant bits.
+///   The relative round-trip bound holds only for SI values of at least `1.2e-29`.
+/// - Overflow cannot happen in this direction (the factor is below 1), so the result
+///   is always finite for a finite input.
+///
+/// Terms: PH-28-004
+pub fn to_file_value(si: f32) -> f32 {
+    (f64::from(si) * 1e-9) as f32
+}
+
+/// Converts a file value (`W m^-2 nm^-1`) to the SI value (`W m^-2 m^-1`).
+///
+/// The product is computed in f64 (`v × 1e9`) and then rounded to f32. Returns `None`
+/// when the SI value does not fit in f32 (file values above about `3.4e29`). This is an
+/// error, not a saturation.
+///
+/// Terms: PH-28-004
+pub fn from_file_value(file: f32) -> Option<f32> {
+    let si = (f64::from(file) * 1e9) as f32;
+    si.is_finite().then_some(si)
+}
 
 /// Error from building, writing or reading a spectral EXR.
 #[derive(Debug)]
@@ -55,6 +85,9 @@ pub enum ExrError {
     Empty,
     /// A value is NaN or infinite. `index` is the position in the bin-major value array.
     NonFinite { index: usize },
+    /// A file value, converted to SI per metre, does not fit in f32. `index` is the
+    /// position in the bin-major value array of the file.
+    Overflow { index: usize },
     /// A bin cannot be named or stored (non-positive wavelength, unsorted or duplicate bins).
     InvalidBin(String),
     /// The file is not a spectral EXR of the expected layout.
@@ -71,6 +104,9 @@ impl fmt::Display for ExrError {
             }
             Self::Empty => write!(f, "image has zero width, zero height or no bins"),
             Self::NonFinite { index } => write!(f, "non-finite value at index {index}"),
+            Self::Overflow { index } => {
+                write!(f, "value at index {index} overflows f32 in SI units")
+            }
             Self::InvalidBin(msg) => write!(f, "invalid spectral bin: {msg}"),
             Self::Format(msg) => write!(f, "invalid spectral EXR: {msg}"),
             Self::Io(e) => write!(f, "I/O error: {e}"),
@@ -315,10 +351,21 @@ pub fn write_spectral_exr_bytes(image: &SpectralImage) -> Result<Vec<u8>, ExrErr
     let mut channels = Vec::with_capacity(image.bins.len());
     for (b, bin) in image.bins.iter().enumerate() {
         let name = channel_name(bin.center)?;
-        let data: Vec<f32> = image.values[b * pixels..(b + 1) * pixels]
+        let mut data = Vec::with_capacity(pixels);
+        for (p, v) in image.values[b * pixels..(b + 1) * pixels]
             .iter()
-            .map(|v| v.value())
-            .collect();
+            .enumerate()
+        {
+            let file = to_file_value(v.value());
+            // Reject values that the reader could not return (SI values within about
+            // 2.4e-7 of f32::MAX round up to infinity on the way back).
+            if from_file_value(file).is_none() {
+                return Err(ExrError::Overflow {
+                    index: b * pixels + p,
+                });
+            }
+            data.push(file);
+        }
         channels.push(AnyChannel::new(name.as_str(), FlatSamples::F32(data)));
     }
 
@@ -447,7 +494,12 @@ pub fn read_spectral_exr_bytes(bytes: &[u8]) -> Result<SpectralImage, ExrError> 
         .collect();
     let mut values = Vec::with_capacity(pixels * spectral.len());
     for (_, data) in &spectral {
-        values.extend(data.iter().map(|&v| SpectralRadiance::new(v)));
+        for &file in data {
+            let si = from_file_value(file).ok_or(ExrError::Overflow {
+                index: values.len(),
+            })?;
+            values.push(SpectralRadiance::new(si));
+        }
     }
     SpectralImage::new(
         layer.size.width(),
