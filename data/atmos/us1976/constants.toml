@@ -1,0 +1,22 @@
+# U.S. Standard Atmosphere 1976 の規約値（この標準の定義値）。
+# params/ の物理定数（CODATA）とは混ぜない。標準が使う値をそのまま置く。
+# 出典・版・ページの詳細は README.md を参照。
+
+[constants]
+# 気体定数 R*。Table 2（Category I）: 8.31432 × 10^3 N·m/(kmol·K) = 8.31432 J/(mol·K)（PDF p.18, doc p.2）。
+gas_constant_j_per_mol_k = 8.31432
+# アボガドロ定数 N_A。Table 2: 6.022169 × 10^26 kmol^-1 = 6.022169e23 mol^-1（PDF p.18）。
+avogadro_per_mol = 6.022169e23
+# ボルツマン定数 k。Table 2: 1.380622 × 10^-23 N·m/K（PDF p.18）。R*/N_A と一致することを test で確認する。
+boltzmann_j_per_k = 1.380622e-23
+# 海面の平均分子量 M0 = 28.9644 kg/kmol（Section 1.2.4, doc p.9 / PDF p.25）。
+# Table 3 の組成から式 (21) で再計算した値と一致することを test で確認する。
+molar_mass_sea_level_kg_per_mol = 0.0289644
+# 標準重力 g0 = g0' = 9.80665 m/s^2（Table 2、PDF p.18）。g0' は m^2/(s^2·m') の同じ数値。
+g0_m_per_s2 = 9.80665
+# 地球の有効半径 r0 = 6 356 766 m（Table 2、PDF p.18）。
+earth_radius_m = 6356766.0
+# 海面気圧 P0 = 101 325 Pa（Table 2、PDF p.18）。
+p0_pa = 101325.0
+# 海面気温 T0 = 288.15 K（Table 2、PDF p.18）。
+t0_k = 288.15
