@@ -19,8 +19,19 @@
 use echo_core::math::Vec3;
 use echo_core::rng::Rng;
 use echo_core::spectral::SampledSpectrum;
-use echo_core::units::Length;
+use echo_core::units::{InverseLength, Length};
 use echo_light::volume::{CollisionEvent, HenyeyGreenstein, HomogeneousMedium, MediumError};
+
+/// Builds a medium from sampled coefficients given as plain m⁻¹ values (test convenience).
+fn medium_new(
+    sigma_a: SampledSpectrum<4>,
+    sigma_s: SampledSpectrum<4>,
+) -> Result<HomogeneousMedium<4>, MediumError> {
+    HomogeneousMedium::new(
+        sigma_a.values().map(InverseLength::new),
+        sigma_s.values().map(InverseLength::new),
+    )
+}
 
 const SEED: u64 = 0x5EED_0044;
 const SIGMA_TOL_SE: f64 = 5.0;
@@ -45,7 +56,7 @@ fn assert_within_se(name: &str, mean: f64, se: f64, reference: f64) {
 fn medium() -> HomogeneousMedium<4> {
     let sigma_a = SampledSpectrum::new([0.3, 0.1, 0.8, 0.0]);
     let sigma_s = SampledSpectrum::new([0.7, 0.9, 0.2, 1.5]);
-    HomogeneousMedium::new(sigma_a, sigma_s).expect("valid medium")
+    medium_new(sigma_a, sigma_s).expect("valid medium")
 }
 
 #[test]
@@ -54,7 +65,7 @@ fn transmittance_is_beer_lambert() {
     for d in [0.0, 0.25, 1.0, 3.7, 12.0] {
         let t = m.transmittance(Length::new(d));
         for i in 0..4 {
-            let sigma_t = m.sigma_t().values()[i];
+            let sigma_t = m.sigma_t()[i].value();
             let expected = (-sigma_t * d).exp();
             let got = t.values()[i];
             assert!(
@@ -69,10 +80,10 @@ fn transmittance_is_beer_lambert() {
 fn sigma_t_is_sum_of_absorption_and_scattering() {
     let m = medium();
     for i in 0..4 {
-        let expected = m.sigma_a().values()[i] + m.sigma_s().values()[i];
-        assert_eq!(m.sigma_t().values()[i], expected);
+        let expected = m.sigma_a()[i].value() + m.sigma_s()[i].value();
+        assert_eq!(m.sigma_t()[i].value(), expected);
     }
-    assert_eq!(m.sigma_t().values()[3], 1.5);
+    assert_eq!(m.sigma_t()[3].value(), 1.5);
 }
 
 #[test]
@@ -93,14 +104,14 @@ fn free_path_mean_is_inverse_extinction() {
             &format!("free path, hero {hero}"),
             mean,
             se,
-            1.0 / m.sigma_t().values()[hero],
+            1.0 / m.sigma_t()[hero].value(),
         );
     }
 }
 
 #[test]
 fn free_path_is_none_without_extinction() {
-    let m = HomogeneousMedium::new(SampledSpectrum::splat(0.0), SampledSpectrum::splat(0.0))
+    let m = medium_new(SampledSpectrum::splat(0.0), SampledSpectrum::splat(0.0))
         .expect("vacuum-like medium");
     assert!(m.sample_free_path(0, 0.5).is_none());
     assert!(m.sample_collision(0, 0.5, 0.5).is_none());
@@ -126,7 +137,7 @@ fn spectral_transmittance_estimate_is_unbiased_for_every_hero() {
         }
         for (i, col) in per_lambda.iter().enumerate() {
             let (mean, se) = mean_and_se(col);
-            let reference = (-m.sigma_t().values()[i] * d.value()).exp();
+            let reference = (-m.sigma_t()[i].value() * d.value()).exp();
             assert_within_se(&format!("T(λ{i}) with hero {hero}"), mean, se, reference);
         }
     }
@@ -181,7 +192,7 @@ fn henyey_greenstein_sampled_mean_cosine_is_g() {
 fn albedo_walk_mean_scatterings_is_geometric() {
     // Infinite medium, hero wavelength 0: σ_t = 1 m⁻¹, ω = σ_s / σ_t.
     for omega in [0.5, 0.8] {
-        let m = HomogeneousMedium::new(
+        let m = medium_new(
             SampledSpectrum::new([1.0 - omega, 0.0, 0.0, 0.0]),
             SampledSpectrum::new([omega, 0.0, 0.0, 0.0]),
         )
@@ -219,7 +230,7 @@ fn albedo_walk_mean_scatterings_is_geometric() {
 
 #[test]
 fn walk_without_absorption_conserves_particles() {
-    let m = HomogeneousMedium::new(
+    let m = medium_new(
         SampledSpectrum::splat(0.0),
         SampledSpectrum::new([0.4, 1.0, 2.0, 0.5]),
     )
@@ -247,11 +258,11 @@ fn walk_without_absorption_conserves_particles() {
 fn invalid_parameters_are_rejected() {
     let ok = SampledSpectrum::splat(0.1);
     assert!(matches!(
-        HomogeneousMedium::new(SampledSpectrum::new([0.1, -0.2, 0.1, 0.1]), ok),
+        medium_new(SampledSpectrum::new([0.1, -0.2, 0.1, 0.1]), ok),
         Err(MediumError::InvalidCoefficient { index: 1, .. })
     ));
     assert!(matches!(
-        HomogeneousMedium::new(ok, SampledSpectrum::new([f64::NAN, 0.1, 0.1, 0.1])),
+        medium_new(ok, SampledSpectrum::new([f64::NAN, 0.1, 0.1, 0.1])),
         Err(MediumError::InvalidCoefficient { index: 0, .. })
     ));
     assert!(HenyeyGreenstein::new(1.0).is_err());

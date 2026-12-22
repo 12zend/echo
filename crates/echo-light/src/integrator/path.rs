@@ -24,16 +24,42 @@
 //! the two strategies are combined without bias. [`SunSampling`] switches either strategy
 //! off for the statistical checks of T-0038.
 //!
+//! Participating media (T-0051, PH-08-021, PH-08-022, PH-08-093). Every ray carries the medium
+//! it travels in. Before each surface vertex the path samples a free flight in that medium:
+//! - Free flights use one-sample spectral MIS (Wilkie et al. 2014). A component `k` is drawn
+//!   uniformly from the `N` wavelengths, the distance from that component's exponential, and
+//!   every wavelength is weighted with the mixture density `p̄(t)` (see
+//!   [`HomogeneousMedium::mixture_pdf`]). A hero-only path uses its hero density alone.
+//! - A collision inside the segment is always a scattering event. Its weight per wavelength is
+//!   `σ_s e^{−σ_t t} / p̄(t)` (the albedo is in the weight, so there is no absorption branch).
+//!   Then the path continues at the scattering point with a Henyey–Greenstein direction, and
+//!   the Sun is sampled from there with the phase function value and the power heuristic.
+//! - No collision before the surface gives the survival weight `e^{−σ_t d} / P̄(t > d)` and the
+//!   path reaches the surface. Multiple scattering is never truncated; only roulette is applied.
+//! - A material's [`Material::interior`](super::Material) gives the medium a ray enters when it
+//!   crosses the surface from outside; crossing back gives the ambient medium.
+//! - The Sun's shadow ray crosses only index-matched smooth dielectric boundaries that carry an
+//!   interior medium (`n = 1`, no refraction); other surfaces block it, as before. Its
+//!   transmittance along the media is part of the estimate ([`shadow_transmittance`]).
+//!
+//! Caustic split (ADR-0004): a path that reaches the Sun with no scattering event and only
+//! specular vertices after the first non-specular vertex is of the class `E D S⁺ L`. A
+//! no-collision survival keeps this class, so the split discards it as before. A scattering
+//! event leaves the class (`chain = 2`) and is kept.
+//!
+//! Dimension layout: a camera sample uses `0, 1` pixel jitter, `2` hero wavelength, then four
+//! per bounce (three for the BSDF sample, one for roulette), starting at `3`. The two numbers for
+//! the solar disk sample of bounce `d` are at `SUN_FIRST_DIM + 2d` and `+ 1`. A medium event at
+//! depth `d` uses `FIRST_MEDIUM_DIM + 8d` onward (component, distance, two phase numbers,
+//! roulette). The three ranges are disjoint, so scenes without media draw exactly the same
+//! numbers as before.
+//!
 //! Russian roulette is unbiased: a path survives with probability `p = min(max_i beta_i, 1)`
 //! and its throughput is divided by `p`.
 //!
-//! Random numbers come only from [`echo_core::rng::Rng`] (AGENTS.md §1.6). Dimension layout
-//! per camera sample: `0, 1` pixel jitter, `2` hero wavelength, then four per bounce
-//! (three for the BSDF sample, one for roulette), starting at `3`. The two numbers for the
-//! solar disk sample of bounce `d` are at `SUN_FIRST_DIM + 2d` and `+ 1`, a range disjoint
-//! from the bounce dimensions, so scenes without a sun draw exactly the same numbers as before.
+//! Random numbers come only from [`echo_core::rng::Rng`] (AGENTS.md §1.6).
 //!
-//! Terms: PH-08-007, PH-08-085, PH-08-038, PH-08-086, PH-08-087
+//! Terms: PH-08-007, PH-08-085, PH-08-038, PH-08-086, PH-08-087, PH-08-021, PH-08-022, PH-08-093
 
 use echo_core::math::Vec3;
 use echo_core::rng::Rng;
@@ -41,9 +67,10 @@ use echo_core::spectral::{SampledSpectrum, SampledWavelengths};
 use echo_core::units::{Length, SpectralRadiance};
 use echo_optmat::bsdf::Bsdf;
 
-use super::scene::Scene;
+use super::scene::{Primitive, Scene};
 use super::surface::SpectralSurface;
 use crate::geometry::{Ray, offset_ray_origin};
+use crate::volume::{MediumSpec, attenuation};
 
 /// Which strategies account for the solar disk.
 ///
@@ -98,12 +125,16 @@ const FIRST_BOUNCE_DIM: u32 = 3;
 const DIMS_PER_BOUNCE: u32 = 4;
 /// First dimension of the solar disk samples, disjoint from the bounce dimensions.
 const SUN_FIRST_DIM: u32 = 1 << 24;
+/// First dimension of the medium events, disjoint from the bounce and solar ranges.
+const FIRST_MEDIUM_DIM: u32 = 1 << 25;
+/// Random numbers per medium event: component, distance, two phase numbers, roulette.
+const DIMS_PER_MEDIUM_EVENT: u32 = 8;
 
 /// Radiance estimate of one path for each of the sampled wavelengths.
 ///
 /// `pixel` and `sample` identify the work item; dimensions follow the module layout.
 ///
-/// Terms: PH-08-085, PH-08-038, PH-08-087
+/// Terms: PH-08-085, PH-08-038, PH-08-087, PH-08-021
 pub fn trace_path<const N: usize>(
     scene: &Scene,
     mut ray: Ray,
@@ -123,12 +154,128 @@ pub fn trace_path<const N: usize>(
     let lambdas: [Length; N] = wavelengths.wavelengths();
     // Class tracking for the caustic split. `chain` is 0 before the first vertex, 1 while the
     // path is `E D S*` (first vertex non-specular, then specular only), 2 once the path left
-    // that class. `deltas` counts the specular vertices after the first one.
+    // that class (a specular chain or a scattering event in a medium). `deltas` counts the
+    // specular vertices after the first one.
     let mut chain: u8 = 0;
     let mut deltas: u32 = 0;
+    // Medium the ray currently travels in.
+    let mut medium: Option<&MediumSpec> = scene.ambient_medium();
 
     for depth in 0..config.max_depth {
-        let Some((hit, primitive)) = scene.intersect(&ray) else {
+        let hit_pair = scene.intersect(&ray);
+
+        if let Some(spec) = medium {
+            let coeffs = spec.at(&lambdas);
+            let d = hit_pair.as_ref().map_or(f64::INFINITY, |(h, _)| h.t);
+            let dm = FIRST_MEDIUM_DIM + DIMS_PER_MEDIUM_EVENT * depth;
+            // Component of the spectral MIS: uniform over the wavelengths, or the hero alone.
+            let mixture = !hero_only;
+            let pick = if mixture {
+                let u = rng.uniform_f64(pixel, sample, dm);
+                ((u * N as f64) as usize).min(N - 1)
+            } else {
+                0
+            };
+            let u_t = rng.uniform_f64(pixel, sample, dm + 1);
+            let collision = coeffs.sample_free_path(pick, u_t).filter(|t| t.value() < d);
+
+            if let Some(t) = collision {
+                // Scattering event at distance `t`, weighted by σ_s e^{−σ_t t} / p̄(t).
+                let pdf = if mixture {
+                    coeffs.mixture_pdf(t)
+                } else {
+                    coeffs.component_pdf(0, t)
+                };
+                if pdf <= 0.0 {
+                    break;
+                }
+                let sigma_s = coeffs.sigma_s().map(|s| s.value());
+                let sigma_t = coeffs.sigma_t().map(|s| s.value());
+                let weight: [f64; N] =
+                    std::array::from_fn(|i| sigma_s[i] * attenuation(sigma_t[i], t.value()) / pdf);
+                beta = beta * SampledSpectrum::new(weight);
+                if beta.values().iter().all(|&b| b == 0.0) {
+                    break;
+                }
+
+                let pos = ray.at(t.value());
+                let phase = spec.phase();
+                chain = 2;
+
+                // Next-event estimation of the Sun from the scattering point.
+                let mut nee_ran = false;
+                if let Some(sun) = scene
+                    .sun()
+                    .filter(|_| config.sun_sampling != SunSampling::BsdfOnly)
+                {
+                    nee_ran = true;
+                    let sun_dim = SUN_FIRST_DIM + 2 * depth;
+                    let light = sun.sample_direction(
+                        rng.uniform_f64(pixel, sample, sun_dim),
+                        rng.uniform_f64(pixel, sample, sun_dim + 1),
+                    );
+                    let p_phase = phase.value(ray.dir.dot(light.dir));
+                    let w = nee_weight(config.sun_sampling, p_phase, light.pdf);
+                    let tr = shadow_transmittance(scene, pos, light.dir, Some(spec), &lambdas);
+                    let mut contribution = [SpectralRadiance::new(0.0); N];
+                    for i in 0..N {
+                        let b = beta.values()[i];
+                        if b == 0.0 || tr[i] == 0.0 {
+                            continue;
+                        }
+                        let le = sun.radiance(lambdas[i], light.dir);
+                        contribution[i] = le * (b * p_phase * w * tr[i] / light.pdf);
+                    }
+                    for (l, c) in radiance.iter_mut().zip(contribution) {
+                        *l += c;
+                    }
+                }
+
+                // Phase-function direction (the sampled value and pdf are equal).
+                let new_dir = phase.sample_direction(
+                    ray.dir,
+                    rng.uniform_f64(pixel, sample, dm + 2),
+                    rng.uniform_f64(pixel, sample, dm + 3),
+                );
+                sun_mis_prev = if nee_ran {
+                    Some(phase.value(ray.dir.dot(new_dir)))
+                } else {
+                    None
+                };
+                ray = Ray::new(pos, new_dir);
+
+                if depth >= config.rr_start_depth {
+                    let survive = beta
+                        .values()
+                        .iter()
+                        .fold(0.0_f64, |m, &b| m.max(b))
+                        .min(1.0);
+                    if survive <= 0.0 || rng.uniform_f64(pixel, sample, dm + 4) >= survive {
+                        break;
+                    }
+                    beta = beta / survive;
+                }
+                continue;
+            }
+
+            // No collision before the surface (or to infinity): survival weight.
+            let p_survive = if mixture {
+                coeffs.mixture_survival(d)
+            } else {
+                coeffs.component_survival(0, d)
+            };
+            if p_survive <= 0.0 {
+                break;
+            }
+            let sigma_t = coeffs.sigma_t().map(|s| s.value());
+            let weight: [f64; N] = std::array::from_fn(|i| attenuation(sigma_t[i], d) / p_survive);
+            beta = beta * SampledSpectrum::new(weight);
+            if beta.values().iter().all(|&b| b == 0.0) {
+                break;
+            }
+        }
+
+        let Some((hit, primitive)) = hit_pair else {
             let env = scene.environment();
             for (l, b) in radiance.iter_mut().zip(beta.values()) {
                 *l += env * *b;
@@ -226,11 +373,13 @@ pub fn trace_path<const N: usize>(
                 } else {
                     -hit.normal
                 };
-                let shadow = Ray::new(offset_ray_origin(hit.point, leave_normal), light.dir);
-                if scene.intersect(&shadow).is_none() {
-                    for (l, c) in radiance.iter_mut().zip(contribution) {
-                        *l += c;
-                    }
+                // The shadow ray lies on the side of the surface it leaves to, which fixes the
+                // medium it starts in.
+                let nee_medium = medium_after(scene, primitive, front_face, wi.z < 0.0, medium);
+                let origin = offset_ray_origin(hit.point, leave_normal);
+                let tr = shadow_transmittance(scene, origin, light.dir, nee_medium, &lambdas);
+                for ((l, c), t) in radiance.iter_mut().zip(contribution).zip(tr) {
+                    *l += c * t;
                 }
             }
             sun_mis_prev = Some(s.pdf);
@@ -280,10 +429,106 @@ pub fn trace_path<const N: usize>(
         } else {
             -hit.normal
         };
+        medium = medium_after(scene, primitive, front_face, s.wi.z < 0.0, medium);
         ray = Ray::new(offset_ray_origin(hit.point, leave_normal), wi_world);
     }
 
     radiance
+}
+
+/// Medium on the far side of a surface vertex.
+///
+/// A ray that does not cross the surface (`transmitted == false`) keeps `current`. A ray that
+/// crosses from outside (`front_face`) enters the material's interior, or the ambient medium if
+/// the material has none. A ray that crosses from inside leaves into the ambient medium.
+///
+/// Terms: PH-08-093
+pub(crate) fn medium_after<'a>(
+    scene: &'a Scene,
+    primitive: &'a Primitive,
+    front_face: bool,
+    transmitted: bool,
+    current: Option<&'a MediumSpec>,
+) -> Option<&'a MediumSpec> {
+    if !transmitted {
+        return current;
+    }
+    if front_face {
+        primitive
+            .material
+            .interior
+            .as_ref()
+            .or(scene.ambient_medium())
+    } else {
+        scene.ambient_medium()
+    }
+}
+
+/// Whether a primitive is a boundary the Sun's shadow ray passes straight through: a smooth
+/// dielectric with index 1 at every sampled wavelength (no refraction) that carries an interior
+/// medium. Other surfaces block shadow rays, as in the path tracer without media.
+///
+/// Terms: PH-08-093
+fn is_index_matched_boundary<const N: usize>(primitive: &Primitive, lambdas: &[Length; N]) -> bool {
+    let surface = &primitive.material.surface;
+    primitive.material.interior.is_some()
+        && matches!(surface, SpectralSurface::Dielectric { alpha, .. } if *alpha == 0.0)
+        && lambdas.iter().all(|&l| {
+            surface
+                .dielectric_index(l)
+                .is_some_and(|n| (n - 1.0).abs() < 1e-12)
+        })
+}
+
+/// Transmittance of a shadow ray from `origin` along `dir` to the Sun (at infinity), per
+/// sampled wavelength. Zero where the ray is blocked. Without media and without index-matched
+/// boundaries this is `1` or `0` per wavelength, exactly the visibility test of the path tracer.
+///
+/// Terms: PH-08-093, PH-08-087
+pub(crate) fn shadow_transmittance<const N: usize>(
+    scene: &Scene,
+    origin: Vec3<f64>,
+    dir: Vec3<f64>,
+    medium: Option<&MediumSpec>,
+    lambdas: &[Length; N],
+) -> [f64; N] {
+    // Bounds the number of boundaries a shadow ray may cross (a finite scene has few).
+    const MAX_CROSSINGS: u32 = 64;
+    let mut tr = [1.0; N];
+    let mut ray = Ray::new(origin, dir);
+    let mut medium = medium;
+    for _ in 0..MAX_CROSSINGS {
+        match scene.intersect(&ray) {
+            None => {
+                if let Some(spec) = medium {
+                    let sigma_t = spec.at(lambdas).sigma_t().map(|s| s.value());
+                    for i in 0..N {
+                        tr[i] *= attenuation(sigma_t[i], f64::INFINITY);
+                    }
+                }
+                return tr;
+            }
+            Some((hit, primitive)) => {
+                if !is_index_matched_boundary(primitive, lambdas) {
+                    return [0.0; N];
+                }
+                if let Some(spec) = medium {
+                    let sigma_t = spec.at(lambdas).sigma_t().map(|s| s.value());
+                    for i in 0..N {
+                        tr[i] *= attenuation(sigma_t[i], hit.t);
+                    }
+                }
+                let leave = if dir.dot(hit.normal) >= 0.0 {
+                    hit.normal
+                } else {
+                    -hit.normal
+                };
+                medium = medium_after(scene, primitive, hit.front_face, true, medium);
+                ray = Ray::new(offset_ray_origin(hit.point, leave), dir);
+            }
+        }
+    }
+    [0.0; N]
 }
 
 /// Weight of a next-event sample of the solar disk, with light density `p_light` and BSDF

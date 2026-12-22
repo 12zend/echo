@@ -10,6 +10,7 @@ use echo_core::units::SpectralRadiance;
 use super::sun::SunDisk;
 use super::surface::SpectralSurface;
 use crate::geometry::{Hit, Ray, Shape};
+use crate::volume::MediumSpec;
 
 /// Surface attributes used by the path tracer.
 ///
@@ -25,6 +26,12 @@ pub struct Material {
     pub surface: SpectralSurface,
     /// Uniform spectral radiance emitted by the surface (zero for a passive surface).
     pub emission: SpectralRadiance,
+    /// Participating medium filling the inside of the surface (`None`: no medium inside).
+    /// A ray entering the surface from outside continues in this medium; a ray leaving it
+    /// continues in the scene's ambient medium (see [`Scene::set_ambient_medium`]).
+    ///
+    /// Terms: PH-08-093
+    pub interior: Option<MediumSpec>,
 }
 
 impl Material {
@@ -42,7 +49,16 @@ impl Material {
         Self {
             surface,
             emission: SpectralRadiance::new(0.0),
+            interior: None,
         }
+    }
+
+    /// Fills the inside of the surface with a participating medium.
+    ///
+    /// Terms: PH-08-093
+    pub fn with_interior(mut self, medium: MediumSpec) -> Self {
+        self.interior = Some(medium);
+        self
     }
 
     /// Adds a uniform self-emission to this material.
@@ -151,6 +167,7 @@ pub struct Scene {
     primitives: Vec<Primitive>,
     environment: SpectralRadiance,
     sun: Option<SunDisk>,
+    ambient: Option<MediumSpec>,
 }
 
 impl Scene {
@@ -162,7 +179,23 @@ impl Scene {
             primitives: Vec::new(),
             environment,
             sun: None,
+            ambient: None,
         }
+    }
+
+    /// Sets the medium that fills all space outside the primitives' interiors. It is infinite:
+    /// a ray in it escapes only through an unattenuated wavelength (σ_t = 0).
+    ///
+    /// Terms: PH-08-093
+    pub fn set_ambient_medium(&mut self, medium: MediumSpec) {
+        self.ambient = Some(medium);
+    }
+
+    /// The ambient medium, if any.
+    ///
+    /// Terms: PH-08-093
+    pub fn ambient_medium(&self) -> Option<&MediumSpec> {
+        self.ambient.as_ref()
     }
 
     /// Adds the solar disk as a directional, wavelength-dependent light source.
