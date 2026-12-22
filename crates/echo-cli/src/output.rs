@@ -277,7 +277,7 @@ fn non_physical_items(setup: &RenderSetup) -> Vec<String> {
                 .to_owned(),
         },
         "sensor QE is a flat test value, and gain, full well, read noise, black level and ADC are test values".to_owned(),
-        "preview develop factor maps the on-axis unoccluded ground luminance to 18 % grey".to_owned(),
+        "preview develop factor maps an 18 % grey card lit like the unoccluded ground to 18 %".to_owned(),
     ];
     if setup.cfa.is_some() {
         items.push(

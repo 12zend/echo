@@ -478,7 +478,7 @@ fn cfa_preview_pixels(
     bilinear(cfa.pattern, width, height, &normalised).map_err(err)
 }
 
-/// Develop factor of the CFA preview. It maps the on-axis unoccluded ground to 18 % grey, using
+/// Develop factor of the CFA preview. It maps an 18 % card lit like the unoccluded ground to 18 %, using
 /// the mean over the channels of the QE-normalised expectation (non-physical, written to the
 /// metadata).
 fn cfa_preview_exposure(setup: &RenderSetup, cfa: &CfaSetup) -> f64 {
@@ -497,7 +497,8 @@ fn cfa_preview_exposure(setup: &RenderSetup, cfa: &CfaSetup) -> f64 {
         })
         .sum::<f64>()
         / 3.0;
-    MID_GREY / mean
+    // As `reference::preview_exposure`: an 18 % card in place of the ground maps to 18 %.
+    MID_GREY / mean * (setup.ground_albedo / MID_GREY)
 }
 
 /// Rearranges pixel-major spectral values into the bin-major layout of the EXR.

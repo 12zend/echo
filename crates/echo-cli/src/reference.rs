@@ -10,7 +10,7 @@
 //!   over the pixel centres with the `cos⁴θ` factor.
 //! - DN. `DN = black level + μ / gain` (no dark current, no saturation, noise averages to zero).
 //!
-//! The preview develop factor maps the on-axis ground luminance to 18 % grey (the sunny-16
+//! The preview develop factor maps an 18 % grey card in place of the ground to 18 % (the sunny-16
 //! convention). It is a non-physical display choice and is written to the metadata.
 //!
 //! Terms: PH-08-087, PH-08-059, PH-28-001, PH-28-007, PH-20-004, PH-28-004
@@ -93,7 +93,8 @@ pub fn predicted_ground_mean_dn(setup: &RenderSetup) -> f64 {
     f64::from(setup.sensor.black_level_dn) + mean_mu / setup.sensor.gain_e_per_dn
 }
 
-/// Develop factor that maps the on-axis unoccluded ground luminance to 18 % grey.
+/// Develop factor that maps an 18 % grey card, lit like the unoccluded ground, to 18 %.
+/// Reflectances then keep their value on the display.
 ///
 /// Terms: PH-16-013, PH-28-013
 pub fn preview_exposure(setup: &RenderSetup) -> f64 {
@@ -103,5 +104,7 @@ pub fn preview_exposure(setup: &RenderSetup) -> f64 {
         .map(|&(lambda, e)| cmf.eval(lambda)[1] * e.value())
         .sum::<f64>()
         * 1e-9;
-    MID_GREY / y_ref
+    // `y_ref` is the ground's luminance. An 18 % card in its place would have `MID_GREY / albedo`
+    // of it, and the card is what the convention maps to 18 %.
+    MID_GREY / y_ref * (setup.ground_albedo / MID_GREY)
 }
