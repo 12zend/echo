@@ -32,6 +32,8 @@
 //!
 //! Terms: PH-08-005, PH-08-008, PH-08-011, PH-08-052, PH-08-083
 
+pub mod multiscatter;
+
 use core::f64::consts::PI;
 
 use echo_core::math::Vec3;
