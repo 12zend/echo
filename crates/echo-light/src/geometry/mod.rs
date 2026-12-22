@@ -1,14 +1,20 @@
-//! `geometry`: rays, analytic shapes, robust ray offsets and direction sampling.
+//! `geometry`: rays, analytic shapes, triangle meshes with a BVH, robust ray offsets and
+//! direction sampling.
 //!
 //! 担当分野: §8 光学（光線近似）。用語 PH-08-001（光の伝搬）、PH-08-002（幾何光学）。
 //! Positions are in metres (SI). Ray directions are unit vectors.
 
+mod bvh;
+mod generate;
+mod mesh;
 mod offset;
 mod ray;
 mod sampling;
 mod scene;
 mod shape;
 
+pub use generate::{CupSpec, disc, icosphere, revolve};
+pub use mesh::{Mesh, MeshError, MeshHit, TriangleMesh};
 pub use offset::offset_ray_origin;
 pub use ray::{Hit, Ray};
 pub use sampling::{
