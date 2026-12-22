@@ -16,6 +16,7 @@
 //! Terms: PH-08-021, PH-08-093, PH-08-106, PH-09-001
 
 pub mod frame;
+pub mod refraction;
 pub mod shell;
 pub mod trace;
 
