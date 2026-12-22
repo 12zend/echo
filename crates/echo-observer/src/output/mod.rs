@@ -13,6 +13,7 @@
 pub mod color;
 pub mod pfm;
 pub mod ppm;
+pub mod white_balance;
 
 use std::fmt;
 
