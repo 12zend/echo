@@ -28,6 +28,7 @@ wave 01 で §8（001〜060）・§20・§28 のカードを起草した。ワ�
 | `mech.` | `params/mech/` | 力学（剛体・接触・摩擦・振動）の倍率（既定 1 ＝ 現実）。2026-12-22 追加（T-0133〜T-0138 の論点）。反発係数は `mech.contact.restitution.scale`、摩擦は `mech.friction.{static,kinetic}.scale` に統一する。シーンが直接与える量（質量、ばね定数など）の倍率は、登録時に本当に必要かを見直す | `mech.friction.kinetic.scale` |
 | `continuum.` | `params/continuum/` | 変形・破壊・粒状体・表面（§4）の倍率（既定 1 ＝ 現実）。2026-12-22 追加（T-0139〜T-0145 の論点）。カードで `mech.fracture.*`・`mech.consolidation.*`・`mech.granular.*`・`thermo.sintering.*` と提案されたものも、登録時にここへ入れる | `continuum.fracture.toughness.scale` |
 | `atmos.` | `params/atmos/` | 大気・雲・気象の過程（§9）のモデル選択・倍率（既定 1 ＝ 現実）。2026-12-22 追加（T-0152〜T-0158 の論点）。惑星の大気の**状態と組成**（地表の気圧、CO₂ 濃度、平均アルベドなど）は `env.atmos.*`・`env.planet.*` に置き、`atmos.*` は過程の強さだけに使う。カードで `env.atmos.*_scale` と提案されたものは、登録時にここへ入れる | `atmos.collection.efficiency.scale` |
+| `fluid.` | `params/fluid/` | 流体力学（§5）のモデル選択・倍率（既定 1 ＝ 現実）。2026-12-23 追加（wave 08） | `fluid.viscosity.scale` |
 | `time.` | `params/time/` | 過程ごとの時間の流れ（docs/04 §2） | `time.process_rate.<process>` |
 
 カードに書かれた `optics.*` などの仮 ID は、パラメータを登録するタスクでこの表に従って改名する。材料ごとの物性（屈折率、散乱係数）は ADR-0002 §2 どおり `data/` の材料データであり、パラメータにしない。
