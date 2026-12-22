@@ -17,9 +17,11 @@ use echo_cli::config::{SceneFile, SphereSection};
 use echo_cli::render::{Frame, render};
 use echo_cli::setup::{RenderSetup, build_from_file, build_from_file_with_lens};
 use echo_cli::{err, load_registry};
+use echo_core::math::Vec3;
 use echo_core::units::{Length, SpectralRadiance};
-use echo_light::integrator::Scene;
-use echo_observer::lens::{Lens, Medium, Surface};
+use echo_light::geometry::{Shape, Sphere};
+use echo_light::integrator::{Material, Primitive, Scene, SpectralSurface};
+use echo_observer::lens::{Lens, Medium, Ray, Surface, TraceOutcome};
 use echo_optmat::dispersion::Glass;
 
 fn repo_root() -> PathBuf {
@@ -311,5 +313,126 @@ fn caustics_with_lens_camera_is_an_error() {
     assert!(
         message.contains("thin lens"),
         "unexpected message: {message}"
+    );
+}
+
+/// On-axis irradiance against the real marginal ray.
+///
+/// The light of a uniform radiance `L` that reaches the axial sensor point fills the cone of the
+/// marginal ray, so `E = π L sin² θ'` exactly, with `θ'` the angle of the ray that crosses the
+/// rim of the stop and then the axis at the sensor. The ray is found by a bisection on the
+/// forward trace of the lens, which the lens camera (a reversed trace) does not use. This
+/// explains the part of the paraxial comparison that `tan² α` leaves over: principal planes
+/// and spherical aberration.
+///
+/// Terms: PH-08-047, PH-28-001
+#[test]
+fn on_axis_irradiance_matches_the_real_marginal_ray() {
+    let file = lens_scene();
+    let setup = build_from_file(&file, &scenes_dir(), &registry()).expect("build");
+    let optics = setup.lens.as_ref().expect("lens optics");
+    let lens = optics.camera.lens();
+    let lambda = Length::new(echo_cli::setup::LAMBDA_REF_M);
+    let indices = lens.refractive_indices(lambda).expect("indices");
+    let stop = lens.surfaces()[0].semi_aperture.value() * (1.0 - 1e-9);
+    let radius = lens.surfaces()[0].radius.value();
+    let sag = radius - (radius * radius - stop * stop).sqrt();
+    let last_vertex: f64 = lens.surfaces()[..lens.surfaces().len() - 1]
+        .iter()
+        .map(|s| s.thickness.value())
+        .sum();
+    let sensor_z = last_vertex + optics.camera.sensor_distance().value();
+
+    // Height at the sensor and exit direction of the rim ray with object-side slope `u`.
+    let trace = |u: f64| -> (f64, [f64; 3]) {
+        let back = 0.01;
+        let ray = Ray {
+            origin: [
+                Length::new(stop - u * back),
+                Length::new(0.0),
+                Length::new(sag - back),
+            ],
+            direction: [u, 0.0, 1.0],
+        };
+        match lens.trace(&ray, &indices) {
+            TraceOutcome::Transmitted(r) => {
+                let (x, z) = (r.origin[0].value(), r.origin[2].value());
+                let d = r.direction;
+                (x + (sensor_z - z) * d[0] / d[2], d)
+            }
+            other => panic!("rim ray lost: {other:?}"),
+        }
+    };
+    let (mut lo, mut hi) = (-0.05, 0.05);
+    assert!(trace(lo).0 < 0.0 && trace(hi).0 > 0.0, "no bracket");
+    for _ in 0..80 {
+        let mid = 0.5 * (lo + hi);
+        if trace(mid).0 < 0.0 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let sin_theta = trace(0.5 * (lo + hi)).1[0].abs();
+    let exact = PI * sin_theta * sin_theta;
+
+    let grid = 1000;
+    let mut sum = 0.0;
+    for i in 0..grid {
+        for j in 0..grid {
+            let uv = (
+                (f64::from(i) + 0.5) / f64::from(grid),
+                (f64::from(j) + 0.5) / f64::from(grid),
+            );
+            sum += optics
+                .camera
+                .sample_ray(Length::new(0.0), Length::new(0.0), lambda, uv)
+                .expect("axis is on the sensor")
+                .weight
+                .value();
+        }
+    }
+    let measured = sum / f64::from(grid * grid);
+    let rel = measured / exact - 1.0;
+    eprintln!("on-axis E: camera {measured:.6}, marginal ray {exact:.6}, rel {rel:+.2e}");
+    // The rim cuts the radial coordinate of the grid, whose cells are 1/1000 wide.
+    assert!(rel.abs() <= 1.0 / f64::from(grid), "relative error {rel}");
+}
+
+/// A lossless dispersive glass sphere in a uniform environment is invisible: every path leaves
+/// with the radiance of the environment. A wrong weight of the hero wavelength after a dispersive
+/// vertex would make the sphere brighter or darker than its surroundings.
+///
+/// Terms: PH-08-038, PH-08-047
+#[test]
+fn dispersive_sphere_is_invisible_in_a_uniform_environment() {
+    let mut file = lens_scene();
+    file.render.width = 16;
+    file.render.height = 16;
+    file.render.spp = 256;
+    let mut setup = build_from_file(&file, &scenes_dir(), &registry()).expect("build");
+    // Russian roulette is unbiased but noisy. Without it every path carries exactly the
+    // radiance of the environment, so the comparison is deterministic.
+    setup.path.rr_start_depth = u32::MAX;
+    let render_scene = |setup: &mut RenderSetup, with_sphere: bool| {
+        let mut scene = Scene::new(SpectralRadiance::new(1.0));
+        if with_sphere {
+            let glass = Glass::load(&repo_root().join("data/optics/glass/N-BK7.toml")).unwrap();
+            scene.push(Primitive::new(
+                Shape::Sphere(Sphere::new(Vec3::new(0.0, 0.1, 0.0), 0.1)),
+                Material::surface(SpectralSurface::dielectric(glass, 0.0).unwrap()),
+            ));
+        }
+        setup.scene = scene;
+        let frame = render(setup, 4).expect("render");
+        frame.expected_e.iter().sum::<f64>()
+    };
+    let empty = render_scene(&mut setup, false);
+    let sphere = render_scene(&mut setup, true);
+    eprintln!("sphere / empty = {}", sphere / empty);
+    assert!(
+        (sphere / empty - 1.0).abs() < 1e-9,
+        "the sphere changes the image: ratio {}",
+        sphere / empty
     );
 }

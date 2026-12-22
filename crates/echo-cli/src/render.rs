@@ -24,7 +24,7 @@ use echo_core::rng::Rng;
 use echo_core::spectral::{LAMBDA_RANGE_NM, SampledWavelengths, cie1931_2deg};
 use echo_core::units::Length;
 use echo_light::geometry::Ray;
-use echo_light::integrator::{HERO_WAVELENGTHS, trace_path};
+use echo_light::integrator::trace_path;
 use echo_observer::camera::{camera_equation_spectral_irradiance, sample_unit_disk};
 use echo_observer::output::white_balance::{self, SourceWhite, WhiteBalanceRecord};
 use echo_observer::output::{Develop, LinearSrgbImage};
@@ -194,10 +194,11 @@ fn shade_pixel(setup: &RenderSetup, pixel: u32, px: usize, py: usize) -> (f64, [
 ///
 /// Each sample jitters its sensor point in the pixel and draws a point on the cap of the first
 /// surface ([`echo_observer::lens_camera::LensCamera::sample_ray`]). The refraction depends on
-/// the wavelength, so the ray is set by the hero wavelength alone, and only the hero's
-/// irradiance `E = weight · L` is carried. Its weight is `HERO_WAVELENGTHS`, as in the
-/// dispersive path of the path tracer (`echo_light::integrator::path`). Vignetted samples
-/// count with zero radiance. The camera equation is not used: the lens weight already holds
+/// the wavelength, so each sample carries one wavelength only, uniform over the sampled range,
+/// with irradiance `E = weight · L`. The path tracer runs with a single wavelength (`N = 1`).
+/// It must not run with four: after a dispersive vertex it multiplies the hero by 4 to stand for
+/// the other three, and reading only the hero slot would then count it four times.
+/// Vignetted samples count with zero radiance. The camera equation is not used: the lens weight already holds
 /// the geometry and the cos⁴ fall-off.
 ///
 /// Terms: PH-08-047, PH-28-007, PH-28-004
@@ -215,7 +216,6 @@ fn shade_pixel_lens(
     let (h_planck, c_light) = (setup.constants.h.value(), setup.constants.c.value());
     let exposure_area = setup.sensor.pixel_area.value() * setup.sensor.exposure.value();
     let cmf = cie1931_2deg();
-    let hero = HERO_WAVELENGTHS as f64;
 
     let mut mu_sum = 0.0;
     let mut xyz_sum = [0.0; 3];
@@ -230,7 +230,7 @@ fn shade_pixel_lens(
 
         let sx = (px as f64 + jx - 0.5 * w) * pitch_x;
         let sy = (py as f64 + jy - 0.5 * h) * pitch_y;
-        let waves = SampledWavelengths::<4>::sample_hero(u_hero);
+        let waves = SampledWavelengths::<1>::sample_hero(u_hero);
         let lambda = waves.wavelengths()[0];
         let sample = lens
             .camera
@@ -244,14 +244,14 @@ fn shade_pixel_lens(
             None => 0.0,
         };
         let e = sample.weight.value() * radiance;
-        mu_sum += hero * e * setup.qe.eval(lambda) * lambda.value() / (h_planck * c_light);
+        mu_sum += e * setup.qe.eval(lambda) * lambda.value() / (h_planck * c_light);
         let [x_bar, y_bar, z_bar] = cmf.eval(lambda);
-        xyz_sum[0] += hero * e * x_bar;
-        xyz_sum[1] += hero * e * y_bar;
-        xyz_sum[2] += hero * e * z_bar;
+        xyz_sum[0] += e * x_bar;
+        xyz_sum[1] += e * y_bar;
+        xyz_sum[2] += e * z_bar;
     }
 
-    let norm = BAND_M / (f64::from(setup.spp) * hero);
+    let norm = BAND_M / f64::from(setup.spp);
     (
         norm * mu_sum * exposure_area,
         [xyz_sum[0] * norm, xyz_sum[1] * norm, xyz_sum[2] * norm],

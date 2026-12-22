@@ -95,7 +95,7 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
             "sun": "T0 (uniform-temperature blackbody disk, grey-atmosphere Eddington limb law u = 3/5)",
             "transport": "unidirectional path tracer, 4 hero wavelengths, NEE + BSDF with power-heuristic MIS, RR from depth 3",
             "camera": match &setup.lens {
-                Some(_) => "sequential spherical lens (T-0035 lens camera; hero-wavelength rays, weight N)",
+                Some(_) => "sequential spherical lens (T-0035 lens camera; one wavelength per sample)",
                 None => "thin lens (paraxial camera equation, uniform-radiance form)",
             },
             "caustics": caustics,
