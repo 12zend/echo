@@ -17,6 +17,10 @@
 //!   when this module was written, so the numerical table comparison is still open (see
 //!   `tests/molecular.rs`).
 
+pub mod column;
+pub mod depolarization;
+pub mod ozone;
+pub mod phase;
 pub mod rayleigh;
 
 use echo_core::units::{Dim, Pressure, Quantity, Temperature};
