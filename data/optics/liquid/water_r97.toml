@@ -1,0 +1,53 @@
+# 液体水の屈折率 n(T, rho, lambda)。IAPWS R9-97 の式と係数。Terms: PH-08-038
+#
+# Source (primary):
+#   IAPWS R9-97, "Release on the Refractive Index of Ordinary Water Substance as a
+#   Function of Wavelength, Temperature and Pressure" (IAPWS, Erlangen, September 1997).
+#   Retrieved from https://iapws.org/technical-guidance/release/Rindex.download
+#   (PDF, 7 pages, SHA-256 ef7c8107d200f250b6db1802b3b5ea994526e5b875ac5cb2c72ec78bc9a06ba3).
+#   Retrieved: 2026-12-22
+#   Development paper: P. Schiebener, J. Straub, J. M. H. Levelt Sengers, J. S. Gallagher,
+#   J. Phys. Chem. Ref. Data 19, 677 (1990).
+#
+# License (quoted from the release, page 1):
+#   "Publication in whole or in part is allowed in all countries provided that attribution
+#    is given to the International Association for the Properties of Water and Steam"
+#
+# Equation (R9-97, Eq. 1), with dimensionless T = T/273.15 K, rho = rho/1000 kg m^-3,
+# lambda = lambda/0.589 um (the release's reduced variables):
+#   (n^2 - 1)/(n^2 + 2) * (1/rho) = a0 + a1 rho + a2 T + a3 lambda^2 T + a4/lambda^2
+#                                   + a5/(lambda^2 - lambda_UV^2) + a6/(lambda^2 - lambda_IR^2)
+#                                   + a7 rho^2
+# lambda_UV and lambda_IR are dimensionless (in units of lambda*): 0.229202 and 5.432937.
+# This reading was checked against Table 3 of the release (see tests/transparent.rs).
+#
+# Validity (release section 4, endorsed range):
+#   -12 C <= t <= 500 C, 0 <= rho <= 1060 kg m^-3, 0.2 um <= lambda <= 1.1 um.
+#   The release says it also agrees with data to 1.9 um, but that is not endorsed here.
+
+name = "water_r97"
+
+[constants]
+T_star_K = 273.15
+rho_star_kg_m3 = 1000.0
+lambda_star_um = 0.589
+
+[formulation]
+# Table 1 of the release, coefficients a0..a7 (dimensionless as printed).
+a = [
+    0.244257733,
+    9.74634476e-3,
+    -3.73234996e-3,
+    2.68678472e-4,
+    1.58920570e-3,
+    2.45934259e-3,
+    0.900704920,
+    -1.66626219e-2,
+]
+lambda_UV = 0.2292020
+lambda_IR = 5.432937
+
+[range]
+temperature_C = [-12.0, 500.0]
+density_kg_m3 = [0.0, 1060.0]
+wavelength_um = [0.2, 1.1]

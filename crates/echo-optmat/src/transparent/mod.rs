@@ -1,0 +1,235 @@
+//! Refractive index of liquid water `n(T, rho, lambda)` from IAPWS R9-97.
+//!
+//! The formulation (Eq. 1 of the release) is read from
+//! `data/optics/liquid/water_r97.toml`, which carries the coefficients, the
+//! reduced-variable constants, the endorsed validity range, and the source and
+//! licence text. Queries outside the endorsed range are errors, not extrapolations.
+//!
+//! Only the real index is provided here. The visible absorption of water is not
+//! included: the candidate source (Pope & Fry 1997) has no licence statement that
+//! was found, so it is not imported (see `data/optics/liquid/README.md`).
+//!
+//! Terms: PH-08-038
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use echo_core::units::{Density, Length, Temperature};
+use serde::Deserialize;
+
+/// Errors from loading the water formulation or evaluating it.
+#[derive(Debug)]
+pub enum WaterError {
+    /// The data file could not be read.
+    Io(std::io::Error),
+    /// The data file is not valid TOML or lacks required fields.
+    Parse(toml::de::Error),
+    /// An input lies outside the range endorsed by the release.
+    OutOfRange {
+        /// Name of the quantity (`"temperature"`, `"density"`, `"wavelength"`).
+        quantity: &'static str,
+        /// Requested value, in the unit named in `unit`.
+        value: f64,
+        /// Unit of `value` and of the bounds.
+        unit: &'static str,
+        /// Lower bound of the endorsed range.
+        min: f64,
+        /// Upper bound of the endorsed range.
+        max: f64,
+    },
+}
+
+impl std::fmt::Display for WaterError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(e) => write!(f, "failed to read water data file: {e}"),
+            Self::Parse(e) => write!(f, "failed to parse water data file: {e}"),
+            Self::OutOfRange {
+                quantity,
+                value,
+                unit,
+                min,
+                max,
+            } => write!(
+                f,
+                "{quantity} {value} {unit} is outside the R9-97 range {min}-{max} {unit}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for WaterError {}
+
+impl From<std::io::Error> for WaterError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+impl From<toml::de::Error> for WaterError {
+    fn from(e: toml::de::Error) -> Self {
+        Self::Parse(e)
+    }
+}
+
+#[derive(Deserialize)]
+struct WaterFile {
+    name: String,
+    constants: ConstantsFile,
+    formulation: FormulationFile,
+    range: RangeFile,
+}
+
+#[derive(Deserialize)]
+struct ConstantsFile {
+    #[serde(rename = "T_star_K")]
+    t_star_k: f64,
+    rho_star_kg_m3: f64,
+    lambda_star_um: f64,
+}
+
+#[derive(Deserialize)]
+struct FormulationFile {
+    a: [f64; 8],
+    #[serde(rename = "lambda_UV")]
+    lambda_uv: f64,
+    #[serde(rename = "lambda_IR")]
+    lambda_ir: f64,
+}
+
+#[derive(Deserialize)]
+struct RangeFile {
+    #[serde(rename = "temperature_C")]
+    temperature_c: [f64; 2],
+    density_kg_m3: [f64; 2],
+    wavelength_um: [f64; 2],
+}
+
+/// Slack for the endpoints of the range, absorbing round-off from converting
+/// kelvin to degrees Celsius (e.g. 261.15 K - 273.15 K).
+const RANGE_SLACK: f64 = 1.0e-9;
+
+/// IAPWS R9-97 refractive index of liquid (and vapour) water.
+///
+/// Terms: PH-08-038
+#[derive(Clone, Debug, PartialEq)]
+pub struct WaterIor {
+    name: String,
+    t_star_k: f64,
+    rho_star: f64,
+    lambda_star_um: f64,
+    a: [f64; 8],
+    lambda_uv: f64,
+    lambda_ir: f64,
+    t_range_c: [f64; 2],
+    rho_range: [f64; 2],
+    lambda_range_um: [f64; 2],
+}
+
+/// Directory holding the water data file, resolved from the crate manifest location.
+pub fn default_data_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/optics/liquid")
+}
+
+impl WaterIor {
+    /// Loads `water_r97.toml` from the repository data directory.
+    ///
+    /// Terms: PH-08-038
+    pub fn load() -> Result<Self, WaterError> {
+        Self::load_from(&default_data_dir().join("water_r97.toml"))
+    }
+
+    /// Loads the formulation from the given TOML file.
+    ///
+    /// Terms: PH-08-038
+    pub fn load_from(path: &Path) -> Result<Self, WaterError> {
+        let text = fs::read_to_string(path)?;
+        Self::from_toml_str(&text)
+    }
+
+    /// Parses the formulation from TOML text.
+    ///
+    /// Terms: PH-08-038
+    pub fn from_toml_str(text: &str) -> Result<Self, WaterError> {
+        let file: WaterFile = toml::from_str(text)?;
+        Ok(Self {
+            name: file.name,
+            t_star_k: file.constants.t_star_k,
+            rho_star: file.constants.rho_star_kg_m3,
+            lambda_star_um: file.constants.lambda_star_um,
+            a: file.formulation.a,
+            lambda_uv: file.formulation.lambda_uv,
+            lambda_ir: file.formulation.lambda_ir,
+            t_range_c: file.range.temperature_c,
+            rho_range: file.range.density_kg_m3,
+            lambda_range_um: file.range.wavelength_um,
+        })
+    }
+
+    /// Name of the formulation as given in the data file.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Real refractive index `n` (dimensionless) at the given wavelength,
+    /// temperature (ITS-90) and mass density.
+    ///
+    /// The release's Eq. 1 is `(n^2 - 1)/(n^2 + 2) / rho = F`, with `rho` in units
+    /// of 1000 kg m^-3. It is solved for `n` in closed form, `n^2 = (1 + 2y)/(1 - y)`
+    /// with `y = rho F`, so `rho = 0` gives `n = 1`.
+    ///
+    /// Returns `Err(WaterError::OutOfRange)` outside the endorsed range
+    /// (-12 to 500 C, 0 to 1060 kg m^-3, 0.2 to 1.1 um).
+    ///
+    /// Terms: PH-08-038
+    pub fn refractive_index(
+        &self,
+        lambda: Length<f64>,
+        temperature: Temperature<f64>,
+        density: Density<f64>,
+    ) -> Result<f64, WaterError> {
+        let lambda_um = lambda.value() * 1.0e6;
+        let t_c = temperature.value() - self.t_star_k;
+        let rho = density.value();
+        check("temperature", t_c, "C", self.t_range_c)?;
+        check("density", rho, "kg/m^3", self.rho_range)?;
+        check("wavelength", lambda_um, "um", self.lambda_range_um)?;
+
+        let tr = temperature.value() / self.t_star_k;
+        let rr = rho / self.rho_star;
+        let lr = lambda_um / self.lambda_star_um;
+        let l2 = lr * lr;
+        let [a0, a1, a2, a3, a4, a5, a6, a7] = self.a;
+        let uv2 = self.lambda_uv * self.lambda_uv;
+        let ir2 = self.lambda_ir * self.lambda_ir;
+        let f = a0
+            + a1 * rr
+            + a2 * tr
+            + a3 * l2 * tr
+            + a4 / l2
+            + a5 / (l2 - uv2)
+            + a6 / (l2 - ir2)
+            + a7 * rr * rr;
+        let y = rr * f;
+        Ok(((1.0 + 2.0 * y) / (1.0 - y)).sqrt())
+    }
+}
+
+fn check(
+    quantity: &'static str,
+    value: f64,
+    unit: &'static str,
+    [min, max]: [f64; 2],
+) -> Result<(), WaterError> {
+    if (min - RANGE_SLACK..=max + RANGE_SLACK).contains(&value) {
+        Ok(())
+    } else {
+        Err(WaterError::OutOfRange {
+            quantity,
+            value,
+            unit,
+            min,
+            max,
+        })
+    }
+}

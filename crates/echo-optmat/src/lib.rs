@@ -10,3 +10,4 @@ pub mod fresnel;
 pub mod metal;
 pub mod microfacet;
 pub mod thinfilm;
+pub mod transparent;
