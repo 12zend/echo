@@ -242,6 +242,12 @@ version = "0.0.0"
 [[package]]
 name = "echo-atmos"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "echo-params",
+ "serde",
+ "toml 0.8.23",
+]
 
 [[package]]
 name = "echo-bench"
@@ -301,6 +307,12 @@ dependencies = [
 [[package]]
 name = "echo-cosmos"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "echo-params",
+ "serde",
+ "toml 0.8.23",
+]
 
 [[package]]
 name = "echo-em"
