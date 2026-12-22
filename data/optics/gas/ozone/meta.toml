@@ -1,0 +1,41 @@
+# メタデータ：オゾン吸収断面積（可視域、193〜293 K）
+# 取得・変換スクリプト：fetch_convert_o3.py（同じディレクトリ）
+
+[source]
+name = "Serdyuchenko-Gorshelev UV/VIS/NIR ozone absorption cross-section"
+version = "1.0"
+zenodo_record = 5793207
+doi = "10.5281/zenodo.5793207"
+concept_doi = "10.5281/zenodo.5793206"  # 最新版への固定 DOI。中身は同じ 5793207 である。
+published = "2014-02-24"
+raw_file = "SerdyuchenkoGorshelev5digits_latest.dat"
+raw_url = "https://zenodo.org/api/records/5793207/files/SerdyuchenkoGorshelev5digits_latest.dat/content"
+raw_bytes = 12536239
+raw_md5 = "c2b00d277776d5388a66cdc463cd6b2e"
+raw_sha256 = "b5001c303b8cd74e92b906e443f30b7141432d9f5ff2071e248351f77db51fdb"
+license = "CC BY 4.0"  # Zenodo 記録の license.id = cc-by-4.0 を確認済み
+measurement_institute = "IUP Bremen, MolSpec Lab"
+
+[citation]
+# 論文（データの説明）
+papers = [
+  "Serdyuchenko, A., Gorshelev, V., Weber, M., Chehade, W., Burrows, J. P. (2014): Part 2, temperature dependence, Atmos. Meas. Tech. 7, 625-636, doi:10.5194/amt-7-625-2014",
+  "Gorshelev, V., Serdyuchenko, A., Weber, M., Chehade, W., Burrows, J. P. (2014): Part 1, measurements, data analysis and comparison with previous measurements around 293 K, Atmos. Meas. Tech. 7, 609-624, doi:10.5194/amt-7-609-2014",
+]
+
+[processing]
+description = "0.01 nm 格子の生データを、整数 nm の箱（[k−0.5, k+0.5) nm）ごとに平均した。"
+wavelength_range_nm = [380, 780]
+bin_width_nm = 1
+samples_per_bin = 100
+temperatures_K = [193, 203, 213, 223, 233, 243, 253, 263, 273, 283, 293]
+units_in = "cm² molecule⁻¹ (vacuum wavelength, nm)"
+units_out = "m² molecule⁻¹"
+conversion = "× 1e-4 (cm² → m²)"
+negative_values = "生データの負の値は改変しない。箱平均が負になったものは CSV に残す（1 件、全 4411 エントリ中）。ローダ（Rust）で 0 に切る。"
+interpolation = "温度は線形補間（範囲外は端の値）、波長は 1 nm 格子の線形補間。"
+output = "o3_box1nm_380_780.csv（401 行 × 11 温度）"
+
+[reproduce]
+command = "python3 fetch_convert_o3.py --work <空の作業ディレクトリ>"
+note = "ダウンロードのあと MD5 と SHA-256 を検査する。元データはリポジトリに含めない（12.5 MB > 5 MB）。"
