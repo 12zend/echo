@@ -692,7 +692,8 @@ fn invalid_option_combinations_are_rejected() {
     )
     .replace("[ground]", "[preview]\nwhite_balance = \"sun\"\n\n[ground]");
     rejected(&wb_cfa, "white_balance");
-    // CFA with the light tracer, and a zero spectral bin width.
+    // CFA with the light tracer is accepted since T-0063 (the light tracer adds to every channel
+    // and bin); the polarizer is still refused (above). The zero spectral bin width is refused.
     let caustic_cfa = plate_toml(
         8,
         8,
@@ -701,7 +702,14 @@ fn invalid_option_combinations_are_rejected() {
         "",
     )
     .replace("[render]\n", "[render]\ncaustics = \"light_tracer\"\n");
-    rejected(&caustic_cfa, "sensor.cfa");
+    // The light tracer needs a finite object for its bound: a small Lambertian sphere.
+    let caustic_cfa = format!(
+        "{caustic_cfa}\n[[sphere]]\ncenter = [0.0, 0.1, 0.0]\nradius_m = 0.05\nmaterial = \"lambert\"\nalbedo = 0.5\n"
+    );
+    let registry = load_registry(&repo_root().join("params")).expect("load params");
+    let file: SceneFile = toml::from_str(&caustic_cfa).expect("parse scene");
+    build_from_file(&file, &repo_root().join("scenes"), &registry)
+        .expect("light tracer with CFA is accepted (T-0063)");
     rejected(
         &plate_toml(
             8,

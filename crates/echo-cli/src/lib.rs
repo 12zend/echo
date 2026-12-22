@@ -12,10 +12,12 @@ use echo_params::{Overrides, ParamSet, Registry};
 
 pub mod caustics;
 pub mod config;
+pub mod objects;
 pub mod output;
 pub mod reference;
 pub mod render;
 pub mod setup;
+pub mod sky;
 
 /// Error of the command line tool. Carries a message for the user.
 #[derive(Debug, Clone, PartialEq, Eq)]

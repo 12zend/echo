@@ -8,11 +8,11 @@ use std::path::Path;
 
 use echo_core::math::Vec3;
 use echo_core::spectral::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, LAMBDA_RANGE_NM, Spectrum};
-use echo_core::units::{Area, Frequency, Length, SpectralRadiance, Time};
-use echo_light::geometry::{Plane, Shape, Sphere};
+use echo_core::units::{Area, Density, Frequency, Length, SpectralRadiance, Temperature, Time};
+use echo_light::geometry::{ConvexSolid, HalfSpace, Mesh, Plane, Shape, Sphere, TriangleMesh};
 use echo_light::integrator::light::LightConfig;
 use echo_light::integrator::{
-    Material, PathConfig, Primitive, Scene, SpectralSurface, SunDisk, angular_radius,
+    Material, PathConfig, Portal, Primitive, Scene, SpectralSurface, SunDisk, angular_radius,
 };
 use echo_light::volume::MediumSpec;
 use echo_observer::camera::ThinLensCamera;
@@ -25,10 +25,13 @@ use echo_optmat::dispersion::Glass;
 use echo_optmat::emission::planck::PlanckConstants;
 use echo_optmat::emission::sun::SunModel;
 use echo_optmat::metal::MetalIor;
+use echo_optmat::transparent::{IceOptics, WaterOptics};
 use echo_params::{NonDefault, Overrides, Registry};
 
-use crate::caustics::bounding_sphere;
+use crate::caustics::bounding_sphere_with_points;
 use crate::config::{CameraSection, InteriorSection, SceneFile};
+use crate::objects::{CupFrame, CupOptics, add_cup, bounding_points, cup_spec, world_ice};
+use crate::sky;
 use crate::{CliError, err};
 
 /// Wavelength at which a sequential lens is focused and its paraxial values are taken: the
@@ -180,6 +183,19 @@ pub struct RenderSetup {
     /// ([`RenderSetup::axes`]`[0]`) towards the second Stokes axis (T-0065). `Some` renders the
     /// polarized path tracer.
     pub polarizer: Option<f64>,
+    /// The provisional sky (T-0063). `None` is a black sky.
+    pub sky: Option<SkyRecord>,
+}
+
+/// The provisional sky of a scene, for the metadata (T-0063).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SkyRecord {
+    /// Temperature of the blackbody shape (K).
+    pub temperature_k: f64,
+    /// Ratio of the sky's to the direct sun's horizontal irradiance.
+    pub horizontal_ratio: f64,
+    /// Scale `s` of the spectral radiance `s g(λ)` (see [`crate::sky`]).
+    pub scale: f64,
 }
 
 /// Parses `text` as a scene file and builds the setup. Relative paths in the file are resolved
@@ -373,15 +389,158 @@ fn build_inner(
             material,
         ));
     }
-    scene.set_sun(SunDisk::new(
-        sun_model,
-        constants,
-        sun_direction,
-        sun_half_angle,
-    ));
+    // Room and desk (T-0063): closed boxes, Lambertian parallelograms, and windows (portals).
+    // Each provisional albedo is recorded as a non-physical input in the metadata.
+    for b in &file.boxes {
+        check_unit_interval("box albedo", b.albedo)?;
+        let solid = box_solid(b.min, b.max)?;
+        materials.push(format!(
+            "box: lambert, albedo {} (provisional, not measured)",
+            b.albedo
+        ));
+        scene.push(Primitive::new(
+            Mesh::new(solid.mesh()),
+            Material::lambertian(flat_spectrum(b.albedo)?),
+        ));
+    }
+    for q in &file.quads {
+        check_unit_interval("quad albedo", q.albedo)?;
+        materials.push(format!(
+            "quad: lambert, albedo {} (provisional, not measured)",
+            q.albedo
+        ));
+        scene.push(Primitive::new(
+            Mesh::new(quad_mesh(q.origin, q.edge_u, q.edge_v)?),
+            Material::lambertian(flat_spectrum(q.albedo)?),
+        ));
+    }
+    for w in &file.windows {
+        scene.add_portal(Portal::new(v3(w.origin), v3(w.edge_u), v3(w.edge_v)));
+    }
+    if !file.windows.is_empty() {
+        materials.push("windows: openings with no glass (the sky is seen through them)".into());
+    }
+
+    // Cups with water and ice (T-0063). The cup frame is mapped to the scene in `objects`.
+    let mut cup_points: Vec<Vec3<f64>> = Vec::new();
+    for c in &file.cups {
+        let frame = CupFrame::new(c.base);
+        let spec = cup_spec(c);
+        let glass = Glass::load(&base_dir.join(&c.glass_file)).map_err(err)?;
+        materials.push(format!(
+            "cup: wall glass {} (N-BK7 from the repository; no sourced data for soda-lime glass), \
+             outer radius {} m, inner {} m, height {} m, base {} m, rim {} m (test dimensions)",
+            c.glass_file,
+            c.outer_radius_m,
+            c.inner_radius_m,
+            c.height_m,
+            c.bottom_thickness_m,
+            c.rim_radius_m
+        ));
+        let (optics, fill, ices) = match &c.water {
+            None => {
+                if !c.ice.is_empty() {
+                    return Err(CliError("ice needs water in its cup".into()));
+                }
+                (
+                    CupOptics {
+                        glass,
+                        water: None,
+                        water_medium: None,
+                        ice: None,
+                        ice_medium: None,
+                    },
+                    None,
+                    Vec::new(),
+                )
+            }
+            Some(w) => {
+                let water_optics = WaterOptics::load().map_err(err)?;
+                let temperature = Temperature::new(w.temperature_c + 273.15);
+                let water_glass = water_optics
+                    .glass_at(temperature, Density::new(w.density_kg_m3))
+                    .map_err(err)?;
+                let lambdas = wavelengths();
+                let water_medium = MediumSpec::new(
+                    water_optics.absorption_spectrum(&lambdas).map_err(err)?,
+                    flat_spectrum(0.0)?,
+                    0.0,
+                )
+                .map_err(err)?;
+                materials.push(format!(
+                    "water: IAPWS R9-97 index at {} °C, density {} kg m^-3 (provisional, \
+                     density not checked against the original), absorption Segelstein 1981",
+                    w.temperature_c, w.density_kg_m3
+                ));
+                let (ice_glass, ice_medium) = if c.ice.is_empty() {
+                    (None, None)
+                } else {
+                    let ice_optics = IceOptics::load().map_err(err)?;
+                    let ice_medium = MediumSpec::new(
+                        ice_optics.absorption_spectrum(&lambdas).map_err(err)?,
+                        flat_spectrum(0.0)?,
+                        0.0,
+                    )
+                    .map_err(err)?;
+                    materials.push(
+                        "ice: Warren & Brandt 2008 index and absorption; cube shapes and \
+                         densities are test values (ice 917 kg m^-3 provisional)"
+                            .into(),
+                    );
+                    (Some(ice_optics.glass().map_err(err)?), Some(ice_medium))
+                };
+                let ices = world_ice(&frame, &c.ice, w.fill_m, w.density_kg_m3, c.inner_radius_m)?;
+                (
+                    CupOptics {
+                        glass,
+                        water: Some(water_glass),
+                        water_medium: Some(water_medium),
+                        ice: ice_glass,
+                        ice_medium,
+                    },
+                    Some(w.fill_m),
+                    ices,
+                )
+            }
+        };
+        add_cup(&mut scene, &frame, &spec, fill, &optics, &ices).map_err(err)?;
+        cup_points.extend(bounding_points(&frame, c.outer_radius_m, c.height_m, &ices));
+    }
+
+    // Sun and sky. The sky's level is a ratio of the direct solar horizontal irradiance, so it
+    // needs the Sun.
+    let sun_model_disk = SunDisk::new(sun_model, constants, sun_direction, sun_half_angle);
+    let sun_disk = file.sun.enabled.then(|| sun_model_disk.clone());
+    let sky = match &file.sky {
+        None => None,
+        Some(s) => {
+            let (spectrum, scale) = sky::sky_spectrum(
+                &constants,
+                &sun_model_disk,
+                Vec3::new(0.0, 1.0, 0.0),
+                s.temperature_k,
+                s.horizontal_ratio,
+            )?;
+            scene.set_environment(spectrum);
+            materials.push(format!(
+                "sky: blackbody {} K times lambda^-4 shape, scaled to {} of the direct solar horizontal \
+                 irradiance (provisional stand-in for the P2 atmosphere; scale {scale:e})",
+                s.temperature_k, s.horizontal_ratio
+            ));
+            Some(SkyRecord {
+                temperature_k: s.temperature_k,
+                horizontal_ratio: s.horizontal_ratio,
+                scale,
+            })
+        }
+    };
+    if let Some(sun) = sun_disk.clone() {
+        scene.set_sun(sun);
+    }
 
     // Caustic estimator (ADR-0004). The emission disk of the light tracer covers the bounding
-    // sphere of every finite object (the spheres; the ground is infinite and needs no bound).
+    // sphere of every finite object that the Sun can reach through a specular chain: the spheres,
+    // the cups (their box) and the ice (its vertices). The ground is infinite and needs no bound.
     let caustic_on = match r.caustics.as_deref() {
         None => false,
         Some("light_tracer") => true,
@@ -398,11 +557,18 @@ fn build_inner(
                 .into(),
         ));
     }
-    if caustic_on && (polarizer.is_some() || file.sensor.cfa.is_some() || file.output.spectral_exr)
-    {
+    if caustic_on && polarizer.is_some() {
+        // The light tracer is scalar and unpolarized (ADR-0004, ADR-0005): it cannot add to the
+        // Stokes vector of the polarized path tracer.
         return Err(CliError(
-            "caustics = \"light_tracer\" accumulates only the scalar, unpolarized, full-band \
-             image: it cannot be combined with polarizer_deg, sensor.cfa or output.spectral_exr"
+            "caustics = \"light_tracer\" is scalar and unpolarized: it cannot be combined with \
+             polarizer_deg"
+                .into(),
+        ));
+    }
+    if caustic_on && sun_disk.is_none() {
+        return Err(CliError(
+            "caustics = \"light_tracer\" needs the sun section (its paths start on the solar disk)"
                 .into(),
         ));
     }
@@ -423,9 +589,10 @@ fn build_inner(
             .iter()
             .map(|s| (s.center, s.radius_m))
             .collect();
-        let (center, radius) = bounding_sphere(&spheres).ok_or_else(|| {
-            CliError("caustics = \"light_tracer\" needs at least one sphere".into())
-        })?;
+        let (center, radius) =
+            bounding_sphere_with_points(&spheres, &cup_points).ok_or_else(|| {
+                CliError("caustics = \"light_tracer\" needs at least one sphere, cup or ice".into())
+            })?;
         materials.push("caustics: light tracer (E D S+ L split, ADR-0004)".into());
         Some(LightConfig {
             center,
@@ -551,7 +718,47 @@ fn build_inner(
         cfa,
         spectral,
         polarizer,
+        sky,
     })
+}
+
+/// Wavelengths of the scene's spectra (nm → m), the grid of [`crate::sky`].
+fn wavelengths() -> Vec<Length> {
+    sky::wavelengths_nm()
+        .into_iter()
+        .map(|nm| Length::new(nm * 1e-9))
+        .collect()
+}
+
+/// Box `min ≤ x ≤ max` as a closed convex solid (six facets).
+fn box_solid(min: [f64; 3], max: [f64; 3]) -> Result<ConvexSolid, CliError> {
+    if (0..3).any(|k| max[k].partial_cmp(&min[k]) != Some(std::cmp::Ordering::Greater)) {
+        return Err(CliError("box max must exceed min on every axis".into()));
+    }
+    let mut hs = Vec::new();
+    for k in 0..3 {
+        let mut n = [0.0; 3];
+        n[k] = 1.0;
+        hs.push(HalfSpace::new(v3(n), max[k]));
+        n[k] = -1.0;
+        hs.push(HalfSpace::new(v3(n), -min[k]));
+    }
+    ConvexSolid::from_half_spaces(&hs).map_err(err)
+}
+
+/// Parallelogram `origin + a edge_u + b edge_v` as two triangles.
+fn quad_mesh(
+    origin: [f64; 3],
+    edge_u: [f64; 3],
+    edge_v: [f64; 3],
+) -> Result<TriangleMesh, CliError> {
+    let (o, u, w) = (v3(origin), v3(edge_u), v3(edge_v));
+    if u.cross(w).norm_sq() == 0.0 {
+        return Err(CliError("quad edges must not be parallel".into()));
+    }
+    let vertices = vec![o, o + u, o + u + w, o + w];
+    TriangleMesh::new(vertices, vec![[0, 1, 2], [0, 2, 3]])
+        .map_err(|e| CliError(format!("quad mesh: {e:?}")))
 }
 
 /// Homogeneous medium of an interior section (coefficients in m⁻¹ at wavelengths in nm).

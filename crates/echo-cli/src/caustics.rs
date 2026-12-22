@@ -1,5 +1,6 @@
 //! Light tracer side of the caustic split (ADR-0004, decision 1): the thin-lens connection and
-//! the accumulation of the light paths into the expected photoelectrons and the preview XYZ.
+//! the accumulation of the light paths into the expected photoelectrons, the spectral bins and the
+//! preview XYZ.
 //!
 //! Connection. An eye is drawn on the entrance pupil, uniformly by area (radius `a = D / 2`,
 //! `D = f / N`). For the eye `o` and a point `P` (camera frame, lens at `z = 0`, scene at
@@ -13,7 +14,10 @@
 //! Accumulation. The light tracer gives radiance per eye ray (unit pixel area). The pixel value
 //! of the path tracer is the mean over the pupil, which the uniform eye draw reproduces, so the
 //! light paths are weighted with `1 / M` (`M` = total number of light paths) and the same camera
-//! equation, quantum efficiency, CMF and hero-wavelength weights as the path tracer.
+//! equation, quantum efficiency, CMF, bins and hero-wavelength weights as the path tracer
+//! ([`crate::render::Sums`]). The light paths then add to the path tracer's per-channel
+//! photoelectrons, its spectral bins and its preview XYZ (T-0063: with the CFA and the spectral
+//! EXR too).
 //!
 //! Determinism. Paths are split into fixed chunks. Each chunk is summed in path order, and the
 //! chunk sums are added in chunk order, so the result does not depend on the thread count.
@@ -21,7 +25,6 @@
 //! Terms: PH-08-051, PH-08-085, PH-28-001, PH-28-007, PH-20-004
 
 use echo_core::math::Vec3;
-use echo_core::spectral::cie1931_2deg;
 use echo_core::units::SpectralRadiance;
 use echo_light::integrator::HERO_WAVELENGTHS;
 use echo_light::integrator::light::{
@@ -30,7 +33,7 @@ use echo_light::integrator::light::{
 use echo_observer::camera::{camera_equation_spectral_irradiance, sample_unit_disk};
 
 use crate::CliError;
-use crate::render::BAND_M;
+use crate::render::{BAND_M, Sums, add_sample, finish};
 use crate::setup::RenderSetup;
 
 /// Light paths per chunk. The chunk sums are added in chunk order (see the module docs).
@@ -113,13 +116,25 @@ impl CameraConnector for ThinLensConnector {
     }
 }
 
-/// Bounding sphere `(centre, radius)` of the finite objects of the scene (the spheres). The
-/// ground plane is infinite and is not part of the bound: the light paths that reach a sphere
-/// start on the disk that covers the sphere of the bound.
+/// Bounding sphere `(centre, radius)` of the spheres of the scene. The ground plane is infinite
+/// and is not part of the bound: the light paths that reach a sphere start on the disk that covers
+/// the sphere of the bound.
 ///
 /// Terms: PH-08-051
 pub fn bounding_sphere(spheres: &[([f64; 3], f64)]) -> Option<(Vec3<f64>, f64)> {
-    if spheres.is_empty() {
+    bounding_sphere_with_points(spheres, &[])
+}
+
+/// Bounding sphere of the spheres and of the points of the other finite objects (the cups and
+/// the ice, T-0063). The centre is the centre of the box of all of them; the radius reaches the
+/// farthest sphere surface or point. With no points it is [`bounding_sphere`].
+///
+/// Terms: PH-08-051
+pub fn bounding_sphere_with_points(
+    spheres: &[([f64; 3], f64)],
+    points: &[Vec3<f64>],
+) -> Option<(Vec3<f64>, f64)> {
+    if spheres.is_empty() && points.is_empty() {
         return None;
     }
     let mut lo = [f64::INFINITY; 3];
@@ -130,25 +145,39 @@ pub fn bounding_sphere(spheres: &[([f64; 3], f64)]) -> Option<(Vec3<f64>, f64)> 
             hi[k] = hi[k].max(c[k] + r);
         }
     }
+    for p in points {
+        let c = [p.x, p.y, p.z];
+        for k in 0..3 {
+            lo[k] = lo[k].min(c[k]);
+            hi[k] = hi[k].max(c[k]);
+        }
+    }
     let center = Vec3::new(
         0.5 * (lo[0] + hi[0]),
         0.5 * (lo[1] + hi[1]),
         0.5 * (lo[2] + hi[2]),
     );
-    let radius = spheres
+    let radius_spheres = spheres
         .iter()
         .map(|(c, r)| {
             let d = Vec3::new(c[0], c[1], c[2]) - center;
             d.norm_sq().sqrt() + r
         })
         .fold(0.0_f64, f64::max);
+    let radius = points
+        .iter()
+        .map(|p| (*p - center).norm_sq().sqrt())
+        .fold(radius_spheres, f64::max);
     Some((center, radius))
 }
 
-/// Expected photoelectrons and preview XYZ per pixel, from the light tracer alone, row-major.
-///
-/// The number of light paths is `spp × width × height`, the same sample count as the path
-/// tracer, so the caustic is compared at the same cost.
+/// Estimate of the light tracer alone, in the layout of the path tracer's estimate (see
+/// [`crate::render`]): per-channel photoelectrons, preview XYZ, and the spectral irradiance per
+/// pixel and bin (pixel-major, stride `max(bins, 1)`).
+pub type LightEstimate = (Vec<[f64; 3]>, Vec<[f64; 3]>, Vec<f64>);
+
+/// Expected photoelectrons (flat QE, channel 0) and preview XYZ per pixel, from the light tracer
+/// alone, row-major. The scalar view of [`light_estimate`].
 ///
 /// Terms: PH-08-051, PH-28-004
 pub fn light_image(
@@ -156,18 +185,34 @@ pub fn light_image(
     config: &LightConfig,
     threads: usize,
 ) -> Result<(Vec<f64>, Vec<[f64; 3]>), CliError> {
+    let (mu, xyz, _) = light_estimate(setup, config, threads)?;
+    Ok((mu.iter().map(|m| m[0]).collect(), xyz))
+}
+
+/// Expected photoelectrons per channel, preview XYZ and spectral bins per pixel, from the light
+/// tracer alone, row-major.
+///
+/// The number of light paths is `spp × width × height`, the same sample count as the path
+/// tracer, so the caustic is compared at the same cost.
+///
+/// Terms: PH-08-051, PH-28-004
+pub fn light_estimate(
+    setup: &RenderSetup,
+    config: &LightConfig,
+    threads: usize,
+) -> Result<LightEstimate, CliError> {
     let total_px = setup.width * setup.height;
     let paths = u32::try_from(u64::from(setup.spp) * total_px as u64).map_err(|_| {
         CliError("spp × width × height must fit in u32 for the light tracer".into())
     })?;
     let connector = ThinLensConnector::new(setup);
     let chunks = (paths as usize).div_ceil(CHUNK_PATHS);
-    let mut sums = vec![[0.0_f64; 4]; total_px];
+    let mut sums: Vec<Sums> = (0..total_px).map(|_| Sums::new(setup)).collect();
     let batch = threads.max(1);
     let mut start = 0;
     while start < chunks {
         let end = (start + batch).min(chunks);
-        let partials: Vec<Vec<[f64; 4]>> = std::thread::scope(|scope| {
+        let partials: Vec<Vec<Sums>> = std::thread::scope(|scope| {
             let handles: Vec<_> = (start..end)
                 .map(|c| {
                     let connector = &connector;
@@ -181,9 +226,7 @@ pub fn light_image(
         });
         for part in partials {
             for (acc, p) in sums.iter_mut().zip(part) {
-                for k in 0..4 {
-                    acc[k] += p[k];
-                }
+                acc.add_assign(&p);
             }
         }
         start = end;
@@ -191,40 +234,50 @@ pub fn light_image(
 
     let norm = BAND_M / (HERO_WAVELENGTHS as f64 * f64::from(paths));
     let exposure_area = setup.sensor.pixel_area.value() * setup.sensor.exposure.value();
-    let mu = sums.iter().map(|s| norm * s[0] * exposure_area).collect();
-    let xyz = sums
-        .iter()
-        .map(|s| [norm * s[1], norm * s[2], norm * s[3]])
-        .collect();
-    Ok((mu, xyz))
+    let nb = setup.spectral.as_ref().map_or(0, |s| s.bins.len());
+    let mut mu = Vec::with_capacity(total_px);
+    let mut xyz = Vec::with_capacity(total_px);
+    let mut spectral = Vec::with_capacity(total_px * nb.max(1));
+    for s in sums {
+        let out = finish(s, setup, norm, exposure_area);
+        mu.push(out.mu);
+        xyz.push(out.xyz);
+        if nb == 0 {
+            spectral.push(0.0);
+        } else {
+            spectral.extend_from_slice(&out.bins);
+        }
+    }
+    Ok((mu, xyz, spectral))
 }
 
-/// Raw per-pixel sums of one chunk: `[Σ e QE λ / hc, Σ e x̄, Σ e ȳ, Σ e z̄]`, before the
-/// normalisation of [`light_image`].
+/// Raw per-pixel sums of one chunk, before the normalisation of [`light_image`].
 fn chunk_sums(
     setup: &RenderSetup,
     config: &LightConfig,
     connector: &ThinLensConnector,
     paths: u32,
     chunk: usize,
-) -> Vec<[f64; 4]> {
-    let mut out = vec![[0.0_f64; 4]; setup.width * setup.height];
+) -> Vec<Sums> {
+    let mut out: Vec<Sums> = (0..setup.width * setup.height)
+        .map(|_| Sums::new(setup))
+        .collect();
     let first = chunk * CHUNK_PATHS;
     let last = (first + CHUNK_PATHS).min(paths as usize);
     for k in first..last {
         if let Some(s) = trace_light_sample(&setup.scene, connector, config, setup.seed, k as u32) {
             if let Some((index, sums)) = contribution(setup, &s) {
-                for (o, v) in out[index].iter_mut().zip(sums) {
-                    *o += v;
-                }
+                out[index].add_assign(&sums);
             }
         }
     }
     out
 }
 
-/// Pixel index and raw sums of one light path, or `None` when it falls outside the sensor.
-fn contribution(setup: &RenderSetup, s: &LightSample) -> Option<(usize, [f64; 4])> {
+/// Pixel index and raw sums of one light path, or `None` when it falls outside the sensor. The
+/// sums of a path are formed first and then added to the pixel, in the order of the caustic's
+/// first version (so the scalar output does not change when the bins and channels are added).
+fn contribution(setup: &RenderSetup, s: &LightSample) -> Option<(usize, Sums)> {
     let (w, h) = (setup.width as f64, setup.height as f64);
     let px = s.sensor.x.floor();
     let py = s.sensor.y.floor();
@@ -238,10 +291,8 @@ fn contribution(setup: &RenderSetup, s: &LightSample) -> Option<(usize, [f64; 4]
     let field_angle = (sx * sx + sy * sy).sqrt().atan2(v);
     let cam = &setup.camera;
     let (n, m) = (cam.f_number(), cam.magnification());
-    let (h_planck, c_light) = (setup.constants.h.value(), setup.constants.c.value());
-    let cmf = cie1931_2deg();
 
-    let mut sums = [0.0_f64; 4];
+    let mut sums = Sums::new(setup);
     for i in 0..HERO_WAVELENGTHS {
         let d = s.deposit[i];
         if d == 0.0 {
@@ -251,11 +302,7 @@ fn contribution(setup: &RenderSetup, s: &LightSample) -> Option<(usize, [f64; 4]
         let e =
             camera_equation_spectral_irradiance(SpectralRadiance::new(d), 1.0, n, m, field_angle)
                 .value();
-        sums[0] += e * setup.qe.eval(lambda) * lambda.value() / (h_planck * c_light);
-        let [x_bar, y_bar, z_bar] = cmf.eval(lambda);
-        sums[1] += e * x_bar;
-        sums[2] += e * y_bar;
-        sums[3] += e * z_bar;
+        add_sample(&mut sums, setup, lambda, e);
     }
     let index = py as usize * setup.width + px as usize;
     Some((index, sums))

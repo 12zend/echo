@@ -27,6 +27,22 @@ pub struct SceneFile {
     /// Spheres, in order of appearance.
     #[serde(default, rename = "sphere")]
     pub spheres: Vec<SphereSection>,
+    /// Solid boxes, each a closed Lambertian solid (T-0063: desk top and legs).
+    #[serde(default, rename = "box")]
+    pub boxes: Vec<BoxSection>,
+    /// Lambertian parallelograms, one surface each (T-0063: room walls and ceiling).
+    #[serde(default, rename = "quad")]
+    pub quads: Vec<QuadSection>,
+    /// Windows: parallelograms with no surface, through which the sky is seen (T-0063).
+    #[serde(default, rename = "window")]
+    pub windows: Vec<WindowSection>,
+    /// Glass cups with optional water and floating ice (T-0063).
+    #[serde(default, rename = "cup")]
+    pub cups: Vec<CupSection>,
+    /// Spectral sky radiance seen through the windows (provisional, T-0063). Absent means a
+    /// black sky, as before.
+    #[serde(default)]
+    pub sky: Option<SkySection>,
     /// Sensor (test values, see the scene file comments).
     pub sensor: SensorSection,
     /// Exposure rule.
@@ -157,6 +173,125 @@ pub struct SunSection {
     /// Azimuth in degrees.
     #[serde(default)]
     pub azimuth_deg: f64,
+    /// Whether the solar disk is in the scene. `false` keeps the direction (and the sky's
+    /// normalisation, which is taken from the Sun) but adds no disk: a sky-only render, used by
+    /// the tests (T-0063). The caustic estimator needs `true`.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Solid box `min ≤ x ≤ max` (metres, world coordinates), Lambertian.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoxSection {
+    /// Lower corner (m).
+    pub min: [f64; 3],
+    /// Upper corner (m).
+    pub max: [f64; 3],
+    /// Spectrally constant albedo in `[0, 1]`. Provisional value, not measured (T-0063).
+    pub albedo: f64,
+}
+
+/// Parallelogram `origin + a edge_u + b edge_v`, `a, b` in `[0, 1]`, Lambertian and one-sided
+/// in the sense of the other surfaces (both sides reflect the same way).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuadSection {
+    /// Corner (m).
+    pub origin: [f64; 3],
+    /// First edge (m).
+    pub edge_u: [f64; 3],
+    /// Second edge (m).
+    pub edge_v: [f64; 3],
+    /// Spectrally constant albedo in `[0, 1]`. Provisional value, not measured (T-0063).
+    pub albedo: f64,
+}
+
+/// Parallelogram opening through which the sky is seen (a portal, no surface).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowSection {
+    /// Corner (m).
+    pub origin: [f64; 3],
+    /// First edge (m).
+    pub edge_u: [f64; 3],
+    /// Second edge (m).
+    pub edge_v: [f64; 3],
+}
+
+/// A glass cup. Its own frame has `z` up and the base on `z = 0` on the axis; `base` puts the
+/// centre of the outer base in world coordinates (`y` up). See `crate::objects` for the mapping.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CupSection {
+    /// Centre of the outer base (world metres).
+    pub base: [f64; 3],
+    /// Outer radius at the wall (m).
+    pub outer_radius_m: f64,
+    /// Inner radius of the cavity (m).
+    pub inner_radius_m: f64,
+    /// Outer height from the base to the rim (m).
+    pub height_m: f64,
+    /// Thickness of the solid base (m).
+    pub bottom_thickness_m: f64,
+    /// Rim rounding radius (m).
+    pub rim_radius_m: f64,
+    /// Glass file of the wall, relative to the scene file's directory (N-BK7 in the repository;
+    /// the soda-lime glass of a real cup has no sourced data, see the scene comments).
+    pub glass_file: String,
+    /// Water in the cavity. Absent means an empty cup.
+    #[serde(default)]
+    pub water: Option<WaterSection>,
+    /// Ice cubes floating in the water.
+    #[serde(default)]
+    pub ice: Vec<IceSection>,
+}
+
+/// Water in a cup (IAPWS R9-97 index, Segelstein absorption).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WaterSection {
+    /// Free-surface height above the outer base of the cup (m).
+    pub fill_m: f64,
+    /// Temperature (°C). The IAPWS formula is endorsed over its range.
+    pub temperature_c: f64,
+    /// Density (kg m⁻³) at that temperature. It sets the floating height of the ice.
+    pub density_kg_m3: f64,
+}
+
+/// One ice cube, floating in the water of its cup.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IceSection {
+    /// Horizontal position `(x, y)` in the cup frame (m), relative to the cup axis.
+    pub position_m: [f64; 2],
+    /// Side length of the cube before the chamfer (m). Test dimension.
+    pub side_m: f64,
+    /// Seed of the cube's shape (the shape is a function of the seed).
+    pub seed: u64,
+    /// Jitter of the facet planes, in `[0, 0.5)`. Test value.
+    pub jitter: f64,
+    /// Chamfer depth, in `(0, 1)`. Test value.
+    pub chamfer: f64,
+    /// Density (kg m⁻³) of the ice. Sets the floating height.
+    pub density_kg_m3: f64,
+}
+
+/// Spectral sky (provisional, T-0063). Its spectral shape is a blackbody at `temperature_k`
+/// times `λ⁻⁴`; its level is set so that the sky's horizontal irradiance is `horizontal_ratio`
+/// times the direct solar horizontal irradiance. A P2 atmosphere replaces it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkySection {
+    /// Temperature of the blackbody shape (K). Provisional.
+    pub temperature_k: f64,
+    /// Ratio of the sky's horizontal irradiance to the direct solar horizontal irradiance,
+    /// in `(0, 1]`. Provisional.
+    pub horizontal_ratio: f64,
 }
 
 /// Lambertian ground.

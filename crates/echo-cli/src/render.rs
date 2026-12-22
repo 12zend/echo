@@ -89,16 +89,25 @@ pub struct Frame {
 /// Terms: PH-08-001, PH-28-004, PH-28-009
 pub fn render(setup: &RenderSetup, threads: usize) -> Result<Frame, CliError> {
     let total = setup.width * setup.height;
-    let (mut mu, mut xyz, spectral_pixels) = estimate(setup, threads)?;
+    let (mut mu, mut xyz, mut spectral_pixels) = estimate(setup, threads)?;
     if let Some(light) = &setup.caustic_light {
-        let (mu_light, xyz_light) = caustics::light_image(setup, light, threads)?;
+        // The light tracer adds to every channel, bin and XYZ component of the path tracer
+        // (T-0063). Without the CFA or the spectral output only channel 0 and stride 1 exist, and
+        // the additions of the other entries are of zeros.
+        let (mu_light, xyz_light, spectral_light) =
+            caustics::light_estimate(setup, light, threads)?;
         for (a, b) in mu.iter_mut().zip(mu_light) {
-            a[0] += b;
+            for k in 0..3 {
+                a[k] += b[k];
+            }
         }
         for (a, b) in xyz.iter_mut().zip(xyz_light) {
             for k in 0..3 {
                 a[k] += b[k];
             }
+        }
+        for (a, b) in spectral_pixels.iter_mut().zip(spectral_light) {
+            *a += b;
         }
     }
     let spectral = setup
@@ -192,25 +201,37 @@ fn estimate(setup: &RenderSetup, threads: usize) -> Result<Estimate, CliError> {
     Ok((mu, xyz, spectral))
 }
 
-/// Unnormalised sums of one pixel over its samples.
-struct Sums {
+/// Unnormalised sums of one pixel over its samples. Shared with the light tracer, which adds its
+/// paths to the same sums (T-0063).
+pub(crate) struct Sums {
     /// `Σ e QE λ / (h c)` per channel. Without a CFA only index 0 is used (the flat QE).
-    mu: [f64; 3],
+    pub(crate) mu: [f64; 3],
     /// `Σ e x̄`, `Σ e ȳ`, `Σ e z̄`.
-    xyz: [f64; 3],
+    pub(crate) xyz: [f64; 3],
     /// `Σ e` per spectral bin (empty without the spectral output).
-    bins: Vec<f64>,
+    pub(crate) bins: Vec<f64>,
 }
 
 /// One pixel after normalisation.
-struct PixelOut {
-    mu: [f64; 3],
-    xyz: [f64; 3],
-    bins: Vec<f64>,
+pub(crate) struct PixelOut {
+    pub(crate) mu: [f64; 3],
+    pub(crate) xyz: [f64; 3],
+    pub(crate) bins: Vec<f64>,
 }
 
 impl Sums {
-    fn new(setup: &RenderSetup) -> Self {
+    /// Adds the sums of `other` to these, entry by entry.
+    pub(crate) fn add_assign(&mut self, other: &Sums) {
+        for k in 0..3 {
+            self.mu[k] += other.mu[k];
+            self.xyz[k] += other.xyz[k];
+        }
+        for (a, b) in self.bins.iter_mut().zip(&other.bins) {
+            *a += b;
+        }
+    }
+
+    pub(crate) fn new(setup: &RenderSetup) -> Self {
         let nb = setup.spectral.as_ref().map_or(0, |s| s.bins.len());
         Self {
             mu: [0.0; 3],
@@ -221,7 +242,7 @@ impl Sums {
 }
 
 /// Adds the spectral irradiance `e` (W m⁻² m⁻¹) of one wavelength sample to the sums.
-fn add_sample(sums: &mut Sums, setup: &RenderSetup, lambda: Length, e: f64) {
+pub(crate) fn add_sample(sums: &mut Sums, setup: &RenderSetup, lambda: Length, e: f64) {
     let (h_planck, c_light) = (setup.constants.h.value(), setup.constants.c.value());
     match &setup.cfa {
         None => {
@@ -245,7 +266,7 @@ fn add_sample(sums: &mut Sums, setup: &RenderSetup, lambda: Length, e: f64) {
 
 /// Normalises the sums of a pixel. `norm` is the per-sample weight of the estimator and
 /// `exposure_area` the pixel area times the exposure time.
-fn finish(sums: Sums, setup: &RenderSetup, norm: f64, exposure_area: f64) -> PixelOut {
+pub(crate) fn finish(sums: Sums, setup: &RenderSetup, norm: f64, exposure_area: f64) -> PixelOut {
     let bins = match &setup.spectral {
         None => Vec::new(),
         Some(spectral) => sums

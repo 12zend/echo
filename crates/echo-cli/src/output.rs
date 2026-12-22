@@ -188,10 +188,23 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
         },
         "materials": setup.materials,
         "camera": camera_metadata(setup),
-        "sun": {
-            "direction": [setup.sun_direction.x, setup.sun_direction.y, setup.sun_direction.z],
-            "half_angle_rad": setup.sun_half_angle,
-            "t_eff_k": setup.sun_model.t_eff.value(),
+        "sun": match setup.scene.sun() {
+            Some(_) => json!({
+                "direction": [setup.sun_direction.x, setup.sun_direction.y, setup.sun_direction.z],
+                "half_angle_rad": setup.sun_half_angle,
+                "t_eff_k": setup.sun_model.t_eff.value(),
+            }),
+            None => json!("absent (sky-only render; the direction is a placeholder)"),
+        },
+        "sky": match &setup.sky {
+            Some(s) => json!({
+                "shape": "blackbody at temperature_k times lambda^-4 (provisional, not measured)",
+                "temperature_k": s.temperature_k,
+                "horizontal_ratio_to_direct_sun": s.horizontal_ratio,
+                "scale": s.scale,
+                "note": "stand-in for the P2 atmosphere; no attenuation of the direct sun is applied",
+            }),
+            None => json!("black"),
         },
         "exposure": {
             "rule": "sunny16 (t = (N/16)^2 / ISO)",
@@ -253,8 +266,16 @@ fn camera_metadata(setup: &RenderSetup) -> Value {
 /// Non-physical inputs of the render, as listed in the metadata.
 fn non_physical_items(setup: &RenderSetup) -> Vec<String> {
     let mut items = vec![
-        "ground albedo 0.18 is a flat test surface, not a material".to_owned(),
-        "sky is black (environment radiance 0); the sky comes in P2".to_owned(),
+        format!(
+            "ground albedo {} is a flat test surface, not a material",
+            setup.ground_albedo
+        ),
+        match setup.sky {
+            None => "sky is black (environment radiance 0); the sky comes in P2".to_owned(),
+            Some(_) => "sky is a provisional spectral stand-in (blackbody times lambda^-4, scaled \
+                        to a horizontal-irradiance ratio of the sun); no direct-sun attenuation (P2)"
+                .to_owned(),
+        },
         "sensor QE is a flat test value, and gain, full well, read noise, black level and ADC are test values".to_owned(),
         "preview develop factor maps the on-axis unoccluded ground luminance to 18 % grey".to_owned(),
     ];
