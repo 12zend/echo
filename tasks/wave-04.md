@@ -19,6 +19,8 @@
 | D | T-0133〜T-0138 カード起草 §3 | — |
 | E | T-0046 §6 カードの承認（リード） | — |
 
+- リード：Claude Opus 5.6（2026-12-22 に Opus 5.5 から変更。以前のカード・報告にある「Opus 5.5」は当時の記録なので書き換えない）　ワーカー：Claude Haiku 5.5
+
 ### リード注記（2026-12-21）
 
 - 共有ファイルは用意済み：`echo-light::volume`、`echo-light::gpu`（`gpu` feature、wgpu・pollster・bytemuck は optional 依存として追加済み）、`echo-optmat::metal`。`lib.rs`・`Cargo.toml` は変更しない（T-0043 は `crates/echo-cli/` を担当し、その `Cargo.toml` は変更してよい）。

@@ -34,7 +34,7 @@
 | [`docs/05_performance.md`](docs/05_performance.md) | 高速化戦略と性能予算 |
 | [`docs/06_validation_and_realism.md`](docs/06_validation_and_realism.md) | 検証・妥当性確認、「綺麗でないとき疑う」の運用 |
 | [`docs/07_demos.md`](docs/07_demos.md) | 宇宙デモをはじめとするデモシーン群 |
-| [`docs/08_agent_orchestration.md`](docs/08_agent_orchestration.md) | Claude Opus 5.5 が Claude Haiku 5.5 を並列サブエージェントとして指揮する運用 |
+| [`docs/08_agent_orchestration.md`](docs/08_agent_orchestration.md) | Claude Opus 5.6 が Claude Haiku 5.5 を並列サブエージェントとして指揮する運用 |
 | [`docs/09_roadmap.md`](docs/09_roadmap.md) | フェーズ、マイルストーン、終了条件 |
 | [`docs/10_data_policy.md`](docs/10_data_policy.md) | 使うデータ・使わないデータ（地図データは不要）、ライセンス |
 | [`docs/adr/`](docs/adr/) | 設計判断記録（ADR） |

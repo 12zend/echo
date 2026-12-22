@@ -1,6 +1,6 @@
 # tasks — ウェーブとタスクカード
 
-- リード（Claude Opus 5.5）がウェーブごとに `wave-XX.md` を書く。形式は `templates/task_card.md`。
+- リード（Claude Opus 5.6）がウェーブごとに `wave-XX.md` を書く。形式は `templates/task_card.md`。
 - タスク ID：`T-0001`〜 は実装系、`T-0101`〜 のように範囲を分けてもよいが、**一度振った ID は再利用しない**。
 - 1 ウェーブ 8〜20 タスク。同じウェーブ内で担当パスが重ならないようにする。
 - ウェーブ終了時、リードが末尾の「振り返り」を記入し、`coverage/` の集計（`cargo xtask coverage`）を貼る。

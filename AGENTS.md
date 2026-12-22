@@ -1,6 +1,6 @@
 # AGENTS.md — echo で作業する全エージェントへの規則
 
-このファイルは人間・Claude Opus 5.5（リード）・Claude Haiku 5.5（ワーカー）を含む、echo リポジトリで作業する全エージェントが従う規則である。Claude Code は `CLAUDE.md` 経由でこのファイルを読み込む。
+このファイルは人間・Claude Opus 5.6（リード）・Claude Haiku 5.5（ワーカー）を含む、echo リポジトリで作業する全エージェントが従う規則である。Claude Code は `CLAUDE.md` 経由でこのファイルを読み込む。
 
 ---
 
