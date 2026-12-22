@@ -279,6 +279,25 @@ fn light_tracer_matches_closed_form_with_unit_index_sphere() {
             if blocked {
                 continue;
             }
+            // The whole pixel must see the ground, not only its centre: a pixel that the
+            // sphere's outline crosses receives the ground's light over a part of its area.
+            // The corners are taken 10 % outside the pixel to cover the pupil's parallax.
+            let partly_covered = [(-0.6, -0.6), (0.6, -0.6), (-0.6, 0.6), (0.6, 0.6)]
+                .into_iter()
+                .any(|(cx, cy)| {
+                    let (x, y) = (px as f64 + 0.5 + cx, py as f64 + 0.5 + cy);
+                    if x < 0.0 || y < 0.0 || x > w as f64 || y > h as f64 {
+                        return false;
+                    }
+                    let (eye, dir) = world_eye_ray(&setup, x, y, (0.0, 0.0));
+                    setup
+                        .scene
+                        .intersect(&Ray::new(eye, dir))
+                        .is_none_or(|(c, _)| c.point.y.abs() >= 1e-12)
+                });
+            if partly_covered {
+                continue;
+            }
             // Perpendicular distance of the sphere centre from the Sun's ray through `p`.
             let v = sphere_c - p;
             let t = v.dot(sun);
@@ -322,6 +341,13 @@ fn light_tracer_matches_closed_form_with_unit_index_sphere() {
     );
     let (mean, err) = mean_and_error(&through_lt);
     let sigma = SIGMA_LIMIT * err;
+    eprintln!(
+        "light tracer {mean:.6e} ± {err:.1e}, closed form {through_pred:.6e}, ratio {:.5}, \
+         |diff|/σ = {:.2}, {} pixels",
+        mean / through_pred,
+        (mean - through_pred).abs() / err,
+        class.iter().filter(|&&c| c == 0).count()
+    );
     assert!(
         (mean - through_pred).abs() < sigma,
         "light tracer {mean} vs closed form {through_pred} (5σ = {sigma})"

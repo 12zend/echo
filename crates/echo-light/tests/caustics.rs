@@ -6,7 +6,7 @@
 //!    region by region within 5σ. The scene has a wide Sun (α = 0.2 rad) and a second
 //!    diffuse wall, so the classes `E D D S⁺ L` and `E S⁺ D S⁺ L` also contribute and must
 //!    not be discarded.
-//! 2. Absolute check of the light tracer alone: a Sun almost overhead (small α), a
+//! 2. Absolute check of the light tracer alone: a narrow Sun (small α) at zenith angle 60°, a
 //!    refractive index equal to air (the plate does not bend light), and a diffuse floor. The
 //!    estimate must match the closed form `E ρ / π` with `E = π sin²α B`, using the spectral
 //!    sampling marginal of the hero wavelength (see `expected_floor_radiance`).
@@ -333,7 +333,10 @@ fn light_tracer_alone_matches_closed_form_floor() {
         Shape::Plane(Plane::new(v(0.0, 0.0, 0.0), v(0.0, 1.0, 0.0))),
         Material::lambertian(flat_albedo(rho)),
     ));
-    scene.set_sun(sun_disk(v(0.0, 1.0, 0.0), alpha));
+    // Zenith angle 60°. An overhead Sun (cos θ = 1) cannot detect a wrong power of the
+    // light-side cosine, which is how a double-counted cosine passed at first (T-0043).
+    let sun_dir = v(3.0_f64.sqrt(), 1.0, 0.0).normalized();
+    scene.set_sun(sun_disk(sun_dir, alpha));
 
     // The camera is below the plate, looking down at the floor.
     let eye = v(0.0, 0.5, 6.0);
@@ -343,7 +346,7 @@ fn light_tracer_alone_matches_closed_form_floor() {
         radius: 8.0,
         max_depth: 8,
     };
-    let expected = expected_floor_radiance(rho, alpha);
+    let expected = expected_floor_radiance(rho, alpha) * sun_dir.y;
 
     let mut means = Vec::new();
     for seed in 0..SEEDS {
