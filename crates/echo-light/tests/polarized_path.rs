@@ -24,12 +24,17 @@ use echo_core::spectral::{SampledWavelengths, Spectrum};
 use echo_core::units::{Length, SpectralRadiance};
 use echo_light::geometry::{Plane, Ray, Shape, Sphere};
 use echo_light::integrator::polarized::trace_path_polarized;
-use echo_light::integrator::{Material, PathConfig, Primitive, Scene, SpectralSurface, trace_path};
+use echo_light::integrator::{
+    Material, PathConfig, Primitive, Scene, SpectralSurface, SunDisk, trace_path,
+};
 use echo_light::polarization::vertex::{
     exitant_frame, frame_change, incident_frame, interface_shape,
 };
 use echo_light::polarization::{Mueller, Stokes, frame_rotation};
+use echo_light::volume::MediumSpec;
 use echo_optmat::dispersion::Glass;
+use echo_optmat::emission::planck::PlanckConstants;
+use echo_optmat::emission::sun::SunModel;
 use echo_optmat::fresnel::{ComplexIor, amplitudes};
 
 const SEED: u64 = 0x5EED_0052;
@@ -761,5 +766,137 @@ fn caustic_split_is_rejected() {
         0,
         &config,
         v(1.0, 0.0, 0.0),
+    );
+}
+
+/// Default parameter set of `params/` (solar constants and Planck constants).
+fn params() -> &'static echo_params::ParamSet {
+    static PARAMS: std::sync::OnceLock<echo_params::ParamSet> = std::sync::OnceLock::new();
+    PARAMS.get_or_init(|| {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../params");
+        echo_params::Registry::load_dir(dir)
+            .expect("load params")
+            .with_overrides(&echo_params::Overrides::new())
+            .expect("default param set")
+    })
+}
+
+fn sun_at(dir: Vec3<f64>, half_angle: f64) -> SunDisk {
+    let constants = PlanckConstants::from_params(params()).expect("constants");
+    let model = SunModel::from_params(params()).expect("sun model");
+    SunDisk::new(model, constants, dir, half_angle)
+}
+
+/// One surface vertex lit by the Sun: next-event estimation and the BSDF escape into the disk
+/// (power heuristic) give the scalar sample, because the S0 of a single unit-response vertex is
+/// its scalar weight. The dispersive glass has no next-event estimation in the scalar tracer
+/// either, so for it this checks the BSDF escape into the disk only.
+#[test]
+fn single_vertex_with_sun_reproduces_scalar_nee_and_mis() {
+    let surfaces = [
+        ("lambert", SpectralSurface::lambert(coloured())),
+        (
+            "rough dielectric",
+            SpectralSurface::dielectric(nbk7(), 0.3).unwrap(),
+        ),
+    ];
+    let config = PathConfig::default();
+    let rng = Rng::new(SEED, 7);
+    let sun_dir = v(0.3, 0.0, 1.0).normalized();
+    for (label, surface) in surfaces {
+        let mut scene = plane_scene(surface);
+        scene.set_sun(sun_at(sun_dir, 0.02));
+        let mut nonzero = 0u32;
+        for s in 0..300 {
+            let waves = SampledWavelengths::<4>::sample_hero(rng.uniform_f64(0, s, 2));
+            let scalar = trace_path(&scene, down_ray(), &waves, &rng, 0, s, &config);
+            let poly = trace_path_polarized(
+                &scene,
+                down_ray(),
+                &waves,
+                &rng,
+                0,
+                s,
+                &config,
+                v(1.0, 0.0, 0.0),
+            );
+            for i in 0..4 {
+                let reference = scalar[i].value();
+                if reference > 0.0 {
+                    nonzero += 1;
+                }
+                assert_close(
+                    poly[i].s[0],
+                    reference,
+                    1e-12 * reference.abs().max(1.0),
+                    &format!("{label} with Sun: S0 sample {s} λ{i}"),
+                );
+            }
+        }
+        assert!(
+            nonzero > 100,
+            "{label}: the sun must light the path ({nonzero} nonzero samples)"
+        );
+    }
+}
+
+/// Constant-index glass (Sellmeier `B₁ = n² − 1`, others zero): index `1` gives an index-matched
+/// boundary, which the scalar tracer lets shadow rays cross.
+fn constant_glass(n: f64) -> Glass {
+    let b1 = n * n - 1.0;
+    let text = format!(
+        "name = \"const\"\n[sellmeier]\nB = [{b1}, 0.0, 0.0]\nC_um2 = [0.0, 0.0, 0.0]\nvalid_range_um = [0.3, 2.0]\n"
+    );
+    Glass::from_toml_str(&text).expect("constant glass")
+}
+
+/// Participating medium (depolarizing, ADR-0005 §4) inside an index-matched sphere, lit by the
+/// Sun. The boundary is a unit-response identity shape, so polarization enters and leaves
+/// unchanged. Each scattering event resets the polarization (the depolarizer). Hence the S0 of
+/// each sample equals the scalar sample. This covers the free flights, the medium next-event
+/// estimation through the boundary, and the medium phase function. The medium is inside the
+/// sphere, because the ambient medium is infinite and attenuates every escape to zero.
+#[test]
+fn medium_inside_index_matched_sphere_with_sun_reproduces_the_scalar_sample() {
+    let medium = MediumSpec::new(flat(0.05), flat(0.3), 0.3).expect("medium");
+    let boundary =
+        Material::surface(SpectralSurface::dielectric(constant_glass(1.0), 0.0).unwrap())
+            .with_interior(medium);
+    let mut scene = Scene::new(env_radiance());
+    scene.push(Primitive::new(
+        Shape::Sphere(Sphere::new(v(0.0, 0.0, 0.0), 1.0)),
+        boundary,
+    ));
+    scene.set_sun(sun_at(v(0.3, 0.0, 1.0).normalized(), 0.02));
+    let config = PathConfig::default();
+    let rng = Rng::new(SEED, 8);
+    let rays = [
+        down_ray(),
+        Ray::new(v(0.2, 0.1, 5.0), v(-0.05, 0.02, -1.0).normalized()),
+    ];
+    let mut nonzero = 0u32;
+    for ray in rays {
+        for s in 0..300 {
+            let waves = SampledWavelengths::<4>::sample_hero(rng.uniform_f64(0, s, 2));
+            let scalar = trace_path(&scene, ray, &waves, &rng, 0, s, &config);
+            let poly =
+                trace_path_polarized(&scene, ray, &waves, &rng, 0, s, &config, v(1.0, 0.0, 0.0));
+            for i in 0..4 {
+                let reference = scalar[i].value();
+                if reference > 0.0 {
+                    nonzero += 1;
+                }
+                assert_close(
+                    poly[i].s[0],
+                    reference,
+                    1e-12 * reference.abs().max(1.0),
+                    &format!("medium: S0 sample {s} λ{i}"),
+                );
+            }
+        }
+    }
+    assert!(
+        nonzero > 100,
+        "the medium test must see light ({nonzero} nonzero samples)"
     );
 }
