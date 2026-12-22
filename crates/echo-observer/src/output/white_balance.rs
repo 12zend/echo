@@ -6,7 +6,8 @@
 //! and the applied step is recorded in [`WhiteBalanceRecord`].
 //!
 //! Sources:
-//! - ICC.1:2022 (Image technology colour management, Extended Colour Encodings), Annex E.3.
+//! - ICC.1:2022 (Image technology colour management — Architecture, profile format, and data
+//!   structure), Annex E.3.
 //!   Equation (E.1) gives the linearised Bradford cone-response matrix. The adaptation
 //!   matrix is built with the von Kries-type scaling of Equation (E.2):
 //!   `M_A = M^-1 · diag(ρd/ρs, γd/γs, βd/βs) · M`, where `(ρ, γ, β) = M · XYZ` of the white.
