@@ -81,8 +81,14 @@ fn chi_real(x: f64, nmax: usize) -> Vec<f64> {
 /// Logarithmic derivatives `D_n(z) = psi_n'(z) / psi_n(z)` for `n = 0..=nmax`
 /// at a complex argument, by the downward recurrence
 /// `D_{n-1} = n/z - 1/(D_n + n/z)`, started from `D = 0` well above `nmax`.
+///
+/// The error of the arbitrary start decays only beyond the turning point `n = |z|`, by
+/// about `exp(-(4 sqrt(2) / 3) d^{3/2} / |z|^{1/2})` over a margin `d`. Rounding level
+/// (`exp(-37)`) therefore needs `d ~ 7.3 |z|^{1/3}`; a fixed margin loses accuracy as `|z|`
+/// grows when the sphere does not absorb.
 pub(crate) fn log_derivative(z: Complex, nmax: usize) -> Vec<Complex> {
-    let nstart = nmax.max(z.abs().ceil() as usize) + 20;
+    let modulus = z.abs();
+    let nstart = nmax.max((modulus + 8.0 * modulus.cbrt()).ceil() as usize) + 20;
     let mut out = vec![Complex::ZERO; nmax + 1];
     let mut d = Complex::ZERO;
     for n in (1..=nstart).rev() {

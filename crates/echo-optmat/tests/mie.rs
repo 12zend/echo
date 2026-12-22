@@ -191,6 +191,29 @@ fn backscatter_matches_published_values_including_large_absorbing_sphere() {
     }
 }
 
+/// Reference values from an independent evaluation with 60-digit arithmetic (mpmath, Bessel
+/// functions evaluated directly, no recurrence). They pin down the start of the downward
+/// recurrence for `D_n`: with a fixed margin of 20 orders, Q_back at x = 100 was off by 3e-6.
+#[test]
+fn lossless_efficiencies_match_high_precision_series() {
+    let cases: [(f64, C, f64, f64); 4] = [
+        (10.0, C::real(1.5), 2.8819989520759, 1.69506358340952),
+        (100.0, C::real(1.5), 2.09438781467654, 1.73619301011733),
+        (100.0, C::new(1.5, 1.0), 2.0975017556062, 0.172421439402793),
+        (
+            100.0,
+            C::new(1.33, 1e-5),
+            2.10132070588026,
+            2.14632652405694,
+        ),
+    ];
+    for (x, m, q_ext, q_back) in cases {
+        let e = efficiencies(x, m).expect("valid input");
+        assert_close(e.q_ext, q_ext, 1e-9, &format!("Q_ext x={x} m={m:?}"));
+        assert_close(e.q_back, q_back, 1e-7, &format!("Q_back x={x} m={m:?}"));
+    }
+}
+
 /// Non-absorbing sphere: Q_ext = Q_sca to 1e-10, and Q_ext -> 2 for large x.
 #[test]
 fn lossless_extinction_equals_scattering_and_large_x_limit() {
