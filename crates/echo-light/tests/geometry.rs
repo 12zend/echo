@@ -261,7 +261,7 @@ fn offset_sign_for_negative_coordinate_moves_along_normal() {
 #[test]
 fn offset_near_origin_uses_fixed_displacement() {
     let q = offset_ray_origin(v(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0));
-    assert_eq!(q.z, 1.0 / 65536.0);
+    assert_eq!(q.z, 1e-9);
 }
 
 /// Ray Tracing Gems ch. 6 scenario, scaled to 1 AU: a unit sphere 1 AU away.

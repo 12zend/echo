@@ -214,13 +214,14 @@ fn light_checksum(scene: &Scene) -> u64 {
     acc
 }
 
-/// Pinned checksums of the baseline (see the module documentation).
+/// Pinned checksums of the baseline (see the module documentation). The polarized and light
+/// values were re-pinned at T-0070, when the ray offset changed for all scenes.
 const BASELINE_SCALAR: u64 = 0x2b5e_b8bc_4d52_6231;
-const BASELINE_POLARIZED: u64 = 0x9150_c210_2350_51a5;
+const BASELINE_POLARIZED: u64 = 0x950c_9c71_853c_6923;
 // Re-pinned at T-0061 when the power factor of the light tracer was corrected to multiply by
 // (η_t/η_i)² (ADR-0004 §1). The old division and the new product agree on every path with an
 // even number of crossings, so the change is rounding-level only, not a physical change.
-const BASELINE_LIGHT: u64 = 0xdb98_8f5c_216e_1b66;
+const BASELINE_LIGHT: u64 = 0x7dbb_1e2a_e2cd_9273;
 
 #[test]
 fn exterior_none_output_is_bit_identical_to_baseline() {

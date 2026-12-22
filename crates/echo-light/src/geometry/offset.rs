@@ -1,52 +1,38 @@
-//! Robust ray origin offset for avoiding self-intersection.
+//! Ray origin offset for avoiding self-intersection.
 //!
-//! Implements the bit-manipulation method of Wächter & Binder, "A Fast and Robust Method
-//! for Avoiding Self-Intersection", Ray Tracing Gems (2019), ch. 6. The original is written
-//! for `f32`. Here it is applied to `f64` with the same structure:
+//! A ray that leaves a surface starts at a computed hit point, which lies off the true surface by
+//! the rounding error of the intersection. The origin is moved along the geometric normal by
 //!
-//! - Large coordinates (`|p| >= ORIGIN`) move by `INT_SCALE` units in the last place (ulp)
-//!   of the coordinate, in the direction of the normal's sign. This displacement scales with
-//!   the magnitude of the coordinate, so it stays representable at astronomical distances.
-//! - Small coordinates (`|p| < ORIGIN`) move by an absolute `FLOAT_SCALE` metres, because ulp
-//!   displacements vanish near zero.
+//! `δ = MIN_OFFSET + RELATIVE_OFFSET · max(|x|, |y|, |z|)`
 //!
-//! `INT_SCALE = 256` is the paper's value for `f32` (2^8 ulps). It is kept in ulps here, so
-//! the relative displacement is 256 * 2^-52 (about 5.7e-14) of the coordinate, which is
-//! roughly the same number of machine epsilons as the `f32` original.
+//! so that the new ray starts on its own side of the surface.
 //!
-//! The numeric constants are not physical parameters. They are numerical safety margins
-//! (AGENTS.md §1.2: no appearance-driven coefficients in physics modules) and are documented here.
+//! - `RELATIVE_OFFSET = 64 ε` (`ε = 2⁻⁵²`) covers the rounding of coordinates, which grows with
+//!   their magnitude (about 2 mm at 1 au).
+//! - `MIN_OFFSET = 1 nm` covers the iterative intersections (the torus is accurate to
+//!   7·10⁻¹¹ m, T-0069). It is far below the wavelength of light and the size of any part.
+//!
+//! The displacement is parallel to the normal at every position. The earlier version applied
+//! the integer method of Wächter & Binder (Ray Tracing Gems, 2019, ch. 6) with its `f32` constants
+//! to each component: 15 µm for components below 1/32 m and 256 ulp for the others, so the
+//! origin moved sideways as well and by far more than `f64` needs (T-0070).
+//!
+//! The constants are numerical safety margins, not physical parameters.
 
 use echo_core::math::Vec3;
 
-/// Below this absolute coordinate (metres), the fixed displacement is used.
-const ORIGIN: f64 = 1.0 / 32.0;
-/// Fixed displacement in metres for coordinates with `|p| < ORIGIN`.
-const FLOAT_SCALE: f64 = 1.0 / 65536.0;
-/// Displacement in ulps of the coordinate for `|p| >= ORIGIN`.
-const INT_SCALE: f64 = 256.0;
+/// Displacement at the coordinate origin, in metres.
+const MIN_OFFSET: f64 = 1e-9;
+/// Displacement per metre of the largest coordinate.
+const RELATIVE_OFFSET: f64 = 64.0 * f64::EPSILON;
 
 /// Offsets a ray origin `p` (metres) off the surface with geometric unit normal `n`.
 ///
 /// `n` must be oriented toward the side the new ray leaves (`n · dir > 0` for the outgoing
-/// ray). Passing the opposite normal moves the origin to the other side. The returned point
-/// is displaced by about `256 ulp(p)` per component, plus the `FLOAT_SCALE` rule near zero.
+/// ray). Passing the opposite normal moves the origin to the other side.
 ///
 /// Terms: PH-08-002
 pub fn offset_ray_origin(p: Vec3<f64>, n: Vec3<f64>) -> Vec3<f64> {
-    Vec3::new(
-        offset_component(p.x, n.x),
-        offset_component(p.y, n.y),
-        offset_component(p.z, n.z),
-    )
-}
-
-fn offset_component(p: f64, n: f64) -> f64 {
-    if p.abs() < ORIGIN {
-        return p + FLOAT_SCALE * n;
-    }
-    // `n` is a unit-vector component, so `step` is in [-256, 256] ulps.
-    let step = (INT_SCALE * n) as i64;
-    let step = if p < 0.0 { -step } else { step };
-    f64::from_bits(p.to_bits().wrapping_add_signed(step))
+    let scale = p.x.abs().max(p.y.abs()).max(p.z.abs());
+    p + n * (MIN_OFFSET + RELATIVE_OFFSET * scale)
 }
