@@ -9,6 +9,7 @@ pub mod compare;
 pub mod convergence;
 pub mod error;
 pub mod golden;
+pub mod photo;
 pub mod report;
 pub mod tolerance;
 
