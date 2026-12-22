@@ -1,0 +1,81 @@
+# コースティクス（T-0043）：太陽・灰色の地面・N-BK7 のガラス球による集光と、粗い銅の球。
+#
+# 実行: cargo run --release -p echo-cli -- render scenes/caustic.echo.toml --out <dir>
+#
+# 推定器: [render] caustics = "light_tracer" で光トレーサを有効にし、パストレーサは経路 E D S⁺ L
+# （最初の頂点が非鏡面、その後は鏡面だけを経て太陽に達する）の寄与を捨てる（ADR-0004）。
+# 光トレーサは同じ 64 spp 相当の光路数（spp × 画素数）を使う。
+#
+# 非物理入力（出力の再現メタデータにも記録される）:
+#   - 地面のアルベド 0.18 は「テスト用」の一様な分光アルベド（実在の材料ではない）。
+#   - 空は黒（環境放射輝度 0）。
+#   - 銅の GGX 粗さ α = 0.3 は「テスト用」の表面粗さ（n, k は Johnson & Christy 1972 の出典値）。
+#   - センサーの QE・利得・フルウェル・読み出しノイズ・黒レベル・ADC は「テスト用」。
+#   - プレビューの白色調整は太陽の白（T0）から D65 への色順応（ADR-0003 §4、非物理の表示）。
+#   - プレビューの現像露出は、地面の輝度を 18 % 灰に合わせる係数（非物理。JSON に記録）。
+#
+# 太陽の物理量（半径・有効温度・1 au）と定数は params/ から読む（ADR-0002 §2）。
+# 天頂角は 60°。40° では集光点が球の真下に近く、真上のカメラから球に隠れる（first_light と同じ理由）。
+
+[meta]
+title = "caustic (T-0043)"
+note = "太陽（天頂角 60°、T0）、テスト用の灰色地面、N-BK7 ガラス球（半径 5 cm）、粗い銅の球（半径 3 cm）。"
+
+[render]
+width = 128
+height = 128
+spp = 64
+seed = 43
+caustics = "light_tracer"
+
+[camera]
+# 世界座標（メートル）。地面は y = 0、太陽は +y 側。
+eye = [0.0, 2.0, 0.0]
+target = [0.0, 0.0, 0.0]
+up = [0.0, 0.0, -1.0]
+model = "thin_lens"
+# 50 mm、F/8。焦点は物体側 2 m。
+focal_length_m = 0.05
+f_number = 8.0
+focus_distance_m = 2.0
+# 2 m 上から約 0.58 m 四方が写る寸法。
+sensor_width_m = 0.015
+sensor_height_m = 0.015
+
+[sun]
+zenith_deg = 60.0
+azimuth_deg = 0.0
+
+[ground]
+albedo = 0.18
+
+[[sphere]]
+center = [0.0, 0.05, 0.0]
+radius_m = 0.05
+material = "n-bk7"
+glass_file = "../data/optics/glass/N-BK7.toml"
+
+[[sphere]]
+center = [0.0, 0.03, 0.16]
+radius_m = 0.03
+material = "copper"
+ggx_alpha = 0.3
+
+[sensor]
+# テスト用の値。実在センサーの値ではない（P1 後半で出典付きプロファイルを作る）。
+qe = 0.5
+gain_e_per_dn = 1000.0
+full_well_e = 6.5e7
+read_noise_e_rms = 10.0
+dark_rate_e_per_s = 0.0
+black_level_dn = 64
+adc_bits = 16
+
+[exposure]
+# サニー 16 則: F/16 で 1/ISO 秒。F 値 N では t = (N/16)² / ISO（N²/t を一定に保つ）。
+rule = "sunny16"
+iso = 100.0
+
+[preview]
+# 太陽の白（T0 の XYZ）を基準に D65 へ色順応する（プレビューだけ。RAW は変えない）。
+white_balance = "sun"

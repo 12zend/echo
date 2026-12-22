@@ -10,6 +10,7 @@ use std::path::Path;
 
 use echo_params::{Overrides, ParamSet, Registry};
 
+pub mod caustics;
 pub mod config;
 pub mod output;
 pub mod reference;

@@ -31,6 +31,19 @@ pub struct SceneFile {
     pub sensor: SensorSection,
     /// Exposure rule.
     pub exposure: ExposureSection,
+    /// Preview (non-physical display) options.
+    #[serde(default)]
+    pub preview: PreviewSection,
+}
+
+/// Preview options. They change only the sRGB preview, never the RAW.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewSection {
+    /// `"sun"`: adapt the preview from the Sun's white (T0, Bradford, ADR-0003 §4) to D65.
+    /// Absent means no white balance.
+    #[serde(default)]
+    pub white_balance: Option<String>,
 }
 
 /// Free-form metadata.
@@ -57,6 +70,11 @@ pub struct RenderSection {
     pub spp: u32,
     /// Seed of the counter-based random numbers.
     pub seed: u64,
+    /// Caustic estimator. `"light_tracer"` adds the light tracer for the paths `E D S⁺ L` and
+    /// makes the path tracer discard exactly that class (ADR-0004). Absent means off, and the
+    /// render is the same as before the light tracer existed.
+    #[serde(default)]
+    pub caustics: Option<String>,
 }
 
 /// Thin-lens camera in world coordinates (metres).
@@ -110,12 +128,15 @@ pub struct SphereSection {
     pub center: [f64; 3],
     /// Radius (m).
     pub radius_m: f64,
-    /// `"n-bk7"` (needs `glass_file`) or `"lambert"` (needs `albedo`).
+    /// `"n-bk7"` (needs `glass_file`), `"lambert"` (needs `albedo`) or `"copper"` (needs
+    /// `ggx_alpha`).
     pub material: String,
     /// Path to a glass file, relative to the scene file's directory.
     pub glass_file: Option<String>,
     /// Spectrally constant albedo for `"lambert"`.
     pub albedo: Option<f64>,
+    /// GGX roughness `α` of a conductor (`"copper"`). Zero is a smooth mirror.
+    pub ggx_alpha: Option<f64>,
 }
 
 /// Sensor. The values are test values, not measured data.

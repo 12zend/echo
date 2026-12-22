@@ -10,6 +10,7 @@ use echo_core::math::Vec3;
 use echo_core::spectral::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, Spectrum};
 use echo_core::units::{Area, Frequency, Length, SpectralRadiance, Time};
 use echo_light::geometry::{Plane, Shape, Sphere};
+use echo_light::integrator::light::LightConfig;
 use echo_light::integrator::{
     Material, PathConfig, Primitive, Scene, SpectralSurface, SunDisk, angular_radius,
 };
@@ -18,8 +19,10 @@ use echo_observer::sensor::SensorParams;
 use echo_optmat::dispersion::Glass;
 use echo_optmat::emission::planck::PlanckConstants;
 use echo_optmat::emission::sun::SunModel;
+use echo_optmat::metal::MetalIor;
 use echo_params::{NonDefault, Overrides, Registry};
 
+use crate::caustics::bounding_sphere;
 use crate::config::{CameraSection, SceneFile};
 use crate::{CliError, err};
 
@@ -70,6 +73,11 @@ pub struct RenderSetup {
     pub materials: Vec<String>,
     /// ISO number of the exposure rule.
     pub iso: f64,
+    /// Light-tracer configuration. `Some` when the caustic estimator is on (ADR-0004); then the
+    /// path tracer discards `E D S⁺ L` in [`RenderSetup::path`].
+    pub caustic_light: Option<LightConfig>,
+    /// Whether the preview is adapted from the Sun's white to D65 (T-0041).
+    pub white_balance: bool,
 }
 
 /// Parses `text` as a scene file and builds the setup. Relative paths in the file are resolved
@@ -159,6 +167,22 @@ pub fn build_from_file(
                 materials.push(format!("sphere: lambert, albedo {a}"));
                 Material::lambertian(flat_spectrum(a)?)
             }
+            "copper" => {
+                let alpha = sphere
+                    .ggx_alpha
+                    .ok_or_else(|| CliError("material copper needs ggx_alpha".into()))?;
+                if !(alpha.is_finite() && (0.0..=1.0).contains(&alpha)) {
+                    return Err(CliError(format!(
+                        "ggx_alpha must be in [0, 1], got {alpha}"
+                    )));
+                }
+                let (n, k) = copper_spectra()?;
+                materials.push(format!(
+                    "sphere: copper (Johnson & Christy 1972, data/optics/metal/Cu.csv), GGX alpha {alpha}, r = {} m",
+                    sphere.radius_m
+                ));
+                Material::surface(SpectralSurface::conductor(n, k, alpha))
+            }
             other => return Err(CliError(format!("unknown sphere material: {other}"))),
         };
         scene.push(Primitive::new(
@@ -175,6 +199,50 @@ pub fn build_from_file(
         sun_direction,
         sun_half_angle,
     ));
+
+    // Caustic estimator (ADR-0004). The emission disk of the light tracer covers the bounding
+    // sphere of every finite object (the spheres; the ground is infinite and needs no bound).
+    let caustic_on = match r.caustics.as_deref() {
+        None => false,
+        Some("light_tracer") => true,
+        Some(other) => {
+            return Err(CliError(format!(
+                "unknown caustics estimator: {other} (only light_tracer)"
+            )));
+        }
+    };
+    let path = PathConfig {
+        light_split: caustic_on,
+        ..PathConfig::default()
+    };
+    let caustic_light = if caustic_on {
+        let spheres: Vec<([f64; 3], f64)> = file
+            .spheres
+            .iter()
+            .map(|s| (s.center, s.radius_m))
+            .collect();
+        let (center, radius) = bounding_sphere(&spheres).ok_or_else(|| {
+            CliError("caustics = \"light_tracer\" needs at least one sphere".into())
+        })?;
+        materials.push("caustics: light tracer (E D S+ L split, ADR-0004)".into());
+        Some(LightConfig {
+            center,
+            radius,
+            max_depth: path.max_depth,
+        })
+    } else {
+        None
+    };
+
+    let white_balance = match file.preview.white_balance.as_deref() {
+        None => false,
+        Some("sun") => true,
+        Some(other) => {
+            return Err(CliError(format!(
+                "unknown preview white balance: {other} (only sun)"
+            )));
+        }
+    };
 
     // Sensor and exposure. The sunny-16 rule gives t = (N/16)^2 / ISO, so N^2 / t is fixed.
     let s = &file.sensor;
@@ -212,7 +280,7 @@ pub fn build_from_file(
         height: r.height,
         spp: r.spp,
         seed: r.seed,
-        path: PathConfig::default(),
+        path,
         qe,
         sensor,
         pitch,
@@ -225,7 +293,31 @@ pub fn build_from_file(
         defaults_hash: params.defaults_hash(),
         materials,
         iso: file.exposure.iso,
+        caustic_light,
+        white_balance,
     })
+}
+
+/// Complex index of copper `(n, k)` as spectra over the sampled range, every 5 nm, from the
+/// Johnson & Christy (1972) table of `echo-optmat` (linear interpolation in the table).
+///
+/// Terms: PH-08-078, PH-08-010
+fn copper_spectra() -> Result<(Spectrum, Spectrum), CliError> {
+    let metal = MetalIor::load("Cu").map_err(err)?;
+    let mut n = Vec::new();
+    let mut k = Vec::new();
+    let mut nm = LAMBDA_MIN_NM;
+    while nm <= LAMBDA_MAX_NM {
+        let lambda = Length::new(nm * 1e-9);
+        let ior = metal.ior_at(lambda).map_err(err)?;
+        n.push((lambda, ior.n));
+        k.push((lambda, ior.k));
+        nm += 5.0;
+    }
+    Ok((
+        Spectrum::new(&n).map_err(err)?,
+        Spectrum::new(&k).map_err(err)?,
+    ))
 }
 
 fn build_camera(c: &CameraSection) -> Result<ThinLensCamera, CliError> {

@@ -65,6 +65,26 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
         })
         .collect();
     let s = &setup.sensor;
+    let caustics = match &setup.caustic_light {
+        Some(c) => json!({
+            "estimator": "light tracer (thin lens, uniform pupil eye); path tracer discards E D S+ L (ADR-0004)",
+            "light_paths": u64::from(setup.spp) * (setup.width * setup.height) as u64,
+            "bounding_sphere": {
+                "center_m": [c.center.x, c.center.y, c.center.z],
+                "radius_m": c.radius,
+            },
+        }),
+        None => json!("off"),
+    };
+    let white_balance = match &frame.white_balance {
+        Some(r) => json!({
+            "method": r.method,
+            "source_white_xyz": r.source_white_xyz,
+            "destination": r.destination,
+            "matrix_source": r.matrix_source,
+        }),
+        None => json!(null),
+    };
     json!({
         "title": setup.title,
         "seed": setup.seed,
@@ -75,6 +95,7 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
             "sun": "T0 (uniform-temperature blackbody disk, grey-atmosphere Eddington limb law u = 3/5)",
             "transport": "unidirectional path tracer, 4 hero wavelengths, NEE + BSDF with power-heuristic MIS, RR from depth 3",
             "camera": "thin lens (paraxial camera equation, uniform-radiance form)",
+            "caustics": caustics,
             "tier": "T0 reference (CPU, f64)",
         },
         "params": {
@@ -83,13 +104,7 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
         },
         "non_physical_inputs": {
             "present": true,
-            "items": [
-                "ground albedo 0.18 is a flat test surface, not a material",
-                "sky is black (environment radiance 0); the sky comes in P2",
-                "copper sphere omitted (no sourced n, k)",
-                "sensor QE is a flat test value, and gain, full well, read noise, black level and ADC are test values",
-                "preview develop factor maps the on-axis unoccluded ground luminance to 18 % grey",
-            ],
+            "items": non_physical_items(setup),
         },
         "materials": setup.materials,
         "camera": {
@@ -121,7 +136,25 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
         },
         "preview": {
             "develop_exposure": frame.develop.exposure,
+            "white_balance": white_balance,
             "note": "non-physical display mapping (linear sRGB, then sRGB encoding, clipped)",
         },
     })
+}
+
+/// Non-physical inputs of the render, as listed in the metadata.
+fn non_physical_items(setup: &RenderSetup) -> Vec<String> {
+    let mut items = vec![
+        "ground albedo 0.18 is a flat test surface, not a material".to_owned(),
+        "sky is black (environment radiance 0); the sky comes in P2".to_owned(),
+        "sensor QE is a flat test value, and gain, full well, read noise, black level and ADC are test values".to_owned(),
+        "preview develop factor maps the on-axis unoccluded ground luminance to 18 % grey".to_owned(),
+    ];
+    if setup.materials.iter().any(|m| m.contains("copper")) {
+        items.push(
+            "copper GGX alpha is a test roughness value (n, k are sourced, see materials)"
+                .to_owned(),
+        );
+    }
+    items
 }

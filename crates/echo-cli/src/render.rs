@@ -26,11 +26,12 @@ use echo_core::units::Length;
 use echo_light::geometry::Ray;
 use echo_light::integrator::trace_path;
 use echo_observer::camera::{camera_equation_spectral_irradiance, sample_unit_disk};
+use echo_observer::output::white_balance::{self, SourceWhite, WhiteBalanceRecord};
 use echo_observer::output::{Develop, LinearSrgbImage};
 use echo_observer::sensor::read_frame;
 
 use crate::setup::RenderSetup;
-use crate::{CliError, err, reference};
+use crate::{CliError, caustics, err, reference};
 
 /// Random stream of the camera (jitter, hero wavelength, lens sample).
 const STREAM_CAMERA: u32 = 2;
@@ -39,7 +40,7 @@ const STREAM_PATH: u32 = 3;
 /// Random stream of the sensor noise.
 const STREAM_SENSOR: u32 = 4;
 /// Width of the sampled wavelength range in metres (`470 nm`).
-const BAND_M: f64 = LAMBDA_RANGE_NM * 1e-9;
+pub(crate) const BAND_M: f64 = LAMBDA_RANGE_NM * 1e-9;
 
 /// Result of one render.
 pub struct Frame {
@@ -55,13 +56,39 @@ pub struct Frame {
     pub preview: LinearSrgbImage,
     /// Develop step of the preview (non-physical).
     pub develop: Develop,
+    /// Record of the preview white balance, when it was applied.
+    pub white_balance: Option<WhiteBalanceRecord>,
 }
 
 /// Renders `setup` with `threads` worker threads.
 ///
-/// Terms: PH-08-001, PH-28-004
+/// The expected photoelectrons are the path tracer's plus, when the caustic estimator is on,
+/// the light tracer's. The two classes of paths are disjoint (ADR-0004), so the sum is the
+/// unbiased estimate of the whole.
+///
+/// Terms: PH-08-001, PH-28-004, PH-28-009
 pub fn render(setup: &RenderSetup, threads: usize) -> Result<Frame, CliError> {
-    let (expected_e, xyz) = estimate(setup, threads)?;
+    let (mut expected_e, mut xyz) = estimate(setup, threads)?;
+    if let Some(light) = &setup.caustic_light {
+        let (mu_light, xyz_light) = caustics::light_image(setup, light, threads)?;
+        for (a, b) in expected_e.iter_mut().zip(mu_light) {
+            *a += b;
+        }
+        for (a, b) in xyz.iter_mut().zip(xyz_light) {
+            for k in 0..3 {
+                a[k] += b[k];
+            }
+        }
+    }
+    let mut record = None;
+    if setup.white_balance {
+        let source =
+            white_balance::sun_white_xyz(&setup.sun_model, &setup.constants).map_err(err)?;
+        let (adapted, rec) =
+            white_balance::white_balance(&xyz, SourceWhite::Illuminant(source)).map_err(err)?;
+        xyz = adapted;
+        record = Some(rec);
+    }
     let raw = read_frame(&setup.sensor, &expected_e, setup.seed, STREAM_SENSOR).map_err(err)?;
     let preview = LinearSrgbImage::from_xyz(setup.width, setup.height, &xyz).map_err(err)?;
     let develop = Develop {
@@ -74,6 +101,7 @@ pub fn render(setup: &RenderSetup, threads: usize) -> Result<Frame, CliError> {
         expected_e,
         preview,
         develop,
+        white_balance: record,
     })
 }
 
