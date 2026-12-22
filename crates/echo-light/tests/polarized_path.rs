@@ -605,8 +605,10 @@ fn single_vertex_paths_reproduce_the_scalar_sample() {
     }
 }
 
-/// White furnace: a lossless dielectric sphere under a uniform unpolarized environment returns
-/// `S0 = L` and `S1 = S2 = S3 = 0` on average (5σ).
+/// White furnace: a dielectric sphere under a uniform unpolarized environment returns
+/// `S1 = S2 = S3 = 0` on average (5σ). The smooth sphere is lossless, so `S0 = L`. The rough one
+/// loses energy in the single-scattering GGX model (6 % at α = 0.2: light that hits a second
+/// microfacet is dropped), so its `S0` is compared with the scalar tracer.
 #[test]
 fn lossless_dielectric_sphere_is_a_white_furnace_for_polarized_light() {
     let surfaces = [
@@ -621,6 +623,7 @@ fn lossless_dielectric_sphere_is_a_white_furnace_for_polarized_light() {
         let m = 6000u32;
         let mut sum = [0.0_f64; 4];
         let mut sum2 = [0.0_f64; 4];
+        let mut scalar_sum = 0.0;
         for s in 0..m {
             let waves = SampledWavelengths::<4>::sample_hero(rng.uniform_f64(0, s, 2));
             let out = trace_path_polarized(
@@ -633,6 +636,8 @@ fn lossless_dielectric_sphere_is_a_white_furnace_for_polarized_light() {
                 &config,
                 v(1.0, 0.0, 0.0),
             );
+            let scalar = trace_path(&scene, down_ray(), &waves, &rng, 0, s, &config);
+            scalar_sum += scalar.iter().map(|l| l.value()).sum::<f64>() / N_WAVES as f64;
             // Dispersive paths carry only the hero, with factor N, so the wavelength average
             // (1/N) Σ_i S_i is the unbiased per-sample estimate (as for the XYZ of T-0034).
             for k in 0..4 {
@@ -647,9 +652,14 @@ fn lossless_dielectric_sphere_is_a_white_furnace_for_polarized_light() {
         let se = |k: usize| (var(k) / mf).sqrt();
         // The floor only matters when the estimate has no spread (every path exact).
         let floor = 1e-9 * target;
+        let reference = if label == "smooth" {
+            target
+        } else {
+            scalar_sum / mf
+        };
         assert!(
-            (mean[0] - target).abs() < 5.0 * se(0) + floor,
-            "{label}: S0 mean {} vs {target} (se {})",
+            (mean[0] - reference).abs() < 5.0 * se(0) + floor,
+            "{label}: S0 mean {} vs {reference} (se {})",
             mean[0],
             se(0)
         );
@@ -899,4 +909,80 @@ fn medium_inside_index_matched_sphere_with_sun_reproduces_the_scalar_sample() {
         nonzero > 100,
         "the medium test must see light ({nonzero} nonzero samples)"
     );
+}
+
+/// Light transmitted obliquely by a parallel glass plate, against the closed form with all
+/// internal reflections: `T_{s,p} = (1 − R_{s,p}) / (1 + R_{s,p})` (incoherent sum). The lower half
+/// space emits unpolarized light and the upper one is dark, so the reflected light does not
+/// cancel the polarization as it does in a uniform environment.
+///
+/// The path meets the plate's faces from inside, which reflections from outside do not test.
+///
+/// Terms: PH-08-033, PH-08-078
+#[test]
+fn oblique_glass_plate_polarizes_transmitted_light() {
+    let n = 1.5;
+    let glass = || {
+        let text = format!(
+            "name = \"const\"\n[sellmeier]\nB = [{}, 0.0, 0.0]\nC_um2 = [0.0, 0.0, 0.0]\nvalid_range_um = [0.3, 2.0]\n",
+            n * n - 1.0
+        );
+        let glass = Glass::from_toml_str(&text).expect("constant glass");
+        Material::surface(SpectralSurface::dielectric(glass, 0.0).expect("glass range"))
+    };
+    let zero = Spectrum::new(&[(Length::new(360e-9), 0.0), (Length::new(830e-9), 0.0)]).unwrap();
+    let mut scene = Scene::new(SpectralRadiance::new(0.0));
+    scene.push(Primitive::new(
+        Shape::Plane(Plane::new(v(0.0, 0.0, 0.0), v(0.0, 1.0, 0.0))),
+        glass(),
+    ));
+    scene.push(Primitive::new(
+        Shape::Plane(Plane::new(v(0.0, -0.1, 0.0), v(0.0, -1.0, 0.0))),
+        glass(),
+    ));
+    scene.push(Primitive::new(
+        Shape::Plane(Plane::new(v(0.0, -1.0, 0.0), v(0.0, 1.0, 0.0))),
+        Material::lambertian(zero).with_emission(SpectralRadiance::new(1.0)),
+    ));
+
+    let config = PathConfig {
+        rr_start_depth: u32::MAX,
+        ..PathConfig::default()
+    };
+    let waves = SampledWavelengths::<N_WAVES>::sample_hero(0.3);
+    let rng = Rng::new(SEED, 77);
+    for theta in [0.6_f64, 1.0, 1.3] {
+        let (rs, rp) = closed_form_reflectances(n, theta);
+        let (ts, tp) = ((1.0 - rs) / (1.0 + rs), (1.0 - rp) / (1.0 + rp));
+        let dir = v(theta.sin(), -theta.cos(), 0.0);
+        // The S1 axis in the plane of incidence (p).
+        let reference = v(theta.cos(), theta.sin(), 0.0);
+        let samples = 200_000;
+        let mut sum = [0.0_f64; 4];
+        let mut sum_sq = [0.0_f64; 4];
+        for k in 0..samples {
+            let ray = Ray::new(v(0.0, 1.0, 0.0), dir);
+            let s = trace_path_polarized(&scene, ray, &waves, &rng, 0, k, &config, reference)[0];
+            for (j, x) in s.s.iter().enumerate() {
+                sum[j] += x;
+                sum_sq[j] += x * x;
+            }
+        }
+        let m = f64::from(samples);
+        let expected = [0.5 * (tp + ts), 0.5 * (tp - ts), 0.0, 0.0];
+        for j in 0..4 {
+            let mean = sum[j] / m;
+            let error = ((sum_sq[j] / m - mean * mean).max(0.0) / m).sqrt();
+            eprintln!(
+                "θ = {theta}: S{j} = {mean:.5} ± {error:.1e}, closed form {:.5}",
+                expected[j]
+            );
+            assert_close(
+                mean,
+                expected[j],
+                5.0 * error + 1e-12,
+                "plate Stokes component",
+            );
+        }
+    }
 }

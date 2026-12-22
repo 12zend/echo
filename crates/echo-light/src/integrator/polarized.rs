@@ -101,14 +101,12 @@ fn nee_map(
 
 /// Mueller shape of a surface vertex for the direction `wi` (world frame).
 ///
-/// `normal` is the geometric normal of the hit, `front_face` tells whether the light arrives
-/// from its side, and `smooth` selects the specular case (the microfacet normal is then `normal`).
+/// `normal` is the outward geometric normal of the hit, and `smooth` selects the specular case (the microfacet normal is then `normal`).
 /// The result has unit unpolarized response and is expressed in the frames of
 /// [`incident_frame`] and [`exitant_frame`] for the same `wo` and `wi`.
 fn surface_shape(
     surface: &SpectralSurface,
     lambda: Length,
-    front_face: bool,
     normal: Vec3<f64>,
     wo: Vec3<f64>,
     wi: Vec3<f64>,
@@ -125,15 +123,9 @@ fn surface_shape(
             let n = surface
                 .dielectric_index(lambda)
                 .expect("dielectric surface has an index");
-            // Index on the side of `v`: the outside (1) on the side the light arrives from
-            // when `front_face`, the glass otherwise.
-            let side = |v: Vec3<f64>| -> f64 {
-                if (v.dot(normal) > 0.0) == front_face {
-                    1.0
-                } else {
-                    n
-                }
-            };
+            // Index on the side of `v`. `normal` always points outwards (`Hit::normal`), so the
+            // side does not depend on which face the path arrived at.
+            let side = |v: Vec3<f64>| -> f64 { if v.dot(normal) > 0.0 { 1.0 } else { n } };
             let reflected = wi.dot(normal) * wo.dot(normal) > 0.0;
             let (n_incident, n_second) = if reflected {
                 (side(wi), side(-wi))
@@ -408,9 +400,7 @@ pub fn trace_path_polarized<const N: usize>(
                     continue;
                 }
                 let le = sun.radiance(lambdas[i], light.dir).value();
-                let shape = surface_shape(
-                    surface, lambdas[i], front_face, hit.normal, wo, light.dir, false,
-                );
+                let shape = surface_shape(surface, lambdas[i], hit.normal, wo, light.dir, false);
                 let m = nee_map(&p_k[i], &exitant, wo, light.dir, &shape);
                 add_unpolarized(
                     &mut contribution[i],
@@ -448,14 +438,10 @@ pub fn trace_path_polarized<const N: usize>(
             } else {
                 s.value
             };
-            shape[0] = surface_shape(
-                surface, lambdas[0], front_face, hit.normal, wo, wi_world, s.is_delta,
-            );
+            shape[0] = surface_shape(surface, lambdas[0], hit.normal, wo, wi_world, s.is_delta);
         } else {
             factor[0] = s.value;
-            shape[0] = surface_shape(
-                surface, lambdas[0], front_face, hit.normal, wo, wi_world, s.is_delta,
-            );
+            shape[0] = surface_shape(surface, lambdas[0], hit.normal, wo, wi_world, s.is_delta);
             for i in 1..N {
                 let bsdf_i = surface.bsdf_at(lambdas[i], front_face);
                 factor[i] = if s.is_delta {
@@ -463,9 +449,7 @@ pub fn trace_path_polarized<const N: usize>(
                 } else {
                     bsdf_i.eval(s.wi, wo_local) * s.wi.z.abs() / s.pdf
                 };
-                shape[i] = surface_shape(
-                    surface, lambdas[i], front_face, hit.normal, wo, wi_world, s.is_delta,
-                );
+                shape[i] = surface_shape(surface, lambdas[i], hit.normal, wo, wi_world, s.is_delta);
             }
         }
         for (b, f) in beta.iter_mut().zip(factor) {
