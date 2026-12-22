@@ -1,0 +1,512 @@
+//! Spherical shell atmosphere: density profile, ray–shell geometry, optical depth and free flight.
+//!
+//! The planet is a sphere of radius `R` centred at the origin. The atmosphere is a stack of
+//! shells between the altitude nodes `h_0 = 0 (ground) < h_1 < … < h_N` (`h_N` is the top).
+//! Inside a shell the air number density and the ozone number density are interpolated
+//! log-linearly in altitude (linearly when a node is zero), which is exact for an exponential
+//! profile. The temperature is interpolated linearly.
+//!
+//! Coordinates are Cartesian metres. Directions are unit vectors. Angles are radians.
+//!
+//! Terms: PH-08-093, PH-08-022, PH-09-001
+
+use echo_core::units::{Area, Length, Temperature};
+use echo_optmat::molecular::NumberDensity;
+
+/// Gauss–Legendre nodes per shell piece used by [`SphericalAtmosphere::optical_depth`].
+pub const DEFAULT_QUADRATURE_POINTS: usize = 16;
+
+/// One altitude node of the profile.
+///
+/// Terms: PH-09-001
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AtmosphereNode {
+    /// Geometric altitude above the ground (`R`).
+    pub altitude: Length,
+    /// Air number density (molecules per m³).
+    pub air_number_density: NumberDensity,
+    /// Ozone number density (molecules per m³).
+    pub ozone_number_density: NumberDensity,
+    /// Air temperature.
+    pub temperature: Temperature,
+}
+
+/// Errors when a profile is rejected.
+///
+/// Terms: PH-09-001
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShellError {
+    /// Fewer than two nodes.
+    TooFewNodes,
+    /// The first node is not on the ground (altitude 0), or altitudes are not strictly ascending.
+    BadAltitudes,
+    /// A density or temperature is negative or not finite.
+    BadValue,
+}
+
+/// Spherical atmosphere with a Rayleigh (air) and an ozone absorption cross section.
+///
+/// The scattering coefficient is `σ_s(h) = n_air(h) · σ_R`. The absorption coefficient is
+/// `σ_a(h) = n_O3(h) · σ_O3`. The cross sections are per molecule and fixed in this version
+/// (the ozone cross section does not depend on temperature here; see `trace` module docs).
+///
+/// Terms: PH-08-024, PH-08-093
+#[derive(Debug, Clone)]
+pub struct SphericalAtmosphere {
+    radius: f64,
+    altitudes: Vec<f64>,
+    air: Vec<f64>,
+    ozone: Vec<f64>,
+    temperature: Vec<f64>,
+    sigma_rayleigh: f64,
+    sigma_ozone: f64,
+}
+
+impl SphericalAtmosphere {
+    /// Builds the atmosphere.
+    ///
+    /// `sigma_rayleigh` is the per-molecule Rayleigh scattering cross section and
+    /// `sigma_ozone` the per-molecule ozone absorption cross section (`0` for no absorption).
+    ///
+    /// # Errors
+    /// Returns [`ShellError`] when the node list is too short, the altitudes are not ascending
+    /// from the ground, or a value is negative or non-finite.
+    ///
+    /// Terms: PH-09-001, PH-08-024
+    pub fn new(
+        radius: Length,
+        nodes: &[AtmosphereNode],
+        sigma_rayleigh: Area,
+        sigma_ozone: Area,
+    ) -> Result<Self, ShellError> {
+        if nodes.len() < 2 {
+            return Err(ShellError::TooFewNodes);
+        }
+        if nodes[0].altitude.value() != 0.0 {
+            return Err(ShellError::BadAltitudes);
+        }
+        for pair in nodes.windows(2) {
+            if pair[1]
+                .altitude
+                .value()
+                .partial_cmp(&pair[0].altitude.value())
+                != Some(std::cmp::Ordering::Greater)
+            {
+                return Err(ShellError::BadAltitudes);
+            }
+        }
+        let ok = |v: f64| v.is_finite() && v >= 0.0;
+        for n in nodes {
+            if !ok(n.air_number_density.value())
+                || !ok(n.ozone_number_density.value())
+                || !n.temperature.value().is_finite()
+                || n.temperature.value() <= 0.0
+            {
+                return Err(ShellError::BadValue);
+            }
+        }
+        if !ok(sigma_rayleigh.value()) || !ok(sigma_ozone.value()) {
+            return Err(ShellError::BadValue);
+        }
+        Ok(Self {
+            radius: radius.value(),
+            altitudes: nodes.iter().map(|n| n.altitude.value()).collect(),
+            air: nodes.iter().map(|n| n.air_number_density.value()).collect(),
+            ozone: nodes
+                .iter()
+                .map(|n| n.ozone_number_density.value())
+                .collect(),
+            temperature: nodes.iter().map(|n| n.temperature.value()).collect(),
+            sigma_rayleigh: sigma_rayleigh.value(),
+            sigma_ozone: sigma_ozone.value(),
+        })
+    }
+
+    /// Planet radius `R` (m).
+    ///
+    /// Terms: PH-18-002
+    pub fn radius(&self) -> f64 {
+        self.radius
+    }
+
+    /// Altitude of the top node (m). Above it the medium is vacuum.
+    ///
+    /// Terms: PH-09-001
+    pub fn top_altitude(&self) -> f64 {
+        *self.altitudes.last().unwrap_or(&0.0)
+    }
+
+    /// Number of shells (`nodes − 1`).
+    pub fn shell_count(&self) -> usize {
+        self.altitudes.len() - 1
+    }
+
+    /// Air number density at altitude `h` (m⁻³), log-linear between nodes.
+    ///
+    /// Terms: PH-09-001
+    pub fn air_number_density(&self, h: f64) -> f64 {
+        self.interpolate(&self.air, h)
+    }
+
+    /// Ozone number density at altitude `h` (m⁻³).
+    ///
+    /// Terms: PH-09-060
+    pub fn ozone_number_density(&self, h: f64) -> f64 {
+        self.interpolate(&self.ozone, h)
+    }
+
+    /// Temperature at altitude `h` (K), linear between nodes.
+    ///
+    /// Terms: PH-09-038
+    pub fn temperature(&self, h: f64) -> f64 {
+        let (k, t) = self.locate(h);
+        let (a, b) = (self.temperature[k], self.temperature[k + 1]);
+        (1.0 - t) * a + t * b
+    }
+
+    /// Scattering coefficient `σ_s(h)` (m⁻¹).
+    ///
+    /// Terms: PH-08-013
+    pub fn scattering(&self, h: f64) -> f64 {
+        if h >= self.top_altitude() {
+            return 0.0;
+        }
+        self.air_number_density(h) * self.sigma_rayleigh
+    }
+
+    /// Absorption coefficient `σ_a(h)` (m⁻¹).
+    ///
+    /// Terms: PH-08-024
+    pub fn absorption(&self, h: f64) -> f64 {
+        if h >= self.top_altitude() {
+            return 0.0;
+        }
+        self.ozone_number_density(h) * self.sigma_ozone
+    }
+
+    /// Extinction coefficient `σ_t(h) = σ_s(h) + σ_a(h)` (m⁻¹).
+    ///
+    /// Terms: PH-08-093
+    pub fn extinction(&self, h: f64) -> f64 {
+        self.scattering(h) + self.absorption(h)
+    }
+
+    /// Upper bound of `σ_s + σ_a` on shell `k` (majorant for delta tracking).
+    ///
+    /// Each component is monotone on a shell (log-linear or linear between non-negative nodes),
+    /// so its supremum is at an endpoint. The sum of the two endpoint suprema bounds the sum.
+    ///
+    /// Terms: PH-08-093
+    pub fn majorant(&self, k: usize) -> f64 {
+        let s = self.sigma_rayleigh * self.air[k].max(self.air[k + 1]);
+        let a = self.sigma_ozone * self.ozone[k].max(self.ozone[k + 1]);
+        s + a
+    }
+
+    /// Optical depth `∫ σ_t ds` along the segment `origin + s·dir`, `0 ≤ s ≤ length`.
+    ///
+    /// The segment is split at every shell boundary. Each piece is integrated with
+    /// `points` Gauss–Legendre nodes. The integral stops at the ground if the segment reaches it.
+    ///
+    /// Terms: PH-08-093, PH-08-022
+    pub fn optical_depth(
+        &self,
+        origin: [f64; 3],
+        dir: [f64; 3],
+        length: f64,
+        points: usize,
+    ) -> f64 {
+        let nodes = gauss_legendre(points);
+        let mut pos = origin;
+        let mut on_node = self.node_at(norm(pos) - self.radius);
+        let mut k = self.initial_shell(pos, dir, on_node);
+        let mut travelled = 0.0;
+        let mut tau = 0.0;
+        while travelled < length {
+            let (s_b, crossing) = self.next_crossing(pos, dir, k, on_node);
+            let piece = s_b.min(length - travelled);
+            let mut sum = 0.0;
+            for &(x, w) in &nodes {
+                let s = piece * 0.5 * (x + 1.0);
+                let p = add_scaled(pos, dir, s);
+                sum += w * self.extinction(norm(p) - self.radius);
+            }
+            tau += sum * piece * 0.5;
+            travelled += piece;
+            if travelled >= length {
+                break;
+            }
+            pos = add_scaled(pos, dir, piece);
+            match crossing {
+                Crossing::Ground | Crossing::None => break,
+                Crossing::Lower => {
+                    on_node = Some(k);
+                    k -= 1;
+                }
+                Crossing::Upper => {
+                    if k + 1 == self.shell_count() {
+                        break;
+                    }
+                    k += 1;
+                    on_node = Some(k);
+                }
+            }
+        }
+        tau
+    }
+
+    /// Free flight of a photon from `origin` along `dir` by delta tracking with shell majorants.
+    ///
+    /// `start_node` must be `Some(j)` only if `origin` is exactly on node `j` (for example the
+    /// point where a previous flight hit the ground, `Some(0)`). A collision point is never on a
+    /// node, so the caller passes `None` there. The tolerance is not used here, because a tolerance
+    /// of 1 mm would misplace a real collision that lies a fraction of a millimetre above a node.
+    ///
+    /// `uniform` returns independent uniform numbers in `[0, 1)`. The callback `accept` is
+    /// called at each tentative collision with the position and the ratio `σ_t / σ_max`.
+    /// It draws its own acceptance number and returns `true` to stop at that point. The function
+    /// returns the event that stopped the flight.
+    ///
+    /// Terms: PH-08-022, PH-08-093
+    pub fn walk(
+        &self,
+        origin: [f64; 3],
+        dir: [f64; 3],
+        start_node: Option<usize>,
+        uniform: &mut dyn FnMut() -> f64,
+        accept: &mut AcceptFn<'_>,
+    ) -> Walk {
+        let mut pos = origin;
+        let h0 = norm(pos) - self.radius;
+        assert!(h0 > -1e-2, "origin below the ground: {h0}");
+        let mut on_node = start_node;
+        let mut k = self.initial_shell(pos, dir, on_node);
+        loop {
+            let (s_b, crossing) = self.next_crossing(pos, dir, k, on_node);
+            if !s_b.is_finite() {
+                // No sphere ahead: the ray has left the atmosphere and never returns.
+                return Walk::Escape;
+            }
+            let sigma_max = self.majorant(k);
+            if sigma_max > 0.0 {
+                let s_c = -(1.0 - uniform()).ln() / sigma_max;
+                if s_c < s_b {
+                    pos = add_scaled(pos, dir, s_c);
+                    on_node = None;
+                    let ratio = self.extinction(norm(pos) - self.radius) / sigma_max;
+                    if accept(uniform, pos, ratio) {
+                        return Walk::Collision(pos);
+                    }
+                    continue;
+                }
+            }
+            pos = add_scaled(pos, dir, s_b);
+            match crossing {
+                Crossing::Ground => return Walk::Ground(pos),
+                Crossing::None => return Walk::Escape,
+                Crossing::Lower => {
+                    on_node = Some(k);
+                    k -= 1;
+                }
+                Crossing::Upper => {
+                    if k + 1 == self.shell_count() {
+                        return Walk::Escape;
+                    }
+                    k += 1;
+                    on_node = Some(k);
+                }
+            }
+        }
+    }
+
+    /// Distance to the next shell boundary from `pos` in direction `dir`, while in shell `k`.
+    ///
+    /// `on_node` is the node whose sphere `pos` lies on exactly (the sphere just crossed). Its
+    /// quadratic constant is set to zero, so its root at distance zero is exact and excluded.
+    /// This avoids the rounding of `|p|² − r²` (about 1e-3 m near the grazing roots at `R = 8e10 m`).
+    fn next_crossing(
+        &self,
+        pos: [f64; 3],
+        dir: [f64; 3],
+        k: usize,
+        on_node: Option<usize>,
+    ) -> (f64, Crossing) {
+        let b = dot(pos, dir);
+        if k == 0 && on_node == Some(0) && b < 0.0 {
+            // On the ground and heading into it: the crossing is at distance zero.
+            return (0.0, Crossing::Ground);
+        }
+        let p2 = dot(pos, pos);
+        let r_lo = self.radius + self.altitudes[k];
+        let r_hi = self.radius + self.altitudes[k + 1];
+        let c_lo = if on_node == Some(k) {
+            0.0
+        } else {
+            p2 - r_lo * r_lo
+        };
+        let c_hi = if on_node == Some(k + 1) {
+            0.0
+        } else {
+            p2 - r_hi * r_hi
+        };
+        let lo = smallest_positive_root(b, c_lo);
+        let hi = smallest_positive_root(b, c_hi);
+        match (lo, hi) {
+            (Some(l), Some(h)) if l <= h => {
+                if k == 0 {
+                    (l, Crossing::Ground)
+                } else {
+                    (l, Crossing::Lower)
+                }
+            }
+            (_, Some(h)) => (h, Crossing::Upper),
+            (Some(l), None) => {
+                if k == 0 {
+                    (l, Crossing::Ground)
+                } else {
+                    (l, Crossing::Lower)
+                }
+            }
+            (None, None) => (f64::INFINITY, Crossing::None),
+        }
+    }
+
+    /// Index of the node whose altitude is within 1 mm of `h`, if any.
+    ///
+    /// Used only for positions that are nodes by construction (observers at the top or the
+    /// ground). Collision points must not use it.
+    pub fn node_at(&self, h: f64) -> Option<usize> {
+        self.altitudes.iter().position(|&a| (h - a).abs() < 1e-3)
+    }
+
+    /// Shell that a ray starting at `pos` in direction `dir` enters.
+    ///
+    /// When `pos` lies exactly on the lower node `k` of the shell `k` and `dir` points downward,
+    /// the ray enters the shell below. The explicit `on_node` decides this, not a tolerance.
+    fn initial_shell(&self, pos: [f64; 3], dir: [f64; 3], on_node: Option<usize>) -> usize {
+        let h = norm(pos) - self.radius;
+        let k = self.shell_of(h);
+        match on_node {
+            Some(j) if j == k && k > 0 && dot(pos, dir) < 0.0 => k - 1,
+            _ => k,
+        }
+    }
+
+    fn shell_of(&self, h: f64) -> usize {
+        let n = self.shell_count();
+        if h >= self.top_altitude() {
+            return n - 1;
+        }
+        let idx = self.altitudes.partition_point(|&a| a <= h);
+        idx.saturating_sub(1).min(n - 1)
+    }
+
+    /// Index `k` of the shell containing `h` and the fraction `t ∈ [0, 1]` inside it.
+    fn locate(&self, h: f64) -> (usize, f64) {
+        let k = self.shell_of(h);
+        let (a, b) = (self.altitudes[k], self.altitudes[k + 1]);
+        let t = ((h - a) / (b - a)).clamp(0.0, 1.0);
+        (k, t)
+    }
+
+    fn interpolate(&self, values: &[f64], h: f64) -> f64 {
+        let (k, t) = self.locate(h);
+        log_linear(values[k], values[k + 1], t)
+    }
+}
+
+/// Callback of [`SphericalAtmosphere::walk`]: receives the uniform source, the tentative
+/// collision position and the ratio `σ_t / σ_max`, and returns `true` to stop there.
+pub type AcceptFn<'a> = dyn FnMut(&mut dyn FnMut() -> f64, [f64; 3], f64) -> bool + 'a;
+
+/// Outcome of a free flight.
+///
+/// Terms: PH-08-022
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Walk {
+    /// A tentative collision was accepted at this position.
+    Collision([f64; 3]),
+    /// The photon reached the ground at this position.
+    Ground([f64; 3]),
+    /// The photon left the top of the atmosphere.
+    Escape,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Crossing {
+    Lower,
+    Upper,
+    Ground,
+    None,
+}
+
+/// Log-linear interpolation between two node values (linear when either is zero).
+fn log_linear(a: f64, b: f64, t: f64) -> f64 {
+    if a > 0.0 && b > 0.0 {
+        ((1.0 - t) * a.ln() + t * b.ln()).exp()
+    } else {
+        (1.0 - t) * a + t * b
+    }
+}
+
+/// Smallest strictly positive root of `s² + 2 b s + c = 0`, the crossing of a ray with a sphere.
+///
+/// Uses the stable pair of roots `q` and `c / q`. A zero constant (the sphere the ray is on)
+/// gives the root `0`, which is excluded.
+fn smallest_positive_root(b: f64, c: f64) -> Option<f64> {
+    let disc = b * b - c;
+    if disc < 0.0 {
+        return None;
+    }
+    let sq = disc.sqrt();
+    let q = if b >= 0.0 { -(b + sq) } else { -b + sq };
+    let r1 = if q != 0.0 { c / q } else { f64::NAN };
+    let mut best: Option<f64> = None;
+    for r in [r1, q] {
+        if r.is_finite() && r > 0.0 {
+            best = Some(best.map_or(r, |x: f64| x.min(r)));
+        }
+    }
+    best
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn norm(a: [f64; 3]) -> f64 {
+    dot(a, a).sqrt()
+}
+
+fn add_scaled(p: [f64; 3], d: [f64; 3], s: f64) -> [f64; 3] {
+    [p[0] + s * d[0], p[1] + s * d[1], p[2] + s * d[2]]
+}
+
+/// Gauss–Legendre nodes and weights on `[−1, 1]`, computed by Newton iteration on `P_n`.
+fn gauss_legendre(n: usize) -> Vec<(f64, f64)> {
+    assert!(n >= 1, "need at least one quadrature point");
+    let mut out = Vec::with_capacity(n);
+    for i in 1..=n {
+        let mut x = (std::f64::consts::PI * (i as f64 - 0.25) / (n as f64 + 0.5)).cos();
+        let mut dp = 1.0;
+        for _ in 0..100 {
+            let (mut p0, mut p1) = (1.0, x);
+            for k in 2..=n {
+                let p2 = ((2 * k - 1) as f64 * x * p1 - (k - 1) as f64 * p0) / k as f64;
+                p0 = p1;
+                p1 = p2;
+            }
+            let pn = if n == 1 { x } else { p1 };
+            let pn1 = if n == 1 { 1.0 } else { p0 };
+            dp = n as f64 * (x * pn - pn1) / (x * x - 1.0);
+            let dx = pn / dp;
+            x -= dx;
+            if dx.abs() < 1e-16 {
+                break;
+            }
+        }
+        let w = 2.0 / ((1.0 - x * x) * dp * dp);
+        out.push((x, w));
+    }
+    out
+}

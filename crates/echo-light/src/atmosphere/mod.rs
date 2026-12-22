@@ -1,0 +1,22 @@
+//! `atmosphere` — Spherical shell atmosphere: polarized multiple scattering of sky light (T-0077).
+//!
+//! Contents:
+//! - [`shell`]: altitude profile, ray–shell geometry, optical depth, delta-tracking walk.
+//! - [`frame`]: Stokes reference frames (scattering plane, meridian) and frame rotations.
+//! - [`trace`]: `trace_sky`, the backward polarized path tracer with next-event estimation.
+//!
+//! Conventions: `data/validation/rayleigh_tables/README.md` (Japanese). Summary: the scattering
+//! plane is the Q reference at each vertex, the meridian of the observed beam is the Q reference
+//! of the observer, and `S3 = 2 Im(E1 E2*)` with `e2 = p × e1` (ADR-0005).
+//!
+//! Not covered: refraction by the atmosphere, spectral MIS, temperature-dependent ozone cross
+//! section, and the direct view of the sun disk (see `trace` docs).
+//!
+//! Terms: PH-08-021, PH-08-093, PH-08-106, PH-09-001
+
+pub mod frame;
+pub mod shell;
+pub mod trace;
+
+pub use shell::{AtmosphereNode, ShellError, SphericalAtmosphere, Walk};
+pub use trace::{Observer, SkyEstimate, SkySettings, SunBeam, trace_sky};
