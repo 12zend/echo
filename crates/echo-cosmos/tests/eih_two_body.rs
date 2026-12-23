@@ -7,8 +7,8 @@
 
 use std::f64::consts::{PI, TAU};
 
+use echo_cosmos::ephemeris::SPEED_OF_LIGHT;
 use echo_cosmos::ephemeris::eih_accelerations;
-use echo_cosmos::planet::SPEED_OF_LIGHT;
 
 fn norm(v: [f64; 3]) -> f64 {
     (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()

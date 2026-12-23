@@ -15,10 +15,10 @@ use std::sync::OnceLock;
 use echo_core::units::{Length, Time};
 use echo_cosmos::earth::EarthModel;
 use echo_cosmos::eclipse::{OBLIQUITY_J2000_RAD, ecliptic_longitude_latitude};
+use echo_cosmos::ephemeris::SPEED_OF_LIGHT;
 use echo_cosmos::ephemeris::{
     Body, Ephemeris, ForceModel, InitialState, eih_accelerations, j2000_initial_states,
 };
-use echo_cosmos::planet::SPEED_OF_LIGHT;
 
 const DAY: f64 = 86_400.0;
 const JULIAN_YEAR_DAYS: f64 = 365.25;

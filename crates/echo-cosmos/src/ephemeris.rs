@@ -43,8 +43,10 @@ use echo_core::units::{Length, Time, Velocity};
 use serde::Deserialize;
 
 use crate::nbody::NEWTON_G;
-use crate::planet::SPEED_OF_LIGHT;
 use crate::{CosmosError, GravitationalParameter};
+
+/// 真空中の光速（m/s）。SI 2019 の定義値（厳密）。`params/core/constants.toml` の `const.c` と一致する。
+pub const SPEED_OF_LIGHT: f64 = 299_792_458.0;
 
 /// 天体の数。
 pub const BODY_COUNT: usize = 10;
