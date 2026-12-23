@@ -3,6 +3,7 @@
 //!
 //! Terms: PH-08-093, PH-08-022, PH-08-029
 
+pub mod heterogeneous;
 mod homogeneous;
 mod phase;
 
