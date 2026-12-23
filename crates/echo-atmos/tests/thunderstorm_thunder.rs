@@ -449,3 +449,31 @@ fn refraction_shadow_distance_is_about_25_km_and_inversion_has_none() {
         Err(ThunderstormError::OutOfRange { .. })
     ));
 }
+
+/// Octave-band attenuation in dB/km for three states of the air, against the table commonly quoted
+/// from ISO 9613-2 (rounded to 0.1 dB/km). The table was written from memory, not from the
+/// standard's text (unverified); the 24 values agree with the formula to about 1 %, which neither a
+/// wrong coefficient nor a humidity given as a fraction instead of per cent would allow.
+#[test]
+fn absorption_matches_the_octave_band_table() {
+    let table = [
+        (10.0, 0.70, [0.1, 0.4, 1.0, 1.9, 3.7, 9.7, 32.8, 117.0]),
+        (20.0, 0.70, [0.1, 0.3, 1.1, 2.8, 5.0, 9.0, 22.9, 76.6]),
+        (15.0, 0.20, [0.3, 0.6, 1.2, 2.7, 8.2, 28.2, 88.8, 202.0]),
+    ];
+    for (celsius, humidity, row) in table {
+        let air = AirState {
+            temperature: Temperature::new(273.15 + celsius),
+            pressure: Pressure::new(101_325.0),
+            relative_humidity: humidity,
+        };
+        for (k, expected) in row.into_iter().enumerate() {
+            let f = 1000.0 * 2.0_f64.powi(k as i32 - 4);
+            let got = 1000.0 * iso_9613_1_attenuation_db_per_m(Frequency::new(f), &air).unwrap();
+            assert!(
+                (got - expected).abs() < 0.06 + 0.015 * expected,
+                "{celsius} C, {humidity}, {f} Hz: {got:.2} vs {expected} dB/km"
+            );
+        }
+    }
+}

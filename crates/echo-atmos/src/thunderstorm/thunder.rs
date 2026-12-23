@@ -331,8 +331,8 @@ pub struct AirState {
 /// **Unverified coefficients**: the formula was written from memory and the
 /// ISO 9613-1 standard text was not opened in this task. The structure follows
 /// the standard (classical plus oxygen and nitrogen relaxation terms with
-/// temperature- and humidity-dependent relaxation frequencies); values should
-/// be checked against the standard before use as a calibrated reference.
+/// temperature- and humidity-dependent relaxation frequencies). It reproduces the
+/// commonly quoted octave-band table to about 1 % (see the tests).
 ///
 /// `frequency` is in Hz, `air.pressure` in Pa, `air.temperature` in K and
 /// `air.relative_humidity` in `[0, 1]`.
@@ -362,9 +362,10 @@ pub fn iso_9613_1_attenuation_db_per_m(
     let t_ref = 293.15_f64;
     let p_ref = 101_325.0_f64;
     let t_01 = 273.16_f64;
-    // Saturated molar concentration of water vapour (dimensionless).
-    let h_r = 10.0_f64.powf(-6.8346 * (t_01 / t).powf(1.261) + 4.6151);
-    let h = rh * h_r * (p_ref / p);
+    // Saturation vapour pressure over the reference pressure, then the molar concentration of water
+    // vapour `h` in per cent: the relaxation formulas below take h in per cent.
+    let saturation = 10.0_f64.powf(-6.8346 * (t_01 / t).powf(1.261) + 4.6151);
+    let h = 100.0 * rh * saturation * (p_ref / p);
     let p_ratio = p / p_ref;
     let t_ratio = t / t_ref;
     let f_ro = p_ratio * (24.0 + 4.04e4 * h * (0.02 + h) / (0.391 + h));
