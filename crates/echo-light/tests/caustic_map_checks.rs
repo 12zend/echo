@@ -166,8 +166,12 @@ fn compare_map(scene: &Scene, map: Option<&CausticMap>) -> ((f64, f64), (f64, f6
     let mut alone = Vec::new();
     let mut other = Vec::new();
     for seed in 0..SEEDS {
-        alone.push(total(&render_mapped(scene, &cam, SIZE, SPP, seed, 2, &cfg, None)));
-        other.push(total(&render_mapped(scene, &cam, SIZE, SPP, seed, 2, &cfg, map)));
+        alone.push(total(&render_mapped(
+            scene, &cam, SIZE, SPP, seed, 2, &cfg, None,
+        )));
+        other.push(total(&render_mapped(
+            scene, &cam, SIZE, SPP, seed, 2, &cfg, map,
+        )));
     }
     (mean_and_se(&alone), mean_and_se(&other))
 }
@@ -190,8 +194,18 @@ fn halving_the_cell_changes_the_result_within_the_error() {
     let fine = build_caustic_map(&scene, &light(3), &cell_config(0.005), MAP_PATHS, 5, 4);
     let (alone, a) = compare_map(&scene, Some(&coarse));
     let (_, b) = compare_map(&scene, Some(&fine));
-    assert!(agrees(alone, a), "1 cm cells: alone {:.6e}, map {:.6e}", alone.0, a.0);
-    assert!(agrees(alone, b), "0.5 cm cells: alone {:.6e}, map {:.6e}", alone.0, b.0);
+    assert!(
+        agrees(alone, a),
+        "1 cm cells: alone {:.6e}, map {:.6e}",
+        alone.0,
+        a.0
+    );
+    assert!(
+        agrees(alone, b),
+        "0.5 cm cells: alone {:.6e}, map {:.6e}",
+        alone.0,
+        b.0
+    );
     eprintln!(
         "cell 1 cm: {:.6e} ± {:.2e}; cell 0.5 cm: {:.6e} ± {:.2e}; alone {:.6e} ± {:.2e}",
         a.0, a.1, b.0, b.1, alone.0, alone.1
@@ -212,15 +226,49 @@ fn map_and_manifold_search_agree_on_a_sphere() {
     let mut manifold = Vec::new();
     let mut with_map = Vec::new();
     for seed in 0..SEEDS {
-        alone.push(total(&render_mapped(&scene, &cam, SIZE, SPP, seed, 2, &cfg_alone, None)));
-        manifold.push(total(&render_mapped(&scene, &cam, SIZE, SPP, seed, 2, &cfg_manifold, None)));
-        with_map.push(total(&render_mapped(&scene, &cam, SIZE, SPP, seed, 2, &cfg_alone, Some(&map))));
+        alone.push(total(&render_mapped(
+            &scene, &cam, SIZE, SPP, seed, 2, &cfg_alone, None,
+        )));
+        manifold.push(total(&render_mapped(
+            &scene,
+            &cam,
+            SIZE,
+            SPP,
+            seed,
+            2,
+            &cfg_manifold,
+            None,
+        )));
+        with_map.push(total(&render_mapped(
+            &scene,
+            &cam,
+            SIZE,
+            SPP,
+            seed,
+            2,
+            &cfg_alone,
+            Some(&map),
+        )));
     }
     let a = mean_and_se(&alone);
     let m = mean_and_se(&manifold);
     let k = mean_and_se(&with_map);
-    assert!(agrees(a, m), "manifold: alone {:.6e} ± {:.2e}, manifold {:.6e} ± {:.2e}", a.0, a.1, m.0, m.1);
-    assert!(agrees(a, k), "map: alone {:.6e} ± {:.2e}, map {:.6e} ± {:.2e}", a.0, a.1, k.0, k.1);
+    assert!(
+        agrees(a, m),
+        "manifold: alone {:.6e} ± {:.2e}, manifold {:.6e} ± {:.2e}",
+        a.0,
+        a.1,
+        m.0,
+        m.1
+    );
+    assert!(
+        agrees(a, k),
+        "map: alone {:.6e} ± {:.2e}, map {:.6e} ± {:.2e}",
+        a.0,
+        a.1,
+        k.0,
+        k.1
+    );
     eprintln!(
         "sphere alone {:.6e} ± {:.2e}; manifold {:.6e} ± {:.2e}; map {:.6e} ± {:.2e}",
         a.0, a.1, m.0, m.1, k.0, k.1
