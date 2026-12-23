@@ -266,9 +266,9 @@ impl Solver {
             }
         }
         // Implicit Darcy damping of the predictor: u ← u / (1 + dt K_face), K_face averaged over the two cells.
-        for c in 0..3 {
+        for (c, us_c) in us.iter_mut().enumerate() {
             let dims = self.grid.dims(c);
-            for (flat, value) in us[c].iter_mut().enumerate() {
+            for (flat, value) in us_c.iter_mut().enumerate() {
                 if !self.active[c][flat] {
                     continue;
                 }

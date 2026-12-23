@@ -4,7 +4,7 @@
 //! Analytic references (independent of the solver):
 //! - Brinkman channel, walls at y = 0 and H, uniform body acceleration G and Darcy resistance K:
 //!   ν u'' − K u + G = 0, no slip at both walls, so with δ = sqrt(ν/K)
-//!     u(y) = (G/K) [1 − cosh((y − H/2)/δ) / cosh(H/(2δ))]        (Brinkman 1947; Nield & Bejan).
+//!   u(y) = (G/K) [1 − cosh((y − H/2)/δ) / cosh(H/(2δ))]  (Brinkman 1947; Nield & Bejan).
 //!   The Darcy limit is u = G/K away from the walls.
 //! - Channel with body acceleration g(y) = G cos(πy/H) and no pressure gradient, ν u'' = −g:
 //!   u(y) = A (cos(πy) − 1 + 2y), A = G/(ν π²), with H = 1 (zero net force, so u(0) = u(1) = 0).

@@ -200,8 +200,8 @@ fn coarsen(
     let coarse_solid: Vec<bool> = coarse_fluid.iter().map(|&f| !f).collect();
     // Interpolation candidates per axis: (coarse index, weight).
     let mut to_coarse = Vec::with_capacity(solid.len());
-    for k in 0..solid.len() {
-        if solid[k] {
+    for (k, &is_solid) in solid.iter().enumerate() {
+        if is_solid {
             to_coarse.push(Vec::new());
             continue;
         }
