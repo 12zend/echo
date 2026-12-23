@@ -280,6 +280,7 @@ dependencies = [
  "echo-atmos",
  "echo-core",
  "echo-cosmos",
+ "echo-geo",
  "echo-light",
  "echo-observer",
  "echo-optmat",

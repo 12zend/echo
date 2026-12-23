@@ -1,0 +1,52 @@
+# 宇宙から見た惑星の画像（T-0100）。手続き地形、海のきらめき、大気の青い縁、昼夜の境界。
+#
+# 実行: cargo run --release -p echo-cli -- planet-view scenes/planet_from_space.echo.toml --out <dir> [--utc <時刻>]
+#
+# 描くもの: 地球の半径の惑星（R は env.planet.mean_radius）、高度 35 786 km の観測者（既定）、
+# 太陽の向き（EarthModel から、場所は真下の点）、海（標高 ≤ 0）の鏡面反射（風で広がる）と水中の拡散、
+# 陸（仮のランバート）、大気（US1976、オゾン、空気の散乱、地表の反射を含む多重散乱）。
+# 描かないもの: 地形の起伏（球面の上の地表）、海氷、白波、植生、雲、エアロゾル、オーロラ、夜の光（metadata の not_modelled）。
+#
+# 真下の点は説明用（北緯 0°、東経 0°）で、実在の場所ではない。時刻は説明用の値。
+# 投影: 上が北、右が東（外から惑星を見る向き）。白の輝度は表示用の値で、物理量ではない（metadata に記録）。
+
+[meta]
+title = "planet from space (T-0100)"
+note = "真下の点 北緯 0°、東経 0°、高度 35 786 km、2026-03-20 12:00 UTC（春分の近く）。US1976 の大気（エアロゾル・雲なし）。風速 7 m/s（説明用）。陸は仮の反射率 0.2（出典なし）。"
+
+[view]
+utc = "2026-03-20T12:00:00Z"
+# TT − UT1（s）。要確認（IERS の表で置き換える）。
+delta_t_s = 69.2
+subpoint_latitude_deg = 0.0
+subpoint_longitude_deg = 0.0
+altitude_m = 35786000.0
+width = 256
+height = 256
+# 視野の半幅を、惑星の角半径の何倍にするか（1 より大きく、縁の外の大気も入る）。
+field_factor = 1.2
+# 波長の間隔（nm）。400〜700 nm の節点。
+wavelength_step_nm = 20.0
+# 表示の白（cd m⁻²）。表示用の値で、物理量ではない。
+white_luminance_cd_m2 = 15000.0
+
+[atmosphere]
+model = "us1976"
+# 画素・波長ごとの経路数。
+paths = 64
+seed = 2026
+
+[terrain]
+seed = 20260
+lmax = 160
+# 海陸マスクの格子（緯度・経度のセル数）。
+mask_nlat = 360
+mask_nlon = 720
+
+[ground]
+# 風速（12.5 m での値、m/s）。説明用。
+wind_speed_m_s = 7.0
+# 風上の方位（北から東へ、度）。0 は北から吹く風。
+wind_upwind_azimuth_deg = 0.0
+# 陸の反射率（仮。出典なし）。
+land_albedo = 0.2

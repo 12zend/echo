@@ -15,6 +15,7 @@ echo-light.workspace = true
 echo-observer.workspace = true
 echo-atmos = { path = "../echo-atmos" }
 echo-cosmos = { path = "../echo-cosmos" }
+echo-geo = { path = "../echo-geo" }
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
