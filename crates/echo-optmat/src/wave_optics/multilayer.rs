@@ -268,6 +268,24 @@ pub fn tangential_field(
     film: usize,
     depth: Length,
 ) -> Result<Complex64, WaveError> {
+    tangential_pair(stack, theta, lambda, pol, film, depth).map(|(b, _)| b)
+}
+
+/// Tangential pair `(B, C)` inside film `film` at depth `x` below its upper face,
+/// for incident amplitude `E⁺ = 1`. `B` is the tangential electric field (`E_y` for
+/// s, `E_x` for p) and `C` the tangential magnetic field, normalized so that the flux
+/// is `Re(B C*)` with the same admittance as the matrix. Used for `|E|²` in the
+/// volume absorption.
+///
+/// Terms: PH-08-091
+pub fn tangential_pair(
+    stack: &Stack,
+    theta: f64,
+    lambda: Length,
+    pol: Polarization,
+    film: usize,
+    depth: Length,
+) -> Result<(Complex64, Complex64), WaveError> {
     let l = check_inputs(stack, theta, lambda)?;
     let n = stack.films.len();
     if film >= n {
@@ -291,7 +309,25 @@ pub fn tangential_field(
         p.k0,
         thickness - x,
     );
-    Ok(m[0][0] * bb + m[0][1] * cb)
+    Ok((m[0][0] * bb + m[0][1] * cb, m[1][0] * bb + m[1][1] * cb))
+}
+
+/// Local `|E|²` for a `p`-polarized wave from the tangential pair `(B, C)` in a
+/// film of index `film_index`, with the incident medium index `incident` at angle
+/// `theta`: `|E|² = |B|² + |N₀ sin θ₀|² |C|² / |N_j|⁴` (derivation in the module
+/// docs). For `s` polarization, `|E|² = |B|²`.
+///
+/// Terms: PH-08-091
+pub fn local_intensity_p(
+    incident: Complex64,
+    theta: f64,
+    film_index: Complex64,
+    b: Complex64,
+    c: Complex64,
+) -> f64 {
+    let inv = (incident * Complex64::real(theta.sin())).norm_sqr();
+    let n2 = film_index.norm_sqr();
+    b.norm_sqr() + inv * c.norm_sqr() / (n2 * n2)
 }
 
 /// Periodic stack of `pairs` repeats of `high` then `low`, with the same
