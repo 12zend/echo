@@ -13,6 +13,7 @@ echo-optmat.workspace = true
 exr.workspace = true
 serde.workspace = true
 toml.workspace = true
+typenum.workspace = true
 
 [lints]
 workspace = true
