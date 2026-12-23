@@ -238,6 +238,10 @@ dependencies = [
 [[package]]
 name = "echo-acoustics"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "typenum",
+]
 
 [[package]]
 name = "echo-atmos"
