@@ -347,27 +347,33 @@ fn rolo_model_matches_reference_values() {
     }
 }
 
-/// The fitted Hapke model reproduces the ROLO disk model at 553.8 nm on the fit grid
-/// (2..97 deg). The residual is the fit residual of `fit_rolo_hapke.py` (max 1.1 %), plus
-/// the difference of the two quadratures.
+/// The fitted Hapke model reproduces the phase dependence of the ROLO disk model in every band on
+/// the fit grid (2..97 deg). The absolute level of a band is not compared: the fit replaces it by a
+/// smooth curve (`band_scale` in `hapke_moon_rolo.toml`), because Table 4 is before the Apollo
+/// adjustment. Both curves are therefore taken relative to 7 deg.
 ///
 /// Terms: PH-18-053
 #[test]
-fn fitted_model_reproduces_rolo_at_553_8() {
+fn fitted_model_reproduces_the_rolo_phase_curves() {
     let m = rolo_model();
-    let b = band_index(553.8);
-    let p = moon_at(553.8);
-    let phi0 = phase_function(&p, 2.0f64.to_radians(), N_MU, N_PHI);
-    let mut worst = 0.0f64;
-    for &g in &ROLO_GRID_DEG {
-        let phi = phase_function(&p, g.to_radians(), N_MU, N_PHI);
-        let d = (phi / m.albedo(b, g)).ln().abs();
-        worst = worst.max(d);
+    let mut last_w = 0.0;
+    for (b, &nm) in m.wavelengths_nm().iter().enumerate() {
+        let p = moon_at(nm);
+        let model = |g: f64| phase_function(&p, g.to_radians(), N_MU, N_PHI);
+        let (m7, a7) = (model(7.0), m.albedo(b, 7.0));
+        let mut worst = 0.0f64;
+        for &g in &ROLO_GRID_DEG {
+            worst = worst.max((model(g) / m7 / (m.albedo(b, g) / a7)).ln().abs());
+        }
+        println!("{nm} nm: max |ln(model/ROLO)| relative to 7 deg = {worst:.4}");
+        assert!(worst < 0.06, "{nm} nm: {worst}");
+        if (nm - 553.8).abs() < 1e-9 {
+            assert!(worst < 0.02, "reference band: {worst}");
+        }
+        // The regolith reddens smoothly: no band-to-band jumps are left in w.
+        assert!(p.w > last_w, "w must increase with wavelength at {nm} nm");
+        last_w = p.w;
     }
-    println!(
-        "fit vs ROLO at 553.8 nm: max |ln(model/ROLO)| over 2..97 deg = {worst:.4}; Phi(2 deg) = {phi0:.5}"
-    );
-    assert!(worst < 0.02, "max |ln ratio| {worst}");
 }
 
 /// Half moon: the ratio `A(90 deg) / A(2 deg)` of the ROLO model is 0.079. The fitted model
@@ -521,6 +527,10 @@ fn phase_curve_against_lane_irvine_v_is_reported() {
     assert!(worst.is_finite());
 }
 
+/// The closed form replaces H(mu0) H(mu) by constants before integrating over the disk. At the lunar
+/// w the single-scattering part (1 + B) P - 1 is small at large phase, so the total is dominated by
+/// the approximated part, and the closed form is 6 % (5 deg) to 16 % (120 deg) above the quadrature.
+///
 /// Thesis closed form of the full-disk Hapke reflectance (Ciarniello thesis, Eq. 6.1, with
 /// `K = 1`, `B_C = 0`, `S = 1`, smooth surface), compared with the quadrature. The printed
 /// formula is approximate (H functions replaced by their disk averages), so the ratio is

@@ -9,7 +9,7 @@
 #
 # Conditions stated in the paper: the 0° values are the extrapolation to zero phase, and
 #   they exclude the opposition effect. Table VIII p also excludes it.
-# License: 利用条件は未確認。リードに報告済みの事項（数値のみを出典付きで保持）。
+# License: 明示のライセンス文は無い。表現ではなく測定値の数値だけを、比較用に出典を付けて置く（リードの判断、2026-12-23）。
 #
 # The narrow bands u, s, p, m, l, k, h, g, e are listed first, then the broadband U, B, V.
 # u (3590 A, 359 nm) and g, e (859 nm, 1064 nm) lie outside the visible range.

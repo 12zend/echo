@@ -4,6 +4,12 @@ This is echo's own fit, not a published Hapke fit. It is deterministic: there ar
 random numbers, and every optimizer starts from fixed values.
 
 Procedure
+- Per-band scale: Table 4 holds the coefficients before the Apollo adjustment of Sec. 4.2, so the
+  absolute level jumps between bands (mean 2.7 %, up to 9.5 %), which is a calibration effect of
+  the instrument, not the Moon. Following the idea of Sec. 4.2 (one factor per band, the phase
+  dependence is kept), each band is multiplied by smooth(lambda) / A(7 deg), where smooth is the
+  least-squares quadratic of A(7 deg) in wavelength over the 20 bands. The Apollo spectra are not
+  used here (assumption of echo): weak real features (< a few percent) are smoothed away too.
 - Reference band 553.8 nm: fit w, h, B0, b, c with theta_bar = 20 deg (the disk-integrated
   value of Helfenstein & Veverka 1987, Table 1). Then h, B0 and theta_bar are kept fixed for
   all bands (the lead's decision).
@@ -54,6 +60,17 @@ def rolo_ln_albedo(rolo, band, g_deg):
         + d2 * np.exp(-g_deg / rolo["p2"])
         + d3 * np.cos((g_deg - rolo["p3"]) / rolo["p4"])
     )
+
+
+SCALE_DEG = 7.0
+
+
+def band_scales(rolo):
+    """Per-band factor smooth(lambda) / A(7 deg) (see the module text)."""
+    wl = np.array(rolo["wavelength_nm"])
+    a7 = np.exp([rolo_ln_albedo(rolo, k, SCALE_DEG) for k in range(len(wl))])
+    x = (wl - 600.0) / 250.0
+    return np.polyval(np.polyfit(x, a7, 2), x) / a7
 
 
 def H(x, gam):
@@ -117,7 +134,7 @@ def model_phi(params, g_deg, th_deg, n):
 
 
 def residual(rolo, band, params_fn, g_deg, th_deg, n):
-    target = rolo_ln_albedo(rolo, band, g_deg)
+    target = rolo_ln_albedo(rolo, band, g_deg) + np.log(rolo["band_scale"][band])
     phi = model_phi(params_fn, g_deg, th_deg, n)
     return np.log(np.maximum(phi, 1e-9)) - target
 
@@ -125,6 +142,7 @@ def residual(rolo, band, params_fn, g_deg, th_deg, n):
 def main():
     check = "--check" in sys.argv
     rolo = load_rolo()
+    rolo["band_scale"] = band_scales(rolo)
     wl = np.array(rolo["wavelength_nm"])
     ref = int(np.argmin(np.abs(wl - REF_NM)))
     assert abs(wl[ref] - REF_NM) < 1e-9
@@ -182,6 +200,8 @@ def main():
         "# Script: data/optics/regolith/fit_rolo_hapke.py (deterministic, no random numbers).",
         "# Input: rolo_311g_table4.toml (Kieffer & Stone 2005, Table 4, version 311g).",
         "# Fit: residual ln Phi_model - ln A_ROLO on g = 2..97 deg (17 points), quadrature 100 x 100.",
+        "# A_ROLO is Table 4 times band_scale (one factor per band that makes A(7 deg) a smooth quadratic",
+        "# of wavelength; the table is before the Apollo adjustment of Sec. 4.2). See the script.",
         "# Shared over all bands: h, B0, theta_bar, from the 553.8 nm fit (all five free there).",
         "# Per band: w, b, c free. S0 = B0 w (1 + b + c) (B0 is the derived opposition amplitude).",
         "# B0 above 1 is not clamped. The bound on B0 has not been confirmed against the source.",
@@ -199,6 +219,7 @@ def main():
         "b = [" + ", ".join(f"{r[2]:.8f}" for r in results) + "]",
         "c = [" + ", ".join(f"{r[3]:.8f}" for r in results) + "]",
         "s0 = [" + ", ".join(f"{r[4]:.8f}" for r in results) + "]",
+        "band_scale = [" + ", ".join(f"{s:.6f}" for s in rolo["band_scale"]) + "]",
         "max_abs_dlnA = [" + ", ".join(f"{r[5]:.5f}" for r in results) + "]",
         "rms_dlnA = [" + ", ".join(f"{r[6]:.5f}" for r in results) + "]",
         "",
