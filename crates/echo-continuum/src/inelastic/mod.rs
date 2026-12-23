@@ -1,6 +1,7 @@
 //! 非弾性の材料：粘弾性・塑性・くびれ・破壊（材料点と 1 次元）。
 //!
-//! - [`viscoelasticity`]: 一般化マクスウェル模型（プロニー級数）の 3 次元の材料点。
+//! - `viscoelasticity`: 一般化マクスウェル模型（プロニー級数）の 3 次元の材料点。
+//! - `plasticity`: J2（フォン・ミーゼス）の弾塑性、等方硬化と移動硬化、戻し写像と整合接線。
 //!
 //! 物性値（弾性率、降伏応力、硬化則、緩和時間など）はすべて引数か構造体のフィールドで受け取る。
 //! 数値は材料データ（`data/materials/`、未作成）から与える。
@@ -8,6 +9,7 @@
 //! Terms: PH-04-002 PH-04-003 PH-04-004 PH-04-005 PH-04-006 PH-04-007 PH-04-008
 //! Terms: PH-04-010 PH-04-011 PH-04-029 PH-04-030
 
+pub mod plasticity;
 pub mod viscoelasticity;
 
 use std::fmt;
@@ -99,6 +101,23 @@ pub(crate) fn dev(a: &Raw3) -> Raw3 {
 }
 
 /// Double contraction `a : b`.
+/// Double contraction `a : b`.
+pub(crate) fn dot(a: &Raw3, b: &Raw3) -> f64 {
+    a.iter()
+        .flatten()
+        .zip(b.iter().flatten())
+        .map(|(x, y)| x * y)
+        .sum()
+}
+
+pub(crate) fn norm(a: &Raw3) -> f64 {
+    dot(a, a).sqrt()
+}
+
+pub(crate) fn identity() -> Raw3 {
+    std::array::from_fn(|i| std::array::from_fn(|j| if i == j { 1.0 } else { 0.0 }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
