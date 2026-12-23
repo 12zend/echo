@@ -685,12 +685,12 @@ fn build_inner(
     };
     let map_light = match &r.caustic_map {
         None => None,
+        // A sky-only scene (the sun disabled) has no class to map: the map is off there, so the
+        // D1 scene still builds for the sky tests.
+        Some(_) if sun_disk.is_none() => None,
         Some(section) => {
             if !(section.cell_mm.is_finite() && section.cell_mm > 0.0) {
                 return Err(CliError("caustic_map.cell_mm must be positive".into()));
-            }
-            if sun_disk.is_none() {
-                return Err(CliError("caustic_map needs the sun section".into()));
             }
             if polarizer.is_some() || lens_optics.is_some() {
                 return Err(CliError(
