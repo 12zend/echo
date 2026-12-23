@@ -428,6 +428,7 @@ name = "echo-thermo"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "typenum",
 ]
 
 [[package]]
