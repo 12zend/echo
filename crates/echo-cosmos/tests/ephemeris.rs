@@ -175,6 +175,7 @@ fn geocentric_moon_and_sun_agree_with_horizons_at_13_epochs() {
     assert_eq!(moon_rows.len(), sun_rows.len());
     eprintln!("epoch(JD TDB)  moon_dir_err_deg  moon_dist_km  sun_dir_err_deg");
     let mut worst_moon: f64 = 0.0;
+    let mut worst_km: f64 = 0.0;
     let mut worst_sun: f64 = 0.0;
     for ((jd, horizons_moon), (jd_sun, horizons_sun)) in moon_rows.iter().zip(sun_rows.iter()) {
         assert_eq!(jd, jd_sun, "epochs must match");
@@ -186,11 +187,14 @@ fn geocentric_moon_and_sun_agree_with_horizons_at_13_epochs() {
         let ds = angle_rad(ours_sun, *horizons_sun).to_degrees();
         eprintln!("{jd:.3}  {dm:.6}  {dk:.3}  {ds:.6}");
         worst_moon = worst_moon.max(dm);
+        worst_km = worst_km.max(dk);
         worst_sun = worst_sun.max(ds);
     }
     eprintln!(
         "worst moon direction error {worst_moon} deg, worst sun direction error {worst_sun} deg"
     );
+    // 26 年で 20.5 km（2026-12-23 の実測）。EIH の三体の項を誤ると 94 km になる。
+    assert!(worst_km < 30.0, "moon position error {worst_km} km");
     assert!(
         worst_moon < 0.05,
         "moon direction error {worst_moon} deg >= 0.05"

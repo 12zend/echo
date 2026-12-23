@@ -22,8 +22,8 @@
 //!
 //! # 残差（JPL Horizons DE441 との差）の見積もり
 //!
-//! 地心の月の位置（`tests/ephemeris.rs` の照合点、既定の力）の差は、2001 年の 2.7 km から
-//! 2026-08-12 の 93 km まで、ほぼ沿軌道方向に直線的に増える（EIH を切ると 90 km）。
+//! 地心の月の位置（`tests/ephemeris.rs` の照合点、既定の力）の差は、2001 年の 0.8 km から
+//! 2026-12-21 の 20 km（0.0032°）まで、ほぼ直線的に増える（EIH を切ると約 90 km）。
 //! 月の沿軌道方向の 1 km は、新月付近で最大食の時刻の約 1 s に当たる。
 //! 残りの原因の候補（大きさは桁の見積もり、未検証）：
 //! - 月の扁平 J2_M ≈ 2×10⁻⁴（要確認）：地球の扁平（J2 ≈ 1.1×10⁻³）の寄与の約 1.5% → 26 年で約 1 km 程度。
@@ -31,7 +31,9 @@
 //! - 小惑星（ケレスなど）と冥王星：地球・月の相対運動への寄与は 1 km 未満と見積もる。
 //! - 太陽の扁平（J2_☉ ≈ 2×10⁻⁷）：地球の運動には効くが、地心の月の位置への寄与は小さい。
 //!
-//! 上の見積もりでは 93 km のうち大部分を説明できない。したがって残差の主因は未同定のままである。
+//! - 地球の扁平の軸を ICRS の z 軸に固定している（歳差・章動を無視。26 年で 0.15°）：未検証。
+//!
+//! 上の見積もりでは 20 km の全部は説明できない。残差の主因は未同定のままである。
 //!
 //! 角度は持たない。すべての SI 量は [`echo_core::units`] の型で受け渡す（内部の積分は m、m/s の `f64`）。
 //!
@@ -241,7 +243,7 @@ fn norm(a: Vec3) -> f64 {
 ///
 /// a_a = −Σ_b (GM_b/r_ab²) n_ab { 1 + (1/c²)[ v_a² + 2v_b² − 4 v_a·v_b − (3/2)(n_ab·v_b)²
 ///        − 4 Σ_{d≠a} GM_d/r_ad − Σ_{d≠b} (GM_d/r_bd)(1 + (r_ab/(2 r_bd)) n_ab·n_db) ] }
-///      − (7/(2c²)) Σ_b (GM_b/r_ab²) Σ_{d≠b} (GM_d/r_bd) n_bd
+///      − (7/(2c²)) Σ_b (GM_b/r_ab) Σ_{d≠b} (GM_d/r_bd²) n_bd
 ///      + (1/c²) Σ_b (GM_b/r_ab²) [n_ab·(4v_a − 3v_b)] (v_a − v_b)
 ///
 /// 物体の内部構造による項（6T_a/M_a など）は点質量なので 0。δ_b は質量の繰り込みに吸収される。
@@ -278,8 +280,9 @@ pub fn n_body_accelerations(pos: &[Vec3], vel: &[Vec3], gm: &[f64], c: Option<f6
         }
         Some(c) => {
             let c2 = c * c;
-            // 三体の項に使う w_b = Σ_{d≠b} (GM_d/r_bd) n_bd（a によらない）。
-            // w_b = Σ_{d≠b} (GM_d/r_bd) n_bd。
+            // 三体の項に使う w_b = Σ_{d≠b} (GM_d/r_bd²) n_bd = −（b の Newton の加速度）。a によらない。
+            // 距離のべきは b–d 側が 2、a–b 側が 1。二体では r_ab = r_bd なので、入れ替えても差が出ない
+            // （三体の試験 tests/eih_two_body.rs で固定する）。
             // s_ab = Σ_{d≠b} (GM_d/r_bd)(1 + (r_ab/(2 r_bd)) n_ab·n_db) = S1_b + (r_ab/2) n_ab·S2_b
             // （S1_b = Σ_{d≠b} GM_d/r_bd、S2_b = Σ_{d≠b} (GM_d/r_bd²) n_db）。O(N²) で同じ値になる。
             let mut w = vec![[0.0; 3]; n];
@@ -291,7 +294,7 @@ pub fn n_body_accelerations(pos: &[Vec3], vel: &[Vec3], gm: &[f64], c: Option<f6
                         let f = gm[d] / dist[b][d];
                         s1[b] += f;
                         for k in 0..3 {
-                            w[b][k] += f * unit[b][d][k];
+                            w[b][k] += f / dist[b][d] * unit[b][d][k];
                             s2[b][k] += f / dist[b][d] * unit[d][b][k];
                         }
                     }
@@ -334,8 +337,8 @@ pub fn n_body_accelerations(pos: &[Vec3], vel: &[Vec3], gm: &[f64], c: Option<f6
                     for k in 0..3 {
                         acc[a][k] += f * nab[k] + g * (va[k] - vb[k]);
                     }
-                    // 三体の項：−(7/(2c²)) (GM_b/r_ab²) w_b。次元：(m/s²)(m²/s²)/(m²/s²) = m/s²。
-                    let t = -7.0 / (2.0 * c2) * gm[b] / (rab * rab);
+                    // 三体の項：−(7/(2c²)) (GM_b/r_ab) w_b。次元：(m²/s²)(m/s²)/(m²/s²) = m/s²。
+                    let t = -7.0 / (2.0 * c2) * gm[b] / rab;
                     for k in 0..3 {
                         acc[a][k] += t * w[b][k];
                     }
@@ -575,6 +578,27 @@ impl Ephemeris {
         let (p, _) = self.state_si(body, t.value())?;
         let (e, _) = self.state_si(Body::Earth, t.value())?;
         Ok(sub(p, e))
+    }
+
+    /// 時刻 `t` に地球の中心へ届く光で見た、天体の地心位置（m）：x_body(t − τ) − x_earth(t)。
+    ///
+    /// 太陽系重心の座標系では光は直線に進むので、影の軸や食の幾何は、この位置の組で決まる。
+    /// 月から地球まで光が進む約 1.3 秒の間に地球は公転で約 38 km 動く（20.5″）。瞬間の位置で
+    /// 計算すると、最大食が約 40 秒ずれる。光速は力のモデルの `speed_of_light`（反事実の光速に従う）。
+    /// 重力による光の曲がりは入れない（太陽の縁で 1.75″、約 3 km）。
+    ///
+    /// Terms: PH-18-052
+    pub fn light_time_geocentric_si(&self, body: Body, t: Time) -> Result<[f64; 3], CosmosError> {
+        let (e, _) = self.state_si(Body::Earth, t.value())?;
+        let mut tau = 0.0;
+        let mut rel = [0.0; 3];
+        // The map contracts by v/c ≈ 1e-4 per pass; four passes reach rounding.
+        for _ in 0..4 {
+            let (p, _) = self.state_si(body, t.value() - tau)?;
+            rel = sub(p, e);
+            tau = norm(rel) / self.model.speed_of_light;
+        }
+        Ok(rel)
     }
 
     /// 時刻 `t` における全エネルギー（J）と全角運動量（kg m² s⁻¹、重心基準）。

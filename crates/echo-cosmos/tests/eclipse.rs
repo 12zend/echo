@@ -159,8 +159,8 @@ fn obliquity_constant_matches_params_earth() {
     assert!((p - OBLIQUITY_J2000_RAD).abs() < 1e-15);
 }
 
-/// 未達（リード判断待ち）。月の平均運動（沿軌道方向）の誤差が約 300 km（2026 年）あり、
-/// 最大食の時刻が約 4 分ずれる。原因の切り分けは T-0086 の報告を参照。
+/// 受け入れ条件は 2 分・0.5°。実測（2026-12-23）に合わせて、時刻は 30 秒まで絞る
+/// （光の伝わる時間を抜くと約 40 秒、EIH の三体の項を誤ると約 70 秒動く）。
 #[test]
 fn eclipse_2026_08_12_matches_nasa() {
     let e = integrate_default();
@@ -197,8 +197,8 @@ fn eclipse_2026_08_12_matches_nasa() {
     );
     // すべての照合を集めてから判定する（途中で止めず、ずれの全体を報告するため）。
     let mut failures = Vec::new();
-    if dt_s.abs() >= 120.0 {
-        failures.push(format!("time differs by {dt_s:.1} s (limit 120 s)"));
+    if dt_s.abs() >= 30.0 {
+        failures.push(format!("time differs by {dt_s:.1} s (limit 30 s)"));
     }
     if dist.value() >= 6.371e6 {
         failures.push("the axis must pass within the Earth at maximum".to_string());
@@ -235,11 +235,11 @@ fn eclipse_2026_08_12_matches_nasa() {
 
     // 中心線の上では皆既（食分 1 以上）、少し離れると皆既ではない。
     let sun = e
-        .geocentric_si(Body::Sun, t_max)
+        .light_time_geocentric_si(Body::Sun, t_max)
         .expect("sun")
         .map(Length::new);
     let moon = e
-        .geocentric_si(Body::Moon, t_max)
+        .light_time_geocentric_si(Body::Moon, t_max)
         .expect("moon")
         .map(Length::new);
     let sun_r = Length::new(param_default(

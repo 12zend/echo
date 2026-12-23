@@ -7,6 +7,9 @@
 //! 半影の半径 r_p(x) = R_B + (R_S + R_B) x / d。出典：天文学の標準的な教科書（書誌は要確認。
 //! 式の形は T-0086 のカード PH-18-052 §2 の T1 に従う）。
 //!
+//! 食の時刻と中心線には、光が届くまでの時間を入れた位置（[`Ephemeris::light_time_geocentric_si`]）を使う。
+//! 地球の自転軸は ICRS の z 軸とする（歳差・章動を無視。2026 年で約 0.15°、中心線の緯度・経度に効く）。
+//!
 //! 極大（最大食）は、太陽の中心と月の中心を結ぶ直線（影の軸）が地心に最も近づく時刻とする。
 //! 中心線の点は、その軸が WGS 84 の楕円体と交わる点（太陽側の交点）。地球の回転角は
 //! [`crate::time::earth_rotation_turns`]（ERA、ICRS 基準）を使う。
@@ -250,8 +253,8 @@ pub fn zenith_icrs(site: Geodetic, t_tt: Time, delta_t: Time) -> [f64; 3] {
 ///
 /// Terms: PH-18-052
 pub fn central_point(ephem: &Ephemeris, t: Time, delta_t: Time) -> Result<Geodetic, CosmosError> {
-    let s = ephem.geocentric_si(Body::Sun, t)?;
-    let m = ephem.geocentric_si(Body::Moon, t)?;
+    let s = ephem.light_time_geocentric_si(Body::Sun, t)?;
+    let m = ephem.light_time_geocentric_si(Body::Moon, t)?;
     let u = scale(sub(m, s), 1.0 / norm(sub(m, s)));
     let theta = era_rad(t, delta_t);
     let c = icrs_to_ecef(m, theta);
@@ -338,8 +341,8 @@ pub fn greatest_eclipse(
     let (x, d) = golden_min(
         |t| {
             let tt = Time::new(t);
-            let s = ephem.geocentric_si(Body::Sun, tt)?;
-            let m = ephem.geocentric_si(Body::Moon, tt)?;
+            let s = ephem.light_time_geocentric_si(Body::Sun, tt)?;
+            let m = ephem.light_time_geocentric_si(Body::Moon, tt)?;
             Ok(shadow_axis_distance(s.map(Length::new), m.map(Length::new)).value())
         },
         t_lo.value(),

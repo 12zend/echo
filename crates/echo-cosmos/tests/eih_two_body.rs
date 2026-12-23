@@ -223,3 +223,50 @@ fn eih_two_body_perihelion_advance_is_gr_for_comparable_masses() {
         );
     }
 }
+
+/// 三体の 1PN の補正（EIH − Newton）を、別の形の式で計算した値と比べる。
+///
+/// 照合の値は Moyer (2003), "Formulation for Observed and Computed Values of Deep Space Network Data Types",
+/// 式 (4-26) の形（β = γ = 1。天体 j の加速度 a_j を含む形）を mpmath 40 桁で計算したもの。
+/// 二体の試験では r_ab = r_bd なので、三体の項 −(7/2c²) Σ_b (GM_b/r_ab) Σ_d (GM_d/r_bd²) n_bd の
+/// 距離のべきを取り違えても合ってしまう（2026-12-23 に月の計算で見つかった誤り）。
+#[test]
+fn eih_three_body_correction_matches_the_moyer_form() {
+    use echo_cosmos::ephemeris::n_body_accelerations;
+    let gm = [1.3e20, 4e17, 5e18];
+    let pos = [
+        [0.0, 0.0, 0.0],
+        [1.5e11, 2e10, -1e10],
+        [1.52e11, 2.1e10, -0.8e10],
+    ];
+    let vel = [
+        [10.0, -20.0, 5.0],
+        [-4000.0, 29000.0, 1000.0],
+        [-5000.0, 30000.0, -300.0],
+    ];
+    let expected = [
+        [
+            -6.576_348_392_604_21e-12,
+            -5.656_362_929_154_11e-13,
+            7.998_226_039_159_26e-13,
+        ],
+        [
+            -5.146_081_385_721_17e-8,
+            -2.571_416_232_659_26e-8,
+            -5.173_399_601_826_25e-8,
+        ],
+        [
+            4.813_639_989_660_95e-9,
+            2.343_496_040_900_83e-9,
+            4.641_226_367_567_66e-9,
+        ],
+    ];
+    let newton = n_body_accelerations(&pos, &vel, &gm, None);
+    let eih = eih_accelerations(&pos, &vel, &gm, SPEED_OF_LIGHT);
+    for i in 0..3 {
+        let diff: [f64; 3] = std::array::from_fn(|k| eih[i][k] - newton[i][k] - expected[i][k]);
+        let rel = norm(diff) / norm(expected[i]);
+        // 補正は Newton の約 1e-7 倍なので、差し引きの丸めで 1e-9 程度が残る。
+        assert!(rel < 1e-8, "body {i}: relative error {rel:e}");
+    }
+}
