@@ -19,6 +19,7 @@ use typenum::consts::{N1, P2, Z0};
 
 mod cg;
 mod grid;
+mod multigrid;
 mod pressure;
 mod solver;
 

@@ -46,6 +46,11 @@ impl Grid {
         })
     }
 
+    /// Grid from already validated raw parts (used for coarse levels).
+    pub(crate) fn from_raw(n: [usize; 3], h: [f64; 3], periodic: [bool; 3]) -> Self {
+        Self { n, h, periodic }
+    }
+
     /// Number of cells along each axis.
     #[must_use]
     pub fn cells_per_axis(&self) -> [usize; 3] {

@@ -6,8 +6,10 @@ use echo_core::units::{
     Acceleration, Density, Force, Frequency, Length, Momentum, Pressure, Time, Velocity,
 };
 
+use rayon::prelude::*;
+
 use super::cg::pcg;
-use super::pressure::PressureOperator;
+use super::multigrid::Multigrid;
 use super::{FluidError, Grid, KinematicViscosity};
 
 /// Which side of a domain axis a wall is on.
@@ -109,8 +111,8 @@ pub struct Solver {
     active: [Vec<bool>; 3],
     /// Velocity components `u[c]`, laid out as `Grid::comp_index(c, ..)`.
     u: [Vec<f64>; 3],
-    /// Pressure operator for the current solid mask and unknown faces.
-    pressure_op: PressureOperator,
+    /// Multigrid hierarchy (its finest level is the pressure operator) for the current masks.
+    multigrid: Multigrid,
     /// Kinematic pressure φ = p / ρ at cells.
     phi: Vec<f64>,
     time: f64,
@@ -125,6 +127,7 @@ impl Solver {
     #[must_use]
     pub fn new(grid: Grid, density: Density, nu: KinematicViscosity) -> Self {
         let cells = grid.cell_count();
+        let multigrid = Multigrid::build(&grid, &vec![false; cells]);
         let mut s = Self {
             grid,
             rho: density.value(),
@@ -134,7 +137,7 @@ impl Solver {
             solid: vec![false; cells],
             active: [Vec::new(), Vec::new(), Vec::new()],
             u: [Vec::new(), Vec::new(), Vec::new()],
-            pressure_op: PressureOperator::empty(),
+            multigrid,
             phi: vec![0.0; cells],
             time: 0.0,
             cg_rtol: 1e-13,
@@ -233,14 +236,15 @@ impl Solver {
                 *r = -div[flat] / dt;
             }
         }
-        if self.pressure_op.pin != usize::MAX {
-            rhs[self.pressure_op.pin] = 0.0;
+        let op = self.multigrid.fine_op();
+        if op.pin != usize::MAX {
+            rhs[op.pin] = 0.0;
         }
         let mut delta = vec![0.0; ncell];
-        let op = &self.pressure_op;
+        let mg = &self.multigrid;
         let out = pcg(
-            |x, y| op.apply(x, y),
-            |r, z| op.precondition(r, z),
+            |x, y| mg.fine_op().apply(x, y),
+            |r, z| mg.precondition(r, z),
             &rhs,
             &mut delta,
             self.cg_rtol,
@@ -374,6 +378,13 @@ impl Solver {
     ///
     /// The shear is μ (u_wall − ū)/δ with δ = h/2 (the distance from the wall-adjacent
     /// cell centre), integrated over the wall cells. Solid cells are not included.
+    ///
+    /// Known limitation: the sum runs over all cells of the wall layer, so the two corner cells
+    /// (the ends of the wall) are included. There ū is the average of a face value that is 0 on a
+    /// side wall and a face value that is not, so the corner contributes a spurious ν per side. The
+    /// corner is a point singularity of the lid-driven flow and the spurious part grows only
+    /// logarithmically with refinement. Closed momentum budgets should use the face values of the
+    /// interior columns instead (see the cavity budget test); this function is a diagnostic.
     ///
     /// Terms: PH-05-027
     #[must_use]
@@ -510,7 +521,7 @@ impl Solver {
             self.active[c] = m;
         }
         self.enforce_inactive_zero();
-        self.pressure_op = PressureOperator::build(&self.grid, &self.solid, &self.active);
+        self.multigrid = Multigrid::build(&self.grid, &self.solid);
     }
 
     fn face_active(&self, c: usize, p: [usize; 3]) -> bool {
@@ -558,15 +569,15 @@ impl Solver {
         for (c, slot_c) in out.iter_mut().enumerate() {
             let dims = self.grid.dims(c);
             let mut g = vec![0.0; self.u[c].len()];
-            for (flat, slot) in g.iter_mut().enumerate() {
+            g.par_iter_mut().enumerate().for_each(|(flat, slot)| {
                 if !self.active[c][flat] {
-                    continue;
+                    return;
                 }
                 let p = decode(dims, flat);
                 let upper = self.cell_of_face(p);
                 let lower = self.cell_before(c, p);
                 *slot = (field[upper] - field[lower]) / self.grid.h[c];
-            }
+            });
             *slot_c = g;
         }
         out
@@ -575,19 +586,20 @@ impl Solver {
     /// Right-hand side F(u) = −(u·∇)u + ν∇²u + g on unknown faces, 0 elsewhere.
     fn rhs(&self, st: &[Vec<f64>; 3]) -> [Vec<f64>; 3] {
         let mut out = [Vec::new(), Vec::new(), Vec::new()];
-        for c in 0..3 {
+        for (c, out_c) in out.iter_mut().enumerate() {
             let dims = self.grid.dims(c);
             let mut v = vec![0.0; st[c].len()];
-            for (flat, slot) in v.iter_mut().enumerate() {
+            // Each entry depends only on `st`, so the parallel evaluation is exact.
+            v.par_iter_mut().enumerate().for_each(|(flat, slot)| {
                 if !self.active[c][flat] {
-                    continue;
+                    return;
                 }
                 let p = decode(dims, flat);
                 let pi = [p[0] as isize, p[1] as isize, p[2] as isize];
                 *slot =
                     -self.advect(st, c, pi) + self.nu * self.laplacian(st, c, pi) + self.body[c];
-            }
-            out[c] = v;
+            });
+            *out_c = v;
         }
         out
     }
@@ -677,7 +689,7 @@ impl Solver {
     /// Divergence at every cell, ∑_c (u_c(upper) − u_c(lower)) / h_c.
     fn divergence(&self, st: &[Vec<f64>; 3]) -> Vec<f64> {
         let mut out = vec![0.0; self.grid.cell_count()];
-        for (flat, slot) in out.iter_mut().enumerate() {
+        out.par_iter_mut().enumerate().for_each(|(flat, slot)| {
             let cell = self.grid.cell_coords(flat);
             let mut d = 0.0;
             for c in 0..3 {
@@ -689,7 +701,7 @@ impl Solver {
                 d += (b - a) / self.grid.h[c];
             }
             *slot = d;
-        }
+        });
         out
     }
 

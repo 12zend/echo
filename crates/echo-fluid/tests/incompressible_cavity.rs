@@ -152,25 +152,6 @@ fn v_at_node(s: &Solver, x: f64) -> f64 {
     0.5 * (s.face_velocity(1, [i - 1, face, 0]).value() + s.face_velocity(1, [i, face, 0]).value())
 }
 
-/// x-momentum balance of the fluid at steady state: wall friction on all four walls plus the
-/// pressure force on the two side walls (x-normal). Returns (sum, lid friction).
-/// Pressure on a side wall is taken from the adjacent cell centre (error O(h)).
-fn wall_balance(s: &Solver) -> (f64, f64) {
-    let lid = s.domain_wall_force(1, Side::High)[0].value();
-    let bottom = s.domain_wall_force(1, Side::Low)[0].value();
-    let left = s.domain_wall_force(0, Side::Low)[0].value();
-    let right = s.domain_wall_force(0, Side::High)[0].value();
-    let n = s.grid().cells_per_axis();
-    let h = s.grid().spacing(1).value();
-    let area = h * 1.0; // per unit depth; the z-cell has h_z = 1
-    // Pressure pushes the fluid into the domain at x = 0 and out of it at x = 1.
-    let mut p_force = 0.0;
-    for j in 0..n[1] {
-        p_force += area * (s.pressure([0, j, 0]).value() - s.pressure([n[0] - 1, j, 0]).value());
-    }
-    (lid + bottom + left + right + p_force, lid)
-}
-
 fn compare(label: &str, s: &Solver, table: &[(f64, f64)], vertical: bool) -> f64 {
     let mut worst = 0.0_f64;
     for &(c, reference) in table {
@@ -199,14 +180,14 @@ fn cavity_re100_matches_ghia_table_i() {
     let mut s = cavity(128, 0.01);
     let t = run_to_steady(&mut s, 0.0012, 10.0, 1e-6);
     let worst = compare("Re100 u", &s, &GHIA_U_RE100, true);
-    let (sum, lid) = wall_balance(&s);
+    let (budget, largest) = closed_budget(&s, 128, 0.01);
     eprintln!(
-        "Re100: t_reached {t}, worst |du| {worst:.4e}, wall Fx sum {sum:.3e} (lid {lid:.4e})"
+        "Re100: t_reached {t}, worst |du| {worst:.4e}, closed budget {budget:.3e} (largest term {largest:.3e})"
     );
     assert!(worst < TOL, "Re=100 u-profile deviates by {worst}");
     assert!(
-        sum.abs() < 1e-3 * lid.abs(),
-        "wall force does not balance: {sum} vs lid {lid}"
+        budget.abs() < 1e-6 * largest,
+        "closed budget does not balance: {budget}"
     );
 }
 
@@ -217,9 +198,9 @@ fn cavity_re1000_matches_ghia_tables_i_and_ii() {
     let t = run_to_steady(&mut s, 0.004, 40.0, 1e-6);
     let worst_u = compare("Re1000 u", &s, &GHIA_U_RE1000, true);
     let worst_v = compare("Re1000 v", &s, &GHIA_V_RE1000, false);
-    let (sum, lid) = wall_balance(&s);
+    let (budget, largest) = closed_budget(&s, 128, 0.001);
     eprintln!(
-        "Re1000: t_reached {t}, worst |du| {worst_u:.4e}, worst |dv| {worst_v:.4e}, wall Fx sum {sum:.3e} (lid {lid:.4e}), max div {:.2e}",
+        "Re1000: t_reached {t}, worst |du| {worst_u:.4e}, worst |dv| {worst_v:.4e}, closed budget {budget:.3e} (largest term {largest:.3e}), max div {:.2e}",
         s.max_divergence().value()
     );
     assert!(
@@ -227,8 +208,54 @@ fn cavity_re1000_matches_ghia_tables_i_and_ii() {
         "Re=1000 deviates: {worst_u} {worst_v}"
     );
     assert!(
-        sum.abs() < 1e-3 * lid.abs(),
-        "wall force does not balance: {sum} vs lid {lid}"
+        budget.abs() < 1e-6 * largest,
+        "closed budget does not balance: {budget}"
+    );
+}
+
+/// Closed x-momentum budget of the lid-driven cavity, summed over the interior columns i = 1..n-1
+/// (the control volumes of the interior u-faces), at a steady state. Every term is evaluated
+/// from the face values; the end columns are excluded, so the identity is exact by telescoping:
+///   friction on the lid and bottom: Σ_i 2ν (U − u[i, n−1] − u[i, 0])
+///   x-viscous ends:                 −ν Σ_j (u[1, j] + u[n−1, j])
+///   x-advective ends:              −h Σ_j (u[n−1, j]² − u[1, j]²) / 4
+///   pressure ends:                 −h Σ_j (φ[n−1, j] − φ[0, j])
+/// The sum must vanish at steady state (ρ = 1). Returns the sum and the magnitude of the largest term.
+fn closed_budget(s: &Solver, n: usize, nu: f64) -> (f64, f64) {
+    let h = 1.0 / n as f64;
+    let u = |i: usize, j: usize| s.face_velocity(0, [i, j, 0]).value();
+    let p = |i: usize, j: usize| s.pressure([i, j, 0]).value();
+    let mut friction = 0.0;
+    for i in 1..n {
+        friction += 2.0 * nu * (1.0 - u(i, n - 1) - u(i, 0));
+    }
+    let mut xvisc = 0.0;
+    let mut xadv = 0.0;
+    let mut press = 0.0;
+    for j in 0..n {
+        xvisc += -nu * (u(1, j) + u(n - 1, j));
+        xadv += -h * (u(n - 1, j).powi(2) - u(1, j).powi(2)) / 4.0;
+        press += -h * (p(n - 1, j) - p(0, j));
+    }
+    let total = friction + xvisc + xadv + press;
+    let largest = [friction, xvisc, xadv, press]
+        .iter()
+        .fold(0.0_f64, |a, b| a.max(b.abs()));
+    (total, largest)
+}
+
+#[test]
+fn cavity_closed_momentum_budget_balances_at_steady_state() {
+    // n = 32 converges quickly; the budget is a discrete identity, so the steady state is what matters.
+    let n = 32;
+    let nu = 0.01;
+    let mut s = cavity(n, nu);
+    let t = run_to_steady(&mut s, 0.005, 40.0, 1e-9);
+    let (total, largest) = closed_budget(&s, n, nu);
+    eprintln!("closed budget n={n}: t={t:.3}, residual {total:.3e} vs largest term {largest:.3e}");
+    assert!(
+        total.abs() < 1e-8 * largest,
+        "budget does not close: {total}"
     );
 }
 

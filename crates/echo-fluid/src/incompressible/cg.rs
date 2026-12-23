@@ -1,6 +1,17 @@
-//! Preconditioned conjugate gradient, serial and therefore bit-reproducible.
+//! Preconditioned conjugate gradient with deterministic parallel reductions.
+//!
+//! Inner products are summed over fixed chunks of `CHUNK` entries (each chunk in index order),
+//! and the chunk sums are then added in chunk order. The result is therefore independent of the
+//! number of threads. Vector updates are element-wise, so they are exact per entry.
 //!
 //! Terms: PH-05-013
+
+use rayon::prelude::*;
+
+/// Fixed chunk length for reductions. Changing it changes the rounding, not the thread-independence.
+const CHUNK: usize = 2048;
+
+use super::pressure::PAR_MIN;
 
 /// Outcome of a successful solve.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,7 +48,7 @@ where
     }
     let mut ax = vec![0.0; n];
     apply(x, &mut ax);
-    let mut r: Vec<f64> = (0..n).map(|i| b[i] - ax[i]).collect();
+    let mut r: Vec<f64> = b.iter().zip(&ax).map(|(bi, ai)| bi - ai).collect();
     let mut z = vec![0.0; n];
     precond(&r, &mut z);
     let mut p = z.clone();
@@ -60,9 +71,20 @@ where
             });
         }
         let alpha = rz / pap;
-        for i in 0..n {
-            x[i] += alpha * p[i];
-            r[i] -= alpha * ap[i];
+        let update = |((xi, ri), (pi, api)): ((&mut f64, &mut f64), (&f64, &f64))| {
+            *xi += alpha * pi;
+            *ri -= alpha * api;
+        };
+        if n >= PAR_MIN {
+            x.par_iter_mut()
+                .zip(r.par_iter_mut())
+                .zip(p.par_iter().zip(ap.par_iter()))
+                .for_each(update);
+        } else {
+            x.iter_mut()
+                .zip(r.iter_mut())
+                .zip(p.iter().zip(ap.iter()))
+                .for_each(update);
         }
         rel = dot(&r, &r).sqrt() / norm_b;
         if rel <= rtol {
@@ -75,8 +97,14 @@ where
         let rz_new = dot(&r, &z);
         let beta = rz_new / rz;
         rz = rz_new;
-        for i in 0..n {
-            p[i] = z[i] + beta * p[i];
+        if n >= PAR_MIN {
+            p.par_iter_mut()
+                .zip(z.par_iter())
+                .for_each(|(pi, zi)| *pi = zi + beta * *pi);
+        } else {
+            p.iter_mut()
+                .zip(z.iter())
+                .for_each(|(pi, zi)| *pi = zi + beta * *pi);
         }
     }
     Err(CgOutcome {
@@ -85,6 +113,19 @@ where
     })
 }
 
-fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
+/// Deterministic inner product: fixed chunks, summed in chunk order.
+pub(crate) fn dot(a: &[f64], b: &[f64]) -> f64 {
+    let chunk_sum = |(ca, cb): (&[f64], &[f64])| ca.iter().zip(cb).map(|(x, y)| x * y).sum::<f64>();
+    let partial: Vec<f64> = if a.len() >= PAR_MIN {
+        a.par_chunks(CHUNK)
+            .zip(b.par_chunks(CHUNK))
+            .map(chunk_sum)
+            .collect()
+    } else {
+        a.chunks(CHUNK)
+            .zip(b.chunks(CHUNK))
+            .map(chunk_sum)
+            .collect()
+    };
+    partial.iter().sum()
 }
