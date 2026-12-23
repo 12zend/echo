@@ -17,6 +17,7 @@
 pub mod aeolian;
 pub mod field;
 pub mod hypsometry;
+pub mod landscape;
 pub mod legendre;
 pub mod pchip;
 pub mod quadrature;
