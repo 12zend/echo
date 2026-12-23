@@ -1,0 +1,223 @@
+# 銀河の統計モデル（params/astro/galaxy.toml）。T-0099。
+#
+# 出典：Bahcall, J. N. & Soneira, R. M. 1980, ApJS 44, 73（"The Universe at Faint Magnitudes I"）
+#   ADS 走査版 https://articles.adsabs.harvard.edu/pdf/1980ApJS...44...73B の本文と画像で確認。
+#   - 光度関数の式 (1)（p.77）と値 n* = 4.03×10⁻³ pc⁻³ mag⁻¹、M* = +1.28、M_b = −6、M_d = +19、
+#     α = 0.74、β = 0.04、1/δ = 3.40（式 (1) の指数）。
+#   - 円盤の密度 式 (2c)（p.77）、標準模型の Table 1（p.81）：太陽の銀河中心距離 r0 = 8 kpc、
+#     円盤の長さ尺度 h = 3.5 kpc。
+#   - 鉛直のスケール高 H(M)：図 2 の実線から読み取った値（M ≤ 2 で 90 pc、M ≥ 5 で 325 pc、
+#     間は直線）。図の読み取りであり、本文の 325 pc（p.76 付近）と整合する。
+#   - 球状成分 式 (4)（p.79）：de Vaucouleurs の逆投影、b = 7.669、r_e ≈ r0/3（r_e = 2.7 kpc と
+#     Table 1 の値を採用）。局所の密度比は円盤の 1/800（p.80）。
+#   - 減光 式 (6)、(8)（p.80）：A∞(90°) = 0.15 mag（V 帯、de Vaucouleurs, de Vaucouleurs &
+#     Corwin 1976 を引用）、塵の層のスケール高 100 pc。
+#   - 2 つの光度関数の形は同一と仮定（論文 p.78）。
+#
+# 注意：数密度は型付き単位がないため、単位 "1" の数として登録し、単位は label に書く（pc⁻³ mag⁻¹）。
+# 注意：range は反事実パラメータの仮の許容範囲（既定値の 1/10〜10 倍）。最終範囲はリードが決める。
+# 注意：色（B−V）は入れない。論文の付録 C は主系列だけで巨星を含まない（not_modelled）。
+
+[astro.galaxy.local_density]
+label       = "局所の光度関数の規格化 n*（単位 pc^-3 mag^-1）"
+unit        = "1"
+default     = 4.03e-3
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, 式 (1) の n* = 4.03×10^-3 pc^-3 mag^-1（p.77、画像で確認）"
+range       = [4.03e-4, 4.03e-2]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.lf_m_star]
+label       = "光度関数の折れ点 M*（等級）"
+unit        = "1"
+default     = 1.28
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, 式 (1) 直後の値 M* = +1.28（p.77、画像で確認）"
+range       = [-2.0, 5.0]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.lf_m_bright]
+label       = "光度関数の下限 M_b（等級）"
+unit        = "1"
+default     = -6.0
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, 式 (1) の値 M_b = −6（p.77）"
+range       = [-12.0, -1.0]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.lf_m_faint]
+label       = "光度関数の上限 M_d（等級）"
+unit        = "1"
+default     = 19.0
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, 式 (1) の値 M_d = +19（p.77）"
+range       = [15.0, 25.0]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.lf_alpha]
+label       = "光度関数の明るい側の傾き α"
+unit        = "1"
+default     = 0.74
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, 式 (1) の値 α = 0.74（p.77）"
+range       = [0.3, 1.5]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.lf_beta]
+label       = "光度関数の暗い側の傾き β"
+unit        = "1"
+default     = 0.04
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, 式 (1) の値 β = 0.04（p.77）"
+range       = [-0.1, 0.3]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.lf_inverse_delta]
+label       = "光度関数の指数 1/δ（式 (1)）"
+unit        = "1"
+default     = 3.40
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, 式 (1) の値 1/δ = 3.40（p.77、画像で確認。報告の「γ = 3.40」と同じ量）"
+range       = [1.0, 10.0]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.solar_galactocentric_radius]
+label       = "太陽の銀河中心からの距離 r0"
+unit        = "m"
+default     = 2.4685420651930937e20
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, p.76（r0 = 8 kpc を採用、画像で確認）。1 kpc = 3.0856775814913674e19 m（IAU 2012 B2 の au と 648000/π から）"
+range       = [2.4685420651930937e19, 2.4685420651930937e21]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.disk_scale_length]
+label       = "円盤の長さ尺度 h"
+unit        = "m"
+default     = 1.0799871535219786e20
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, Table 1（h = 3.5 kpc、標準模型）。p.76 に 3.0–3.5 kpc の文献値との比較あり"
+range       = [1.0799871535219786e19, 1.0799871535219786e21]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.scale_height_bright]
+label       = "鉛直スケール高（明るい星、M ≤ 折れ点）"
+unit        = "m"
+default     = 2.7771098233422305e18
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, 図 2 の実線の読み取り（90 pc、リードが確認）"
+range       = [2.7771098233422305e17, 2.7771098233422305e19]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.scale_height_faint]
+label       = "鉛直スケール高（暗い星、M ≥ 折れ点）"
+unit        = "m"
+default     = 1.0028452139846943e19
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, 図 2 の実線から読み取り（325 pc、リードが確認）"
+range       = [1.0028452139846943e18, 1.0028452139846943e20]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.scale_height_break_bright]
+label       = "鉛直スケール高の折れ点（明るい側）"
+unit        = "1"
+default     = 2.0
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, 図 2 の読み取り（M = 2）。リードの表で再現を確認（折れ点を 2.3 にすると 5〜10 % 悪化）"
+range       = [0.0, 4.0]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.scale_height_break_faint]
+label       = "鉛直スケール高の折れ点（暗い側）"
+unit        = "1"
+default     = 5.0
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, 図 2 の読み取り（M = 5）。リードの表で再現を確認（折れ点を 5.1 にすると 5〜10 % 悪化）"
+range       = [3.0, 8.0]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.spheroid_density_ratio]
+label       = "球状成分の局所の密度比（円盤に対する）"
+unit        = "1"
+default     = 0.00125
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, p.80（局所の球状成分は円盤の 1/800）"
+range       = [1.25e-4, 1.25e-2]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.spheroid_effective_radius]
+label       = "球状成分の有効半径 r_e（空間距離）"
+unit        = "m"
+default     = 8.331329470026691e19
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, Table 1 と p.79（r_e ≈ r0/3、標準模型は 2.7 kpc）。画像で確認"
+range       = [8.331329470026691e18, 8.331329470026691e20]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.dust_pole_absorption]
+label       = "極での減光 A_V(90°)"
+unit        = "1"
+default     = 0.15
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, 式 (6) の前後と Table 6 の注（A_V(90°) = 0.15 mag、de Vaucouleurs et al. 1976 を引用）"
+range       = [0.0, 0.5]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
+
+[astro.galaxy.dust_scale_height]
+label       = "塵の層のスケール高"
+unit        = "m"
+default     = 3.0856775814913674e18
+uncertainty = 0.0
+source      = "Bahcall & Soneira 1980 ApJS 44 73, 式 (8) の前後の本文（100 pc、Spitzer 1978 を引用）"
+range       = [3.0856775814913674e17, 3.0856775814913674e19]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-18-049"]
