@@ -1,0 +1,23 @@
+# 月の表面（円盤全体、可視）の Hapke パラメータ。 Terms: PH-18-053
+#
+# Source:
+#   P. Helfenstein and J. Veverka, "Photometric properties of lunar terrains derived
+#   from Hapke's equation" (1987). NASA 技術報告 NTRS 19870013999。
+#   Table 1, row "Disk-Integrated"。本文は leader が確認済み（dl_moon/19870013999.pdf）。
+#   Hapke 式の版: Hapke 1981 (JGR 86, 3039), 1984 (Icarus 59, 41), 1986 (Icarus 67, 264)。
+#   URL: https://ntrs.nasa.gov/citations/19870013999
+#   利用条件: NTRS の記録に GOV_PUBLIC_USE_PERMITTED（リードの確認、2026-12-23）。
+#
+# Units: w, h, s0, b, c are dimensionless. theta_bar_deg is the mean macroscopic slope in degrees.
+# B0 is not stored. It is derived as s0 / (w (1 + b + c)) (definition in the paper).
+# At these values B0 is about 2.01, above 1. The value is not clamped (see the module doc).
+# Scope: the paper fits the disk-integrated phase curve (Lane & Irvine 1973 photometry
+#   combined with earlier visual data). This table is therefore not an independent check.
+
+[disk_integrated]
+w = 0.21
+h = 0.07
+s0 = 0.71
+b = 0.29
+c = 0.39
+theta_bar_deg = 20.0
