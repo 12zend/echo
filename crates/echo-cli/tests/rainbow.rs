@@ -363,3 +363,27 @@ fn arc_top_colours_have_the_rain_on_top_of_the_background() {
         assert!(a.rain_xy.0.is_finite() && a.rain_xy.1.is_finite());
     }
 }
+
+#[test]
+fn arc_top_brightness_scales_with_the_curtain_thickness() {
+    // Five times the thickness (50 m to 250 m, optical depth about 0.05 to 0.25) gives about five
+    // times the scattered radiance at the arc top; the shortfall is the attenuation on the view
+    // and sun paths. The ratio is measured and bounded.
+    let thin = build(curtain(5.0, 50.0), small_numerics());
+    let thick = build(curtain(5.0, 250.0), small_numerics());
+    let antisolar = -thin.sun_dir;
+    let up = Vec3::new(0.0, 1.0, 0.0);
+    let perp = (up - antisolar * up.dot(antisolar)).normalized();
+    let a = 41.4_f64.to_radians();
+    let d = (antisolar * a.cos() + perp * a.sin()).normalized();
+    let (_, s_thin) = thin.rain_terms(d).unwrap().expect("slab");
+    let (_, s_thick) = thick.rain_terms(d).unwrap().expect("slab");
+    let k = thin
+        .out_nm
+        .iter()
+        .position(|&n| (n - 550.0).abs() < 1e-9)
+        .expect("550 nm");
+    let ratio = s_thick[k] / s_thin[k];
+    println!("arc top at 550 nm: scattered ratio 250 m / 50 m = {ratio:.4}");
+    assert!(ratio > 4.0 && ratio < 5.05, "ratio {ratio}");
+}
