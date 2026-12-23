@@ -20,6 +20,7 @@ pub mod kepler;
 pub mod nbody;
 pub mod planet;
 pub mod precession;
+pub mod relativity;
 pub mod stars;
 pub mod time;
 
