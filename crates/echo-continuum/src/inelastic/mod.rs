@@ -2,6 +2,7 @@
 //!
 //! - `viscoelasticity`: 一般化マクスウェル模型（プロニー級数）の 3 次元の材料点。
 //! - `beam`: 繊維モデルによる弾塑性の梁の曲げと残留応力。
+//! - `fracture`: 応力拡大係数、エネルギー解放率、K_Ic 判定、パリス則と S-N（Miner 則）。
 //! - `necking`: コンシデールの条件と引張の最大荷重。
 //! - `plasticity`: J2（フォン・ミーゼス）の弾塑性、等方硬化と移動硬化、戻し写像と整合接線。
 //!
@@ -12,6 +13,7 @@
 //! Terms: PH-04-010 PH-04-011 PH-04-029 PH-04-030
 
 pub mod beam;
+pub mod fracture;
 pub mod necking;
 pub mod plasticity;
 pub mod viscoelasticity;
