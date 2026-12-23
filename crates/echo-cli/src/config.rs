@@ -133,6 +133,20 @@ pub struct RenderSection {
     /// sun, a sphere, cup or ice (for the bounding sphere), and the thin lens without a polarizer.
     #[serde(default)]
     pub caustic_map: Option<CausticMapSection>,
+    /// Stratified hero wavelength over the samples of a pixel (T-0107). Absent means on; `false`
+    /// gives the independent draws of the earlier renders.
+    #[serde(default = "default_hero_stratified")]
+    pub hero_stratified: bool,
+    /// Camera-side specular branching (T-0107): the number of smooth dielectric vertices, from
+    /// the camera, that both branches are followed at (`0..=3`). Absent means 0 (off). The path
+    /// count grows by up to `2^k`. Not with a polarizer.
+    #[serde(default)]
+    pub camera_branch: u32,
+}
+
+/// Default of `render.hero_stratified` (T-0107).
+fn default_hero_stratified() -> bool {
+    true
 }
 
 /// Caustic irradiance map settings (T-0101).

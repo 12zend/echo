@@ -679,8 +679,21 @@ fn build_inner(
                 .into(),
         ));
     }
+    if r.camera_branch > 3 {
+        return Err(CliError("render.camera_branch must be 0..=3".into()));
+    }
+    if r.camera_branch > 0 && polarizer.is_some() {
+        // The polarized tracer follows its own walk: it has no branching (T-0107).
+        return Err(CliError(
+            "render.camera_branch is not implemented for the polarized tracer; remove \
+             polarizer_deg or set camera_branch = 0"
+                .into(),
+        ));
+    }
     let path = PathConfig {
         light_split: caustic_on,
+        hero_stratified: r.hero_stratified,
+        camera_branch: r.camera_branch,
         ..PathConfig::default()
     };
     let map_light = match &r.caustic_map {

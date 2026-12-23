@@ -36,7 +36,7 @@ use echo_core::spectral::{LAMBDA_RANGE_NM, SampledWavelengths, cie1931_2deg};
 use echo_core::units::{Length, SpectralRadiance};
 use echo_light::geometry::Ray;
 use echo_light::integrator::polarized::trace_path_polarized;
-use echo_light::integrator::{trace_path, trace_path_mapped};
+use echo_light::integrator::{HeroStrata, trace_path, trace_path_mapped};
 use echo_observer::camera::{camera_equation_spectral_irradiance, sample_unit_disk};
 use echo_observer::output::demosaic::bilinear;
 use echo_observer::output::white_balance::{self, SourceWhite, WhiteBalanceRecord};
@@ -298,11 +298,12 @@ fn shade_pixel(setup: &RenderSetup, pixel: u32, px: usize, py: usize) -> PixelOu
     let v = cam.sensor_distance().value();
     let exposure_area = setup.sensor.pixel_area.value() * setup.sensor.exposure.value();
 
+    let strata = HeroStrata::new(&camera_rng, pixel, setup.spp, setup.path.hero_stratified);
     let mut sums = Sums::new(setup);
     for s in 0..setup.spp {
         let jx = camera_rng.uniform_f64(pixel, s, 0);
         let jy = camera_rng.uniform_f64(pixel, s, 1);
-        let u_hero = camera_rng.uniform_f64(pixel, s, 2);
+        let u_hero = strata.uniform(&camera_rng, pixel, s);
         let lens = sample_unit_disk(
             camera_rng.uniform_f64(pixel, s, 3),
             camera_rng.uniform_f64(pixel, s, 4),
@@ -402,11 +403,12 @@ fn shade_pixel_lens(
     let (pitch_x, pitch_y) = (setup.pitch.0.value(), setup.pitch.1.value());
     let exposure_area = setup.sensor.pixel_area.value() * setup.sensor.exposure.value();
 
+    let strata = HeroStrata::new(&camera_rng, pixel, setup.spp, setup.path.hero_stratified);
     let mut sums = Sums::new(setup);
     for s in 0..setup.spp {
         let jx = camera_rng.uniform_f64(pixel, s, 0);
         let jy = camera_rng.uniform_f64(pixel, s, 1);
-        let u_hero = camera_rng.uniform_f64(pixel, s, 2);
+        let u_hero = strata.uniform(&camera_rng, pixel, s);
         let lens_uv = (
             camera_rng.uniform_f64(pixel, s, 3),
             camera_rng.uniform_f64(pixel, s, 4),
