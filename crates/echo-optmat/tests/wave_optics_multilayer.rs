@@ -80,7 +80,8 @@ fn rouard_reflectance(stack: &Stack, theta: f64, lambda: f64, pol: Polarization)
         let f = stack.films[m - 1];
         let cos = cos_of(f.index);
         let delta = f.index * cos * Complex64::real(k0 * f.thickness.value());
-        // e^{−2iδ}: the sign matching the matrix convention, where Im N < 0 must damp the wave.
+        // Round trip e^{−2iδ}: time convention exp(+iωt) with N = n − ik (see the module docs of
+        // `multilayer`). Using e^{+2iδ} here would pair it with exp(−iωt) and the wrong loss sign.
         let phase = Complex64::new(2.0 * delta.im, -2.0 * delta.re).exp();
         let gp = g * phase;
         let r = refl(y[m - 1], y[m]);

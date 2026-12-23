@@ -8,6 +8,27 @@
 //! `δ = 2π N d cos θ / λ`, admittances `Y_s = N cos θ` and `Y_p = N / cos θ`.
 //! The branch of `cos θ_j` is the one with `Im(N_j cos θ_j) ≤ 0`.
 //!
+//! Time convention (fixes the sign of every phase and of the loss):
+//! the time dependence is `exp(+i ω t)`, so a wave travelling in `+z` is
+//! `exp(−i k₀ N z)`. With `N = n − i k`, `Im(k₀ N) < 0` makes the amplitude
+//! decay in `+z`, so the loss `k ≥ 0` and the time convention are consistent.
+//! Equivalently, `exp(−i ω t)` would require `N = n + i k`. The round trip of a
+//! wave through a film of thickness `d` gives the phase factor `exp(−2 i δ)`,
+//! and the absorbed power per unit area is `½ ω ε₀ ε'' |E|²` with
+//! `ε'' = −Im(N²) = 2 n k > 0` (the same convention).
+//!
+//! Reference side: the Rouard recursion in the tests uses the same convention,
+//! so its round-trip factor is `exp(−2 i δ)`. The factor `exp(+2 i δ)` belongs
+//! to `exp(−i ω t)` with `N = n + i k`, and mixing it with `N = n − i k` makes
+//! the wave grow in the direction of travel. That mismatch, not the matrix,
+//! was the cause of the first disagreement.
+//!
+//! `p` polarization: `B = E_x` and `C = H_y` at a plane, with `B = E⁺ + E⁻`
+//! and `C = Y_p (E⁺ − E⁻)`. The transversality `k·E = 0` gives
+//! `E_z = −(k_x / k_z)(E⁺ − E⁻)`. With `k_x = k₀ N₀ sin θ₀` (conserved) and
+//! `k_z = k₀ N_j cos θ_j`, this is `E_z = −N₀ sin θ₀ · C / N_j²`, so
+//! `|E|² = |B|² + |N₀ sin θ₀|² |C|² / |N_j|⁴` (see `local_intensity_p`).
+//!
 //! Flux: with the tangential pair `(B, C)` at a plane (incident amplitude 1),
 //! the normalized power flux is `F = Re(B C*) / Re(Y_0)`. The reflectance is
 //! `R = F(top) = |r|²`, the transmittance `T = F(bottom)`, and the absorptance
