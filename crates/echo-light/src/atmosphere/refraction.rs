@@ -46,6 +46,10 @@
 //!   direction of the straight vacuum ray outside the atmosphere. [`refraction`] is their
 //!   difference.
 //! - [`solar_disc_shape`] gives the true limbs and the vertical-to-horizontal ratio of the disc.
+//! - [`apparent_altitude`] is the inverse of [`true_altitude`]: the apparent altitude of an object
+//!   at a given true altitude (used for the Sun's disc and its direct light, T-0089).
+//! - [`ray_optical_depth`] integrates an extinction coefficient along a traced ray, so that the
+//!   direct sunlight is attenuated along the refracted path.
 //!
 //! Angles are in radians (the unit system has no angle type). Positions are in metres and
 //! the momentum `w` is dimensionless.
@@ -193,6 +197,11 @@ pub enum RefractionError {
     TopNotVacuum,
     /// The start point or the direction is not usable (outside the shell, or zero direction).
     BadStart,
+    /// No ray from the ground reaches the observer at this true altitude, so the object is below
+    /// the lowest ray that leaves the ground.
+    NoEscapingRay,
+    /// The root search of [`apparent_altitude`] did not reach the tolerance.
+    NoConvergence,
 }
 
 /// Spherically symmetric refractive profile with a vacuum top.
@@ -645,6 +654,101 @@ pub fn true_altitude(
     let end = path.samples.last().ok_or(RefractionError::BadStart)?;
     // Above the top the index is 1, so `w` is the unit direction of the outgoing ray.
     Ok(end.momentum[1].atan2(end.momentum[0]))
+}
+
+/// Largest refraction (rad) searched by [`apparent_altitude`], above the true altitude. The horizon
+/// refraction is about 0.6° at standard conditions (0.0105 rad), so 0.02 rad leaves room.
+const MAX_REFRACTION_RAD: f64 = 0.02;
+/// Width of the bracket at which [`apparent_altitude`] stops (rad).
+const APPARENT_TOLERANCE_RAD: f64 = 1e-13;
+
+/// Apparent altitude (rad) of an object at true altitude `true_alt` (rad): the inverse of
+/// [`true_altitude`]. The map is strictly increasing (checked near the horizon in the tests), so
+/// the root is found by the Illinois method (regula falsi with the retained end's value halved)
+/// on the bracket `[max(t, 0), t + 0.02]`. A ray from the ground starts at apparent altitude
+/// `≥ 0` (a ray below the geometric horizon runs into the ground), so the bracket starts at 0
+/// when `t < 0`.
+///
+/// # Errors
+/// - [`RefractionError::NoEscapingRay`] if `t` is below the lowest ray that leaves the ground
+///   (about −0.6° at standard conditions).
+/// - [`RefractionError::NoConvergence`] if the search does not reach the tolerance (not expected).
+/// - Propagates [`trace`] errors.
+///
+/// Terms: PH-08-107, PH-08-110
+pub fn apparent_altitude(
+    profile: &RefractiveProfile,
+    true_alt: f64,
+    settings: &TraceSettings,
+) -> Result<f64, RefractionError> {
+    let f = |a: f64| -> Result<f64, RefractionError> {
+        Ok(true_altitude(profile, a, settings)? - true_alt)
+    };
+    let mut lo = true_alt.max(0.0);
+    let mut hi = true_alt + MAX_REFRACTION_RAD;
+    let mut f_lo = f(lo)?;
+    let mut f_hi = f(hi)?;
+    if f_lo > 0.0 || f_hi < 0.0 {
+        return Err(RefractionError::NoEscapingRay);
+    }
+    // `last_side`: +1 if the last update replaced `lo`, −1 if it replaced `hi`, 0 at the start.
+    let mut last_side = 0_i8;
+    for _ in 0..200 {
+        if f_lo == 0.0 {
+            return Ok(lo);
+        }
+        if f_hi == 0.0 {
+            return Ok(hi);
+        }
+        if hi - lo <= APPARENT_TOLERANCE_RAD {
+            return Ok(0.5 * (lo + hi));
+        }
+        let secant = (lo * f_hi - hi * f_lo) / (f_hi - f_lo);
+        let a = if secant > lo && secant < hi {
+            secant
+        } else {
+            0.5 * (lo + hi)
+        };
+        let fa = f(a)?;
+        if fa < 0.0 {
+            lo = a;
+            f_lo = fa;
+            if last_side == 1 {
+                f_hi *= 0.5;
+            }
+            last_side = 1;
+        } else {
+            hi = a;
+            f_hi = fa;
+            if last_side == -1 {
+                f_lo *= 0.5;
+            }
+            last_side = -1;
+        }
+    }
+    Err(RefractionError::NoConvergence)
+}
+
+/// Optical depth `∫ σ_t ds` (dimensionless) along a traced ray, from its first sample to its last.
+/// The trapezoid rule on the samples, with the chord between consecutive samples as the length
+/// element, and `extinction(h)` (m⁻¹) at the altitude `h` (m) of each sample. The sample spacing
+/// of [`TraceSettings::default`] (50 m) gives a relative error of order `(50 m / H)² / 12` for a
+/// scale height `H` of 8 km, about 3×10⁻⁶.
+///
+/// Terms: PH-08-093, PH-08-107
+pub fn ray_optical_depth(path: &RayPath, radius: f64, extinction: impl Fn(f64) -> f64) -> f64 {
+    let at = |s: &RaySample| {
+        let h = s.position[0].hypot(s.position[1]) - radius;
+        extinction(h.max(0.0))
+    };
+    path.samples
+        .windows(2)
+        .map(|w| {
+            let ds =
+                (w[1].position[0] - w[0].position[0]).hypot(w[1].position[1] - w[0].position[1]);
+            0.5 * ds * (at(&w[0]) + at(&w[1]))
+        })
+        .sum()
 }
 
 /// Astronomical refraction (rad): apparent minus true altitude. Positive when the object is

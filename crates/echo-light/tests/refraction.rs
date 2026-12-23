@@ -12,12 +12,13 @@
 //! The density model in this file is a test fixture. `echo-light` does not depend on
 //! `echo-atmos`, so the column is generated here.
 
-use echo_core::units::Length;
+use echo_core::units::{Area, Length, Temperature};
 use echo_light::atmosphere::refraction::{
     AirRefractivity, DiscShape, RayPath, RefractionError, RefractionNode, RefractiveProfile,
-    RefractivityLaw, TraceSettings, bouguer_invariant, refraction, solar_disc_shape, trace,
-    true_altitude,
+    RefractivityLaw, TraceSettings, apparent_altitude, bouguer_invariant, ray_optical_depth,
+    refraction, solar_disc_shape, trace, true_altitude,
 };
+use echo_light::atmosphere::{AtmosphereNode, SphericalAtmosphere, sun_transmittance};
 use echo_optmat::molecular::NumberDensity;
 
 /// Earth radius of Auer & Standish (2000), Table 1 (m).
@@ -574,4 +575,193 @@ fn horizon_refraction_at_10c_1010hpa_is_about_34_arcmin() {
     let r = refraction(&profile, 0.0, &settings(50.0)).expect("trace") / ARCMIN;
     eprintln!("horizon at 10 °C, 1010 hPa: {r:.3}′");
     assert!((34.0..34.5).contains(&r), "horizon {r:.3}′");
+}
+
+// -----------------------------------------------------------------------------------------
+// Apparent altitude (T-0089): the inverse map, the disk's limbs, and the curved-path optical
+// depth. The straight-line transmittance of `echo_light` is the reference for index 1.
+// -----------------------------------------------------------------------------------------
+
+/// Round trip true → apparent → true must return the true altitude to 1e-8 rad.
+#[test]
+fn apparent_altitude_round_trip_returns_true_altitude() {
+    let profile = standard_profile();
+    let s = settings(50.0);
+    let mut worst: f64 = 0.0;
+    for &deg in &[-0.5, -0.2, 0.0, 0.5, 1.0, 5.0, 30.0, 60.0, 85.0] {
+        let t = deg * DEG;
+        let a = apparent_altitude(&profile, t, &s).expect("apparent altitude");
+        let back = true_altitude(&profile, a, &s).expect("true altitude");
+        worst = worst.max((back - t).abs());
+        assert!(
+            (back - t).abs() < 1e-8,
+            "true {deg}°: apparent {a} rad, back {back} rad, diff {:e}",
+            back - t
+        );
+    }
+    eprintln!("round trip: worst |true − back| = {worst:.3e} rad");
+}
+
+/// The Sun 0.5° below the geometric horizon is seen above it, so the disk is visible.
+#[test]
+fn sun_half_degree_below_geometric_horizon_is_visible() {
+    let profile = standard_profile();
+    let a = apparent_altitude(&profile, -0.5 * DEG, &settings(50.0)).expect("apparent altitude");
+    assert!(a > 0.0, "apparent altitude {} rad is not positive", a / DEG);
+    eprintln!("true −0.5°: apparent {:.4}°", a / DEG);
+}
+
+/// The inverse map is increasing across the horizon (sampled every 0.01° from −0.6° to 0.5°).
+#[test]
+fn apparent_altitude_is_monotone_near_horizon() {
+    let profile = standard_profile();
+    let s = settings(50.0);
+    let mut previous = f64::NEG_INFINITY;
+    let mut deg = -0.6;
+    while deg <= 0.5 + 1e-12 {
+        match apparent_altitude(&profile, deg * DEG, &s) {
+            Ok(a) => {
+                assert!(a > previous, "not increasing at true {deg}°");
+                previous = a;
+            }
+            Err(RefractionError::NoEscapingRay) => {
+                assert!(
+                    previous == f64::NEG_INFINITY,
+                    "gap inside the range at {deg}°"
+                );
+            }
+            Err(e) => panic!("unexpected error at {deg}°: {e:?}"),
+        }
+        deg += 0.01;
+    }
+}
+
+/// At a true altitude of 60° the apparent shift is the refraction of the Auer & Standish table
+/// at zenith 30° (34.77″). The task bound is 0.6′; the table comparison is at 0.1″.
+#[test]
+fn high_altitude_apparent_shift_matches_auer_table() {
+    let profile = standard_profile();
+    let t = 60.0 * DEG;
+    let a = apparent_altitude(&profile, t, &settings(50.0)).expect("apparent altitude");
+    let shift = a - t;
+    assert!(shift.abs() <= 0.6 * ARCMIN, "shift {:.3}′", shift / ARCMIN);
+    let diff_arcsec = (shift - 34.77 * ARCSEC) / ARCSEC;
+    eprintln!(
+        "60°: shift {:.4}″, table 34.77″, diff {diff_arcsec:+.4}″",
+        shift / ARCSEC
+    );
+    assert!(diff_arcsec.abs() < 0.1, "diff {diff_arcsec:+.4}″");
+}
+
+/// Exponential atmosphere: scale height 8 km, σ_R = 1 m², R = 6 378 390 m, vacuum top at 120 km.
+/// The same density is used by the scattering atmosphere and by the refraction profile.
+const EARTH_R: f64 = 6_378_390.0;
+const EXP_SCALE_HEIGHT: f64 = 8000.0;
+
+fn exp_atmosphere_nodes() -> Vec<AtmosphereNode> {
+    (0..=120)
+        .map(|k| {
+            let h = k as f64 * 1000.0;
+            let n = if k == 120 {
+                0.0
+            } else {
+                (-h / EXP_SCALE_HEIGHT).exp() / EXP_SCALE_HEIGHT
+            };
+            AtmosphereNode {
+                altitude: Length::new(h),
+                air_number_density: NumberDensity::new(n),
+                ozone_number_density: NumberDensity::new(0.0),
+                temperature: Temperature::new(288.15),
+            }
+        })
+        .collect()
+}
+
+fn exp_refraction_nodes() -> Vec<RefractionNode> {
+    exp_atmosphere_nodes()
+        .into_iter()
+        .map(|n| RefractionNode {
+            altitude: n.altitude,
+            number_density: n.air_number_density,
+            layer_boundary: false,
+        })
+        .collect()
+}
+
+fn exp_atmosphere() -> SphericalAtmosphere {
+    let nodes = exp_atmosphere_nodes();
+    let zeros = vec![Area::new(0.0); nodes.len()];
+    SphericalAtmosphere::new(Length::new(EARTH_R), &nodes, Area::new(1.0), &zeros)
+        .expect("valid atmosphere")
+}
+
+/// With index 1 the ray is straight, so the apparent altitude is the true one (for t ≥ 0). Below
+/// the geometric horizon no ray from the ground escapes.
+#[test]
+fn unit_index_apparent_altitude_is_identity() {
+    let air = AirRefractivity::from_reference(
+        RefractivityLaw::GladstoneDale,
+        1.0,
+        NumberDensity::new(1.0),
+    );
+    let profile = RefractiveProfile::new(Length::new(EARTH_R), &exp_refraction_nodes(), air)
+        .expect("profile");
+    for &deg in &[0.0, 1.0, 5.0, 30.0, 80.0] {
+        let t = deg * DEG;
+        let a = apparent_altitude(&profile, t, &settings(50.0)).expect("apparent altitude");
+        assert!(
+            (a - t).abs() < 1e-12,
+            "true {deg}°: apparent differs by {:e}",
+            a - t
+        );
+    }
+    assert!(matches!(
+        apparent_altitude(&profile, -0.5 * DEG, &settings(50.0)),
+        Err(RefractionError::NoEscapingRay)
+    ));
+}
+
+/// Index-1 ray from the ground at true altitude `deg`: optical depth by the curved-path trapezoid
+/// rule, and `−ln T` of the straight-line transmittance of `echo_light` (Gauss–Legendre per shell).
+/// The two methods are independent, and the ray is straight, so the values must agree.
+fn index_one_optical_depths(deg: f64) -> (f64, f64) {
+    let air = AirRefractivity::from_reference(
+        RefractivityLaw::GladstoneDale,
+        1.0,
+        NumberDensity::new(1.0),
+    );
+    let profile = RefractiveProfile::new(Length::new(EARTH_R), &exp_refraction_nodes(), air)
+        .expect("profile");
+    let atm = exp_atmosphere();
+    let t = deg * DEG;
+    let path = trace(
+        &profile,
+        [0.0, EARTH_R],
+        [t.cos(), t.sin()],
+        &settings(50.0),
+    )
+    .expect("trace");
+    let curved = ray_optical_depth(&path, EARTH_R, |h| atm.extinction(h));
+    let straight_t = sun_transmittance(
+        &atm,
+        [Length::new(0.0), Length::new(EARTH_R), Length::new(0.0)],
+        [t.cos(), t.sin(), 0.0],
+    );
+    (curved, -straight_t.ln())
+}
+
+/// Acceptance: with index 1 the curved-path optical depth equals the straight-line one at 1°, 5°
+/// and 30°. The tolerance `10⁻⁴` relative is set before the run: the trapezoid rule on 50 m
+/// samples is accurate to about 10⁻⁵ at this scale height, and the kinks of the interpolant at
+/// the 1 km nodes add a little. The measured differences are printed.
+#[test]
+fn index_one_transmittance_matches_straight_line() {
+    for &deg in &[1.0, 5.0, 30.0] {
+        let (curved, straight) = index_one_optical_depths(deg);
+        let rel = (curved - straight).abs() / straight;
+        eprintln!(
+            "altitude {deg}°: tau curved {curved:.9}, straight {straight:.9}, relative diff {rel:.3e}"
+        );
+        assert!(rel < 1e-4, "altitude {deg}°: relative diff {rel:e}");
+    }
 }

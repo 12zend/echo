@@ -563,7 +563,16 @@ fn build_inner(
 
     // Sun and sky. The sky's level is a ratio of the direct solar horizontal irradiance, so it
     // needs the Sun.
-    let sun_model_disk = SunDisk::new(sun_model, constants, sun_direction, sun_half_angle);
+    // The disk's direction is the apparent one when the physical sky is present (T-0089); the sky
+    // and the disk must share it.
+    let disk_direction = match (&place_info, &file.atmosphere, &sun_geometry) {
+        (Some(_), Some(_), Some(geometry)) => {
+            let model = atmos::atmosphere_model(&params)?;
+            atmos::sun_disk_direction(&model, geometry, PHYSICAL_REFRACTION)?
+        }
+        _ => sun_direction,
+    };
+    let sun_model_disk = SunDisk::new(sun_model, constants, disk_direction, sun_half_angle);
     // Physical sky (T-0078): the environment map and the disk's transmittance.
     let physical = match (&place_info, &file.atmosphere) {
         (Some((place, earth)), Some(section)) => Some(atmos::physical_sky(
@@ -572,6 +581,7 @@ fn build_inner(
             earth,
             section,
             &sun_model_disk,
+            PHYSICAL_REFRACTION,
         )?),
         _ => None,
     };
@@ -810,6 +820,11 @@ fn build_inner(
 }
 
 /// Wavelengths of the scene's spectra (nm → m), the grid of [`crate::sky`].
+/// Refraction of the physical sky of a scene (T-0089): the direct sunlight and the disk use the
+/// apparent Sun, and the transmittance follows the refracted ray. Set by the default of the
+/// refraction (the real value). The `[atmosphere] refraction` key is not read yet (config.rs).
+const PHYSICAL_REFRACTION: bool = true;
+
 fn wavelengths() -> Vec<Length> {
     sky::wavelengths_nm()
         .into_iter()

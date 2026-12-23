@@ -45,6 +45,10 @@ use echo_core::units::{Length, Pressure, Radiance, SpectralRadiance, Temperature
 use echo_cosmos::earth::EarthModel;
 use echo_cosmos::planet::Site;
 use echo_light::atmosphere::frame::{frame_rotation, in_plane_reference, mat_vec};
+use echo_light::atmosphere::refraction::{
+    AirRefractivity, RefractionError, RefractionNode, RefractiveProfile, RefractivityLaw,
+    TraceSettings, apparent_altitude, ray_optical_depth, trace,
+};
 use echo_light::atmosphere::{
     AtmosphereNode, Observer, SkySettings, SphericalAtmosphere, SunBeam, sun_transmittance,
     trace_sky,
@@ -52,9 +56,9 @@ use echo_light::atmosphere::{
 use echo_light::integrator::{EnvironmentMap, SunDisk};
 use echo_optmat::air::refractive_index;
 use echo_optmat::molecular::depolarization::king_factor_air;
-use echo_optmat::molecular::number_density;
 use echo_optmat::molecular::ozone::absorption_cross_section;
 use echo_optmat::molecular::rayleigh::cross_section;
+use echo_optmat::molecular::{NumberDensity, number_density};
 use echo_params::ParamSet;
 use rayon::prelude::*;
 
@@ -343,6 +347,144 @@ pub fn ground_transmittance(
     spectral
         .iter()
         .map(|s| sun_transmittance(&s.atmosphere, ground_point(radius_m), [sun.x, sun.y, sun.z]))
+        .collect()
+}
+
+/// Wavelength (nm) whose apparent Sun position is used for the whole sky and for the disk (T-0089).
+/// The disk and the sky table take one direction, so the colour difference of the refraction is
+/// not applied to them; it is recorded in the dome metadata instead.
+pub const REFRACTION_REFERENCE_NM: f64 = 550.0;
+
+/// Altitude (m) of the vacuum top of the refraction profile. The standard atmosphere is cut at
+/// 86 km; the density between that and this top is set to zero, which changes the index by less
+/// than 10⁻⁹ (the density there is about 10⁻⁶ of the ground value).
+const REFRACTION_TOP_M: f64 = 100_000.0;
+
+/// Refractive profile of the atmosphere at wavelength `lambda_m` (T-0089): the node table of the
+/// model's air density, and a vacuum node at 100 km. The index is the Lorentz–Lorenz law of the
+/// Ciddor (1996) dry-air index at the reference state of [`spectral_atmosphere`] (288.15 K, 101 325
+/// Pa, the model's CO₂), so the index at every node follows from the same density scale.
+///
+/// The model's nodes carry no layer-boundary flags, so the interpolant takes smooth slopes across
+/// the tropopause and the other kinks of the standard atmosphere (the effect is a second-order
+/// error of the refraction; the test of the tracer measures the node-spacing convergence).
+///
+/// Terms: PH-08-107, PH-08-119, PH-08-024
+pub fn refraction_profile(
+    model: &AtmosphereModel,
+    lambda_m: f64,
+) -> Result<RefractiveProfile, CliError> {
+    let t_ref = Temperature::new(REFERENCE_TEMPERATURE_K);
+    let p_ref = Pressure::new(REFERENCE_PRESSURE_PA);
+    let n_ref = refractive_index(
+        Length::new(lambda_m),
+        t_ref,
+        p_ref,
+        0.0,
+        model.co2_fraction * 1.0e6,
+    );
+    let air = AirRefractivity::from_reference(
+        RefractivityLaw::LorentzLorenz,
+        n_ref,
+        number_density(p_ref, t_ref),
+    );
+    let mut nodes: Vec<RefractionNode> = model
+        .profile
+        .nodes()
+        .iter()
+        .map(|n| RefractionNode {
+            altitude: n.altitude.length(),
+            number_density: n.air_number_density,
+            layer_boundary: false,
+        })
+        .collect();
+    let top = nodes.last().map_or(0.0, |n| n.altitude.value());
+    nodes.push(RefractionNode {
+        altitude: Length::new(REFRACTION_TOP_M.max(top + 1.0)),
+        number_density: NumberDensity::new(0.0),
+        layer_boundary: false,
+    });
+    RefractiveProfile::new(Length::new(model.radius_m), &nodes, air)
+        .map_err(|e| CliError(format!("refraction profile at {lambda_m} m: {e:?}")))
+}
+
+/// Apparent altitude (rad) of the Sun at `lambda_m`, from its true altitude (T-0089). `None` when
+/// no ray from the ground reaches the observer (the Sun is below the lowest escaping ray, about
+/// −0.6° at standard conditions).
+///
+/// Terms: PH-08-107, PH-08-110
+pub fn apparent_sun_altitude(
+    model: &AtmosphereModel,
+    sun: &SunGeometry,
+    lambda_m: f64,
+) -> Result<Option<f64>, CliError> {
+    let profile = refraction_profile(model, lambda_m)?;
+    match apparent_altitude(&profile, sun.altitude_rad, &TraceSettings::default()) {
+        Ok(a) => Ok(Some(a)),
+        Err(RefractionError::NoEscapingRay) => Ok(None),
+        Err(e) => Err(CliError(format!("apparent sun altitude: {e:?}"))),
+    }
+}
+
+/// Unit vector at altitude `altitude` (rad) in the azimuth of the Sun (T-0089).
+pub fn direction_at_altitude(sun: &SunGeometry, altitude: f64) -> Vec3<f64> {
+    let phi = sun.direction.z.atan2(sun.direction.x);
+    let (sa, ca) = altitude.sin_cos();
+    let (sp, cp) = phi.sin_cos();
+    Vec3::new(ca * cp, sa, ca * sp)
+}
+
+/// Direction of the Sun's disk centre used by the sky and the disk (T-0089). With `refraction`
+/// it is the apparent position at [`REFRACTION_REFERENCE_NM`]. Without it, or when no ray escapes
+/// (the Sun is far below the horizon and gives no direct light), it is the true direction, so the
+/// result is then the same as without refraction. The caller builds its `SunDisk` with this
+/// direction and passes the same flag to [`physical_sky`].
+///
+/// Terms: PH-08-110, PH-08-107
+pub fn sun_disk_direction(
+    model: &AtmosphereModel,
+    sun: &SunGeometry,
+    refraction: bool,
+) -> Result<Vec3<f64>, CliError> {
+    if !refraction {
+        return Ok(sun.direction);
+    }
+    match apparent_sun_altitude(model, sun, REFRACTION_REFERENCE_NM * 1e-9)? {
+        Some(a) => Ok(direction_at_altitude(sun, a)),
+        None => Ok(sun.direction),
+    }
+}
+
+/// Transmittance of the direct sunlight to the ground along the refracted ray, per wavelength
+/// (T-0089). Each wavelength has its own apparent altitude, and the optical depth is integrated
+/// along the traced ray (the ray from the ground to the top). Zero where no ray escapes.
+///
+/// Terms: PH-08-093, PH-08-107
+pub fn ground_transmittance_refracted(
+    model: &AtmosphereModel,
+    spectral: &[SpectralAtmosphere],
+    sun: &SunGeometry,
+) -> Result<Vec<f64>, CliError> {
+    let settings = TraceSettings::default();
+    spectral
+        .iter()
+        .map(|s| {
+            let profile = refraction_profile(model, s.lambda_m)?;
+            let a = match apparent_altitude(&profile, sun.altitude_rad, &settings) {
+                Ok(a) => a,
+                Err(RefractionError::NoEscapingRay) => return Ok(0.0),
+                Err(e) => return Err(CliError(format!("apparent sun altitude: {e:?}"))),
+            };
+            let path = trace(
+                &profile,
+                [0.0, model.radius_m],
+                [a.cos(), a.sin()],
+                &settings,
+            )
+            .map_err(|e| CliError(format!("refracted sun ray: {e:?}")))?;
+            let tau = ray_optical_depth(&path, model.radius_m, |h| s.atmosphere.extinction(h));
+            Ok((-tau).exp())
+        })
         .collect()
 }
 
@@ -1053,13 +1195,19 @@ pub struct AtmosRecord {
 /// Builds the physical sky of a scene: the atmosphere, the solar irradiance and transmittance, the
 /// sky table, and the record. `sun_disk` is the disk without transmittance.
 ///
-/// Terms: PH-08-024, PH-08-087, PH-08-106, PH-18-054
+/// With `refraction` (T-0089) the direct sunlight is attenuated along the refracted ray, and the
+/// sky table and the direct term use the apparent direction. The caller must build `sun_disk` with
+/// [`sun_disk_direction`] and the same flag, so that the disk and the sky share the direction.
+/// With `refraction = false` the result is the straight-line one, bit for bit as before T-0089.
+///
+/// Terms: PH-08-024, PH-08-087, PH-08-106, PH-18-054, PH-08-107
 pub fn physical_sky(
     params: &ParamSet,
     place: &Place,
     earth: &EarthModel,
     section: &crate::config::AtmosphereSection,
     sun_disk: &SunDisk,
+    refraction: bool,
 ) -> Result<PhysicalSky, CliError> {
     if section.model != "us1976" {
         return Err(CliError(format!(
@@ -1072,11 +1220,16 @@ pub fn physical_sky(
     let spectral = spectral_atmospheres(&model)?;
     let nm = sky_wavelengths_nm();
     let e_n = solar_normal_irradiance(sun_disk, &nm);
-    let ground_t = ground_transmittance(&spectral, model.radius_m, sun.direction);
+    let dir = sun_disk_direction(&model, &sun, refraction)?;
+    let ground_t = if refraction {
+        ground_transmittance_refracted(&model, &spectral, &sun)?
+    } else {
+        ground_transmittance(&spectral, model.radius_m, sun.direction)
+    };
     let direct_h: Vec<f64> = e_n
         .iter()
         .zip(&ground_t)
-        .map(|(e, t)| e * t * sun.direction.y)
+        .map(|(e, t)| e * t * dir.y)
         .collect();
     let north_rad = place.north_azimuth_deg.to_radians();
     let grid = SkyGrid {
@@ -1088,13 +1241,13 @@ pub fn physical_sky(
     let table = sky_table(
         &spectral,
         model.radius_m,
-        sun.direction,
+        dir,
         north_rad,
         &e_n,
         &direct_h,
         &grid,
     )?;
-    let summary = summarize(&table, north_rad, sun.direction, &e_n, &ground_t, &nm);
+    let summary = summarize(&table, north_rad, dir, &e_n, &ground_t, &nm);
     let sun_transmittance = transmittance_spectrum(&ground_t)?;
     let i550 = nm
         .iter()

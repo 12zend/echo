@@ -26,6 +26,7 @@ use echo_core::math::Vec3;
 use echo_core::spectral::cie::cie1931_2deg;
 use echo_core::units::Length;
 use echo_cosmos::earth::EarthModel;
+use echo_light::atmosphere::refraction::{RefractionError, TraceSettings, apparent_altitude};
 use echo_light::integrator::{SunDisk, angular_radius};
 use echo_optmat::emission::planck::PlanckConstants;
 use echo_optmat::emission::sun::SunModel;
@@ -39,6 +40,111 @@ use crate::{CliError, err, output};
 
 /// Wavelength step of the sky table (10 nm, in metres): the Riemann sum of the integrals.
 const WAVELENGTH_STEP_M: f64 = 10.0e-9;
+
+/// Atmospheric refraction of the dome (T-0089): the Sun is drawn at its apparent position and the
+/// direct light is attenuated along the refracted ray. The `[atmosphere] refraction` key is not
+/// read yet (config.rs is outside this task), so the real value is fixed here.
+const DOME_REFRACTION: bool = true;
+
+/// Wavelengths (nm) of the R, G, B channels of the preview, where the apparent disk is drawn with
+/// its own edge. The refraction differs between them, so the edges are displaced (T-0089).
+const DISK_CHANNELS_NM: [f64; 3] = [650.0, 550.0, 450.0];
+
+/// Apparent disk of the Sun at one wavelength (T-0089): the centre direction, the tangent basis at
+/// the centre, and the semi-axes (rad). The vertical semi-axis is half the apparent vertical
+/// diameter (the limbs refracted separately); the horizontal one is the true angular radius.
+#[derive(Debug, Clone, Copy)]
+struct ApparentDisk {
+    /// Wavelength (nm).
+    wavelength_nm: f64,
+    /// Apparent altitude of the disk centre (rad).
+    centre_altitude: f64,
+    /// Unit vector towards the apparent centre.
+    centre: Vec3<f64>,
+    /// Unit tangent of increasing altitude at the centre.
+    e_alt: Vec3<f64>,
+    /// Unit tangent of increasing azimuth at the centre (horizontal).
+    e_az: Vec3<f64>,
+    /// Vertical semi-diameter (rad).
+    vertical: f64,
+    /// Horizontal semi-diameter (rad).
+    horizontal: f64,
+}
+
+impl ApparentDisk {
+    /// Whether the unit direction `d` is inside the apparent ellipse of the disk.
+    fn contains(&self, d: Vec3<f64>) -> bool {
+        let dd = d - self.centre;
+        let da = dd.dot(self.e_alt) / self.vertical;
+        let dz = dd.dot(self.e_az) / self.horizontal;
+        da * da + dz * dz <= 1.0
+    }
+
+    /// Vertical over horizontal semi-diameter: 1 when undistorted, below 1 when flattened.
+    fn vertical_ratio(&self) -> f64 {
+        self.horizontal / self.vertical
+    }
+}
+
+/// Apparent disk at wavelength `nm` (T-0089), or `None` when no ray from the ground reaches the
+/// centre (the Sun is then invisible). A limb below the lowest escaping ray is clipped at the
+/// horizon (0°): the ground hides that part of the disk.
+///
+/// Terms: PH-08-107, PH-08-110
+fn apparent_disk(
+    atm: &atmos::AtmosphereModel,
+    sun: &atmos::SunGeometry,
+    radius: f64,
+    nm: f64,
+) -> Result<Option<ApparentDisk>, CliError> {
+    let profile = atmos::refraction_profile(atm, nm * 1e-9)?;
+    let settings = TraceSettings::default();
+    // Visibility of the centre: without an escaping ray there is no disk to draw.
+    match apparent_altitude(&profile, sun.altitude_rad, &settings) {
+        Ok(_) => {}
+        Err(RefractionError::NoEscapingRay) => return Ok(None),
+        Err(e) => return Err(CliError(format!("apparent sun centre: {e:?}"))),
+    }
+    let limb = |t: f64| -> Result<f64, CliError> {
+        match apparent_altitude(&profile, t, &settings) {
+            Ok(a) => Ok(a),
+            Err(RefractionError::NoEscapingRay) => Ok(0.0),
+            Err(e) => Err(CliError(format!("apparent sun limb: {e:?}"))),
+        }
+    };
+    let upper = limb(sun.altitude_rad + radius)?;
+    let lower = limb(sun.altitude_rad - radius)?;
+    // The ellipse is centred on the midpoint of the apparent limbs.
+    let centre_altitude = 0.5 * (upper + lower);
+    let vertical = 0.5 * (upper - lower);
+    let phi = sun.direction.z.atan2(sun.direction.x);
+    let (sa, ca) = centre_altitude.sin_cos();
+    let (sp, cp) = phi.sin_cos();
+    Ok(Some(ApparentDisk {
+        wavelength_nm: nm,
+        centre_altitude,
+        centre: Vec3::new(ca * cp, sa, ca * sp),
+        e_alt: Vec3::new(-sa * cp, ca, -sa * sp),
+        e_az: Vec3::new(-sp, 0.0, cp),
+        vertical,
+        horizontal: radius,
+    }))
+}
+
+/// Apparent disks of the R, G, B channels (T-0089). All `None` without refraction.
+fn dome_disks(
+    atm: &atmos::AtmosphereModel,
+    sun: &atmos::SunGeometry,
+    radius: f64,
+) -> Result<[Option<ApparentDisk>; 3], CliError> {
+    let mut out = [None; 3];
+    if DOME_REFRACTION {
+        for (c, &nm) in DISK_CHANNELS_NM.iter().enumerate() {
+            out[c] = apparent_disk(atm, sun, radius, nm)?;
+        }
+    }
+    Ok(out)
+}
 
 /// A sky dome scene file (`scenes/sky_dome.echo.toml`).
 #[derive(Debug, Clone, Deserialize)]
@@ -106,14 +212,22 @@ pub fn render_dome(
     let constants = PlanckConstants::from_params(params).map_err(err)?;
     let model = SunModel::from_params(params).map_err(err)?;
     let radius = params.get::<Length>("astro.sun.radius").map_err(err)?;
-    let disk = SunDisk::new(
-        model,
-        constants,
-        sun.direction,
-        angular_radius(radius, sun.distance),
-    );
-    let physical = atmos::physical_sky(params, &place, &earth, &file.atmosphere, &disk)?;
+    let half_angle = angular_radius(radius, sun.distance);
+    let atm_model = atmos::atmosphere_model(params)?;
+    let disk_direction = atmos::sun_disk_direction(&atm_model, &sun, DOME_REFRACTION)?;
+    let disk = SunDisk::new(model, constants, disk_direction, half_angle);
+    let physical = atmos::physical_sky(
+        params,
+        &place,
+        &earth,
+        &file.atmosphere,
+        &disk,
+        DOME_REFRACTION,
+    )?;
     let map = &physical.map;
+    let disks = dome_disks(&atm_model, &sun, half_angle)?;
+    let apparent_550 =
+        atmos::apparent_sun_altitude(&atm_model, &sun, atmos::REFRACTION_REFERENCE_NM * 1e-9)?;
 
     let (w, h) = (file.dome.width, file.dome.height);
     if w == 0
@@ -154,6 +268,8 @@ pub fn render_dome(
             let (sz, cz) = zen.sin_cos();
             let (sp, cp) = psi.sin_cos();
             let d = (west_v * sp + north_v * cp) * sz + up * cz;
+            let disk_flags: [bool; 3] =
+                std::array::from_fn(|c| disks[c].is_some_and(|ad| ad.contains(d)));
             let mut xyz = [0.0_f64; 3];
             let (mut si, mut sq, mut su) = (0.0, 0.0, 0.0);
             for (k, &l) in lambdas.iter().enumerate() {
@@ -168,7 +284,12 @@ pub fn render_dome(
                 su += c[1] * u;
             }
             let rgb = xyz_to_linear_srgb(xyz);
+            // Inside the apparent disk of a channel the channel is set to full scale (a display
+            // mark, not physics; see the metadata).
             let encoded: [u8; 3] = std::array::from_fn(|c| {
+                if disk_flags[c] {
+                    return 255;
+                }
                 let v = (rgb[c] / file.dome.white_luminance_cd_m2).clamp(0.0, 1.0);
                 (srgb_encode(v) * 255.0).round() as u8
             });
@@ -225,10 +346,47 @@ pub fn render_dome(
         "max_dolp": report.max_dolp,
         "median_dolp": report.median_dolp,
         "atmosphere": output::atmosphere_metadata(&physical.record),
+        "refraction": refraction_metadata(&sun, apparent_550, &disks),
+        "not_modelled": [
+            "scattered light is traced along straight lines; only the direct sunlight and the disk follow the refracted ray",
+            "the sky table and the direct term use the apparent Sun at 550 nm for all wavelengths; the colour difference of the position is only drawn on the disk",
+            "the disk's solid angle is not reduced by its vertical ratio: E_n is that of the circular disk (vertical_ratio in refraction.disk records the size of the omitted flattening)",
+            "a limb below the lowest escaping ray is clipped at 0 degrees (the ground hides it)",
+            "the density of the refraction profile has no layer-boundary flags, so the kinks of the standard atmosphere are interpolated smoothly",
+        ],
     });
     let text = serde_json::to_string_pretty(&meta).map_err(err)?;
     write(dir.join("metadata.json"), text.as_bytes())?;
     Ok(report)
+}
+
+/// Refraction block of the dome metadata (T-0089): the true and apparent altitudes of the Sun, and
+/// each channel's disk (centre, semi-diameters, vertical ratio).
+fn refraction_metadata(
+    sun: &atmos::SunGeometry,
+    apparent_550: Option<f64>,
+    disks: &[Option<ApparentDisk>; 3],
+) -> serde_json::Value {
+    let disk: Vec<serde_json::Value> = disks
+        .iter()
+        .flatten()
+        .map(|ad| {
+            json!({
+                "wavelength_nm": ad.wavelength_nm,
+                "centre_altitude_deg": ad.centre_altitude.to_degrees(),
+                "vertical_semidiameter_deg": ad.vertical.to_degrees(),
+                "horizontal_semidiameter_deg": ad.horizontal.to_degrees(),
+                "vertical_ratio": ad.vertical_ratio(),
+            })
+        })
+        .collect();
+    json!({
+        "enabled": DOME_REFRACTION,
+        "sky_reference_wavelength_nm": atmos::REFRACTION_REFERENCE_NM,
+        "sun_true_altitude_deg": sun.altitude_rad.to_degrees(),
+        "sun_apparent_altitude_deg": apparent_550.map(f64::to_degrees),
+        "disk": disk,
+    })
 }
 
 fn write(path: std::path::PathBuf, bytes: &[u8]) -> Result<(), CliError> {
