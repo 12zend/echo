@@ -18,6 +18,7 @@ pub mod moist;
 pub mod ice;
 pub mod ozone;
 pub mod profile;
+pub mod thunderstorm;
 pub mod us1976;
 
 pub use altitude::{GeometricAltitude, GeopotentialAltitude};
