@@ -41,11 +41,6 @@ use crate::{CliError, err, output};
 /// Wavelength step of the sky table (10 nm, in metres): the Riemann sum of the integrals.
 const WAVELENGTH_STEP_M: f64 = 10.0e-9;
 
-/// Atmospheric refraction of the dome (T-0089): the Sun is drawn at its apparent position and the
-/// direct light is attenuated along the refracted ray. The `[atmosphere] refraction` key is not
-/// read yet (config.rs is outside this task), so the real value is fixed here.
-const DOME_REFRACTION: bool = true;
-
 /// Wavelengths (nm) of the R, G, B channels of the preview, where the apparent disk is drawn with
 /// its own edge. The refraction differs between them, so the edges are displaced (T-0089).
 const DISK_CHANNELS_NM: [f64; 3] = [650.0, 550.0, 450.0];
@@ -137,9 +132,10 @@ fn dome_disks(
     atm: &atmos::AtmosphereModel,
     sun: &atmos::SunGeometry,
     radius: f64,
+    refraction: bool,
 ) -> Result<[Option<ApparentDisk>; 3], CliError> {
     let mut out = [None; 3];
-    if DOME_REFRACTION {
+    if refraction {
         for (c, &nm) in DISK_CHANNELS_NM.iter().enumerate() {
             out[c] = apparent_disk(atm, sun, radius, nm)?;
         }
@@ -199,6 +195,7 @@ pub fn render_dome(
     dir: &Path,
 ) -> Result<DomeReport, CliError> {
     let pt = &file.place_time;
+    let refraction = file.atmosphere.refraction;
     let utc_text = utc.unwrap_or(&pt.utc);
     let place = atmos::Place {
         latitude_deg: pt.latitude_deg,
@@ -215,18 +212,12 @@ pub fn render_dome(
     let radius = params.get::<Length>("astro.sun.radius").map_err(err)?;
     let half_angle = angular_radius(radius, sun.distance);
     let atm_model = atmos::atmosphere_model(params)?;
-    let disk_direction = atmos::sun_disk_direction(&atm_model, &sun, DOME_REFRACTION)?;
+    let disk_direction = atmos::sun_disk_direction(&atm_model, &sun, refraction)?;
     let disk = SunDisk::new(model, constants, disk_direction, half_angle);
-    let physical = atmos::physical_sky(
-        params,
-        &place,
-        &earth,
-        &file.atmosphere,
-        &disk,
-        DOME_REFRACTION,
-    )?;
+    let physical =
+        atmos::physical_sky(params, &place, &earth, &file.atmosphere, &disk, refraction)?;
     let map = &physical.map;
-    let disks = dome_disks(&atm_model, &sun, half_angle)?;
+    let disks = dome_disks(&atm_model, &sun, half_angle, refraction)?;
     let apparent_550 =
         atmos::apparent_sun_altitude(&atm_model, &sun, atmos::REFRACTION_REFERENCE_NM * 1e-9)?;
 
@@ -347,7 +338,7 @@ pub fn render_dome(
         "max_dolp": report.max_dolp,
         "median_dolp": report.median_dolp,
         "atmosphere": output::atmosphere_metadata(&physical.record),
-        "refraction": refraction_metadata(&sun, apparent_550, &disks),
+        "refraction": refraction_metadata(refraction, &sun, apparent_550, &disks),
         "not_modelled": [
             "scattered light is traced along straight lines; only the direct sunlight and the disk follow the refracted ray",
             "the sky table and the direct term use the apparent Sun at 550 nm for all wavelengths; the colour difference of the position is only drawn on the disk",
@@ -364,6 +355,7 @@ pub fn render_dome(
 /// Refraction block of the dome metadata (T-0089): the true and apparent altitudes of the Sun, and
 /// each channel's disk (centre, semi-diameters, vertical ratio).
 fn refraction_metadata(
+    enabled: bool,
     sun: &atmos::SunGeometry,
     apparent_550: Option<f64>,
     disks: &[Option<ApparentDisk>; 3],
@@ -382,7 +374,7 @@ fn refraction_metadata(
         })
         .collect();
     json!({
-        "enabled": DOME_REFRACTION,
+        "enabled": enabled,
         "sky_reference_wavelength_nm": atmos::REFRACTION_REFERENCE_NM,
         "sun_true_altitude_deg": sun.altitude_rad.to_degrees(),
         "sun_apparent_altitude_deg": apparent_550.map(f64::to_degrees),

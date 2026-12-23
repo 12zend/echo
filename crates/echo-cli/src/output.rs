@@ -277,6 +277,7 @@ pub fn atmosphere_metadata(a: &atmos::AtmosRecord) -> Value {
     let sun = &a.sun;
     json!({
         "model": a.model,
+        "refraction_of_direct_sunlight": a.refraction,
         "place": {
             "latitude_deg": a.place.latitude_deg,
             "longitude_east_deg": a.place.longitude_east_deg,
@@ -328,7 +329,9 @@ pub fn atmosphere_metadata(a: &atmos::AtmosRecord) -> Value {
             "profile_nodes": a.profile_nodes,
         },
         "not_modelled": [
-            "aerosols, clouds, and refraction by the atmosphere",
+            "aerosols and clouds",
+            "refraction of the scattered light (the direct sunlight and the Sun's position follow refraction_of_direct_sunlight)",
+            "the flattening of the low sun by refraction (the disk stays circular, so its irradiance is too large by the inverse of the flattening: 15 % at 0.5° altitude, below 0.1 % above 30°)",
             "the ozone absorption outside 380–780 nm (the table has no cross section there; taken as zero)",
             "the sun's altitude variation over the disk (a point source in the sky)",
             "the axial tilt of the Earth as a counterfactual (the solar position uses the fixed IAU 2006 obliquity)",
@@ -344,8 +347,8 @@ fn non_physical_items(setup: &RenderSetup) -> Vec<String> {
             setup.ground_albedo
         ),
         match (&setup.sky, &setup.atmos) {
-            (_, Some(_)) => "sky is the physical sky of the place and time (T-0078): no aerosols, \
-                             clouds or refraction; the solar disk is a point for the sky; the \
+            (_, Some(_)) => "sky is the physical sky of the place and time (T-0078): no aerosols \
+                             or clouds; the solar disk is a point for the sky; the \
                              ground below the horizon is Lambertian with the sky's irradiance"
                 .to_owned(),
             (None, None) => "sky is black (environment radiance 0)".to_owned(),

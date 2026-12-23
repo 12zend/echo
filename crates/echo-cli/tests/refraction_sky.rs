@@ -167,3 +167,15 @@ fn refracted_transmittance_is_close_to_straight_above_the_horizon() {
         assert!(diff < 1e-3, "{deg}°: |Δ ln T| = {diff:e}");
     }
 }
+
+/// The scene key `[atmosphere] refraction` defaults to the real atmosphere (`true`) and can be
+/// switched off.
+#[test]
+fn scene_key_defaults_to_the_real_refraction() {
+    let base = "model = \"us1976\"\nground_albedo = 0.2\npaths = 10\nseed = 1\n";
+    let on: echo_cli::config::AtmosphereSection = toml::from_str(base).expect("default");
+    assert!(on.refraction);
+    let off: echo_cli::config::AtmosphereSection =
+        toml::from_str(&format!("{base}refraction = false\n")).expect("off");
+    assert!(!off.refraction);
+}

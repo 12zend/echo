@@ -1190,6 +1190,8 @@ pub struct AtmosRecord {
     pub co2_fraction: f64,
     /// Number of nodes of the atmosphere profile.
     pub profile_nodes: usize,
+    /// Whether the direct sunlight and the Sun's position follow the refracted ray (T-0089).
+    pub refraction: bool,
 }
 
 /// Builds the physical sky of a scene: the atmosphere, the solar irradiance and transmittance, the
@@ -1257,6 +1259,7 @@ pub fn physical_sky(
         place: *place,
         sun,
         model: section.model.clone(),
+        refraction,
         grid,
         runs: table.runs,
         max_relative_std_error: table.max_relative_std_error,

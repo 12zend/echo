@@ -218,6 +218,10 @@ pub struct AtmosphereSection {
     /// Number of azimuth nodes of the sky table (even, at least 4).
     #[serde(default = "default_azimuth_nodes")]
     pub azimuth_nodes: usize,
+    /// Atmospheric refraction of the direct sunlight and of the Sun's position (T-0089). The
+    /// default `true` is the real atmosphere; `false` is the straight-line counterfactual.
+    #[serde(default = "default_true")]
+    pub refraction: bool,
 }
 
 fn default_azimuth_nodes() -> usize {
