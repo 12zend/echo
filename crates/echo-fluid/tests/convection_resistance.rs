@@ -174,6 +174,9 @@ fn two_layer_steady_state_matches_the_piecewise_profile() {
             );
             errs.push(worst);
         }
-        eprintln!("two-layer K_u={k_up}: order(16→32) {:.3}", (errs[0] / errs[1]).log2());
+        eprintln!(
+            "two-layer K_u={k_up}: order(16→32) {:.3}",
+            (errs[0] / errs[1]).log2()
+        );
     }
 }
