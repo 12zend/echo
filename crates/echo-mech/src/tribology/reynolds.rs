@@ -45,18 +45,48 @@ pub struct FilmPressure {
     pub load_per_width: LinearLoad,
 }
 
-/// Solve the 1D Reynolds equation on `[0, L]` for film thickness `film(x)`.
+/// Cavitation treatment of the film. Terms: PH-25-003
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cavitation {
+    /// Negative pressures are allowed (full-film solution of the linear system).
+    Full,
+    /// Swift–Stieber condition as the complementarity problem `p ≥ 0` with the discrete
+    /// Reynolds operator, solved by projected Gauss–Seidel (PSOR with ω = 1). In one
+    /// dimension this is the variational form of the free-boundary problem; the cavitation
+    /// boundary is where `p = 0` and the flux is continuous.
+    SwiftStieber,
+}
+
+/// Solve the 1D Reynolds equation on `[0, L]` for film thickness `film(x)`, with negative
+/// pressures allowed (`Cavitation::Full`). Terms: PH-25-003
 ///
 /// `wall_speeds` is `(U₁, U₂)`, the tangential speeds of the two surfaces in the `x`
 /// direction. `nodes` is the number of grid nodes (≥ 3), including the two ends.
-///
-/// Terms: PH-25-003
 pub fn solve_reynolds_1d(
     film: impl Fn(Length) -> Length,
     length: Length,
     viscosity: DynamicViscosity,
     wall_speeds: (Velocity, Velocity),
     nodes: usize,
+) -> Result<FilmPressure, ReynoldsError> {
+    solve_reynolds_1d_model(
+        film,
+        length,
+        viscosity,
+        wall_speeds,
+        nodes,
+        Cavitation::Full,
+    )
+}
+
+/// Solve the 1D Reynolds equation with the chosen cavitation model. Terms: PH-25-003
+pub fn solve_reynolds_1d_model(
+    film: impl Fn(Length) -> Length,
+    length: Length,
+    viscosity: DynamicViscosity,
+    wall_speeds: (Velocity, Velocity),
+    nodes: usize,
+    cavitation: Cavitation,
 ) -> Result<FilmPressure, ReynoldsError> {
     if !(length.value() > 0.0 && length.value().is_finite()) {
         return Err(ReynoldsError::InvalidInput("length"));
@@ -103,17 +133,54 @@ pub fn solve_reynolds_1d(
         sup[k] = he3;
         rhs[k] = 12.0 * eta * dx * u_mean * (h_face[h_e_face] - h_face[h_w_face]);
     }
-    // Thomas algorithm.
-    for k in 1..n_int {
-        let m = sub[k] / diag[k - 1];
-        diag[k] -= m * sup[k - 1];
-        rhs[k] -= m * rhs[k - 1];
-    }
-    let mut p_int = vec![0.0; n_int];
-    p_int[n_int - 1] = rhs[n_int - 1] / diag[n_int - 1];
-    for k in (0..n_int - 1).rev() {
-        p_int[k] = (rhs[k] - sup[k] * p_int[k + 1]) / diag[k];
-    }
+    let p_int = match cavitation {
+        Cavitation::Full => {
+            // Thomas algorithm.
+            for k in 1..n_int {
+                let m = sub[k] / diag[k - 1];
+                diag[k] -= m * sup[k - 1];
+                rhs[k] -= m * rhs[k - 1];
+            }
+            let mut p = vec![0.0; n_int];
+            p[n_int - 1] = rhs[n_int - 1] / diag[n_int - 1];
+            for k in (0..n_int - 1).rev() {
+                p[k] = (rhs[k] - sup[k] * p[k + 1]) / diag[k];
+            }
+            p
+        }
+        Cavitation::SwiftStieber => {
+            // Projected Gauss–Seidel for: p_k ≥ 0, residual_k ≥ 0 with complementarity.
+            // Row k: −(H_w+H_e) p_k + H_w p_{k−1} + H_e p_{k+1} = rhs_k (the stored `diag` is
+            // the negative of the coefficient, so the update is p_k = max(0, (H_w p_{k−1} +
+            // H_e p_{k+1} − rhs_k)/(H_w + H_e))).
+            let mut p = vec![0.0; n_int];
+            let mut converged = false;
+            for _ in 0..2_000_000 {
+                let mut max_change = 0.0_f64;
+                let mut max_p = 0.0_f64;
+                for k in 0..n_int {
+                    let left = if k > 0 { p[k - 1] } else { 0.0 };
+                    let right = if k + 1 < n_int { p[k + 1] } else { 0.0 };
+                    let denom = -diag[k];
+                    let candidate = ((sub[k] * left + sup[k] * right) - rhs[k]) / denom;
+                    let new = candidate.max(0.0);
+                    max_change = max_change.max((new - p[k]).abs());
+                    max_p = max_p.max(new.abs());
+                    p[k] = new;
+                }
+                if max_change <= 1e-12 * max_p.max(1.0) {
+                    converged = true;
+                    break;
+                }
+            }
+            if !converged {
+                return Err(ReynoldsError::InvalidInput(
+                    "cavitation iteration did not converge",
+                ));
+            }
+            p
+        }
+    };
 
     let mut pressure = vec![0.0; nodes];
     pressure[1..nodes - 1].copy_from_slice(&p_int);
