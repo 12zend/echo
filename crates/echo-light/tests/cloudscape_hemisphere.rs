@@ -8,6 +8,8 @@
 //!
 //! Terms: PH-08-026, PH-08-090, PH-09-036
 
+// Shared by several test programs; each uses only a part of it.
+#[allow(dead_code)]
 #[path = "support/dom.rs"]
 mod dom;
 

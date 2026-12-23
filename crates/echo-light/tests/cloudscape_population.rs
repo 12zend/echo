@@ -60,5 +60,9 @@ fn averaged_asymmetry_is_about_0_86() {
     )
     .expect("population optics");
     eprintln!("asymmetry {:.4}", optics.asymmetry);
-    assert!((optics.asymmetry - 0.86).abs() < 0.01, "asymmetry {}", optics.asymmetry);
+    assert!(
+        (optics.asymmetry - 0.86).abs() < 0.01,
+        "asymmetry {}",
+        optics.asymmetry
+    );
 }

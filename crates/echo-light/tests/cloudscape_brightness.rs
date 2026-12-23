@@ -10,6 +10,8 @@
 //!
 //! Terms: PH-08-090, PH-09-036
 
+// Shared by several test programs; each uses only a part of it.
+#[allow(dead_code)]
 #[path = "support/dom.rs"]
 mod dom;
 
@@ -22,7 +24,12 @@ fn rendered_cloud_brightness_reference() {
     let rows = dom::slab_radiance_factor(tau, 1.0, G, mu0, 32, 256, 30);
     let nearest = |target: f64| {
         rows.iter()
-            .min_by(|a, b| (a.0 - target).abs().partial_cmp(&(b.0 - target).abs()).expect("finite"))
+            .min_by(|a, b| {
+                (a.0 - target)
+                    .abs()
+                    .partial_cmp(&(b.0 - target).abs())
+                    .expect("finite")
+            })
             .copied()
             .expect("rows")
     };

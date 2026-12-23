@@ -5,7 +5,7 @@
 //! shadows. The droplets have a gamma size distribution (effective radius 10 µm, effective variance
 //! 0.1), averaged over sizes at three wavelengths (450, 550 and 650 nm), each with its own phase
 //! table and extinction. The liquid water content is 0.3 g m⁻³ at unit density. The camera is 3.5 km
-//! away horizontally and 0.5 km high, looking at the cloud centre with a half field of view of 12°.
+//! away horizontally and 0.5 km high, looking at the cloud centre with a half field of view of 14°.
 //! The sky is a placeholder: a uniform radiance (not a physical sky). Air between the cloud and the
 //! observer is not scattering (not yet modelled).
 //!
@@ -17,6 +17,10 @@
 //! whose camera ray hits the body) is printed for comparison with the plane-parallel reference.
 //!
 //! Run with `RAYON_NUM_THREADS=4 cargo run --release -p echo-light --example cloudscape`.
+//!
+//! Noise: bright single pixels remain even at thousands of samples. They come from paths that happen
+//! to point within a degree or two of the sun, where the forward peak of the droplets is of the order
+//! of 1000. Nothing is clamped, so the mean is unbiased.
 //!
 //! Terms: PH-08-026, PH-08-090, PH-09-036
 
@@ -36,10 +40,10 @@ use echo_light::volume::heterogeneous::{Aabb, HeterogeneousMedium};
 use echo_optmat::fresnel::ComplexIor;
 use rayon::prelude::*;
 
-const WIDTH: usize = 160;
-const HEIGHT: usize = 160;
+const WIDTH: usize = 240;
+const HEIGHT: usize = 200;
 /// Samples per pixel, split into two independent groups of `SPP / 2`.
-const SPP: u32 = 1024;
+const SPP: u32 = 3072;
 const SEED: u64 = 0x0223_C10D;
 const SUN_ELEVATION_DEG: f64 = 35.0;
 /// Angular radius of the solar disk (about 0.27°).
@@ -53,14 +57,14 @@ const WAVELENGTHS_NM: [f64; 3] = [450.0, 550.0, 650.0];
 const CLOUD_CENTER: Vec3<f64> = Vec3 {
     x: 0.0,
     y: 0.0,
-    z: 900.0,
+    z: 800.0,
 };
 const CLOUD_RADII: Vec3<f64> = Vec3 {
-    x: 600.0,
-    y: 600.0,
-    z: 400.0,
+    x: 850.0,
+    y: 850.0,
+    z: 700.0,
 };
-const CAMERA_HALF_FOV_DEG: f64 = 12.0;
+const CAMERA_HALF_FOV_DEG: f64 = 14.0;
 
 /// Placeholder sky (not physical), dimmed so that it does not clip the frame.
 fn sky() -> Sky<3> {
@@ -110,8 +114,6 @@ fn render_group(
     (0..HEIGHT)
         .into_par_iter()
         .flat_map_iter(|py| {
-            let right = right;
-            let up = up;
             (0..WIDTH).map(move |px| {
                 let pixel = (py * WIDTH + px) as u32;
                 let mut sum = [0.0f64; 3];
@@ -187,6 +189,11 @@ fn main() {
         );
         Phase::Tabulated(optics.phase)
     });
+    // One phase table (550 nm) for the three wavelengths. The tables differ little (asymmetry 0.865 to
+    // 0.867), but over the tens of scatterings of a thick cloud the small ratios multiply and leave
+    // each path with the weight of a single wavelength, which shows as coloured noise. The extinction
+    // stays per wavelength. The tiny spectral difference of the phase is lost in this picture.
+    let phases: [Phase; 3] = std::array::from_fn(|_| phases[1].clone());
     let reference = HomogeneousMedium::new(
         std::array::from_fn(|i| InverseLength::new(sigma[i] * (1.0 - albedo[i]))),
         std::array::from_fn(|i| InverseLength::new(sigma[i] * albedo[i])),
@@ -195,7 +202,7 @@ fn main() {
 
     let density = cumulus_density(
         &domain,
-        Length::new(30.0),
+        Length::new(20.0),
         &CumulusShape {
             seed: SEED,
             base_cell: Length::new(250.0),
@@ -205,6 +212,8 @@ fn main() {
             body_center: CLOUD_CENTER,
             body_radii: CLOUD_RADII,
             rim: 0.3,
+            billow: 0.9,
+            base_height: 600.0,
         },
     )
     .expect("cumulus density");

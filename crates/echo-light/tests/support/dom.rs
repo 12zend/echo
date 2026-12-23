@@ -325,8 +325,14 @@ pub fn slab_radiance_factor(
         td[i][i] += 1.0 - h / x[i];
         tu[i][i] += 1.0 - h / up[i];
     }
-    let rb: Vec<f64> = up.iter().map(|&m| h * omega * p0(g, m, mu_b, n_phi) / m).collect();
-    let tb: Vec<f64> = down.iter().map(|&m| h * omega * p0(g, m, mu_b, n_phi) / m.abs()).collect();
+    let rb: Vec<f64> = up
+        .iter()
+        .map(|&m| h * omega * p0(g, m, mu_b, n_phi) / m)
+        .collect();
+    let tb: Vec<f64> = down
+        .iter()
+        .map(|&m| h * omega * p0(g, m, mu_b, n_phi) / m.abs())
+        .collect();
     let mut layer = Layer {
         rd,
         ru,

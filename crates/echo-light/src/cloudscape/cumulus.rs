@@ -38,6 +38,11 @@ pub struct CumulusShape {
     /// Width of the rim of the body, in units of the squared normalised radius `q` in `(0, 1]`.
     /// The envelope is `clamp((1 − q)/rim, 0, 1)`, flat in the core and soft at the rim.
     pub rim: f64,
+    /// Depth of the billows: the noise moves the surface of the body inwards by up to this amount in
+    /// units of `q`, in `[0, 1)`. Zero keeps the smooth ellipsoid.
+    pub billow: f64,
+    /// Height of the flat base in metres (the condensation level): no cloud below it.
+    pub base_height: f64,
 }
 
 /// Value noise in `[0, 1]` on the lattice of cells of size `cell` (metres), from the counter RNG.
@@ -84,8 +89,9 @@ fn fractal(rng: &Rng, p: Vec3<f64>, base_cell: f64, octaves: u32) -> f64 {
 /// Samples the cumulus density on a lattice of spacing `spacing` covering `domain`.
 ///
 /// The density is `ρ = clamp((f − θ)/w, 0, 1)` for the fractal value `f`, the threshold `θ` and
-/// the softness `w`, multiplied by the body envelope `clamp((1 − q)/rim, 0, 1)` with the squared
-/// normalised radius `q = |(x − c)/a|²` of the body. These are visual choices of a stand-in
+/// the softness `w`, multiplied by the body envelope `clamp((1 − q − b (1 − f))/rim, 0, 1)` with the
+/// squared normalised radius `q = |(x − c)/a|²` of the body and the billow depth `b`, and cut at the
+/// flat base. These are visual choices of a stand-in
 /// shape (see the module doc), not physical parameters.
 ///
 /// Terms: PH-09-036
@@ -127,6 +133,18 @@ pub fn cumulus_density(
             value: radii.x.min(radii.y).min(radii.z),
         });
     }
+    if !(shape.billow.is_finite() && (0.0..1.0).contains(&shape.billow)) {
+        return Err(HeterogeneousError::InvalidParameter {
+            name: "billow",
+            value: shape.billow,
+        });
+    }
+    if !shape.base_height.is_finite() {
+        return Err(HeterogeneousError::InvalidParameter {
+            name: "base height",
+            value: shape.base_height,
+        });
+    }
     if !(shape.threshold.is_finite() && (0.0..1.0).contains(&shape.threshold)) {
         return Err(HeterogeneousError::InvalidParameter {
             name: "threshold",
@@ -155,8 +173,10 @@ pub fn cumulus_density(
                 let q = ((p.x - c.x) / radii.x).powi(2)
                     + ((p.y - c.y) / radii.y).powi(2)
                     + ((p.z - c.z) / radii.z).powi(2);
-                let envelope = ((1.0 - q) / shape.rim).clamp(0.0, 1.0);
-                values.push(above * envelope);
+                let inside = 1.0 - q - shape.billow * (1.0 - f);
+                let envelope = (inside / shape.rim).clamp(0.0, 1.0);
+                let base = if p.z < shape.base_height { 0.0 } else { 1.0 };
+                values.push(above * envelope * base);
             }
         }
     }
