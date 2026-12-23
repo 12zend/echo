@@ -1,0 +1,67 @@
+# NOAA CDR Solar Spectral Irradiance v3（NNLSSI1 基準スペクトル）の可視域の表（360〜830 nm、1 nm ビン）
+#
+# 生成：data/optics/solar/fetch_convert_nnlssi1.py（標準ライブラリのみ。取得日 2026-12-23）。
+# 元ファイルはコミットしない（約 15.5 MB）。SHA-256 で同一性を確認する。
+#
+# 出典（引用例）:
+#   Acknowledgement: The Solar Spectral Irradiance (SSI) CDR used in this study was acquired from the
+#   NOAA National Centers for Environmental Information (http://www.ncei.noaa.gov). This CDR was developed
+#   by Judith Lean, Odele Coddington, and Chris Lindholm at the University of Colorado Boulder's Laboratory
+#   for Atmospheric and Space Physics (LASP) through support from NASA's Solar Irradiance Science Team
+#   program and from NOAA's CDR Program.
+#   Data citation: Odele Coddington, Judith Lean, Chris Lindholm, the NASA Solar Irradiance Science Team
+#   Program and NOAA CDR Program (2024): NOAA Climate Data Record (CDR) of Solar Spectral Irradiance (SSI),
+#   Version 3.0. NOAA National Centers for Environmental Information. doi:10.25921/esjz-1w61
+# 利用条件: NOAA CDR Use Agreement（UseAgreement_01B-33.pdf、本文で確認）:
+#   「the CDR data sets are non-proprietary, publicly available, and no restrictions are placed upon their use」。
+#   ソフトウェア（SourceCode）は対象外のため使わない。
+# 元ファイル: https://www.ncei.noaa.gov/data/solar-spectral-irradiance/access/standard-resolution/ancillary-data/tsi-ssi_v03r00_reference-spectra_c20240830.txt
+# 元ファイルの SHA-256: 4a38b3f2343a0271c49fa5678a4eb6d289ea840159cb84b30a6be5f44feacb85
+# 元ファイルの大きさ: 15536357 bytes（期待値）、行数 200000
+
+[source]
+product = "NOAA CDR of Solar Spectral Irradiance, Version 3.0 (NNLSSI1 reference spectra)"
+doi = "10.25921/esjz-1w61"
+authors = "Coddington, Lean, Lindholm, Pilewskie (2024)"
+raw_file = "tsi-ssi_v03r00_reference-spectra_c20240830.txt"
+raw_sha256 = "4a38b3f2343a0271c49fa5678a4eb6d289ea840159cb84b30a6be5f44feacb85"
+raw_header_1 = "NNLSSI1 Reference Spectra in units of W/m2/nm"
+raw_header_2 = "WAV (nm), BaselineModel, MaunderMinimum (1650-1700 avg), GleissbergSchwabeMaximum (Sept 1957), ModernMinimum (Apr 2009), NextPredictedGleissbergMaximum (2057)"
+product_doc = "CDRP-ATBD-0612 Rev 3, TSI & SSI C-ATBD（2024-09-09）"
+
+[columns]
+used = "BaselineModel"
+meaning = "Iref(lambda)、静穏な太陽（quiet Sun）の基準スペクトル。2019 年 12 月の太陽極小期（1〜7 Dec 2019）を TSIS-1 SIM で規格化。ATBD: 'The baseline reference quiet Sun SSI spectrum, Iref(lambda)'"
+not_used = "MaunderMinimum, GleissbergSchwabeMaximum, ModernMinimum, NextPredictedGleissbergMaximum（それぞれ別の太陽活動期の基準スペクトル）"
+units = "W m-2 nm-1 at 1 AU（ATBD: 'at a standard (invariant) distance of one Astronomical Unit'）"
+
+[grid]
+wavelength_meaning = "bin centre（ATBD: 'from 0.5 +/- 0.5 nm'、1 nm ビン）"
+bin_width_nm = 1.0
+visible_min_nm = 360
+visible_max_nm = 830
+visible_rows = 470
+full_rows = 200000
+full_grid_note = "0.5〜100000 nm の範囲で行 i の中心は i + 0.5 nm と一致（最大ずれ 0 nm）。100000 nm 以降は印字値が 6 桁に丸められて重複し、丸め規則と一致しない行は 0 行（中心は行番号から作る）。"
+wavelength_medium = "未確認（真空か空気か、ATBD の本文に記載なし）。両者の差は 1 nm ビンより小さい（概算。要確認）。"
+
+[tsi_check]
+description = "全域（0.5〜200000 nm、1 nm ビン）の和 × 1 nm と、同じ製品の Tref を比べる。"
+integral_W_m2 = 1361.254930
+tref_W_m2 = 1361.2549
+tref_sigma_W_m2 = 0.272
+difference_W_m2 = 3.04637e-05
+difference_sigma = 0.000112
+tolerance = "Tref の 1 sigma（0.272 W m-2）以内なら一致と判定する。"
+pass = true
+
+[band_integrals_W_m2]
+uv_0p5_to_360nm = 64.230745
+visible_360_to_830nm = 739.262834
+nir_830_to_100000nm = 557.760577
+tail_100000_to_200000nm = 0.000773670
+
+[output]
+csv = "noaa_nnlssi1_v03_quiet_sun_360_830nm_1nm.csv"
+csv_sha256 = "71dddfab039f385ea1fbdb0f009447f23f933a9965cb903babeef7eee3d50f91"
+csv_columns = "lambda_min_nm, lambda_center_nm, lambda_max_nm, irradiance_W_m2_nm（1 AU、ビン平均）"
