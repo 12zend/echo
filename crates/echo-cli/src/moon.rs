@@ -568,13 +568,9 @@ pub fn render_moon(
             let cover = moon_hits as f64 * s_frac;
             let mut xyz = [0.0_f64; 3];
             for k in 0..nm.len() {
-                let l = cover
-                    * if moon_hits > 0 {
-                        moon_sum[k] / moon_hits as f64
-                    } else {
-                        0.0
-                    }
-                    + (1.0 - cover) * sky[k];
+                // The scattering air is between the observer and the Moon, so its light adds to the
+                // whole field, the disk included: by day the unlit part has the colour of the sky.
+                let l = composite(moon_sum[k], moon_hits, cover, sky[k]);
                 let c = cmf_w[k];
                 for j in 0..3 {
                     xyz[j] += LUMINOUS_EFFICACY_LM_PER_W * c[j] * l * WAVELENGTH_STEP_M;
@@ -633,7 +629,7 @@ pub fn render_moon(
             "the Earth's light is a point source at its centre in the BRDF (the irradiance is integrated)",
             "the magnitude uses the photopic ȳ(λ) as the V band, not the Johnson V filter",
             "the disk is drawn at the apparent centre; limb-to-limb differential refraction is not drawn",
-            "the sky and the Moon's transmittance use the same atmosphere; aureole and airlight between the Moon and the observer are not added",
+            "moonlight scattered by the atmosphere (the sky is lit by the Sun only, so the night sky around the Moon is black)",
             "stellar aberration and the topocentric light-time of the Moon are not applied",
             "no clouds, aerosols, aurora or night light",
         ],
@@ -641,6 +637,19 @@ pub fn render_moon(
     let text = serde_json::to_string_pretty(&meta).map_err(err)?;
     write(dir.join("metadata.json"), text.as_bytes())?;
     Ok(report)
+}
+
+/// Radiance of a pixel: the mean of the `hits` attenuated Moon samples weighted by the covered
+/// fraction, plus the sky radiance over the whole pixel (the sky is in front of the Moon).
+///
+/// Terms: PH-18-053, PH-08-024
+pub fn composite(moon_sum: f64, hits: usize, cover: f64, sky: f64) -> f64 {
+    let moon = if hits > 0 {
+        moon_sum / hits as f64
+    } else {
+        0.0
+    };
+    cover * moon + sky
 }
 
 /// Atmosphere block of the metadata (the same as the dome).

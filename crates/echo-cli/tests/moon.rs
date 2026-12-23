@@ -226,3 +226,15 @@ fn earth_light_factor_matches_full_phase_limit() {
         "G = {g}, analytic = {analytic}"
     );
 }
+
+/// The air that scatters sunlight is in front of the Moon: a pixel of the unlit disk is as bright
+/// as the sky next to it, and never darker (2026-12-23: the disk was drawn as a black hole).
+#[test]
+fn the_sky_is_in_front_of_the_moon() {
+    use echo_cli::moon::composite;
+    let sky = 0.37;
+    assert_eq!(composite(0.0, 16, 1.0, sky), sky);
+    assert_eq!(composite(0.0, 0, 0.0, sky), sky);
+    let half = composite(8.0 * 2.0, 8, 0.5, sky);
+    assert!((half - (1.0 + sky)).abs() < 1e-15);
+}
