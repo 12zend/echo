@@ -131,7 +131,7 @@ impl Solver {
     #[must_use]
     pub fn new(grid: Grid, density: Density, nu: KinematicViscosity) -> Self {
         let cells = grid.cell_count();
-        let multigrid = Multigrid::build(&grid, &vec![false; cells]);
+        let multigrid = Multigrid::build(&grid, &vec![false; cells], None);
         let mut s = Self {
             grid,
             rho: density.value(),
@@ -177,8 +177,10 @@ impl Solver {
     /// The resistance is applied implicitly, so any K ≥ 0 is stable. Brinkman's equation
     /// is recovered when this is combined with the viscous term.
     ///
-    /// Known limitation: only the predictor is damped, not the pressure correction dt ∇δφ. Steady
-    /// states are exact, but a transient leaves a spurious flow of order dt ∇δφ where K dt ≫ 1.
+    /// The projection uses the same face factor β = 1/(1 + dt K_face) as the predictor: the
+    /// pressure equation is ∇·(β ∇δφ) = ∇·u*/dt and u = u* − dt β ∇δφ. So the divergence is zero
+    /// after every step, and a resistive cell keeps its flow at the Darcy scale in a transient.
+    /// With K = 0 everywhere, β = 1 and the result is bit-identical to the unresistive projection.
     ///
     /// Terms: PH-05-047
     pub fn set_darcy_resistance(&mut self, k: impl Fn([Length; 3]) -> echo_core::units::Frequency) {
@@ -268,7 +270,13 @@ impl Solver {
                 *x += 0.5 * dt * (a + b) - dt * g;
             }
         }
-        // Implicit Darcy damping of the predictor: u ← u / (1 + dt K_face), K_face averaged over the two cells.
+        // Implicit Darcy damping of the predictor: u ← u / (1 + dt K_face), K_face averaged over the
+        // two cells. The same factor β = 1/(1 + dt K_face) weights the projection correction.
+        let mut beta = [
+            vec![1.0; us[0].len()],
+            vec![1.0; us[1].len()],
+            vec![1.0; us[2].len()],
+        ];
         for (c, us_c) in us.iter_mut().enumerate() {
             let dims = self.grid.dims(c);
             for (flat, value) in us_c.iter_mut().enumerate() {
@@ -279,9 +287,12 @@ impl Solver {
                 let hi = self.cell_of_face(p);
                 let lo = self.cell_before(c, p);
                 let k_face = 0.5 * (self.darcy[lo] + self.darcy[hi]);
-                *value /= 1.0 + dt * k_face;
+                let denom = 1.0 + dt * k_face;
+                *value /= denom;
+                beta[c][flat] = 1.0 / denom;
             }
         }
+        let resistive = self.darcy.iter().any(|&k| k > 0.0);
         // Projection: solve ∇²δφ = ∇·u* / dt, then u = u* - dt ∇δφ.
         let div = self.divergence(&us);
         let ncell = self.grid.cell_count();
@@ -291,12 +302,20 @@ impl Solver {
                 *r = -div[flat] / dt;
             }
         }
-        let op = self.multigrid.fine_op();
+        // With a resistance the operator has variable face coefficients, so the hierarchy is rebuilt
+        // for this step; without one the cached hierarchy (all β = 1) is used.
+        let owned;
+        let mg: &Multigrid = if resistive {
+            owned = Multigrid::build(&self.grid, &self.solid, Some(&beta));
+            &owned
+        } else {
+            &self.multigrid
+        };
+        let op = mg.fine_op();
         if op.pin != usize::MAX {
             rhs[op.pin] = 0.0;
         }
         let mut delta = vec![0.0; ncell];
-        let mg = &self.multigrid;
         let out = pcg(
             |x, y| mg.fine_op().apply(x, y),
             |r, z| mg.precondition(r, z),
@@ -318,8 +337,8 @@ impl Solver {
         self.remove_fluid_mean(&mut phi);
         let gd = self.face_gradient(&delta);
         for c in 0..3 {
-            for (x, g) in us[c].iter_mut().zip(&gd[c]) {
-                *x -= dt * g;
+            for ((x, g), b) in us[c].iter_mut().zip(&gd[c]).zip(&beta[c]) {
+                *x -= dt * b * g;
             }
         }
         self.u = us;
@@ -576,7 +595,7 @@ impl Solver {
             self.active[c] = m;
         }
         self.enforce_inactive_zero();
-        self.multigrid = Multigrid::build(&self.grid, &self.solid);
+        self.multigrid = Multigrid::build(&self.grid, &self.solid, None);
     }
 
     fn face_active(&self, c: usize, p: [usize; 3]) -> bool {
