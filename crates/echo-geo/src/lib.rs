@@ -14,6 +14,7 @@
 //!
 //! Terms: (planet terrain, card pending)
 
+pub mod aeolian;
 pub mod field;
 pub mod hypsometry;
 pub mod legendre;
