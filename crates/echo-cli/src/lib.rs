@@ -18,6 +18,7 @@ pub mod moon;
 pub mod objects;
 pub mod output;
 pub mod planet_view;
+pub mod rainbow;
 pub mod reference;
 pub mod render;
 pub mod setup;

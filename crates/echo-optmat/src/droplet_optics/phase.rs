@@ -64,6 +64,43 @@ pub fn single_drop(
         .collect()
 }
 
+/// Extinction cross section `C_ext = Q_ext pi a^2` of one drop.
+///
+/// Terms: PH-08-053
+pub fn extinction_cross_section(
+    radius: Length<f64>,
+    wavelength_vacuum: Length<f64>,
+    particle: ComplexIor,
+    n_medium: f64,
+) -> Result<Area<f64>, MieError> {
+    let m = relative_index(particle, n_medium)?;
+    let x = size_parameter(radius, wavelength_vacuum, n_medium);
+    let e = efficiencies(x, m)?;
+    let a = radius.value();
+    Ok(Area::new(e.q_ext * std::f64::consts::PI * a * a))
+}
+
+/// Number-weighted extinction `sum_i w_i C_ext,i` over a size mixture (`w` as in
+/// [`mixture_phase`]). With weights in m^-3 this is the extinction coefficient in m^-1.
+///
+/// Terms: PH-08-053
+pub fn mixture_extinction(
+    samples: &[(Length<f64>, f64)],
+    wavelength_vacuum: Length<f64>,
+    particle: ComplexIor,
+    n_medium: f64,
+) -> Result<f64, MieError> {
+    let mut total = 0.0;
+    for &(radius, w) in samples {
+        if !(w.is_finite() && w >= 0.0) {
+            return Err(MieError::InvalidDistribution);
+        }
+        total +=
+            w * extinction_cross_section(radius, wavelength_vacuum, particle, n_medium)?.value();
+    }
+    Ok(total)
+}
+
 /// Scattering cross section `C_sca = Q_sca pi a^2` of one drop.
 ///
 /// Terms: PH-08-053

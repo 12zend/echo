@@ -216,11 +216,106 @@ fn run_planet_view(args: &[String]) -> Result<(), CliError> {
     Ok(())
 }
 
+/// `echo-cli rainbow <scene.toml> --out <dir> ...` (T-0227): the sky of the scene's place seen
+/// through a thin rain curtain, with the primary and the secondary rainbow.
+fn run_rainbow(args: &[String]) -> Result<(), CliError> {
+    use echo_cli::rainbow::{Camera, Curtain};
+    let mut scene = None;
+    let mut out = None;
+    let mut params = PathBuf::from("params");
+    let mut utc = None;
+    let mut rate = 5.0;
+    let mut distance = 200.0;
+    let mut thickness = 50.0;
+    let mut top = 1000.0;
+    let mut width = 480usize;
+    let mut height = 320usize;
+    let mut hfov = 110.0;
+    let mut pitch = 10.0;
+    fn number(it: &mut std::slice::Iter<'_, String>, flag: &str) -> Result<f64, CliError> {
+        next_value(it, flag)?
+            .parse::<f64>()
+            .map_err(|e| CliError(format!("{flag}: {e}")))
+    }
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--out" => out = Some(PathBuf::from(next_value(&mut it, "--out")?)),
+            "--params" => params = PathBuf::from(next_value(&mut it, "--params")?),
+            "--utc" => utc = Some(next_value(&mut it, "--utc")?.to_owned()),
+            "--rate" => rate = number(&mut it, "--rate")?,
+            "--distance" => distance = number(&mut it, "--distance")?,
+            "--thickness" => thickness = number(&mut it, "--thickness")?,
+            "--top" => top = number(&mut it, "--top")?,
+            "--width" => width = number(&mut it, "--width")? as usize,
+            "--height" => height = number(&mut it, "--height")? as usize,
+            "--hfov" => hfov = number(&mut it, "--hfov")?,
+            "--pitch" => pitch = number(&mut it, "--pitch")?,
+            other if other.starts_with("--") => {
+                return Err(CliError(format!(
+                    "unknown option: {other}
+{USAGE}"
+                )));
+            }
+            other => {
+                if scene.replace(PathBuf::from(other)).is_some() {
+                    return Err(CliError(format!(
+                        "only one scene file is allowed
+{USAGE}"
+                    )));
+                }
+            }
+        }
+    }
+    let scene = scene.ok_or_else(|| {
+        CliError(format!(
+            "missing scene file
+{USAGE}"
+        ))
+    })?;
+    let out = out.ok_or_else(|| {
+        CliError(format!(
+            "missing --out <dir>
+{USAGE}"
+        ))
+    })?;
+    let text = std::fs::read_to_string(&scene)
+        .map_err(|e| CliError(format!("cannot read {}: {e}", scene.display())))?;
+    let file = echo_cli::rainbow::parse_scene(&text)?;
+    let registry = load_registry(&params)?;
+    let defaults = echo_cli::default_params(&registry)?;
+    let curtain = Curtain {
+        rate_mm_h: rate,
+        distance_m: distance,
+        thickness_m: thickness,
+        top_m: top,
+    };
+    let camera = Camera {
+        width,
+        height,
+        hfov_deg: hfov,
+        pitch_deg: pitch,
+    };
+    let started = Instant::now();
+    let report =
+        echo_cli::rainbow::render_rainbow(&defaults, &file, utc.as_deref(), curtain, camera, &out)?;
+    eprintln!(
+        "rainbow: sun altitude {:.2} deg, build {:.1} s, render {:.1} s, total {:.1} s -> {}",
+        report.sun_altitude_deg,
+        report.build_seconds,
+        report.render_seconds,
+        started.elapsed().as_secs_f64(),
+        out.display()
+    );
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("render") => run_render(&args[1..]),
         Some("sky-dome") => run_sky_dome(&args[1..]),
+        Some("rainbow") => run_rainbow(&args[1..]),
         Some("moon-view") => run_moon_view(&args[1..]),
         Some("planet-view") => run_planet_view(&args[1..]),
         _ => Err(CliError(USAGE.to_string())),
