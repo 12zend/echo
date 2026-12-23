@@ -13,6 +13,7 @@ pub mod elastica;
 pub mod fem;
 pub mod hyperelastic;
 pub mod material;
+pub mod quadratic;
 pub mod units;
 
 pub use analytic::{
@@ -38,6 +39,13 @@ pub use hyperelastic::{
     uniaxial_incompressible,
 };
 pub use material::{ElasticError, Stiffness, Strain, Stress, zener_anisotropy};
+pub use quadratic::{
+    DynamicState, EigenOptions, Eigenmode, MassKind, NewmarkIntegrator, NewmarkOptions, QuadFace,
+    QuadMesh, QuadraticSolution, RayleighDamping, assemble_consistent_mass, assemble_lumped_mass,
+    assemble_quadratic_stiffness, body_force_loads, plate_with_hole_mesh,
+    quarter_plate_with_hole_mesh, solve_quadratic_eigenmodes, solve_quadratic_elasticity,
+    surface_pressure_loads, surface_traction_loads,
+};
 pub use units::{
     AxialRigidity, FlexuralRigidity, Inertia, LineLoad, Ratio, SecondMomentOfArea, ShearRigidity,
 };

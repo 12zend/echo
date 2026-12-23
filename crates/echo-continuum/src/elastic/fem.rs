@@ -128,9 +128,48 @@ impl SparseMatrix {
         d
     }
 
+    /// Returns the observed entries as `(row, col, value)` triplets.
+    pub(crate) fn to_triplets(&self) -> Vec<(usize, usize, f64)> {
+        let mut out = Vec::with_capacity(self.vals.len());
+        for row in 0..self.n {
+            for k in self.row_ptr[row]..self.row_ptr[row + 1] {
+                out.push((row, self.cols[k], self.vals[k]));
+            }
+        }
+        out
+    }
+
+    /// Extracts the principal submatrix on `dofs`, preserving their order.
+    pub(crate) fn submatrix(&self, dofs: &[usize]) -> Self {
+        let mut map = vec![usize::MAX; self.n];
+        for (new, &old) in dofs.iter().enumerate() {
+            if old < self.n {
+                map[old] = new;
+            }
+        }
+        let mut triplets = Vec::new();
+        for (new_row, &old_row) in dofs.iter().enumerate() {
+            if old_row >= self.n {
+                continue;
+            }
+            for k in self.row_ptr[old_row]..self.row_ptr[old_row + 1] {
+                let old_col = self.cols[k];
+                let new_col = if old_col < map.len() {
+                    map[old_col]
+                } else {
+                    usize::MAX
+                };
+                if new_col != usize::MAX {
+                    triplets.push((new_row, new_col, self.vals[k]));
+                }
+            }
+        }
+        Self::from_triplets(dofs.len(), &triplets)
+    }
+
     /// Returns the submatrix and right-hand side after imposing Dirichlet
     /// values `fixed[i] = Some(u_i)` on the full system.
-    fn impose_dirichlet(
+    pub(crate) fn impose_dirichlet(
         &self,
         rhs: &[f64],
         fixed: &[Option<f64>],
