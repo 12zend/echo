@@ -80,9 +80,10 @@ impl ApparentDisk {
         da * da + dz * dz <= 1.0
     }
 
-    /// Vertical over horizontal semi-diameter: 1 when undistorted, below 1 when flattened.
+    /// Apparent vertical over true horizontal semi-diameter, as `DiscShape::vertical_ratio`:
+    /// 1 when undistorted, below 1 when the apparent disk is flattened.
     fn vertical_ratio(&self) -> f64 {
-        self.horizontal / self.vertical
+        self.vertical / self.horizontal
     }
 }
 
