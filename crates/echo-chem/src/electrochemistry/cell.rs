@@ -200,7 +200,14 @@ impl CellParameters {
             if v.value() < v_cut.value() || state.charge.value() <= 0.0 {
                 break;
             }
-            self.step(&mut state, current, dt, ocv_of_soc, kinetics)?;
+            // Do not take the charge below zero: shorten the last step to the empty point.
+            let remaining = state.charge.value() / current.value();
+            let step_dt = if remaining < dt.value() {
+                Time::new(remaining)
+            } else {
+                dt
+            };
+            self.step(&mut state, current, step_dt, ocv_of_soc, kinetics)?;
         }
         Ok(ElectricCharge::new(
             start.charge.value() - state.charge.value(),

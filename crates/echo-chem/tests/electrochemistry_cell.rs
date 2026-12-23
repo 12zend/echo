@@ -215,12 +215,19 @@ fn capacity_decreases_with_rate() {
     let v_cut = Voltage::new(2.8);
     let dt = Time::new(1.0);
     let mut last = f64::INFINITY;
-    for &i in &[0.5_f64, 2.0, 6.0] {
+    for &i in &[1.0_f64, 2.0, 3.0] {
         let cap = p
             .discharge_capacity(start(), ElectricCurrent::new(i), v_cut, dt, &ocv, Some(&k))
             .expect("valid")
             .value();
-        assert!(cap < last, "capacity at {i} A is {cap}, not below {last}");
+        assert!(
+            cap > 0.0 && cap < last,
+            "capacity at {i} A is {cap}, not in (0, {last})"
+        );
+        assert!(
+            cap <= 0.5 * Q_MAX + 1.0e-9,
+            "capacity {cap} exceeds the stored charge"
+        );
         last = cap;
     }
 }
