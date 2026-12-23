@@ -13,6 +13,7 @@ pub mod altitude;
 pub mod cloud;
 pub mod constants;
 pub mod hydrostatic;
+pub mod moist;
 pub mod ozone;
 pub mod profile;
 pub mod us1976;
