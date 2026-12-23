@@ -4,9 +4,8 @@
 //!
 //! - 剛体の衛星：表面の潮汐加速度の差 `2 G M_p s / d³` と自己重力 `(4/3) π G ρ_s s` の釣り合いから
 //!   `d = (2 ρ_p / ρ_s)^{1/3} R_p = 2^{1/3} R_p (ρ_p/ρ_s)^{1/3}`（導出は `rigid_roche_limit` の doc）。
-//! - 流体の衛星：係数は約 2.44 と教科書に書かれるが、本モジュールでは未確認（`FLUID_ROCHE_COEFFICIENT`
-//!   は unverified）。出典（Chandrasekhar, *Ellipsoidal Figures of Equilibrium* (1969) など）の本文を
-//!   確認するまで、この係数を出典付きとして使わない。
+//! - 流体の衛星：係数は `roche_ellipsoid` で、同期回転する一様楕円体の釣り合いから計算する
+//!   （約 2.44〜2.46 と教科書にあるものと比べる。値の出典は要確認）。
 //!
 //! 透過：光学的厚さ τ の層を視線方向の余弦 μ で通るときの透過率 `T = exp(−τ/μ)`。
 //!
@@ -17,9 +16,6 @@
 use echo_core::units::{Density, Length};
 
 use super::CelestialError;
-
-/// 流体の衛星のロッシュ係数（約 2.44）。**unverified**：出典の本文で未確認。
-pub const FLUID_ROCHE_COEFFICIENT: f64 = 2.44;
 
 /// 剛体の衛星のロッシュ限界 `d = (2 ρ_p / ρ_s)^{1/3} R_p`。
 ///
@@ -46,13 +42,15 @@ pub fn rigid_roche_limit(
     Ok(Length::new(r * (2.0 * rho_p / rho_s).cbrt()))
 }
 
-/// 流体の衛星のロッシュ限界 `d = 2.44 R_p (ρ_p/ρ_s)^{1/3}`（係数は unverified）。
+/// 流体の衛星のロッシュ限界 `d = f R_p (ρ_p/ρ_s)^{1/3}`。係数 `f` は呼び出し側が与える
+/// （`roche_ellipsoid::fluid_roche_coefficient` で計算した値）。
 ///
 /// Terms: PH-18-039
 pub fn fluid_roche_limit(
     planet_radius: Length,
     planet_density: Density,
     satellite_density: Density,
+    coefficient: f64,
 ) -> Result<Length, CelestialError> {
     let r = planet_radius.value();
     let rho_p = planet_density.value();
@@ -62,9 +60,7 @@ pub fn fluid_roche_limit(
             "radius and densities must be positive",
         ));
     }
-    Ok(Length::new(
-        FLUID_ROCHE_COEFFICIENT * r * (rho_p / rho_s).cbrt(),
-    ))
+    Ok(Length::new(coefficient * r * (rho_p / rho_s).cbrt()))
 }
 
 /// 光学的厚さ τ、視線の余弦 μ（0 < μ ≤ 1）の透過率 `exp(−τ/μ)`。
