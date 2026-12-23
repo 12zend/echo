@@ -3,3 +3,4 @@
 //! 担当分野: §4 変形・材料・破壊・粒状体（`docs/01_architecture.md` §11）。
 
 pub mod elastic;
+pub mod inelastic;
