@@ -10,7 +10,7 @@
 //! - [`planck_radiance_nm`]: Planck's law, written out here for the check (exact SI 2019 constants).
 //! - [`nearest_planckian_cct`]: CCT as the nearest point on the Planckian locus in xy.
 //!
-//! Terms: PH-08-087, PH-08-094
+//! Terms: PH-08-094, PH-08-094
 
 use echo_core::spectral::cie1931_2deg;
 use echo_core::units::Length;
@@ -34,7 +34,7 @@ pub enum SolarCheckError {
 
 /// Parses the table CSV into bins. `#` comment lines and `lambda_*` header lines are skipped.
 ///
-/// Terms: PH-08-087
+/// Terms: PH-08-094
 pub fn parse_bins_csv(text: &str) -> Result<Vec<Bin>, SolarCheckError> {
     let mut bins = Vec::new();
     for (idx, raw) in text.lines().enumerate() {
@@ -62,7 +62,7 @@ pub fn parse_bins_csv(text: &str) -> Result<Vec<Bin>, SolarCheckError> {
 
 /// Result of a Fraunhofer-line position check.
 ///
-/// Terms: PH-08-087
+/// Terms: PH-08-094
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LineCheck {
     /// Line wavelength (nm).
@@ -81,7 +81,7 @@ impl LineCheck {
     /// The check passes when the window minimum lies in the line's own bin (within 0.5 nm of the
     /// line) and the depth is at least `min_depth`.
     ///
-    /// Terms: PH-08-087
+    /// Terms: PH-08-094
     pub fn passes(&self, min_depth: f64) -> bool {
         (self.argmin_centre_nm - self.line_nm).abs() <= 0.5
             && self.is_local_min
@@ -93,7 +93,7 @@ impl LineCheck {
 ///
 /// The bin containing `line_nm` is found by its edges. Bins outside the table give `None`.
 ///
-/// Terms: PH-08-087
+/// Terms: PH-08-094
 pub fn check_line(bins: &[Bin], line_nm: f64) -> Option<LineCheck> {
     let i = bins
         .iter()
@@ -121,7 +121,7 @@ pub fn check_line(bins: &[Bin], line_nm: f64) -> Option<LineCheck> {
 
 /// Energy (W m^-2) in `[lo_nm, hi_nm]` from bins in W m^-2 nm^-1, exact for piecewise-constant bins.
 ///
-/// Terms: PH-08-087
+/// Terms: PH-08-094
 pub fn band_energy(bins: &[Bin], lo_nm: f64, hi_nm: f64) -> f64 {
     bins.iter()
         .map(|&(lo, hi, v)| {
@@ -216,7 +216,7 @@ pub fn nearest_planckian_cct(xy: (f64, f64), t_min: f64, t_max: f64, step: f64) 
 
 /// Difference of a total integral from a reference, in units of the reference's 1 sigma.
 ///
-/// Terms: PH-08-087
+/// Terms: PH-08-094
 pub fn sigma_difference(integral: f64, reference: f64, sigma: f64) -> f64 {
     (integral - reference) / sigma
 }
