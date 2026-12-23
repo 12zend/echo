@@ -87,7 +87,7 @@ use echo_core::units::{Length, SpectralRadiance};
 use echo_optmat::bsdf::Bsdf;
 
 use super::caustic_map::{CausticMap, caustic_target};
-use super::lobe::{Draws, Kind, Vertex};
+use super::lobe::{Draws, Kind, Vertex, VertexSample};
 use super::manifold::{Interaction, Manifold, SmoothShape, SpecularElement};
 use super::scene::{Primitive, PrimitiveShape, Scene};
 use super::surface::SpectralSurface;
@@ -138,6 +138,20 @@ pub struct PathConfig {
     ///
     /// Terms: PH-08-051
     pub manifold: Option<ManifoldConfig>,
+    /// Stratification of the hero wavelength over the samples of a pixel (T-0107, PH-08-038).
+    /// Each pixel's `spp` samples take the `spp` equal strata of `[0, 1)` in a random order, one
+    /// each. The mean is unchanged (see [`crate::integrator::HeroStrata`]). Off reproduces the
+    /// independent draws exactly. Not valid for a render that stops early.
+    ///
+    /// Terms: PH-08-038
+    pub hero_stratified: bool,
+    /// Camera-side specular branching (T-0107, PH-08-051 neighbourhood): the first
+    /// `camera_branch` smooth dielectric vertices of a path are followed for both the reflection
+    /// and the transmission, each weighted by its Fresnel term. `0` (the default) samples one
+    /// lobe as before. The number of paths grows by at most `2^camera_branch`.
+    ///
+    /// Terms: PH-08-038
+    pub camera_branch: u32,
 }
 
 /// Settings of the specular manifold search in the path tracer (T-0095, PH-08-051).
@@ -175,6 +189,8 @@ impl Default for PathConfig {
             light_split: false,
             portal_sampling: true,
             manifold: None,
+            hero_stratified: true,
+            camera_branch: 0,
         }
     }
 }
@@ -223,7 +239,7 @@ pub fn trace_path<const N: usize>(
 #[allow(clippy::too_many_arguments)]
 pub fn trace_path_mapped<const N: usize>(
     scene: &Scene,
-    mut ray: Ray,
+    ray: Ray,
     wavelengths: &SampledWavelengths<N>,
     rng: &Rng,
     pixel: u32,
@@ -235,7 +251,153 @@ pub fn trace_path_mapped<const N: usize>(
         map.is_none() || config.manifold.is_none(),
         "the caustic map and the manifold search classify the same paths; enable one of them"
     );
+    let mut prefix = Vec::new();
+    branch_sum(
+        scene,
+        ray,
+        wavelengths,
+        rng,
+        pixel,
+        sample,
+        config,
+        map,
+        &mut prefix,
+    )
+}
+
+/// Choice of a smooth dielectric vertex under camera-side branching (T-0107).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Choice {
+    Reflect,
+    Transmit,
+}
+
+/// Outcome of one replay of the walk: the radiance of a finished path, or the radiance
+/// accumulated before the branching vertex that needs a choice that the prefix does not give.
+enum Walk<const N: usize> {
+    Done([SpectralRadiance; N]),
+    Need([SpectralRadiance; N]),
+}
+
+/// Expectation of the path tracer under the camera-side branching (T-0107).
+///
+/// The walk is replayed from the camera with the choices of `prefix` fixed. When it reaches a
+/// branching vertex without a choice, it returns the radiance `P` of everything before that
+/// vertex (emission of the vertex included). The two children `prefix + Reflect` and
+/// `prefix + Transmit` each restate `P` and then add their own contributions `r_R` and `r_T`.
+/// The contribution of the subtree is therefore `P + r_R + r_T = f_R + f_T - P`. The prefix
+/// is counted once, and each branch carries its Fresnel weight, so the sum is the
+/// expectation of the single-lobe estimator at every vertex.
+#[allow(clippy::too_many_arguments)]
+fn branch_sum<const N: usize>(
+    scene: &Scene,
+    ray: Ray,
+    wavelengths: &SampledWavelengths<N>,
+    rng: &Rng,
+    pixel: u32,
+    sample: u32,
+    config: &PathConfig,
+    map: Option<&CausticMap>,
+    prefix: &mut Vec<Choice>,
+) -> [SpectralRadiance; N] {
+    match walk(
+        scene,
+        ray,
+        wavelengths,
+        rng,
+        pixel,
+        sample,
+        config,
+        map,
+        prefix,
+    ) {
+        Walk::Done(l) => l,
+        Walk::Need(before) => {
+            let mut total = [0.0_f64; N];
+            let mut children = [[0.0_f64; N]; 2];
+            for (child, choice) in [Choice::Reflect, Choice::Transmit].into_iter().enumerate() {
+                prefix.push(choice);
+                let l = branch_sum(
+                    scene,
+                    ray,
+                    wavelengths,
+                    rng,
+                    pixel,
+                    sample,
+                    config,
+                    map,
+                    prefix,
+                );
+                prefix.pop();
+                children[child] = l.map(|v| v.value());
+            }
+            for (i, t) in total.iter_mut().enumerate() {
+                *t = children[0][i] + children[1][i] - before[i].value();
+            }
+            total.map(SpectralRadiance::new)
+        }
+    }
+}
+
+/// Branching vertex of a lobe chosen by `choice` (T-0107). Returns the direction and the
+/// branch weight `f |cos θ| / pdf · pdf = value · pdf` of the lobe. `None` when the lobe does not
+/// exist (total internal reflection, or a grazing ray).
+fn branch_lobe(bsdf: &Bsdf, wo: Vec3<f64>, choice: Choice) -> Option<BranchLobe> {
+    // `u[2] = 0` selects the reflection whenever it has a density; `u[2]` just below one
+    // selects the transmission unless the reflectance is one. The sign test rejects the other.
+    let u2 = match choice {
+        Choice::Reflect => 0.0,
+        Choice::Transmit => 1.0 - f64::EPSILON / 2.0,
+    };
+    let s = bsdf.sample(wo, [0.0, 0.0, u2])?;
+    let reflected = s.wi.z * wo.z > 0.0;
+    if reflected != (choice == Choice::Reflect) || s.pdf <= 0.0 {
+        return None;
+    }
+    Some(BranchLobe {
+        wi: s.wi,
+        weight: s.value * s.pdf,
+        pdf: s.pdf,
+    })
+}
+
+/// Lobe of a branching vertex, see [`branch_lobe`].
+struct BranchLobe {
+    wi: Vec3<f64>,
+    weight: f64,
+    pdf: f64,
+}
+
+/// Whether the vertex is a smooth dielectric interface (not a rough or multiple-scattering one).
+fn is_smooth_dielectric<const N: usize>(
+    surface: &SpectralSurface,
+    lambdas: &[Length; N],
+    front_face: bool,
+) -> bool {
+    surface.multiscatter_at(lambdas[0], front_face).is_none()
+        && matches!(
+            surface.bsdf_at(lambdas[0], front_face),
+            Bsdf::SmoothDielectric { .. }
+        )
+}
+
+/// One replay of the path from the camera. `prefix` fixes the choices of the first branching
+/// vertices. See [`branch_sum`].
+#[allow(clippy::too_many_arguments)]
+fn walk<const N: usize>(
+    scene: &Scene,
+    mut ray: Ray,
+    wavelengths: &SampledWavelengths<N>,
+    rng: &Rng,
+    pixel: u32,
+    sample: u32,
+    config: &PathConfig,
+    map: Option<&CausticMap>,
+    prefix: &[Choice],
+) -> Walk<N> {
     let mut radiance = [SpectralRadiance::new(0.0); N];
+    // Number of branching vertices met so far on this path.
+    let mut branches_seen: u32 = 0;
     // State of the caustic class along this path (used only with a map).
     let mut caustic = CausticState::Eye { n: 0 };
     let mut beta = SampledSpectrum::splat(1.0);
@@ -453,7 +615,34 @@ pub fn trace_path_mapped<const N: usize>(
         // Rough surfaces with multiple scattering sample their random walk (T-0068); other
         // surfaces use the single-scattering lobe.
         let vertex = Vertex::new(surface, &lambdas, front_face);
-        let sampled = vertex.sample(wo_local, u, &draws);
+        // Camera-side branching (T-0107): the first `camera_branch` smooth dielectric vertices.
+        // Without a choice in the prefix, the walk stops here and the caller supplies it.
+        let branch = if config.camera_branch > branches_seen
+            && is_smooth_dielectric(surface, &lambdas, front_face)
+        {
+            let index = branches_seen as usize;
+            branches_seen += 1;
+            match prefix.get(index) {
+                Some(&choice) => Some(choice),
+                None => return Walk::Need(radiance),
+            }
+        } else {
+            None
+        };
+        let sampled = match branch {
+            None => vertex.sample(wo_local, u, &draws),
+            Some(choice) => {
+                let bsdf = surface.bsdf_at(lambdas[0], front_face);
+                branch_lobe(&bsdf, wo_local, choice).map(|b| VertexSample {
+                    wi: b.wi,
+                    value: b.weight,
+                    channels: None,
+                    is_delta: true,
+                    pdf: b.pdf,
+                    events: 1,
+                })
+            }
+        };
         let Some(s) = sampled else {
             break;
         };
@@ -715,7 +904,11 @@ pub fn trace_path_mapped<const N: usize>(
                     continue;
                 }
                 let bsdf_i: Bsdf = surface.bsdf_at(lambdas[i], front_face);
-                *f = if s.is_delta {
+                *f = if let Some(choice) = branch {
+                    // The same choice for every channel; the weight includes this channel's
+                    // own density (equal to the hero's for a non-dispersive interface).
+                    branch_lobe(&bsdf_i, wo_local, choice).map_or(0.0, |b| b.weight)
+                } else if s.is_delta {
                     // A delta lobe has the same direction for every wavelength here (no
                     // dispersion), so the channel's own weight is the right one.
                     bsdf_i.sample(wo_local, u).map_or(0.0, |x| x.value)
@@ -749,7 +942,7 @@ pub fn trace_path_mapped<const N: usize>(
         ray = Ray::new(offset_ray_origin(hit.point, leave_normal), wi_world);
     }
 
-    radiance
+    Walk::Done(radiance)
 }
 
 /// Medium on the far side of a surface vertex.

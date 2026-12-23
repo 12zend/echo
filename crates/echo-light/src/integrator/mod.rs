@@ -32,6 +32,70 @@ pub const HERO_WAVELENGTHS: usize = 4;
 /// Random stream reserved for the path tracer (independent of other consumers of a seed).
 const STREAM_PATH: u32 = 1;
 
+/// Random dimension of the strata keys of [`HeroStrata`], disjoint from the path's ranges.
+const STRATUM_DIM: u32 = 1 << 23;
+/// Dimension of the hero wavelength's position within its stratum (or the free draw).
+const HERO_DIM: u32 = 2;
+
+/// Hero-wavelength numbers of one pixel's samples (T-0107, PH-08-038).
+///
+/// Stratified: sample `s` gets `u = (k(s) + ξ_s) / spp`, where `k` is a random permutation of
+/// `0..spp` (from the keys `ξ'_s`, sorted) and `ξ_s` is uniform. Each `u` is uniform on `[0, 1)`
+/// with the same law as an independent draw, so the expectation is unchanged: the mean over the
+/// strata of a function of `u` is the integral over `[0, 1)` of that function, and the permutation
+/// does not change the set of samples' laws. Unstratified: `u = ξ_s`, the independent draw.
+///
+/// The permutation depends only on the seed, the pixel and `spp`, so it does not depend on the
+/// thread count.
+///
+/// Terms: PH-08-038
+#[derive(Debug, Clone)]
+pub struct HeroStrata {
+    spp: u32,
+    /// Stratum of each sample, when stratified.
+    order: Option<Vec<u32>>,
+}
+
+impl HeroStrata {
+    /// Strata of the `spp` samples of `pixel`. `rng` is the stream of the samples.
+    ///
+    /// Terms: PH-08-038
+    pub fn new(rng: &Rng, pixel: u32, spp: u32, stratified: bool) -> Self {
+        let order = stratified.then(|| {
+            let keys: Vec<f64> = (0..spp)
+                .map(|s| rng.uniform_f64(pixel, s, STRATUM_DIM))
+                .collect();
+            let mut by_key: Vec<u32> = (0..spp).collect();
+            by_key.sort_by(|&a, &b| {
+                keys[a as usize]
+                    .total_cmp(&keys[b as usize])
+                    .then(a.cmp(&b))
+            });
+            let mut stratum = vec![0; spp as usize];
+            for (rank, &s) in by_key.iter().enumerate() {
+                stratum[s as usize] = rank as u32;
+            }
+            stratum
+        });
+        Self { spp, order }
+    }
+
+    /// Hero-wavelength number of sample `s`, in `[0, 1)`.
+    ///
+    /// Terms: PH-08-038
+    pub fn uniform(&self, rng: &Rng, pixel: u32, s: u32) -> f64 {
+        let xi = rng.uniform_f64(pixel, s, HERO_DIM);
+        match &self.order {
+            None => xi,
+            Some(order) => {
+                let u = (f64::from(order[s as usize]) + xi) / f64::from(self.spp);
+                // The largest value below one, in case the quotient rounds up.
+                u.min(1.0 - f64::EPSILON / 2.0)
+            }
+        }
+    }
+}
+
 /// Estimates the radiance of one pixel with `spp` samples.
 ///
 /// Terms: PH-08-038
@@ -49,10 +113,11 @@ fn render_pixel(
     map: Option<&CausticMap>,
 ) -> [SpectralRadiance; HERO_WAVELENGTHS] {
     let mut sum = [SpectralRadiance::new(0.0); HERO_WAVELENGTHS];
+    let strata = HeroStrata::new(rng, pixel, spp, config.hero_stratified);
     for s in 0..spp {
         let jx = rng.uniform_f64(pixel, s, 0);
         let jy = rng.uniform_f64(pixel, s, 1);
-        let u_hero = rng.uniform_f64(pixel, s, 2);
+        let u_hero = strata.uniform(rng, pixel, s);
         let wavelengths = SampledWavelengths::<HERO_WAVELENGTHS>::sample_hero(u_hero);
         let ray = camera.primary_ray(x as f64 + jx, y as f64 + jy, width, height);
         let l = trace_path_mapped(scene, ray, &wavelengths, rng, pixel, s, config, map);
