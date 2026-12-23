@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 echo-core.workspace = true
 echo-params.workspace = true
+typenum.workspace = true
 
 [lints]
 workspace = true
