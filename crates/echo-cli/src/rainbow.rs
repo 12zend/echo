@@ -3,41 +3,47 @@
 //!
 //! # Model
 //!
-//! - Background. The physical sky of [`crate::atmos::physical_sky`] (the same table as the sky
-//!   dome). No assumed spectrum.
+//! - Sky. The physical sky of [`crate::atmos::physical_sky`], sampled once on a grid of
+//!   elevations (1°) and azimuths (2°) for the upper hemisphere and 48 wavelengths, and stored in
+//!   a cache file. The cache key is a 64-bit FNV-1a digest of the scene text, the time and the
+//!   parameter files, so the same input gives the same file and the same image. Between grid nodes
+//!   the sky is interpolated bilinearly (in the same way for a cache hit and for a miss).
+//! - Ground. Lambertian, with the reflectance of the natural-surface table (`grass_lawn_green`,
+//!   [`echo_optmat::natural`]). Its irradiance is the sky's hemispherical irradiance (from the grid)
+//!   plus the direct sunlight (the disk's radiance times the atmospheric transmittance, weighted by
+//!   the sine of the Sun's altitude), with the direct part attenuated by the rain on the sun path
+//!   to the ground point. Rays below the horizon hit the ground at distance `h / (−d_y)` for the
+//!   observer height `h`; the rain is then counted only between the observer and the ground.
 //! - Direct sunlight. The Sun's disk radiance of [`echo_light::integrator::SunDisk`], weighted by
 //!   the atmospheric transmittance of the direct sun (`sun_transmittance` of the physical sky).
-//! - Rain. Marshall–Palmer drop size distribution `N(D) = N0 exp(−Λ D)` with
-//!   `N0 = 8000 m⁻³ mm⁻¹` and `Λ = 4.1 R^(−0.21) mm⁻¹` (`R` in mm h⁻¹). The coefficients are
-//!   those of Marshall & Palmer (1948), *J. Meteorol.* 5, 165–166. Status: taken from the widely
-//!   cited form, the original text was not checked here (unverified). Diameters are truncated at
-//!   `D_max` (default 2 mm).
-//! - Single scattering. A slab of rain of thickness `T` at distance `D` from the observer, of top
-//!   height `H`, in the direction of the camera's horizontal axis. Along a view ray, the scattered
-//!   radiance of each point is `∫ L_sun(ω) P(Θ) exp(−τ_sun) dω`, with `P = Σ N_i dC_i/dΩ` (the
-//!   Mie phase of the mixture, `Θ` = angle between the view and the Sun) and the optical depths
-//!   along the view and sun paths. Multiple scattering is not included: the total optical depth of
-//!   the slab along any view ray must not exceed [`TAU_LIMIT`] (0.3), otherwise the render fails.
-//! - Scattering phase. Mie (exact series, [`echo_optmat::droplet_optics::phase`]), not Airy or
-//!   geometric optics: the geometric rays of `p = 0` reach only Θ ≤ 83° and of `p = 1, 2` only
-//!   Θ ≥ 138° and Θ ≤ 129.5° (see `droplet_optics::geometric`), so the Alexander band
-//!   (129.5°–138°) has no geometric ray at all; the Airy tail there is about 3e-7 of the inside
-//!   value, while the Mie value is 0.15 (T-0208). The Mie series costs `O(x)` per angle, so the
-//!   largest drop radius is set by `D_max` (x ≈ 15 000 at 400 nm for 2 mm).
+//! - Rain. Marshall–Palmer drop size distribution `N(D) = N0 exp(−Λ D)` with `N0 = 8000 m⁻³ mm⁻¹`
+//!   and `Λ = 4.1 R^(−0.21) mm⁻¹` (`R` in mm h⁻¹). The coefficients are the widely cited form of
+//!   Marshall & Palmer (1948), *J. Meteorol.* 5, 165–166. Not verified against the original text
+//!   (the web sources checked here did not respond). Diameters are truncated at `D_max` (2 mm).
+//! - Single scattering. A slab of rain between the distances `D` and `D + T` along the camera's
+//!   horizontal axis, below the top height `H`. Along a view ray, the scattered radiance is
+//!   `∫ L_sun(ω) P(Θ) exp(−τ_sun) dω dt`, with `P = Σ N_i dC_i/dΩ` (the Mie phase of the mixture,
+//!   `Θ` the angle between the view and the Sun) and the optical depths along the view and sun
+//!   paths. Multiple scattering is not included: the optical depth of the slab along any view ray
+//!   must not exceed [`TAU_LIMIT`] (0.3), otherwise the render fails.
+//! - Scattering phase. Mie (exact series), not Airy or geometric optics. The geometric rays of
+//!   `p = 0` reach only `Θ ≤ 83°`, of `p = 1, 2` only `Θ ≥ 138°` and `Θ ≤ 129.5°`, so the Alexander
+//!   band (129.5°–138°) has no geometric ray (see `droplet_optics::geometric`). The Airy tail there
+//!   is about 3e-7 of the inside value, the Mie value is 0.15 (T-0208). The Mie series costs `O(x)`
+//!   per angle, so `D_max` sets the largest drop.
 //! - Sun disk. The phase is averaged over the disk's points (rings × azimuths, solid-angle
-//!   weights), so the rainbow is blurred by the solar angular diameter. The attenuation along
-//!   the sun path uses the disk centre (its variation over 0.27° is negligible).
-//! - Not modelled: oblate raindrops (the flattening changes the brightness at the foot and the top
-//!   of the bow), multiple scattering, the ground below the horizon (not drawn), and the
-//!   refraction of the rays through the rain.
+//!   weights), so the rainbow is blurred by the solar angular diameter. The attenuation along the
+//!   sun path uses the disk centre.
+//! - Not modelled: oblate raindrops, multiple scattering, refraction of the view rays through the
+//!   curtain, shadows of the rain on the sky light reaching the ground.
 //!
-//! Output (all in `dir`): `rainbow.png` (sRGB, 8 bit) and `metadata.json`. The display mapping
-//! (`white_luminance_cd_m2`) is an exposure only; no other adjustment is made.
+//! Output (all in `dir`): `rainbow.png` (sRGB, 8 bit) and `metadata.json`. The sky cache is a
+//! separate directory (`cache_dir`), shared by the renders of the same time. The display mapping (`white_luminance_cd_m2`) is an exposure only.
 //!
-//! Terms: PH-08-053, PH-08-055, PH-08-112, PH-08-024, PH-08-087
+//! Terms: PH-08-053, PH-08-055, PH-08-112, PH-08-024, PH-08-087, PH-08-007
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use echo_core::math::Vec3;
@@ -50,6 +56,7 @@ use echo_optmat::droplet_optics::phase::{mixture_extinction, mixture_phase};
 use echo_optmat::emission::planck::PlanckConstants;
 use echo_optmat::emission::sun::SunModel;
 use echo_optmat::fresnel::ComplexIor;
+use echo_optmat::natural::SurfaceTable;
 use echo_optmat::transparent::WaterIor;
 use echo_params::ParamSet;
 use rayon::prelude::*;
@@ -69,14 +76,20 @@ pub const MP_LAMBDA_COEFF_PER_MM: f64 = 4.1;
 pub const MP_LAMBDA_EXPONENT: f64 = 0.21;
 /// Largest total optical depth of the slab along a view ray, above which the render fails.
 pub const TAU_LIMIT: f64 = 0.3;
+/// Surface whose reflectance is the ground (natural-surface table id).
+pub const GROUND_SURFACE_ID: &str = "grass_lawn_green";
 /// Wavelength step of the spectral integrals (m), as in the dome.
 const WAVELENGTH_STEP_M: f64 = 10.0e-9;
 /// Water temperature and density of the drops (IAPWS R9-97 inputs).
 const WATER_T_K: f64 = 293.15;
 const WATER_RHO_KG_M3: f64 = 998.2;
+/// Elevation and azimuth steps of the sky grid (deg).
+const SKY_EL_STEP_DEG: f64 = 1.0;
+const SKY_AZ_STEP_DEG: f64 = 2.0;
+/// Version of the sky cache format and of its inputs; part of the cache key.
+const SKY_CACHE_VERSION: &str = "sky-grid-v1";
 
-/// A scene file of the rainbow: the same sections as the sky dome (`[dome]` gives the size and the
-/// display white).
+/// A scene file of the rainbow: the same sections as the sky dome.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RainbowFile {
@@ -105,7 +118,7 @@ pub struct Curtain {
 }
 
 /// The camera: a rectilinear view with the horizontal field `hfov_deg`, centred on the
-/// antisolar point's azimuth and tilted up by `pitch_deg`.
+/// antisolar point's azimuth and tilted up by `pitch_deg`, from height `observer_height_m`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Camera {
     /// Image width (pixels).
@@ -116,6 +129,8 @@ pub struct Camera {
     pub hfov_deg: f64,
     /// Elevation of the viewing centre (deg).
     pub pitch_deg: f64,
+    /// Height of the observer above the ground (m).
+    pub observer_height_m: f64,
 }
 
 /// Numerical settings of the render.
@@ -297,8 +312,7 @@ fn node_weights(nodes: &[f64], x: f64) -> (usize, f64) {
     (i, (x - nodes[i]) / (nodes[i + 1] - nodes[i]))
 }
 
-/// Solar-disk directions and their solid-angle weights (`sin θ dθ dφ`, midpoints), in the same
-/// quadrature as the sky's direct irradiance.
+/// Solar-disk directions and their solid-angle weights (`sin θ dθ dφ`, midpoints).
 pub fn sun_points(
     sun_dir: Vec3<f64>,
     half_angle: f64,
@@ -358,22 +372,249 @@ impl Frame {
     }
 }
 
+/// The sky sampled on a grid: radiance `I` (W m⁻² sr⁻¹ m⁻¹) for the upper hemisphere, per output
+/// wavelength, and the transmittance of the direct sun per wavelength.
+///
+/// Terms: PH-08-024
+#[derive(Debug, Clone, PartialEq)]
+pub struct SkyGrid {
+    /// Wavelengths (nm).
+    pub nm: Vec<f64>,
+    /// Number of elevation nodes (0° to 90°).
+    pub el_count: usize,
+    /// Number of azimuth nodes (0° to 360°, periodic).
+    pub az_count: usize,
+    /// Radiance, `[wavelength][elevation][azimuth]`, flattened.
+    pub values: Vec<f64>,
+    /// Transmittance of the direct sun at each wavelength.
+    pub sun_transmittance: Vec<f64>,
+}
+
+impl SkyGrid {
+    /// Number of nodes of the grid in elevation and azimuth.
+    fn dims() -> (usize, usize) {
+        (
+            (90.0 / SKY_EL_STEP_DEG).round() as usize + 1,
+            (360.0 / SKY_AZ_STEP_DEG).round() as usize,
+        )
+    }
+
+    /// Samples the physical sky on the grid for the wavelengths `nm`.
+    ///
+    /// Terms: PH-08-024
+    pub fn sample(physical: &atmos::PhysicalSky, nm: &[f64]) -> Self {
+        let (el_count, az_count) = Self::dims();
+        let mut values = Vec::with_capacity(nm.len() * el_count * az_count);
+        for &l in nm {
+            let lambda = Length::new(l * 1e-9);
+            for ie in 0..el_count {
+                let el = (ie as f64 * SKY_EL_STEP_DEG).to_radians();
+                for ia in 0..az_count {
+                    let az = (ia as f64 * SKY_AZ_STEP_DEG).to_radians();
+                    let d = Vec3::new(el.cos() * az.cos(), el.sin(), el.cos() * az.sin());
+                    values.push(physical.map.radiance_stokes(lambda, d)[0].value());
+                }
+            }
+        }
+        let sun_transmittance = nm
+            .iter()
+            .map(|&l| physical.sun_transmittance.eval(Length::new(l * 1e-9)))
+            .collect();
+        SkyGrid {
+            nm: nm.to_vec(),
+            el_count,
+            az_count,
+            values,
+            sun_transmittance,
+        }
+    }
+
+    /// Radiance of wavelength index `k` in direction `d` (bilinear in elevation and azimuth).
+    /// Below the horizon the elevation is clamped to 0.
+    pub fn radiance(&self, k: usize, d: Vec3<f64>) -> f64 {
+        let el = d.y.clamp(-1.0, 1.0).asin().to_degrees().max(0.0);
+        let az = d.z.atan2(d.x).to_degrees().rem_euclid(360.0);
+        let pe = (el / SKY_EL_STEP_DEG).min((self.el_count - 1) as f64);
+        let ie = (pe.floor() as usize).min(self.el_count - 2);
+        let fe = pe - ie as f64;
+        let pa = az / SKY_AZ_STEP_DEG;
+        let ia = (pa.floor() as usize) % self.az_count;
+        let fa = pa - pa.floor();
+        let ia1 = (ia + 1) % self.az_count;
+        let at = |ie: usize, ia: usize| self.values[(k * self.el_count + ie) * self.az_count + ia];
+        (1.0 - fe) * ((1.0 - fa) * at(ie, ia) + fa * at(ie, ia1))
+            + fe * ((1.0 - fa) * at(ie + 1, ia) + fa * at(ie + 1, ia1))
+    }
+
+    /// Hemispherical irradiance of the sky (W m⁻² m⁻¹) at each wavelength, by the midpoint-free
+    /// trapezoid over the grid: `∫ L sin(el) cos(el) d(el) d(az)`.
+    pub fn hemispherical_irradiance(&self) -> Vec<f64> {
+        let de = SKY_EL_STEP_DEG.to_radians();
+        let da = SKY_AZ_STEP_DEG.to_radians();
+        (0..self.nm.len())
+            .map(|k| {
+                let mut sum = 0.0;
+                for ie in 0..self.el_count {
+                    let el = (ie as f64 * SKY_EL_STEP_DEG).to_radians();
+                    let wel = if ie == 0 || ie + 1 == self.el_count {
+                        0.5
+                    } else {
+                        1.0
+                    };
+                    for ia in 0..self.az_count {
+                        let v = self.values[(k * self.el_count + ie) * self.az_count + ia];
+                        sum += wel * v * el.sin() * el.cos();
+                    }
+                }
+                sum * de * da
+            })
+            .collect()
+    }
+
+    /// Binary form: magic, the counts, the wavelengths, the transmittances, the values (LE).
+    fn to_bytes(&self) -> Vec<u8> {
+        let mut out = b"ECHOSKY1".to_vec();
+        out.extend_from_slice(&(self.nm.len() as u64).to_le_bytes());
+        out.extend_from_slice(&(self.el_count as u64).to_le_bytes());
+        out.extend_from_slice(&(self.az_count as u64).to_le_bytes());
+        for v in self
+            .nm
+            .iter()
+            .chain(&self.sun_transmittance)
+            .chain(&self.values)
+        {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out
+    }
+
+    /// Parses [`SkyGrid::to_bytes`]; `None` if the bytes do not match the expected size.
+    fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() < 32 || &bytes[..8] != b"ECHOSKY1" {
+            return None;
+        }
+        let u = |i: usize| {
+            u64::from_le_bytes(bytes[8 + 8 * i..16 + 8 * i].try_into().unwrap()) as usize
+        };
+        let (nk, el_count, az_count) = (u(0), u(1), u(2));
+        let count = nk * 2 + nk * el_count * az_count;
+        if bytes.len() != 32 + 8 * count {
+            return None;
+        }
+        let f = |i: usize| f64::from_le_bytes(bytes[32 + 8 * i..40 + 8 * i].try_into().unwrap());
+        let nm = (0..nk).map(f).collect();
+        let sun_transmittance = (0..nk).map(|i| f(nk + i)).collect();
+        let values = (0..nk * el_count * az_count)
+            .map(|i| f(2 * nk + i))
+            .collect();
+        Some(SkyGrid {
+            nm,
+            el_count,
+            az_count,
+            values,
+            sun_transmittance,
+        })
+    }
+}
+
+/// 64-bit FNV-1a digest of byte chunks (each followed by a separator).
+fn fnv1a(chunks: &[&[u8]]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for chunk in chunks {
+        for &b in chunk.iter().chain(&[0u8]) {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    h
+}
+
+/// Collects the `*.toml` files under `dir`, sorted by path.
+fn toml_files(dir: &Path) -> Result<Vec<PathBuf>, CliError> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let entries =
+            fs::read_dir(&d).map_err(|e| CliError(format!("cannot read {}: {e}", d.display())))?;
+        for entry in entries {
+            let p = entry.map_err(err)?.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|e| e == "toml") {
+                out.push(p);
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// Cache key of the sky: the version, the scene text, the time and the parameter files.
+///
+/// Terms: PH-08-024
+pub fn sky_cache_key(scene_text: &str, utc: &str, params_dir: &Path) -> Result<u64, CliError> {
+    let mut chunks: Vec<Vec<u8>> = vec![
+        SKY_CACHE_VERSION.as_bytes().to_vec(),
+        scene_text.as_bytes().to_vec(),
+        utc.as_bytes().to_vec(),
+    ];
+    for p in toml_files(params_dir)? {
+        chunks.push(p.to_string_lossy().as_bytes().to_vec());
+        chunks
+            .push(fs::read(&p).map_err(|e| CliError(format!("cannot read {}: {e}", p.display())))?);
+    }
+    let refs: Vec<&[u8]> = chunks.iter().map(Vec::as_slice).collect();
+    Ok(fnv1a(&refs))
+}
+
+/// Timing of the parts of a scene build, in seconds (and whether the sky came from the cache).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BuildTiming {
+    /// Physical sky (table of `trace_sky` runs) and its grid; 0 when read from the cache.
+    pub sky_seconds: f64,
+    /// Whether the sky grid was read from the cache file.
+    pub sky_cached: bool,
+    /// Mie phase table of the rain; 0 without rain.
+    pub table_seconds: f64,
+}
+
+/// Per-wavelength ground reflectance of [`GROUND_SURFACE_ID`] on `nm`.
+fn ground_albedo(nm: &[f64]) -> Result<Vec<f64>, CliError> {
+    let table = SurfaceTable::load().map_err(|e| CliError(format!("natural surfaces: {e:?}")))?;
+    nm.iter()
+        .map(|&l| {
+            table
+                .reflectance(GROUND_SURFACE_ID, Length::new(l * 1e-9))
+                .map_err(|e| CliError(format!("ground albedo at {l} nm: {e:?}")))
+        })
+        .collect()
+}
+
+/// Transmittance of the background and the scattered rain, per output wavelength.
+pub type RainTerms = (Vec<f64>, Vec<f64>);
+
 /// Everything the per-pixel radiance needs.
 pub struct RainScene {
-    /// Physical sky (background, direct sun transmittance).
-    pub physical: atmos::PhysicalSky,
-    /// Wavelengths of the output (nm): the sky table's grid.
+    /// The sky on the grid (background and direct-sun transmittance).
+    pub sky: SkyGrid,
+    /// Output wavelengths (nm): the sky grid's wavelengths.
     pub out_nm: Vec<f64>,
     /// Mie phase table of the rain (`None` without rain).
     pub table: Option<PhaseTable>,
     /// Solar-disk directions with weights `sun_weight[k][j] = L_sun(λ_k, s_j) ω_j T_atm(λ_k)`.
     sun_dirs: Vec<Vec3<f64>>,
     sun_weight: Vec<Vec<f64>>,
+    /// Direct irradiance on a horizontal ground, without rain: `E_dir(λ_k) = Σ_j L_sun ω_j (s_j·y) T`.
+    e_dir: Vec<f64>,
+    /// Hemispherical sky irradiance on the ground (grid), per wavelength.
+    e_sky: Vec<f64>,
+    /// Ground reflectance per wavelength.
+    pub albedo: Vec<f64>,
     /// Direction of the Sun's centre.
     pub sun_dir: Vec3<f64>,
     /// Sun altitude (deg).
     pub sun_altitude_deg: f64,
-    /// Camera and its frame.
+    /// Camera.
     pub camera: Camera,
     frame: Frame,
     /// Horizontal forward axis of the camera (the curtain's normal).
@@ -386,18 +627,32 @@ pub struct RainScene {
     pub white_luminance_cd_m2: f64,
 }
 
-/// Transmittance of the background and the scattered rain, per output wavelength.
-pub type RainTerms = (Vec<f64>, Vec<f64>);
-
-/// Slab interval `[t0, t1]` of the view ray `d` through the curtain (along the ray from the
-/// observer), or `None` when the ray misses it.
-fn slab_path(curtain: &Curtain, f_h: Vec3<f64>, d: Vec3<f64>) -> Option<(f64, f64)> {
+/// Slab interval `[t0, t1]` of the view ray from the observer at height `h` in direction `d`,
+/// cut at the object distance `t_obj` (the ground for rays below the horizon). `None` when the
+/// ray misses the curtain.
+fn slab_path(
+    curtain: &Curtain,
+    f_h: Vec3<f64>,
+    d: Vec3<f64>,
+    h: f64,
+    t_obj: f64,
+) -> Option<(f64, f64)> {
     let xd = d.dot(f_h);
-    if xd <= 1e-9 || d.y <= 1e-9 || curtain.thickness_m <= 0.0 {
+    if xd <= 1e-9 || curtain.thickness_m <= 0.0 {
         return None;
     }
-    let t0 = curtain.distance_m / xd;
-    let t1 = ((curtain.distance_m + curtain.thickness_m) / xd).min(curtain.top_m / d.y);
+    let mut t0 = curtain.distance_m / xd;
+    let mut t1 = (curtain.distance_m + curtain.thickness_m) / xd;
+    // Height limits: 0 <= y <= top along the ray.
+    if d.y > 1e-12 {
+        t1 = t1.min((curtain.top_m - h) / d.y);
+    } else if d.y < -1e-12 {
+        t1 = t1.min(h / -d.y);
+        t0 = t0.max((h - curtain.top_m) / -d.y);
+    } else {
+        return None;
+    }
+    t1 = t1.min(t_obj);
     (t1 > t0).then_some((t0, t1))
 }
 
@@ -422,15 +677,27 @@ fn sun_path_length(curtain: &Curtain, f_h: Vec3<f64>, p: Vec3<f64>, s: Vec3<f64>
 }
 
 impl RainScene {
-    /// Single-scattered rain term (W m⁻² sr⁻¹ m⁻¹) at each output wavelength in direction `d`,
-    /// with the background transmittance of the curtain. `None` when the ray misses the curtain
-    /// or there is no rain.
+    /// Single-scattered rain term (W m⁻² sr⁻¹ m⁻¹) and the transmittance of the object seen
+    /// behind the curtain, per output wavelength, in direction `d`. `None` when the ray misses the
+    /// curtain or there is no rain.
     ///
     /// Terms: PH-08-053
     pub fn rain_terms(&self, d: Vec3<f64>) -> Result<Option<RainTerms>, CliError> {
-        let (Some(table), Some((t0, t1))) =
-            (self.table.as_ref(), slab_path(&self.curtain, self.f_h, d))
-        else {
+        let t_obj = if d.y < 0.0 {
+            self.camera.observer_height_m / -d.y
+        } else {
+            f64::INFINITY
+        };
+        let (Some(table), Some((t0, t1))) = (
+            self.table.as_ref(),
+            slab_path(
+                &self.curtain,
+                self.f_h,
+                d,
+                self.camera.observer_height_m,
+                t_obj,
+            ),
+        ) else {
             return Ok(None);
         };
         let beta: Vec<f64> = self
@@ -457,6 +724,7 @@ impl RainScene {
         let dt = (t1 - t0) / samples as f64;
         let mut scattered = Vec::with_capacity(self.out_nm.len());
         let mut transmission = Vec::with_capacity(self.out_nm.len());
+        let origin = Vec3::new(0.0, self.camera.observer_height_m, 0.0);
         for (k, &nm) in self.out_nm.iter().enumerate() {
             let node = table.node(nm);
             let mut f = 0.0;
@@ -466,7 +734,7 @@ impl RainScene {
             let mut g = 0.0;
             for m in 0..samples {
                 let t = t0 + (m as f64 + 0.5) * dt;
-                let p = d * t;
+                let p = origin + d * t;
                 let to_sun = sun_path_length(&self.curtain, self.f_h, p, self.sun_dir);
                 g += dt * (-beta[k] * (t - t0) - beta[k] * to_sun).exp();
             }
@@ -476,21 +744,44 @@ impl RainScene {
         Ok(Some((transmission, scattered)))
     }
 
-    /// Radiance (W m⁻² sr⁻¹ m⁻¹) at each output wavelength, seen in direction `d`: the sky
-    /// background behind the curtain plus the single-scattered rain. Without rain this is the
-    /// sky background itself, bit for bit.
+    /// Radiance of the object seen in direction `d` before the rain: the sky (above the horizon)
+    /// or the ground (below it), per output wavelength.
+    fn object_radiance(&self, d: Vec3<f64>) -> Vec<f64> {
+        if d.y >= 0.0 {
+            return (0..self.out_nm.len())
+                .map(|k| self.sky.radiance(k, d))
+                .collect();
+        }
+        // Ground point: the observer's height over the ray's depression.
+        let t_g = self.camera.observer_height_m / -d.y;
+        let p = Vec3::new(0.0, self.camera.observer_height_m, 0.0) + d * t_g;
+        let to_sun = sun_path_length(&self.curtain, self.f_h, p, self.sun_dir);
+        let beta: Vec<f64> = match self.table.as_ref() {
+            Some(table) => self
+                .out_nm
+                .iter()
+                .map(|&nm| table.extinction_at(nm))
+                .collect(),
+            None => vec![0.0; self.out_nm.len()],
+        };
+        (0..self.out_nm.len())
+            .map(|k| {
+                let direct = self.e_dir[k] * (-beta[k] * to_sun).exp();
+                self.albedo[k] / std::f64::consts::PI * (self.e_sky[k] + direct)
+            })
+            .collect()
+    }
+
+    /// Radiance (W m⁻² sr⁻¹ m⁻¹) at each output wavelength, seen in direction `d`: the object
+    /// behind the curtain (sky or ground) times the curtain's transmittance, plus the scattered
+    /// rain. Without rain this is the object itself, bit for bit.
     ///
-    /// Terms: PH-08-053, PH-08-024
+    /// Terms: PH-08-053, PH-08-024, PH-08-007
     pub fn radiance(&self, d: Vec3<f64>) -> Result<Vec<f64>, CliError> {
-        let map = &self.physical.map;
-        let background: Vec<f64> = self
-            .out_nm
-            .iter()
-            .map(|&nm| map.radiance_stokes(Length::new(nm * 1e-9), d)[0].value())
-            .collect();
+        let object = self.object_radiance(d);
         match self.rain_terms(d)? {
-            None => Ok(background),
-            Some((transmission, scattered)) => Ok(background
+            None => Ok(object),
+            Some((transmission, scattered)) => Ok(object
                 .iter()
                 .zip(transmission.iter().zip(&scattered))
                 .map(|(b, (t, s))| b * t + s)
@@ -499,10 +790,14 @@ impl RainScene {
     }
 }
 
-/// Builds the scene: the physical sky, the solar disk and its transmittance, the camera, the
-/// curtain and the Mie table. A rain rate of zero builds no table.
+/// Builds the scene: the sky (from the cache file when its key matches, otherwise sampled and
+/// written), the solar disk and its transmittance, the ground, the camera, the curtain and the
+/// Mie table. A rain rate of zero builds no table.
 ///
-/// Terms: PH-08-024, PH-08-087, PH-08-053
+/// `cache` is the cache directory and the key of the sky ([`sky_cache_key`]); `None` samples the
+/// sky without a file.
+///
+/// Terms: PH-08-024, PH-08-087, PH-08-053, PH-08-007
 pub fn build_scene(
     params: &ParamSet,
     file: &RainbowFile,
@@ -510,7 +805,8 @@ pub fn build_scene(
     curtain: Curtain,
     camera: Camera,
     numerics: Numerics,
-) -> Result<RainScene, CliError> {
+    cache: Option<(&Path, u64)>,
+) -> Result<(RainScene, BuildTiming), CliError> {
     let pt = &file.place_time;
     let refraction = file.atmosphere.refraction;
     let utc_text = utc.unwrap_or(&pt.utc);
@@ -533,9 +829,10 @@ pub fn build_scene(
     if camera.width == 0
         || camera.height == 0
         || !(camera.hfov_deg > 0.0 && camera.hfov_deg < 180.0)
+        || camera.observer_height_m <= 0.0
     {
         return Err(CliError(
-            "camera needs a size and a field in (0, 180) degrees".into(),
+            "camera needs a size, a field in (0, 180) degrees and a positive height".into(),
         ));
     }
     let constants = PlanckConstants::from_params(params).map_err(err)?;
@@ -545,10 +842,37 @@ pub fn build_scene(
     let atm_model = atmos::atmosphere_model(params)?;
     let disk_direction = atmos::sun_disk_direction(&atm_model, &sun, refraction)?;
     let disk = SunDisk::new(model, constants, disk_direction, half_angle);
-    let physical =
-        atmos::physical_sky(params, &place, &earth, &file.atmosphere, &disk, refraction)?;
-
     let out_nm = atmos::sky_wavelengths_nm();
+
+    // Sky: from the cache, or sampled from the physical sky and written.
+    let t_sky = Instant::now();
+    let cached = cache.and_then(|(dir, key)| {
+        let path = dir.join(format!("sky_{key:016x}.bin"));
+        fs::read(&path).ok().and_then(|b| SkyGrid::from_bytes(&b))
+    });
+    let (sky, sky_cached) = match cached {
+        Some(grid) if grid.nm == out_nm => (grid, true),
+        _ => {
+            let physical =
+                atmos::physical_sky(params, &place, &earth, &file.atmosphere, &disk, refraction)?;
+            let grid = SkyGrid::sample(&physical, &out_nm);
+            if let Some((dir, key)) = cache {
+                fs::create_dir_all(dir)
+                    .map_err(|e| CliError(format!("cannot create {}: {e}", dir.display())))?;
+                let path = dir.join(format!("sky_{key:016x}.bin"));
+                fs::write(&path, grid.to_bytes())
+                    .map_err(|e| CliError(format!("cannot write {}: {e}", path.display())))?;
+            }
+            (grid, false)
+        }
+    };
+    let sky_seconds = if sky_cached {
+        0.0
+    } else {
+        t_sky.elapsed().as_secs_f64()
+    };
+
+    // Direct sun: radiance of the disk points, times the direct transmittance.
     let points = sun_points(
         disk_direction,
         half_angle,
@@ -556,33 +880,51 @@ pub fn build_scene(
         numerics.sun_azimuths,
     );
     let sun_dirs: Vec<Vec3<f64>> = points.iter().map(|p| p.0).collect();
-    let sun_weight: Vec<Vec<f64>> = out_nm
-        .iter()
-        .map(|&nm| {
-            let lambda = Length::new(nm * 1e-9);
-            let t_atm = physical.sun_transmittance.eval(lambda);
-            points
-                .iter()
-                .map(|(dir, w)| disk.radiance(lambda, *dir).value() * w * t_atm)
-                .collect()
-        })
-        .collect();
+    let mut sun_weight = Vec::with_capacity(out_nm.len());
+    let mut e_dir = Vec::with_capacity(out_nm.len());
+    for (k, &nm) in out_nm.iter().enumerate() {
+        let lambda = Length::new(nm * 1e-9);
+        let t_atm = sky.sun_transmittance[k];
+        let row: Vec<f64> = points
+            .iter()
+            .map(|(dir, w)| disk.radiance(lambda, *dir).value() * w * t_atm)
+            .collect();
+        let irradiance: f64 = points
+            .iter()
+            .zip(&row)
+            .map(|((dir, _), r)| r * dir.y.max(0.0))
+            .sum();
+        e_dir.push(irradiance);
+        sun_weight.push(row);
+    }
+    let e_sky = sky.hemispherical_irradiance();
+    let albedo = ground_albedo(&out_nm)?;
 
+    let t_table = Instant::now();
     let table = if curtain.rate_mm_h > 0.0 && curtain.thickness_m > 0.0 {
         let samples = drop_samples(curtain.rate_mm_h, numerics.d_max_mm, numerics.bins)?;
         Some(PhaseTable::build(&samples, &numerics)?)
     } else {
         None
     };
+    let table_seconds = if table.is_some() {
+        t_table.elapsed().as_secs_f64()
+    } else {
+        0.0
+    };
+
     let antisolar = -disk_direction;
     let frame = Frame::toward(antisolar, camera.pitch_deg.to_radians());
     let f_h = Vec3::new(frame.forward.x, 0.0, frame.forward.z).normalized();
-    Ok(RainScene {
-        physical,
+    let scene = RainScene {
+        sky,
         out_nm,
         table,
         sun_dirs,
         sun_weight,
+        e_dir,
+        e_sky,
+        albedo,
         sun_dir: disk_direction,
         sun_altitude_deg: sun.altitude_rad.to_degrees(),
         camera,
@@ -591,7 +933,15 @@ pub fn build_scene(
         curtain,
         numerics,
         white_luminance_cd_m2: file.dome.white_luminance_cd_m2,
-    })
+    };
+    Ok((
+        scene,
+        BuildTiming {
+            sky_seconds,
+            sky_cached,
+            table_seconds,
+        },
+    ))
 }
 
 /// Linear sRGB from CIE XYZ (D65 matrix, IEC 61966-2-1), as in the dome.
@@ -635,7 +985,7 @@ pub fn display_rgb(nm: &[f64], radiance: &[f64], white_cd_m2: f64) -> [u8; 3] {
     })
 }
 
-/// The rendered image (8-bit sRGB, row-major, top row first) and its summary numbers.
+/// The rendered image (8-bit sRGB, row-major, top row first).
 pub struct RainbowImage {
     /// Width (pixels).
     pub width: usize,
@@ -645,7 +995,7 @@ pub struct RainbowImage {
     pub rgb: Vec<u8>,
 }
 
-/// Renders the scene. Pixels below the horizon are black.
+/// Renders the scene.
 ///
 /// Terms: PH-08-053, PH-08-024
 pub fn render(scene: &RainScene) -> Result<RainbowImage, CliError> {
@@ -656,9 +1006,6 @@ pub fn render(scene: &RainScene) -> Result<RainbowImage, CliError> {
             (0..w)
                 .map(|px| {
                     let d = scene.frame.direction(&scene.camera, px, py);
-                    if d.y <= 0.0 {
-                        return Ok([0, 0, 0]);
-                    }
                     let l = scene.radiance(d)?;
                     Ok(display_rgb(&scene.out_nm, &l, scene.white_luminance_cd_m2))
                 })
@@ -690,8 +1037,8 @@ pub struct Channel {
     pub secondary_table_deg: Option<f64>,
 }
 
-/// Rainbow angles of the channels `nms` (for the report and tests). The table peaks are searched
-/// in the windows of the primary (antisolar 38–46°) and the secondary (50–56°).
+/// Rainbow angles of the channels `nms`. The table peaks are searched in the windows of the
+/// primary (antisolar 38–46°) and the secondary (50–56°).
 pub fn channels(scene: &RainScene, nms: &[f64]) -> Result<Vec<Channel>, CliError> {
     let water = WaterIor::load().map_err(err)?;
     nms.iter()
@@ -728,6 +1075,78 @@ pub fn channels(scene: &RainScene, nms: &[f64]) -> Result<Vec<Channel>, CliError
             })
         })
         .collect()
+}
+
+/// Colours on the top of the primary arc, at the primary's antisolar angle of each channel:
+/// the chromaticity `(x, y)` and the saturation (distance from the equal-energy white) of the
+/// scattered rain alone, of the background plus the rain, and of the background alone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArcColour {
+    /// Wavelength of the channel (nm).
+    pub nm: f64,
+    /// Antisolar angle of the arc at this channel (deg).
+    pub antisolar_deg: f64,
+    /// Rain alone (scattered light, through no background): `(x, y)`.
+    pub rain_xy: (f64, f64),
+    /// Background plus rain: `(x, y)`.
+    pub total_xy: (f64, f64),
+    /// Background alone: `(x, y)`.
+    pub background_xy: (f64, f64),
+    /// Saturation of the rain alone, `sqrt((x - 1/3)² + (y - 1/3)²)`.
+    pub rain_saturation: f64,
+    /// Saturation of the background plus rain.
+    pub total_saturation: f64,
+}
+
+/// Chromaticity `(x, y)` of a spectral radiance on the sky grid (XYZ normalised by their sum).
+fn xy_of(nm: &[f64], radiance: &[f64]) -> (f64, f64) {
+    let [x, y, z] = xyz_of(nm, radiance);
+    let sum = x + y + z;
+    if sum > 0.0 {
+        (x / sum, y / sum)
+    } else {
+        (1.0 / 3.0, 1.0 / 3.0)
+    }
+}
+
+fn saturation(xy: (f64, f64)) -> f64 {
+    ((xy.0 - 1.0 / 3.0).powi(2) + (xy.1 - 1.0 / 3.0).powi(2)).sqrt()
+}
+
+/// Colours of the primary arc at the channels `nms`, in the vertical plane through the antisolar
+/// point (the arc's top, at the table's primary antisolar angle of each channel).
+///
+/// Terms: PH-08-053
+pub fn arc_colours(scene: &RainScene, nms: &[f64]) -> Result<Vec<ArcColour>, CliError> {
+    let chans = channels(scene, nms)?;
+    let antisolar = -scene.sun_dir;
+    let up = Vec3::new(0.0, 1.0, 0.0);
+    // Unit vector in the vertical plane through the antisolar point, pointing up.
+    let perp = (up - antisolar * up.dot(antisolar)).normalized();
+    let mut out = Vec::new();
+    for c in chans {
+        let a_deg = c.primary_table_deg.unwrap_or(c.primary_geometric_deg);
+        let a = a_deg.to_radians();
+        let d = (antisolar * a.cos() + perp * a.sin()).normalized();
+        let total = scene.radiance(d)?;
+        let background = scene.object_radiance(d);
+        let rain = match scene.rain_terms(d)? {
+            Some((_, scattered)) => scattered,
+            None => vec![0.0; scene.out_nm.len()],
+        };
+        let rain_xy = xy_of(&scene.out_nm, &rain);
+        let total_xy = xy_of(&scene.out_nm, &total);
+        out.push(ArcColour {
+            nm: c.nm,
+            antisolar_deg: a_deg,
+            rain_xy,
+            total_xy,
+            background_xy: xy_of(&scene.out_nm, &background),
+            rain_saturation: saturation(rain_xy),
+            total_saturation: saturation(total_xy),
+        });
+    }
+    Ok(out)
 }
 
 /// Writes an 8-bit RGB PNG (uncompressed deflate blocks, no filtering).
@@ -784,26 +1203,62 @@ fn write_png(path: &Path, width: usize, height: usize, rgb: &[u8]) -> Result<(),
     fs::write(path, png).map_err(|e| CliError(format!("cannot write {}: {e}", path.display())))
 }
 
-/// Renders the rainbow image of `file` into `dir` (`rainbow.png`, `metadata.json`).
+/// Summary of a written rainbow image.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RainbowReport {
+    /// Sun altitude (deg).
+    pub sun_altitude_deg: f64,
+    /// Channel angles (R, G, B).
+    pub channels: Vec<Channel>,
+    /// Colours on the arc top (R, G, B).
+    pub arc: Vec<ArcColour>,
+    /// Timing of the build.
+    pub timing: BuildTiming,
+    /// Seconds to render the image.
+    pub render_seconds: f64,
+    /// Largest total optical depth of the curtain on the image's view rays.
+    pub tau_max_on_image: f64,
+    /// Key of the sky cache.
+    pub sky_key: u64,
+}
+
+/// Renders the rainbow image of `file` into `dir` (`rainbow.png`, `metadata.json`, and the sky
+/// cache in `dir/cache`).
 ///
-/// Terms: PH-08-053, PH-08-024
+/// Terms: PH-08-053, PH-08-024, PH-08-007
+// The eight inputs are the scene, its text and key, the camera and curtain, and the output: a
+// struct would only repeat them.
+#[allow(clippy::too_many_arguments)]
 pub fn render_rainbow(
     params: &ParamSet,
     file: &RainbowFile,
+    scene_text: &str,
     utc: Option<&str>,
     curtain: Curtain,
     camera: Camera,
+    params_dir: &Path,
+    cache_dir: &Path,
     dir: &Path,
 ) -> Result<RainbowReport, CliError> {
-    let started = Instant::now();
-    let numerics = Numerics::default();
-    let scene = build_scene(params, file, utc, curtain, camera, numerics)?;
-    let built = started.elapsed().as_secs_f64();
-    let image = render(&scene)?;
-    let rendered = started.elapsed().as_secs_f64() - built;
-    let chans = channels(&scene, &[650.0, 550.0, 450.0])?;
     fs::create_dir_all(dir)
         .map_err(|e| CliError(format!("cannot create {}: {e}", dir.display())))?;
+    let utc_text = utc.unwrap_or(&file.place_time.utc);
+    let key = sky_cache_key(scene_text, utc_text, params_dir)?;
+    let numerics = Numerics::default();
+    let (scene, timing) = build_scene(
+        params,
+        file,
+        utc,
+        curtain,
+        camera,
+        numerics,
+        Some((cache_dir, key)),
+    )?;
+    let started = Instant::now();
+    let image = render(&scene)?;
+    let render_seconds = started.elapsed().as_secs_f64();
+    let chans = channels(&scene, &[650.0, 550.0, 450.0])?;
+    let arc = arc_colours(&scene, &[650.0, 550.0, 450.0])?;
     write_png(
         &dir.join("rainbow.png"),
         image.width,
@@ -813,23 +1268,33 @@ pub fn render_rainbow(
     let report = RainbowReport {
         sun_altitude_deg: scene.sun_altitude_deg,
         channels: chans,
-        build_seconds: built,
-        render_seconds: rendered,
+        arc,
+        timing,
+        render_seconds,
+        tau_max_on_image: tau_on_image(&scene),
+        sky_key: key,
     };
     let meta = json!({
         "title": file.meta.title,
         "note": file.meta.note,
-        "utc": utc.unwrap_or(&file.place_time.utc),
+        "utc": utc_text,
         "sun_altitude_deg": report.sun_altitude_deg,
-        "camera": {"width": camera.width, "height": camera.height, "hfov_deg": camera.hfov_deg, "pitch_deg": camera.pitch_deg,
-                    "centre": "antisolar azimuth, tilted up by pitch"},
-        "curtain": {"rate_mm_h": curtain.rate_mm_h, "distance_m": curtain.distance_m, "thickness_m": curtain.thickness_m, "top_m": curtain.top_m},
-        "drops": {"distribution": "Marshall-Palmer N0 = 8000 m^-3 mm^-1, Lambda = 4.1 R^-0.21 mm^-1 (unverified source)",
+        "camera": {"width": camera.width, "height": camera.height, "hfov_deg": camera.hfov_deg,
+                   "pitch_deg": camera.pitch_deg, "observer_height_m": camera.observer_height_m,
+                   "centre": "antisolar azimuth, tilted up by pitch"},
+        "curtain": {"rate_mm_h": curtain.rate_mm_h, "distance_m": curtain.distance_m,
+                    "thickness_m": curtain.thickness_m, "top_m": curtain.top_m,
+                    "tau_max_on_image": report.tau_max_on_image, "tau_limit": TAU_LIMIT},
+        "ground": {"surface": GROUND_SURFACE_ID, "source": "echo_optmat::natural (splib07a, 10 nm)",
+                   "lambertian": true},
+        "sky": {"key": format!("{key:016x}"), "cache_hit": timing.sky_cached,
+                "cache_file": cache_dir.join(format!("sky_{key:016x}.bin")).display().to_string(),
+                "grid": {"elevation_step_deg": SKY_EL_STEP_DEG, "azimuth_step_deg": SKY_AZ_STEP_DEG}},
+        "drops": {"distribution": "Marshall-Palmer N0 = 8000 m^-3 mm^-1, Lambda = 4.1 R^-0.21 mm^-1 (not verified against the original text)",
                   "d_max_mm": scene.numerics.d_max_mm, "bins": scene.numerics.bins, "phase": "Mie series, exact"},
         "numerics": {"nodes_nm": scene.numerics.nodes_nm, "theta_start_deg": scene.numerics.theta_start_deg,
                      "theta_step_deg": scene.numerics.theta_step_deg, "sun_rings": scene.numerics.sun_rings,
                      "sun_azimuths": scene.numerics.sun_azimuths, "path_samples": scene.numerics.path_samples},
-        "tau_limit": TAU_LIMIT,
         "display": {"white_luminance_cd_m2": scene.white_luminance_cd_m2, "note": "exposure only"},
         "channels": report.channels.iter().map(|c| json!({
             "nm": c.nm, "n": c.n,
@@ -838,14 +1303,21 @@ pub fn render_rainbow(
             "primary_table_antisolar_deg": c.primary_table_deg,
             "secondary_table_antisolar_deg": c.secondary_table_deg,
         })).collect::<Vec<_>>(),
+        "arc_top": report.arc.iter().map(|a| json!({
+            "nm": a.nm, "antisolar_deg": a.antisolar_deg,
+            "rain_xy": [a.rain_xy.0, a.rain_xy.1], "rain_saturation": a.rain_saturation,
+            "total_xy": [a.total_xy.0, a.total_xy.1], "total_saturation": a.total_saturation,
+            "background_xy": [a.background_xy.0, a.background_xy.1],
+        })).collect::<Vec<_>>(),
         "not_modelled": [
             "oblate raindrops (flattening); the drops are spheres",
             "multiple scattering (the optical depth is limited)",
             "refraction of the view rays through the curtain",
-            "ground below the horizon (black)",
+            "rain shadow on the sky light reaching the ground (only the direct sun is shadowed)",
             "the sun path attenuation uses the disk centre",
         ],
-        "time_s": {"build": report.build_seconds, "render": report.render_seconds},
+        "time_s": {"sky": timing.sky_seconds, "mie_table": timing.table_seconds,
+                   "render": report.render_seconds},
     });
     let text = serde_json::to_string_pretty(&meta).map_err(err)?;
     fs::write(dir.join("metadata.json"), text.as_bytes())
@@ -853,17 +1325,39 @@ pub fn render_rainbow(
     Ok(report)
 }
 
-/// Summary of a written rainbow image.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RainbowReport {
-    /// Sun altitude (deg).
-    pub sun_altitude_deg: f64,
-    /// Channel angles (R, G, B).
-    pub channels: Vec<Channel>,
-    /// Seconds to build the scene (sky, phase table).
-    pub build_seconds: f64,
-    /// Seconds to render the image.
-    pub render_seconds: f64,
+/// Largest optical depth of the curtain over the image's view rays (the rays of the four
+/// corners and the centre; the path grows with the distance from the centre).
+fn tau_on_image(scene: &RainScene) -> f64 {
+    let Some(table) = scene.table.as_ref() else {
+        return 0.0;
+    };
+    let beta = table.extinction.iter().fold(0.0_f64, |a, &b| a.max(b));
+    let (w, h) = (scene.camera.width, scene.camera.height);
+    let mut best = 0.0_f64;
+    for &(px, py) in &[
+        (0, 0),
+        (w - 1, 0),
+        (0, h - 1),
+        (w - 1, h - 1),
+        (w / 2, h / 2),
+    ] {
+        let d = scene.frame.direction(&scene.camera, px, py);
+        let t_obj = if d.y < 0.0 {
+            scene.camera.observer_height_m / -d.y
+        } else {
+            f64::INFINITY
+        };
+        if let Some((t0, t1)) = slab_path(
+            &scene.curtain,
+            scene.f_h,
+            d,
+            scene.camera.observer_height_m,
+            t_obj,
+        ) {
+            best = best.max(beta * (t1 - t0));
+        }
+    }
+    best
 }
 
 /// Reads a scene file of the rainbow (the sky dome's file works as is).

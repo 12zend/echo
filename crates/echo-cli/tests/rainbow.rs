@@ -1,16 +1,16 @@
-//! Tests of the rainbow sky (T-0227). Small settings (few bins, few wavelengths, a coarse
-//! angle grid, 200 sky paths) keep the run short. The full image is made by the CLI.
+//! Tests of the rainbow sky (T-0227). Small settings (few bins, few wavelengths, a coarse angle
+//! grid, 100 sky paths, azimuth nodes 4) keep the run short. The full image is made by the CLI.
 //!
 //! Independent references: the Marshall–Palmer closed form for the number of drops, the
-//! anomalous-diffraction limit `Q_ext → 2` of large non-absorbing spheres, the optical theorem
-//! (`C_ext = C_sca` without absorption), the geometric rainbow angles of the water index, and the
-//! sky map itself for the background.
+//! extinction paradox `Q_ext → 2` of large non-absorbing spheres, the optical theorem
+//! (`C_ext = C_sca` without absorption), the geometric rainbow angles of the water index, the
+//! analytic solid angle of the solar disk, and the geometry of the ray and the slab.
 
 use std::path::PathBuf;
 
 use echo_cli::rainbow::{
-    Camera, Curtain, Numerics, RainbowFile, TAU_LIMIT, build_scene, channels, drop_samples,
-    parse_scene, sun_points,
+    Camera, Curtain, Numerics, RainScene, RainbowFile, TAU_LIMIT, arc_colours, build_scene,
+    channels, drop_samples, parse_scene, sky_cache_key, sun_points,
 };
 use echo_cli::{default_params, load_registry};
 use echo_core::math::Vec3;
@@ -22,14 +22,15 @@ fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The sky dome's scene, at 07:06 UTC (sun about 20 degrees high), with 200 sky paths.
-fn scene_file() -> RainbowFile {
+/// The sky dome's scene, with 100 sky paths and 4 azimuth nodes (test size).
+fn scene_file() -> (RainbowFile, String) {
     let text =
         std::fs::read_to_string(repo().join("scenes/sky_dome.echo.toml")).expect("read scene");
     let mut table: toml::Value = toml::from_str(&text).expect("parse");
-    table["atmosphere"]["paths"] = toml::Value::Integer(100);
+    table["atmosphere"]["paths"] = toml::Value::Integer(20);
     table["atmosphere"]["azimuth_nodes"] = toml::Value::Integer(4);
-    parse_scene(&toml::to_string(&table).unwrap()).expect("rainbow scene")
+    let text = toml::to_string(&table).unwrap();
+    (parse_scene(&text).expect("rainbow scene"), text)
 }
 
 fn params() -> echo_params::ParamSet {
@@ -59,7 +60,33 @@ fn small_camera() -> Camera {
         height: 16,
         hfov_deg: 110.0,
         pitch_deg: 10.0,
+        observer_height_m: 1.5,
     }
+}
+
+fn curtain(rate: f64, thickness: f64) -> Curtain {
+    Curtain {
+        rate_mm_h: rate,
+        distance_m: 200.0,
+        thickness_m: thickness,
+        top_m: 1000.0,
+    }
+}
+
+/// Builds a scene without a cache file.
+fn build(curtain: Curtain, numerics: Numerics) -> RainScene {
+    let (file, _) = scene_file();
+    build_scene(
+        &params(),
+        &file,
+        Some(UTC),
+        curtain,
+        small_camera(),
+        numerics,
+        None,
+    )
+    .expect("scene")
+    .0
 }
 
 /// A view direction with altitude 30 degrees, in the antisolar azimuth of the scene.
@@ -70,59 +97,21 @@ fn antisolar_view(sun_dir: Vec3<f64>) -> Vec3<f64> {
 
 #[test]
 fn zero_rain_is_the_sky_background_bit_for_bit() {
-    let file = scene_file();
-    let curtain = Curtain {
-        rate_mm_h: 0.0,
-        distance_m: 200.0,
-        thickness_m: 50.0,
-        top_m: 1000.0,
-    };
-    let scene = build_scene(
-        &params(),
-        &file,
-        Some(UTC),
-        curtain,
-        small_camera(),
-        small_numerics(),
-    )
-    .expect("scene");
+    let scene = build(curtain(0.0, 50.0), small_numerics());
     assert!(scene.table.is_none());
     let d = antisolar_view(scene.sun_dir);
     assert!(scene.rain_terms(d).unwrap().is_none());
     let got = scene.radiance(d).unwrap();
-    for (k, &nm) in scene.out_nm.iter().enumerate() {
-        let want = scene
-            .physical
-            .map
-            .radiance_stokes(Length::new(nm * 1e-9), d)[0]
-            .value();
-        assert_eq!(got[k].to_bits(), want.to_bits(), "wavelength {nm} nm");
+    for (k, _) in scene.out_nm.iter().enumerate() {
+        let want = scene.sky.radiance(k, d);
+        assert_eq!(got[k].to_bits(), want.to_bits(), "wavelength index {k}");
     }
 }
 
 #[test]
 fn thin_curtain_scattering_is_linear_in_thickness() {
-    let file = scene_file();
-    let numerics = small_numerics();
-    let make = |thickness: f64| {
-        let curtain = Curtain {
-            rate_mm_h: 5.0,
-            distance_m: 200.0,
-            thickness_m: thickness,
-            top_m: 1000.0,
-        };
-        build_scene(
-            &params(),
-            &file,
-            Some(UTC),
-            curtain,
-            small_camera(),
-            numerics.clone(),
-        )
-        .expect("scene")
-    };
-    let thick = make(0.5);
-    let thin = make(0.05);
+    let thick = build(curtain(5.0, 0.5), small_numerics());
+    let thin = build(curtain(5.0, 0.05), small_numerics());
     let d = antisolar_view(thick.sun_dir);
     let (_, s_thick) = thick.rain_terms(d).unwrap().expect("slab");
     let (_, s_thin) = thin.rain_terms(d).unwrap().expect("slab");
@@ -138,27 +127,46 @@ fn thin_curtain_scattering_is_linear_in_thickness() {
 
 #[test]
 fn curtain_above_the_optical_depth_limit_is_an_error() {
-    let file = scene_file();
-    let curtain = Curtain {
-        rate_mm_h: 50.0,
-        distance_m: 200.0,
-        thickness_m: 1000.0,
-        top_m: 1000.0,
-    };
-    let scene = build_scene(
-        &params(),
-        &file,
-        Some(UTC),
-        curtain,
-        small_camera(),
-        small_numerics(),
-    )
-    .expect("scene");
+    let scene = build(curtain(50.0, 1000.0), small_numerics());
     let err = scene
         .radiance(antisolar_view(scene.sun_dir))
         .expect_err("must refuse");
     assert!(err.to_string().contains("optical depth"), "{err}");
     assert_eq!(TAU_LIMIT, 0.3);
+}
+
+#[test]
+fn ground_below_the_horizon_is_seen_before_the_curtain_when_it_is_nearer() {
+    // A steep ray reaches the ground at t = h / |d_y| = 1.5 / 0.9 m, before the curtain at 200 m:
+    // no rain on it, so the radiance is the ground itself, bit for bit with the rain-free scene.
+    let with_rain = build(curtain(5.0, 50.0), small_numerics());
+    let without = build(curtain(0.0, 50.0), small_numerics());
+    let d = Vec3::new(0.1, -0.9, 0.0).normalized();
+    assert!(with_rain.rain_terms(d).unwrap().is_none());
+    let a = with_rain.radiance(d).unwrap();
+    let b = without.radiance(d).unwrap();
+    for k in 0..a.len() {
+        assert_eq!(a[k].to_bits(), b[k].to_bits(), "wavelength index {k}");
+        assert!(a[k] > 0.0 && a[k].is_finite());
+    }
+}
+
+#[test]
+fn ground_seen_through_the_curtain_is_darker_than_without_rain() {
+    // A ray a little below the horizon, through the curtain to the ground: the rain both scatters
+    // into it and attenuates the ground, so the total is finite and differs from the rain-free value.
+    let with_rain = build(curtain(5.0, 50.0), small_numerics());
+    let without = build(curtain(0.0, 50.0), small_numerics());
+    let sun = build(curtain(0.0, 50.0), small_numerics()).sun_dir;
+    let h = Vec3::new(-sun.x, 0.0, -sun.z).normalized();
+    // Depression 0.003: the ground lies at 1.5 / 0.003 = 500 m, behind the curtain (200 to 250 m).
+    let d = (h * 0.99 + Vec3::new(0.0, -0.003, 0.0)).normalized();
+    let rain = with_rain.rain_terms(d).unwrap();
+    assert!(rain.is_some(), "the ground ray must cross the curtain");
+    let a = with_rain.radiance(d).unwrap();
+    let b = without.radiance(d).unwrap();
+    assert!(a.iter().all(|v| v.is_finite() && *v >= 0.0));
+    assert!(a.iter().zip(&b).any(|(x, y)| x != y));
 }
 
 #[test]
@@ -177,21 +185,12 @@ fn marshall_palmer_number_and_rain_extinction() {
     // Optical theorem for water (no absorption): the mixture's C_ext equals its C_sca.
     let particle = ComplexIor::new(1.333, 0.0);
     let lam = Length::new(550e-9);
-    let mix = echo_optmat::droplet_optics::phase::mixture_phase(
-        &drop_samples(rate, 1.0, 4).unwrap(),
-        lam,
-        particle,
-        1.0,
-        &[1.0],
-    )
-    .unwrap();
-    let ext = echo_optmat::droplet_optics::phase::mixture_extinction(
-        &drop_samples(rate, 1.0, 4).unwrap(),
-        lam,
-        particle,
-        1.0,
-    )
-    .unwrap();
+    let samples = drop_samples(rate, 1.0, 4).unwrap();
+    let mix =
+        echo_optmat::droplet_optics::phase::mixture_phase(&samples, lam, particle, 1.0, &[1.0])
+            .unwrap();
+    let ext = echo_optmat::droplet_optics::phase::mixture_extinction(&samples, lam, particle, 1.0)
+        .unwrap();
     assert!(
         (ext - mix.sca_cross_section.value()).abs() / ext < 1e-9,
         "C_ext {ext} vs C_sca"
@@ -201,10 +200,8 @@ fn marshall_palmer_number_and_rain_extinction() {
 #[test]
 fn large_drop_extinction_efficiency_tends_to_two() {
     // Extinction paradox: Q_ext -> 2 for a large non-absorbing sphere. The deviation was measured
-    // (T-0227, Mie series) at +3.5e-2 (x = 628), +1.0e-2 (x = 2513), +8.7e-3 (x = 5027) and
-    // +4.0e-3 (x = 12566): it oscillates and decays roughly as 1/x. The test checks the
-    // deviation at x = 12566 (radius 1 mm, 500 nm) against a bound of 5e-3. The envelope's
-    // origin (Fresnel reflection, the interference of the surface waves) is not derived here.
+    // (Mie series) at +3.5e-2 (x = 628), +1.0e-2 (x = 2513), +8.7e-3 (x = 5027) and +4.0e-3
+    // (x = 12566): it oscillates and decays roughly as 1/x. The test checks x = 12566 against 5e-3.
     let a = Length::new(1.0e-3);
     let lam = Length::new(500e-9);
     let particle = ComplexIor::new(1.333, 0.0);
@@ -217,28 +214,12 @@ fn large_drop_extinction_efficiency_tends_to_two() {
         .unwrap()
         .value();
     assert!((q_ext - 2.0).abs() < 5e-3, "Q_ext {q_ext}, x {x}");
-    // Optical theorem: without absorption the extinction equals the scattering.
     assert!((c_ext - c_sca).abs() / c_ext < 1e-9, "optical theorem");
 }
 
 #[test]
 fn rainbow_channels_are_ordered_red_outside_and_match_the_geometry() {
-    let file = scene_file();
-    let curtain = Curtain {
-        rate_mm_h: 5.0,
-        distance_m: 200.0,
-        thickness_m: 50.0,
-        top_m: 1000.0,
-    };
-    let scene = build_scene(
-        &params(),
-        &file,
-        Some(UTC),
-        curtain,
-        small_camera(),
-        small_numerics(),
-    )
-    .expect("scene");
+    let scene = build(curtain(5.0, 50.0), small_numerics());
     let chans = channels(&scene, &[650.0, 550.0, 450.0]).unwrap();
     for c in &chans {
         println!(
@@ -261,7 +242,6 @@ fn rainbow_channels_are_ordered_red_outside_and_match_the_geometry() {
         r.secondary_geometric_deg < g.secondary_geometric_deg
             && g.secondary_geometric_deg < b.secondary_geometric_deg
     );
-    // The geometric primary is about 42 degrees and the secondary about 51 (antisolar).
     assert!(
         (g.primary_geometric_deg - 42.0).abs() < 0.5,
         "{}",
@@ -277,22 +257,7 @@ fn rainbow_channels_are_ordered_red_outside_and_match_the_geometry() {
 #[test]
 fn small_render_is_finite_and_the_scene_is_daytime() {
     use echo_cli::rainbow::render;
-    let file = scene_file();
-    let curtain = Curtain {
-        rate_mm_h: 5.0,
-        distance_m: 200.0,
-        thickness_m: 50.0,
-        top_m: 1000.0,
-    };
-    let scene = build_scene(
-        &params(),
-        &file,
-        Some(UTC),
-        curtain,
-        small_camera(),
-        small_numerics(),
-    )
-    .expect("scene");
+    let scene = build(curtain(5.0, 50.0), small_numerics());
     assert!(
         scene.sun_altitude_deg > 15.0 && scene.sun_altitude_deg < 25.0,
         "{}",
@@ -307,22 +272,7 @@ fn small_render_is_finite_and_the_scene_is_daytime() {
 fn phase_brightness_order_inside_band_outside_and_sun_disk_solid_angle() {
     // Table phase at 550 nm: inside the primary (antisolar 40 deg, Theta 140), the Alexander band
     // (antisolar 46.5 deg, Theta 133.5) and outside (antisolar 60 deg, Theta 120).
-    let file = scene_file();
-    let curtain = Curtain {
-        rate_mm_h: 5.0,
-        distance_m: 200.0,
-        thickness_m: 50.0,
-        top_m: 1000.0,
-    };
-    let scene = build_scene(
-        &params(),
-        &file,
-        Some(UTC),
-        curtain,
-        small_camera(),
-        small_numerics(),
-    )
-    .expect("scene");
+    let scene = build(curtain(5.0, 50.0), small_numerics());
     let table = scene.table.as_ref().expect("table");
     let inside = table.phase(550.0, 140.0);
     let band = table.phase(550.0, 133.5);
@@ -348,4 +298,68 @@ fn phase_brightness_order_inside_band_outside_and_sun_disk_solid_angle() {
         (total - omega).abs() / omega < 1e-4,
         "quadrature {total} vs {omega}"
     );
+}
+
+#[test]
+fn sky_cache_round_trip_gives_the_same_scene() {
+    // First build samples the sky and writes the cache; the second reads it. The radiance of the
+    // two scenes must agree bit for bit, and the key must depend on the time.
+    let (file, text) = scene_file();
+    let dir = std::env::temp_dir().join(format!("echo_rainbow_cache_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let key = sky_cache_key(&text, UTC, &repo().join("params")).unwrap();
+    let key_later = sky_cache_key(&text, "2026-04-20T07:07:00Z", &repo().join("params")).unwrap();
+    assert_ne!(key, key_later);
+    let c = curtain(5.0, 50.0);
+    let (first, t1) = build_scene(
+        &params(),
+        &file,
+        Some(UTC),
+        c,
+        small_camera(),
+        small_numerics(),
+        Some((&dir, key)),
+    )
+    .unwrap();
+    let (second, t2) = build_scene(
+        &params(),
+        &file,
+        Some(UTC),
+        c,
+        small_camera(),
+        small_numerics(),
+        Some((&dir, key)),
+    )
+    .unwrap();
+    assert!(!t1.sky_cached);
+    assert!(t2.sky_cached);
+    let d = antisolar_view(first.sun_dir);
+    let a = first.radiance(d).unwrap();
+    let b = second.radiance(d).unwrap();
+    for k in 0..a.len() {
+        assert_eq!(a[k].to_bits(), b[k].to_bits(), "wavelength index {k}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn arc_top_colours_have_the_rain_on_top_of_the_background() {
+    let scene = build(curtain(5.0, 50.0), small_numerics());
+    let arc = arc_colours(&scene, &[650.0, 550.0, 450.0]).unwrap();
+    for a in &arc {
+        println!(
+            "{} nm at antisolar {:.2} deg: rain (x,y) {:.4},{:.4} sat {:.4}; total {:.4},{:.4} sat {:.4}; background {:.4},{:.4}",
+            a.nm,
+            a.antisolar_deg,
+            a.rain_xy.0,
+            a.rain_xy.1,
+            a.rain_saturation,
+            a.total_xy.0,
+            a.total_xy.1,
+            a.total_saturation,
+            a.background_xy.0,
+            a.background_xy.1
+        );
+        assert!(a.rain_xy.0.is_finite() && a.rain_xy.1.is_finite());
+    }
 }

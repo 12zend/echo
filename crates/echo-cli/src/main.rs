@@ -232,6 +232,8 @@ fn run_rainbow(args: &[String]) -> Result<(), CliError> {
     let mut height = 320usize;
     let mut hfov = 110.0;
     let mut pitch = 10.0;
+    let mut observer = 1.5;
+    let mut cache = PathBuf::from("target/rainbow/cache");
     fn number(it: &mut std::slice::Iter<'_, String>, flag: &str) -> Result<f64, CliError> {
         next_value(it, flag)?
             .parse::<f64>()
@@ -251,34 +253,20 @@ fn run_rainbow(args: &[String]) -> Result<(), CliError> {
             "--height" => height = number(&mut it, "--height")? as usize,
             "--hfov" => hfov = number(&mut it, "--hfov")?,
             "--pitch" => pitch = number(&mut it, "--pitch")?,
+            "--observer-height" => observer = number(&mut it, "--observer-height")?,
+            "--cache" => cache = PathBuf::from(next_value(&mut it, "--cache")?),
             other if other.starts_with("--") => {
-                return Err(CliError(format!(
-                    "unknown option: {other}
-{USAGE}"
-                )));
+                return Err(CliError(format!("unknown option: {other}\n{USAGE}")));
             }
             other => {
                 if scene.replace(PathBuf::from(other)).is_some() {
-                    return Err(CliError(format!(
-                        "only one scene file is allowed
-{USAGE}"
-                    )));
+                    return Err(CliError(format!("only one scene file is allowed\n{USAGE}")));
                 }
             }
         }
     }
-    let scene = scene.ok_or_else(|| {
-        CliError(format!(
-            "missing scene file
-{USAGE}"
-        ))
-    })?;
-    let out = out.ok_or_else(|| {
-        CliError(format!(
-            "missing --out <dir>
-{USAGE}"
-        ))
-    })?;
+    let scene = scene.ok_or_else(|| CliError(format!("missing scene file\n{USAGE}")))?;
+    let out = out.ok_or_else(|| CliError(format!("missing --out <dir>\n{USAGE}")))?;
     let text = std::fs::read_to_string(&scene)
         .map_err(|e| CliError(format!("cannot read {}: {e}", scene.display())))?;
     let file = echo_cli::rainbow::parse_scene(&text)?;
@@ -295,14 +283,26 @@ fn run_rainbow(args: &[String]) -> Result<(), CliError> {
         height,
         hfov_deg: hfov,
         pitch_deg: pitch,
+        observer_height_m: observer,
     };
     let started = Instant::now();
-    let report =
-        echo_cli::rainbow::render_rainbow(&defaults, &file, utc.as_deref(), curtain, camera, &out)?;
+    let report = echo_cli::rainbow::render_rainbow(
+        &defaults,
+        &file,
+        &text,
+        utc.as_deref(),
+        curtain,
+        camera,
+        &params,
+        &cache,
+        &out,
+    )?;
     eprintln!(
-        "rainbow: sun altitude {:.2} deg, build {:.1} s, render {:.1} s, total {:.1} s -> {}",
+        "rainbow: sun altitude {:.2} deg, sky {:.1} s (cache hit {}), mie table {:.1} s, render {:.1} s, total {:.1} s -> {}",
         report.sun_altitude_deg,
-        report.build_seconds,
+        report.timing.sky_seconds,
+        report.timing.sky_cached,
+        report.timing.table_seconds,
         report.render_seconds,
         started.elapsed().as_secs_f64(),
         out.display()
