@@ -67,22 +67,26 @@ fn hadamard_rybczynski_limits_match_stokes_and_clean_bubble() {
     // Interface selection.
     let v_contaminated = bubble_terminal_velocity(
         r,
-        drho,
+        Density::new(998.2),
+        Density::new(1.2),
         g,
         mu_l,
         DynamicViscosity::new(0.0),
         BubbleInterface::Contaminated,
     )
     .expect("contaminated");
+    // Schiller–Naumann lowers the rigid-sphere speed by 0.15 Re^0.687, 1.5 % at this Re.
+    let re = 998.2 * v_contaminated.value() * 2.0 * r.value() / mu_l.value();
     assert_rel(
         v_contaminated.value(),
-        v_rigid.value(),
-        1.0e-12,
+        v_rigid.value() / (1.0 + 0.15 * re.powf(0.687)),
+        1.0e-3,
         "contaminated interface",
     );
     let v_clean_selected = bubble_terminal_velocity(
         r,
-        drho,
+        Density::new(998.2),
+        Density::new(1.2),
         g,
         mu_l,
         DynamicViscosity::new(1.8e-5),
@@ -411,4 +415,36 @@ fn dimensionless_numbers_match_card_examples() {
         )
         .is_err()
     );
+}
+
+/// Outside the creeping regime the clean-bubble formula must refuse (it would give about 3 m/s for
+/// a 1 mm bubble), and the contaminated bubble must fall below the Stokes speed and balance the
+/// Schiller–Naumann drag against buoyancy.
+#[test]
+fn bubble_speed_respects_the_reynolds_range() {
+    let (rho_l, rho_g, g, mu) = (998.2, 1.2, 9.81, 1.0e-3);
+    let rise = |radius: f64, interface| {
+        bubble_terminal_velocity(
+            Length::new(radius),
+            Density::new(rho_l),
+            Density::new(rho_g),
+            Acceleration::new(g),
+            DynamicViscosity::new(mu),
+            DynamicViscosity::new(1.8e-5),
+            interface,
+        )
+    };
+    assert!(rise(1.0e-3, BubbleInterface::Clean).is_err());
+    let radius: f64 = 2.0e-4;
+    let v = rise(radius, BubbleInterface::Contaminated)
+        .expect("contaminated")
+        .value();
+    let stokes = 2.0 / 9.0 * (rho_l - rho_g) * g * radius * radius / mu;
+    assert!(v > 0.0 && v < 0.6 * stokes, "v {v}, Stokes {stokes}");
+    let re = rho_l * v * 2.0 * radius / mu;
+    let cd = 24.0 / re * (1.0 + 0.15 * re.powf(0.687));
+    let area = std::f64::consts::PI * radius * radius;
+    let drag = 0.5 * rho_l * v * v * area * cd;
+    let buoyancy = (rho_l - rho_g) * g * 4.0 / 3.0 * area * radius;
+    assert_rel(drag, buoyancy, 1.0e-10, "force balance");
 }

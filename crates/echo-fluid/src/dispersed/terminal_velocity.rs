@@ -223,37 +223,69 @@ pub fn rigid_sphere_rise_velocity(
     Ok(Velocity::new((2.0 / 9.0) * drho * g * r * r / mu_l))
 }
 
-/// Bubble terminal velocity in the Stokes regime, selecting the interface behavior.
+/// Largest Reynolds number (diameter-based) at which the Hadamard–Rybczynski speed is accepted.
+/// The first inertial correction to the drag is of relative order `Re / 8`, about 3 % here.
+const CLEAN_BUBBLE_MAX_RE: f64 = 0.2;
+
+/// Rise speed of a small spherical gas bubble, selecting the interface behaviour.
 ///
-/// [`BubbleInterface::Clean`] uses Hadamard–Rybczynski (1.5 times the rigid-sphere value in
-/// the clean limit); [`BubbleInterface::Contaminated`] uses the rigid-sphere Stokes value.
-/// The expressions hold for `Re << 1`, that is for bubble radii of at most a few tens of
-/// micrometres in water at room temperature (PH-05-082 note).
+/// [`BubbleInterface::Clean`] uses Hadamard–Rybczynski, only for `Re <= 0.2` (bubble radii of a
+/// few tens of micrometres in water). [`BubbleInterface::Contaminated`] is a rigid sphere with
+/// the Schiller–Naumann drag, up to `Re = 1000`. A bubble that large may no longer be spherical;
+/// check the Eötvös number ([`eotvos_number`]) against the shape regime.
 ///
 /// # Errors
 ///
-/// Returns [`DispersedError::InvalidInput`] for non-positive radius, gravity or liquid
-/// viscosity, a negative gas viscosity, or a non-finite density difference.
+/// [`DispersedError::InvalidInput`] for non-positive radius, densities, gravity or liquid
+/// viscosity. [`DispersedError::OutOfRange`] if the gas is not lighter than the liquid, or if the
+/// Reynolds number is outside the range above.
 ///
 /// Terms: PH-05-082
 pub fn bubble_terminal_velocity(
     bubble_radius: Length,
-    delta_density: Density,
+    liquid_density: Density,
+    gas_density: Density,
     gravity: Acceleration,
     liquid_viscosity: DynamicViscosity,
     gas_viscosity: DynamicViscosity,
     interface: BubbleInterface,
 ) -> Result<Velocity, DispersedError> {
+    let delta_density = Density::new(liquid_density.value() - gas_density.value());
+    if delta_density.value() <= 0.0 {
+        return Err(DispersedError::OutOfRange {
+            quantity: "bubble density difference",
+            range: "gas density < liquid density",
+        });
+    }
+    let diameter = Length::new(2.0 * bubble_radius.value());
     match interface {
-        BubbleInterface::Clean => hadamard_rybczynski_velocity(
-            bubble_radius,
-            delta_density,
-            gravity,
-            liquid_viscosity,
-            gas_viscosity,
-        ),
+        BubbleInterface::Clean => {
+            let speed = hadamard_rybczynski_velocity(
+                bubble_radius,
+                delta_density,
+                gravity,
+                liquid_viscosity,
+                gas_viscosity,
+            )?;
+            let re = reynolds_number(liquid_density, speed, diameter, liquid_viscosity)?;
+            if re.value() > CLEAN_BUBBLE_MAX_RE {
+                return Err(DispersedError::OutOfRange {
+                    quantity: "clean bubble Reynolds number",
+                    range: "0 < Re <= 0.2",
+                });
+            }
+            Ok(speed)
+        }
         BubbleInterface::Contaminated => {
-            rigid_sphere_rise_velocity(bubble_radius, delta_density, gravity, liquid_viscosity)
+            // A light sphere: the settling speed is negative, so the rise speed is its magnitude.
+            let settling = schiller_naumann_terminal_velocity(
+                gas_density,
+                liquid_density,
+                gravity,
+                diameter,
+                liquid_viscosity,
+            )?;
+            Ok(Velocity::new(-settling.value()))
         }
     }
 }
