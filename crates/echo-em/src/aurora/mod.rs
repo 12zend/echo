@@ -13,6 +13,7 @@ use typenum::consts::{N2, N3, P1, Z0};
 
 use crate::plasma::NumberDensity;
 
+pub mod atmosphere;
 pub mod colour;
 pub mod deposition;
 pub mod emission;
