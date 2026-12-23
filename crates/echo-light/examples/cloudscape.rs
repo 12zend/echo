@@ -35,7 +35,7 @@ use rayon::prelude::*;
 
 const WIDTH: usize = 256;
 const HEIGHT: usize = 256;
-const SPP: u32 = 1024;
+const SPP: u32 = 256;
 const SEED: u64 = 0x0223_C10D;
 const SUN_ELEVATION_DEG: f64 = 35.0;
 /// Angular radius of the solar disk (about 0.27°).
@@ -47,7 +47,8 @@ const WAVELENGTHS_NM: [f64; 3] = [450.0, 550.0, 650.0];
 
 fn sky() -> Sky<3> {
     // Placeholder: a uniform bluish radiance (not a physical sky).
-    Box::new(|_| SampledSpectrum::new([0.30, 0.36, 0.45]))
+    // Dimmed so that the placeholder does not clip the frame (a display choice, not physics).
+    Box::new(|_| SampledSpectrum::new([0.030, 0.036, 0.045]))
 }
 
 fn cross(a: Vec3<f64>, b: Vec3<f64>) -> Vec3<f64> {
