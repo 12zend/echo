@@ -540,9 +540,10 @@ impl<const N: usize> HeterogeneousMedium<N> {
         };
         let mut idx = [0i64; 3];
         if !done {
-            let mid = (t + t_end) * 0.5;
+            // The walk starts in the block of the entry point. If roundoff picks the neighbour
+            // across a face, the first piece has zero length and the walk moves on.
             for (a, slot) in idx.iter_mut().enumerate() {
-                let p = component(origin, a) + mid * component(dir, a);
+                let p = component(origin, a) + t * component(dir, a);
                 let g = (p - component(self.domain.min, a)) / self.block_size;
                 let n = self.counts[a] as i64;
                 *slot = (g.floor() as i64).clamp(0, n - 1);
@@ -608,6 +609,10 @@ impl<const N: usize> HeterogeneousMedium<N> {
                 t = x;
                 let p = origin + dir * x;
                 let rho = self.density_at(p);
+                debug_assert!(
+                    majorant_scale < 1.0 || rho <= rho_max * (1.0 + 1e-9),
+                    "density {rho} above the block majorant {rho_max}"
+                );
                 let p_abs = rho * sa / rate;
                 let p_sca = rho * ss / rate;
                 let u = next_u();

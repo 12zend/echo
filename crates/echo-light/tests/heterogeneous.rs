@@ -641,3 +641,51 @@ fn henyey_greenstein_table_matches_the_closed_form() {
     let (mean_cos, se_c) = mean_and_se(&cosines);
     assert_within_se("tabulated mean cosine", mean_cos, se_c, g);
 }
+
+/// Delta tracking on a varying density: the escape probability of an absorbing medium is
+/// `exp(−τ)`, with τ in closed form. The peak lies in the first half of the ray, so a wrong block
+/// majorant near the entry point shows up here (constant densities cannot detect it).
+#[test]
+fn delta_tracking_escape_is_unbiased_for_a_varying_density() {
+    let sigma_a = 0.9f64;
+    let absorbing = HomogeneousMedium::new(
+        [sigma_a, 0.0, 0.0, 0.0].map(InverseLength::new),
+        [0.0; 4].map(InverseLength::new),
+    )
+    .expect("medium");
+    let (h, l) = (0.8f64, 4.0f64);
+    let medium = HeterogeneousMedium::new(
+        &absorbing,
+        Density::Exponential {
+            rho0: 2.0,
+            axis: 0,
+            x0: 0.0,
+            scale_height: Length::new(h),
+        },
+        slab_domain(),
+        Length::new(0.25),
+    )
+    .expect("medium");
+    let exact = (-sigma_a * 2.0 * h * (1.0 - (-l / h).exp())).exp();
+    let n = 100_000u32;
+    // Both directions: the peak is near the entry in one and near the exit in the other.
+    for (stream, x0, dx) in [(0u32, 0.0, 1.0), (1, 4.0, -1.0)] {
+        let rng = Rng::new(SEED + 20 + u64::from(stream), 0);
+        let escaped: Vec<f64> = (0..n)
+            .map(|i| {
+                let mut u = uniforms(&rng, i);
+                let e = medium.delta_track(
+                    Vec3::new(x0, 0.5, 0.5),
+                    Vec3::new(dx, 0.0, 0.0),
+                    Length::new(10.0),
+                    0,
+                    &mut u,
+                );
+                f64::from(u8::from(matches!(e, DeltaEvent::Escaped { .. })))
+            })
+            .collect();
+        let (mean, se) = mean_and_se(&escaped);
+        println!("escape dx={dx}: {mean} (exact {exact}, se {se})");
+        assert_within_se("varying density escape", mean, se, exact);
+    }
+}
