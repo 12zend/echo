@@ -30,9 +30,14 @@ pub struct CumulusShape {
     /// Width of the ramp from zero to full density above the threshold, in noise units (> 0).
     /// The density saturates at 1 (the reference water content).
     pub softness: f64,
-    /// Fraction of the height over which the density ramps up at the ground and down at the top,
-    /// in `(0, 0.5]`. The density is flat between the ramps.
-    pub ramp: f64,
+    /// Centre of the body (an ellipsoid) in metres.
+    pub body_center: Vec3<f64>,
+    /// Semi-axes of the body in metres. The density is zero outside the ellipsoid, so the cloud is
+    /// isolated: it vanishes on the sides and the top of the domain when the body lies inside it.
+    pub body_radii: Vec3<f64>,
+    /// Width of the rim of the body, in units of the squared normalised radius `q` in `(0, 1]`.
+    /// The envelope is `clamp((1 − q)/rim, 0, 1)`, flat in the core and soft at the rim.
+    pub rim: f64,
 }
 
 /// Value noise in `[0, 1]` on the lattice of cells of size `cell` (metres), from the counter RNG.
@@ -79,8 +84,8 @@ fn fractal(rng: &Rng, p: Vec3<f64>, base_cell: f64, octaves: u32) -> f64 {
 /// Samples the cumulus density on a lattice of spacing `spacing` covering `domain`.
 ///
 /// The density is `ρ = clamp((f − θ)/w, 0, 1)` for the fractal value `f`, the threshold `θ` and
-/// the softness `w`, multiplied by a height envelope that is linear over the bottom and top
-/// `ramp` fractions of the domain and flat in between. These are visual choices of a stand-in
+/// the softness `w`, multiplied by the body envelope `clamp((1 − q)/rim, 0, 1)` with the squared
+/// normalised radius `q = |(x − c)/a|²` of the body. These are visual choices of a stand-in
 /// shape (see the module doc), not physical parameters.
 ///
 /// Terms: PH-09-036
@@ -109,10 +114,17 @@ pub fn cumulus_density(
             value: shape.softness,
         });
     }
-    if !(shape.ramp.is_finite() && shape.ramp > 0.0 && shape.ramp <= 0.5) {
+    if !(shape.rim.is_finite() && shape.rim > 0.0 && shape.rim <= 1.0) {
         return Err(HeterogeneousError::InvalidParameter {
-            name: "ramp",
-            value: shape.ramp,
+            name: "rim",
+            value: shape.rim,
+        });
+    }
+    let radii = shape.body_radii;
+    if !(radii.x > 0.0 && radii.y > 0.0 && radii.z > 0.0) {
+        return Err(HeterogeneousError::InvalidParameter {
+            name: "body radius",
+            value: radii.x.min(radii.y).min(radii.z),
         });
     }
     if !(shape.threshold.is_finite() && (0.0..1.0).contains(&shape.threshold)) {
@@ -128,7 +140,6 @@ pub fn cumulus_density(
     ];
     let dims = ext.map(|e| (e / h).ceil() as usize + 1);
     let rng = Rng::new(shape.seed, 0);
-    let height = ext[2];
     let mut values = Vec::with_capacity(dims[0] * dims[1] * dims[2]);
     for k in 0..dims[2] {
         for j in 0..dims[1] {
@@ -140,8 +151,11 @@ pub fn cumulus_density(
                 );
                 let f = fractal(&rng, p, base, shape.octaves);
                 let above = ((f - shape.threshold) / shape.softness).clamp(0.0, 1.0);
-                let s = ((p.z - domain.min.z) / height).clamp(0.0, 1.0);
-                let envelope = (s / shape.ramp).min((1.0 - s) / shape.ramp).clamp(0.0, 1.0);
+                let c = shape.body_center;
+                let q = ((p.x - c.x) / radii.x).powi(2)
+                    + ((p.y - c.y) / radii.y).powi(2)
+                    + ((p.z - c.z) / radii.z).powi(2);
+                let envelope = ((1.0 - q) / shape.rim).clamp(0.0, 1.0);
                 values.push(above * envelope);
             }
         }

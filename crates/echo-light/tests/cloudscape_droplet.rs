@@ -124,7 +124,9 @@ fn cumulus_field_is_zero_at_the_faces_and_deterministic() {
         octaves: 3,
         threshold: 0.5,
         softness: 0.2,
-        ramp: 0.25,
+        body_center: Vec3::new(0.0, 0.0, 20.0),
+        body_radii: Vec3::new(45.0, 45.0, 20.0),
+        rim: 0.3,
     };
     let density = cumulus_density(&domain, Length::new(2.0), &shape).expect("density");
     let reference = HomogeneousMedium::new([InverseLength::new(0.0)], [InverseLength::new(0.0)])
