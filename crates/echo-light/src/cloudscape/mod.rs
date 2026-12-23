@@ -40,6 +40,7 @@
 
 pub mod cumulus;
 pub mod droplet;
+pub mod population;
 
 use std::f64::consts::PI;
 
