@@ -199,3 +199,46 @@ fn run_debye_length_is_consistent_with_the_formula() {
     let k = pic.wavenumber().value();
     assert!((k * lambda - 0.25).abs() < 1e-12);
 }
+
+/// Thermal electric-field fluctuations of a quiet, unperturbed plasma fall as `1 / sqrt(N)`
+/// with the number of particles per Debye sphere (`N` at fixed grid). The rms of the mode-1
+/// field moment is fitted against the particle count per cell over a factor 16 in `N`.
+///
+/// Terms: PH-21-003, PH-21-004
+#[test]
+fn thermal_field_noise_falls_as_inverse_sqrt_of_particle_number() {
+    let kl = 0.25;
+    let mut logs = Vec::new();
+    for ppc in [250usize, 1000, 4000] {
+        let mut rms_sum = 0.0;
+        let seeds = [21u64, 22, 23, 24];
+        for &seed in &seeds {
+            let cfg = config(1.0e16, 1.0e4, kl, 16, ppc, 0.0, seed);
+            let mut pic = ElectronPic1D::new(cfg);
+            let series = pic.run_mode_series(1000);
+            let tail = &series[400..];
+            let mean_sq = tail.iter().map(|v| v * v).sum::<f64>() / tail.len() as f64;
+            rms_sum += mean_sq.sqrt();
+        }
+        logs.push(((16 * ppc) as f64).ln());
+        logs.push((rms_sum / seeds.len() as f64).ln());
+    }
+    // Slope of ln(rms) against ln(N) from the three particle counts.
+    let x: Vec<f64> = logs.iter().step_by(2).copied().collect();
+    let y: Vec<f64> = logs.iter().skip(1).step_by(2).copied().collect();
+    let n = x.len() as f64;
+    let mx = x.iter().sum::<f64>() / n;
+    let my = y.iter().sum::<f64>() / n;
+    let slope = x
+        .iter()
+        .zip(&y)
+        .map(|(a, b)| (a - mx) * (b - my))
+        .sum::<f64>()
+        / x.iter().map(|a| (a - mx).powi(2)).sum::<f64>();
+    eprintln!("THERMAL noise slope {slope:.4} (expected -0.5)");
+    // Four seeds per count and a finite window leave a statistical error of about 0.1 in the slope.
+    assert!(
+        (slope + 0.5).abs() < 0.15,
+        "noise slope {slope}, expected -0.5"
+    );
+}
