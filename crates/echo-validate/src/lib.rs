@@ -11,6 +11,7 @@ pub mod error;
 pub mod golden;
 pub mod photo;
 pub mod report;
+pub mod solar;
 pub mod tolerance;
 
 pub use compare::{Comparison, compare, compare_quantities};
