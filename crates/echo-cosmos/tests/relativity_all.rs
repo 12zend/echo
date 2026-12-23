@@ -1178,3 +1178,18 @@ fn flat_cosmology_low_z_expansion_lcdm_age_and_simpson_order() {
     assert!(model.comoving_distance_with_intervals(1.0, 3).is_err());
     assert!(h0_from_km_s_mpc(0.0).is_err());
 }
+
+/// Large redshifts (the cosmic microwave background is at z near 1100): matter-only closed form
+/// `D_C = 2 c / H0 (1 − 1/√(1+z))` with the default resolution.
+#[test]
+fn comoving_distance_is_accurate_at_large_redshift() {
+    let h0 = h0_from_km_s_mpc(70.0).unwrap();
+    let c = velocity(299_792_458.0);
+    let eds = FlatCosmology::new(h0, c, 1.0, 0.0).unwrap();
+    for z in [0.1, 3.0, 50.0, 1100.0] {
+        let exact = 2.0 * 299_792_458.0 / h0.value() * (1.0 - 1.0 / (1.0_f64 + z).sqrt());
+        let rel = eds.comoving_distance(z).unwrap().value() / exact - 1.0;
+        println!("z = {z}: relative error {rel:.2e}");
+        assert!(rel.abs() < 1e-9, "z = {z}: {rel}");
+    }
+}

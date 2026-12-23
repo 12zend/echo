@@ -165,11 +165,13 @@ impl FlatCosmology {
         if z == 0.0 {
             return Ok(Length::new(0.0));
         }
-        let integrand = |zp: f64| {
-            let e2 = self.omega_m * (1.0 + zp).powi(3) + self.omega_lambda;
-            1.0 / e2.sqrt()
+        // With x = ln(1 + z') the integrand is smooth over any range of z, so one resolution
+        // serves nearby galaxies and the microwave background (z near 1100).
+        let integrand = |x: f64| {
+            let a = x.exp();
+            a / (self.omega_m * a * a * a + self.omega_lambda).sqrt()
         };
-        let integral = simpson(&integrand, 0.0, z, intervals)?;
+        let integral = simpson(&integrand, 0.0, z.ln_1p(), intervals)?;
         let hubble_length = self.c.value() / self.h0.value();
         Ok(Length::new(hubble_length * integral))
     }
