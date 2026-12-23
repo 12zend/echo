@@ -2,7 +2,7 @@
 //!
 //! The table is `data/optics/surfaces/splib07a_natural_10nm.csv`, produced by
 //! `data/optics/surfaces/fetch.sh` from the USGS Spectral Library Version 7 (splib07a):
-//! Driscoll & Klein (2017), USGS Data Series 1035, DOI 10.3133/ds1035. Each value is a
+//! Kokaly et al. (2017), USGS Data Series 1035, DOI 10.3133/ds1035. Each value is a
 //! box average of the native measurements within half a native step (at least 5 nm) of
 //! the 10 nm node. Empty cells mean that the library has no valid data at that node.
 //!

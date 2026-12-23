@@ -17,7 +17,7 @@
 
 ## 出典
 
-- Driscoll, R. L., and Klein, A. J., 2017, *USGS Spectral Library Version 7*, U.S. Geological Survey Data Series 1035, 61 p., DOI 10.3133/ds1035。
+- Kokaly, R. F., Clark, R. N., Swayze, G. A., et al., 2017, *USGS Spectral Library Version 7*, U.S. Geological Survey Data Series 1035, 61 p., DOI 10.3133/ds1035。
 - データ: `ASCIIdata_splib07a.zip`、ScienceBase（DOI 10.5066/F7RR1WDJ、子項目 586e8c88e4b0f5ce109fccae）。版は splib07a（版 7）。
 - 元データの格子: ASD FieldSpec（0.35–2.5 µm、2151 点）、Beckman 5270（0.2–3.0 µm、481 点）、AVIRIS-classic 1996（0.37–2.5 µm、224 点）。
   反射率の型は AREF（絶対反射率）。群落の AVIRIS 試料だけ RTGC（放射伝達の地上校正）。

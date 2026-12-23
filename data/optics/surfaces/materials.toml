@@ -1,6 +1,6 @@
 # 自然の表面の分光反射率: 選んだ試料のメタデータ（出典と測定の幾何）。
 # 変換: fetch.sh -> convert.py -> splib07a_natural_10nm.csv。Rust 側はこのファイルを読まない（人間向けの記録）。
-# 出典: Driscoll & Klein (2017), USGS Spectral Library Version 7 (splib07a), USGS DS 1035, DOI 10.3133/ds1035。
+# 出典: Kokaly et al. (2017), USGS Spectral Library Version 7 (splib07a), USGS DS 1035, DOI 10.3133/ds1035。
 # 取得元: ScienceBase DOI 10.5066/F7RR1WDJ、ASCIIdata_splib07a.zip（sha256 は fetch.sh）。
 #
 # 全試料に共通: 反射率の型は AREF（絶対反射率）。格子は試料の計測器ごとに異なる:
