@@ -8,3 +8,4 @@ pub mod coarsening;
 pub mod ivantsov;
 pub mod nucleation;
 pub mod segregation;
+pub mod solidification;
