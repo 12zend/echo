@@ -897,3 +897,104 @@ fn green_law_is_reproduced_by_slowly_shoaling_bathymetry() {
         expected_amp2
     );
 }
+
+/// A periodic, flat, uniform film slows down by Manning friction alone: `du/dt = −K u²` with
+/// `K = g n² / h^{4/3}`, so `u = u₀ / (1 + K u₀ t)`.
+fn slowed_film(depth: f64, dt: f64, steps: usize) -> (f64, f64) {
+    let (n, u0) = (0.03, 1.5);
+    let mut config = ShallowWaterConfig::new(gravity());
+    config.manning = Some(ManningRoughness::new(n));
+    config.boundaries = Boundaries {
+        west: BoundaryCondition::Periodic,
+        east: BoundaryCondition::Periodic,
+        south: BoundaryCondition::Closed,
+        north: BoundaryCondition::Closed,
+    };
+    let cells = 8;
+    let mut state =
+        ShallowWater2D::new(one_d_grid(cells, 80.0), &[Length::new(0.0); 8], config).unwrap();
+    state
+        .set_fields(
+            &vec![Length::new(depth); cells],
+            &vec![Velocity::new(u0); cells],
+            &vec![Velocity::new(0.0); cells],
+        )
+        .unwrap();
+    for _ in 0..steps {
+        state.step(Time::new(dt)).unwrap();
+    }
+    let k = G * n * n / depth.powf(4.0 / 3.0);
+    let exact = u0 / (1.0 + k * u0 * dt * steps as f64);
+    (state.velocity_at(3, 0).0.value(), exact)
+}
+
+#[test]
+fn manning_friction_is_second_order_and_stable_in_thin_water() {
+    // Resolved friction: second order in the time step.
+    let error = |steps: usize| {
+        let (u, exact) = slowed_film(0.1, 4.0 / steps as f64, steps);
+        (u - exact).abs()
+    };
+    let (e1, e2, e3) = (error(20), error(40), error(80));
+    let (o1, o2) = ((e1 / e2).log2(), (e2 / e3).log2());
+    println!("friction errors {e1:.2e} {e2:.2e} {e3:.2e}, orders {o1:.2} {o2:.2}");
+    assert!(o1 > 1.8 && o2 > 1.8, "orders {o1} {o2}");
+
+    // Very thin water: the friction rate is about 6e3 per second and the step 0.05 s, 300 times the
+    // explicit limit. The film must slow down without reversing or growing.
+    let mut last = 1.5;
+    for steps in [1, 2, 5, 50] {
+        let (u, exact) = slowed_film(1.0e-4, 0.05, steps);
+        assert!(
+            u > 0.0 && u < last,
+            "after {steps} steps: {u} (exact {exact})"
+        );
+        last = u;
+    }
+}
+
+/// With bed friction the front on a dry bed stays behind the frictionless one (`2 √(g h₀) t`), and
+/// no thin cell gets an unphysical speed.
+#[test]
+fn rough_dry_bed_dam_break_stays_bounded() {
+    let cells = 200;
+    let mut config = ShallowWaterConfig::new(gravity());
+    config.manning = Some(ManningRoughness::new(0.05));
+    let grid = one_d_grid(cells, 20.0);
+    let mut state = ShallowWater2D::new(grid, &vec![Length::new(0.0); cells], config).unwrap();
+    let depth: Vec<_> = (0..cells)
+        .map(|i| Length::new(if i < cells / 2 { 1.0 } else { 0.0 }))
+        .collect();
+    state.set_depth(&depth).unwrap();
+    let mass = state.total_mass().value();
+    state.advance(Time::new(1.2)).unwrap();
+    assert!(rel_err(state.total_mass().value(), mass) < 1.0e-12);
+    let limit = 2.0 * G.sqrt();
+    assert!(state.max_speed().value() < limit);
+    let front = (0..cells)
+        .rev()
+        .find(|&i| state.depth_at(i, 0).value() > 1.0e-6)
+        .map(|i| grid.centre_x(i).value() - 10.0)
+        .unwrap();
+    println!("front at {front:.2} m, frictionless {:.2} m", limit * 1.2);
+    assert!(front > 1.0 && front < 0.8 * limit * 1.2, "front {front}");
+}
+
+/// A step far beyond the stability limit must fail and leave the state as it was. Setting the
+/// negative depths to zero instead would create water.
+#[test]
+fn an_unstable_step_is_an_error_and_keeps_the_state() {
+    let cells = 50;
+    let config = ShallowWaterConfig::new(gravity());
+    let grid = one_d_grid(cells, 5.0);
+    let mut state = ShallowWater2D::new(grid, &vec![Length::new(0.0); cells], config).unwrap();
+    let depth: Vec<_> = (0..cells)
+        .map(|i| Length::new(if i < 20 { 1.0 } else { 0.05 }))
+        .collect();
+    state.set_depth(&depth).unwrap();
+    let before = state.depths();
+    let limit = state.max_stable_dt().value();
+    assert!(state.step(Time::new(40.0 * limit)).is_err());
+    assert_eq!(before, state.depths());
+    state.step(Time::new(limit)).unwrap();
+}

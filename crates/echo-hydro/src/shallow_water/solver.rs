@@ -355,7 +355,21 @@ impl ShallowWater2D {
         }
     }
 
-    /// Advances by `dt` with one SSP-RK2 step.
+    /// Advances by `dt` with one second-order step.
+    ///
+    /// Without friction this is the SSP-RK2 (Heun) scheme. Manning friction is stiff in thin water
+    /// (its rate `k = g n² |u| / h^{4/3}` grows without bound as `h → 0`), so the discharge uses a
+    /// linearly implicit form with a rate `k` fixed over the step and `x = k Δt`:
+    /// `q₁ = q + Δt f(q) / (1 + x)`, `q' = q₁ + Δt [N(q₁) − N(q)] / (2 (1 + x)²)`,
+    /// `N(q) = f(q) + 2 k q` (`2k` is the slope of the quadratic friction along the flow).
+    /// Expanding in `Δt` shows second order for any `k`. The form is Heun's at `k = 0`, keeps a
+    /// steady state (`f = 0`) exactly, and its first stage is the exact solution `q/(1 + x)` of
+    /// friction alone, so thin water slows down without reversing. `k` is the larger of the rates at
+    /// the start and at the first stage, so a front that enters a dry cell is covered.
+    ///
+    /// # Errors
+    /// [`ShallowWaterError::InvalidTimeStep`] for a non-positive step, and for a step so large that
+    /// a depth becomes negative or a value stops being finite. The state is then unchanged.
     ///
     /// Terms: PH-05-039
     pub fn step(&mut self, dt: Time<f64>) -> Result<(), ShallowWaterError> {
@@ -364,39 +378,63 @@ impl ShallowWater2D {
             return Err(ShallowWaterError::InvalidTimeStep);
         }
         let n = self.h.len();
-        let mut rhs_h = vec![0.0; n];
-        let mut rhs_hu = vec![0.0; n];
-        let mut rhs_hv = vec![0.0; n];
-        self.compute_rhs(&mut rhs_h, &mut rhs_hu, &mut rhs_hv);
+        let (mut f_h, mut f_hu, mut f_hv) = (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+        self.compute_rhs(&mut f_h, &mut f_hu, &mut f_hv);
 
-        let mut h1 = vec![0.0; n];
-        let mut hu1 = vec![0.0; n];
-        let mut hv1 = vec![0.0; n];
-        for k in 0..n {
-            h1[k] = self.h[k] + dt_v * rhs_h[k];
-            hu1[k] = self.hu[k] + dt_v * rhs_hu[k];
-            hv1[k] = self.hv[k] + dt_v * rhs_hv[k];
+        let mut rate = self.friction_rate(&self.h, &self.hu, &self.hv);
+        let stage = |rate: &[f64]| {
+            let (mut h, mut hu, mut hv) = (self.h.clone(), self.hu.clone(), self.hv.clone());
+            for k in 0..n {
+                let weight = dt_v / (1.0 + rate[k] * dt_v);
+                h[k] += dt_v * f_h[k];
+                hu[k] += weight * f_hu[k];
+                hv[k] += weight * f_hv[k];
+            }
+            (h, hu, hv)
+        };
+        let (mut h1, mut hu1, mut hv1) = stage(&rate);
+        self.settle(&mut h1, &mut hu1, &mut hv1)?;
+        if self.config.manning.is_some() {
+            let first = self.friction_rate(&h1, &hu1, &hv1);
+            for (r, r1) in rate.iter_mut().zip(first) {
+                *r = r.max(r1);
+            }
+            (h1, hu1, hv1) = stage(&rate);
+            self.settle(&mut h1, &mut hu1, &mut hv1)?;
         }
-        Self::sanitize(
-            &mut h1,
-            &mut hu1,
-            &mut hv1,
-            self.config.dry_threshold.value(),
-        );
 
-        self.compute_rhs_into(&h1, &hu1, &hv1, &mut rhs_h, &mut rhs_hu, &mut rhs_hv);
+        let (mut g_h, mut g_hu, mut g_hv) = (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+        self.compute_rhs_into(&h1, &hu1, &hv1, &mut g_h, &mut g_hu, &mut g_hv);
+        let (mut h2, mut hu2, mut hv2) = (h1.clone(), hu1.clone(), hv1.clone());
         for k in 0..n {
-            self.h[k] = 0.5 * (self.h[k] + h1[k] + dt_v * rhs_h[k]);
-            self.hu[k] = 0.5 * (self.hu[k] + hu1[k] + dt_v * rhs_hu[k]);
-            self.hv[k] = 0.5 * (self.hv[k] + hv1[k] + dt_v * rhs_hv[k]);
+            h2[k] = 0.5 * (self.h[k] + h1[k] + dt_v * g_h[k]);
+            let weight = 0.5 * dt_v / (1.0 + rate[k] * dt_v).powi(2);
+            let slope = 2.0 * rate[k];
+            hu2[k] += weight * (g_hu[k] - f_hu[k] + slope * (hu1[k] - self.hu[k]));
+            hv2[k] += weight * (g_hv[k] - f_hv[k] + slope * (hv1[k] - self.hv[k]));
         }
-        Self::sanitize(
-            &mut self.h,
-            &mut self.hu,
-            &mut self.hv,
-            self.config.dry_threshold.value(),
-        );
+        self.settle(&mut h2, &mut hu2, &mut hv2)?;
+        (self.h, self.hu, self.hv) = (h2, hu2, hv2);
         Ok(())
+    }
+
+    /// Manning friction rate `k = g n² |u| / h^{4/3}` per cell (1/s), 0 in dry cells.
+    fn friction_rate(&self, h: &[f64], hu: &[f64], hv: &[f64]) -> Vec<f64> {
+        let Some(roughness) = self.config.manning.map(ManningRoughness::value) else {
+            return vec![0.0; h.len()];
+        };
+        let g = self.config.gravity.value();
+        let dry = self.config.dry_threshold.value();
+        (0..h.len())
+            .map(|k| {
+                if h[k] <= dry {
+                    0.0
+                } else {
+                    let speed = hu[k].hypot(hv[k]) / h[k];
+                    g * roughness * roughness * speed / h[k].powf(4.0 / 3.0)
+                }
+            })
+            .collect()
     }
 
     /// Advances for a physical duration using adaptive CFL stepping.
@@ -418,7 +456,16 @@ impl ShallowWater2D {
             if !dt.is_finite() || dt <= 0.0 {
                 return Err(ShallowWaterError::InvalidTimeStep);
             }
-            self.step(Time::new(dt))?;
+            // Fast draining at a wet/dry edge can need a shorter step than the CFL condition gives.
+            let mut dt = dt;
+            let mut halvings = 0;
+            while let Err(error) = self.step(Time::new(dt)) {
+                halvings += 1;
+                if halvings > 30 {
+                    return Err(error);
+                }
+                dt *= 0.5;
+            }
             remaining -= dt;
             if remaining <= 1.0e-14 * total.max(1.0) {
                 break;
@@ -427,20 +474,29 @@ impl ShallowWater2D {
         Ok(())
     }
 
-    fn sanitize(h: &mut [f64], hu: &mut [f64], hv: &mut [f64], dry_threshold: f64) {
+    /// Removes depths below zero at rounding level and the momentum of dry cells. A larger negative
+    /// depth or a non-finite value means the step was too long: that is an error, because setting
+    /// the depth to zero would create water.
+    fn settle(
+        &self,
+        h: &mut [f64],
+        hu: &mut [f64],
+        hv: &mut [f64],
+    ) -> Result<(), ShallowWaterError> {
+        let deepest = h.iter().copied().fold(0.0_f64, f64::max);
         for k in 0..h.len() {
-            if !h[k].is_finite() || h[k] <= 0.0 {
-                h[k] = h[k].max(0.0);
-                if !h[k].is_finite() {
-                    h[k] = 0.0;
-                }
-                hu[k] = 0.0;
-                hv[k] = 0.0;
-            } else if h[k] <= dry_threshold {
+            if !(h[k].is_finite() && hu[k].is_finite() && hv[k].is_finite())
+                || h[k] < -1.0e-14 * deepest
+            {
+                return Err(ShallowWaterError::InvalidTimeStep);
+            }
+            h[k] = h[k].max(0.0);
+            if h[k] <= self.config.dry_threshold.value() {
                 hu[k] = 0.0;
                 hv[k] = 0.0;
             }
         }
+        Ok(())
     }
 
     fn compute_rhs(&self, rhs_h: &mut [f64], rhs_hu: &mut [f64], rhs_hv: &mut [f64]) {
