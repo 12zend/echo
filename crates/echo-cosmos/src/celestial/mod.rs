@@ -15,6 +15,7 @@
 //! 試験では「試験用」と書いた値を使う。
 
 pub mod integrator;
+pub mod nbody;
 pub mod restricted;
 
 use std::fmt;
