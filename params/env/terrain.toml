@@ -1,0 +1,92 @@
+# 惑星の地形の統計量（params/env/terrain.toml）。T-0091（最小版の手続き地形）。
+#
+# 既定値は地球の値（公表された統計量だけ。実在の地図・標高データは使わない。docs/10_data_policy.md §1）。
+# 地形の標高は、手続き確率場の順位を下の高度分布（ヒプソメトリー）に写して決める（crates/echo-geo）。
+# 注意：値は本文を確認したものと、確認できず「要確認」とするものが混在する。下の source を参照。
+#
+# 出典（本文を確認したもの）：
+#   - mean_ocean_depth：Charette & Smith (2010), Oceanography 23(2), 112–114 の表 2 の平均水深
+#     3682.22 m（1 シグマ不確かさ 1.2 %）。同じ表の海洋面積 361.84 × 10^6 km²、体積 1.33238 × 10^9 km³。
+#
+# 要確認（本文を確認できなかった。値は暫定。リードの判断を待つ）：
+#   - ocean_area_fraction：0.7078 は Segar, Introduction to Ocean Sciences 6e の付録 2（LibreTexts 版）の
+#     「Oceans and seas (70.78%)」。一次出典未確認。Charette & Smith の面積 361.84 と Segar の陸地 149 × 10^6 km²
+#     からの比は約 0.7094（陸地の面積の一次出典が未確認のため採用しない）。
+#   - mean_land_elevation：840 m。Segar 付録 2「Average elevation of land」（出典の記載なし）。
+#   - max_land_elevation：8848.86 m。2020 年の中国・ネパールの共同測量（報道の要約で確認。一次出典は未確認）。
+#     Segar 付録 2 は 8848 m。
+#   - max_ocean_depth：10935 m。Greenaway et al. (2021), Deep-Sea Research I（NOAA の要約で確認。本文は未確認）。
+#     Segar 付録 2 は 11035 m（食い違い。リードに判断を依頼）。
+#   - degree_variance_exponent：2.16。Rapp (1989), Geophys. J. Int. 99, 449–455 の、地形の次数分散の
+#     べき指数 β（次数 5–180、検索結果の要約のみで確認。本文と摘要の原文は未確認）。
+#     次数分散は C_ℓ ∝ ℓ^(-β) と置く。
+#
+# 注意：range は反事実用の仮の許容範囲（既定値の 1/2 〜 2 倍程度）。
+
+[env.terrain.ocean_area_fraction]
+label       = "海の面積割合（既定：地球、要確認）"
+unit        = "1"
+default     = 0.7078
+source      = "Segar, Introduction to Ocean Sciences 6e, Appendix 2（LibreTexts 版）『Oceans and seas (70.78%)』。一次出典は未確認（要確認）"
+range       = [0.3, 0.95]
+propagation = ["consistent", "direct"]
+affects     = []
+keyframable = false
+terms       = []
+
+[env.terrain.mean_ocean_depth]
+label       = "平均水深（既定：地球）"
+unit        = "m"
+default     = 3682.22
+uncertainty = 44.2
+source      = "Charette & Smith (2010), Oceanography 23(2) 表 2。平均水深 3682.22 m、1 シグマ 1.2 %（44 m）"
+range       = [1841.0, 7364.0]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = []
+
+[env.terrain.max_ocean_depth]
+label       = "最大水深（既定：地球のマリアナ海溝チャレンジャー海淵、要確認）"
+unit        = "m"
+default     = 10935.0
+uncertainty = 6.0
+source      = "Greenaway et al. (2021), Deep-Sea Research I の観測の最深値 10935 m ±6 m（NOAA の要約で確認。本文は未確認、要確認）。Segar 付録 2 は 11035 m"
+range       = [5467.0, 21870.0]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = []
+
+[env.terrain.mean_land_elevation]
+label       = "陸の平均標高（既定：地球、要確認）"
+unit        = "m"
+default     = 840.0
+source      = "Segar, Introduction to Ocean Sciences 6e, Appendix 2『Average elevation of land』840 m。一次出典は未確認（要確認）"
+range       = [420.0, 1680.0]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = []
+
+[env.terrain.max_land_elevation]
+label       = "最高標高（既定：地球のエベレスト、要確認）"
+unit        = "m"
+default     = 8848.86
+source      = "2020 年の中国・ネパールの共同測量値 8848.86 m（報道の要約で確認。一次出典は未確認、要確認）"
+range       = [4424.0, 17698.0]
+propagation = ["consistent", "local", "direct"]
+affects     = []
+keyframable = false
+terms       = []
+
+[env.terrain.degree_variance_exponent]
+label       = "地形の次数分散のべき指数 β（C_ℓ ∝ ℓ^-β、既定：地球、要確認）"
+unit        = "1"
+default     = 2.16
+source      = "Rapp (1989), Geophys. J. Int. 99, 449–455, 地形の次数分散のべき指数（次数 5–180）2.16。検索結果の要約のみで確認（本文は未確認、要確認）"
+range       = [1.0, 3.5]
+propagation = ["consistent", "direct"]
+affects     = []
+keyframable = false
+terms       = []
