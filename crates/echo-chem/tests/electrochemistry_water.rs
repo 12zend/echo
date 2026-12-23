@@ -49,7 +49,6 @@ fn fuel_cell() -> FuelCell {
         cathode,
         ResistanceArea::new(1.0e-4),
         CurrentDensity::new(1.0e4),
-        t(),
     )
     .expect("valid")
 }
@@ -258,37 +257,34 @@ fn electrolysis_voltage_decomposes_into_anode_and_cathode_magnitudes() {
     }
 }
 
-/// Decomposition of the fuel-cell voltage (card eq. 15): V = E − |η_a| − |η_c| − iR − |η_conc|,
-/// with the overpotentials computed directly from the Butler–Volmer inverse.
+/// The fuel-cell voltage satisfies the kinetic equations: from `V`, the cathode overpotential is
+/// recovered, and putting it into the Butler–Volmer equation with the depleted oxygen
+/// concentration gives back the current. Near the limiting current the concentration loss is
+/// `(RT/αnF) |ln r|`, i.e. `1/α` times the Nernst shift.
 #[test]
-fn fuel_cell_voltage_decomposes_into_its_overpotentials() {
+fn fuel_cell_voltage_satisfies_the_depleted_cathode_kinetics() {
     let fc = fuel_cell();
     let anode = ButlerVolmer::new(CurrentDensity::new(10.0), 0.3, 0.7, 2, t()).expect("valid");
-    let cathode = ButlerVolmer::new(CurrentDensity::new(0.1), 0.6, 0.4, 2, t()).expect("valid");
-    for &i in &[10.0_f64, 300.0, 3000.0] {
+    let (i0, aa, ac) = (0.1_f64, 0.6_f64, 0.4_f64);
+    let f = 2.0 * 96_485.332_12 / (8.314_462_618 * t().value());
+    let eta_c = |i: f64| {
         let v = fc.voltage(CurrentDensity::new(i)).expect("valid").value();
-        let eta_a = anode
-            .overpotential(CurrentDensity::new(i))
-            .expect("valid")
-            .value();
-        let eta_c = cathode
-            .overpotential(CurrentDensity::new(-i))
-            .expect("valid")
-            .value();
-        let eta_conc = echo_chem::electrochemistry::kinetics::concentration_overpotential(
-            2,
-            t(),
-            CurrentDensity::new(i),
-            CurrentDensity::new(1.0e4),
-        )
-        .expect("valid")
-        .value();
-        let expected = e_rev().value() - eta_a.abs() - eta_c.abs() - i * 1.0e-4 - eta_conc.abs();
-        assert!(
-            ((v - expected) / expected).abs() < 1.0e-12,
-            "i {i}: V {v} expected {expected}"
-        );
-        // Every loss term is a loss: the voltage is below the reversible value.
         assert!(v < e_rev().value());
+        let eta_a = anode.overpotential(CurrentDensity::new(i)).expect("valid");
+        v - e_rev().value() + eta_a.value() + i * 1.0e-4
+    };
+    for i in [10.0_f64, 300.0, 3000.0, 9900.0] {
+        let (r, eta) = (1.0 - i / 1.0e4, eta_c(i));
+        let current = i0 * ((aa * f * eta).exp() - r * (-ac * f * eta).exp());
+        assert!((current / -i - 1.0).abs() < 1.0e-9, "i {i}: {current}");
     }
+    let without_depletion = |i: f64| -(i / i0).ln() / (ac * f);
+    let r: f64 = 1.0 - 9900.0 / 1.0e4;
+    let loss = eta_c(9900.0) - without_depletion(9900.0);
+    assert!(
+        (loss / (r.ln() / (ac * f)) - 1.0).abs() < 1.0e-6,
+        "loss {loss}"
+    );
+    assert!(fc.voltage(CurrentDensity::new(-1.0)).is_err());
+    assert!(fc.voltage(CurrentDensity::new(1.0e4)).is_err());
 }

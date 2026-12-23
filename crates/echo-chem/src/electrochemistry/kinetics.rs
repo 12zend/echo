@@ -8,7 +8,8 @@
 //! where `r_Red = c_Red(0)/c_Red*` and `r_Ox = c_Ox(0)/c_Ox*` are the surface-to-bulk
 //! concentration ratios (both 1 without mass-transport limitation). The cards write
 //! the n = 1 case; `n` is kept explicit here. The transfer coefficients α_a and α_c
-//! are independent inputs and are NOT forced to sum to one.
+//! are independent inputs and are NOT forced to sum to one. The zero-current potential follows
+//! Nernst's equation in the surface concentrations only if they do sum to one.
 //!
 //! Terms: PH-24-002, PH-24-003
 
@@ -120,13 +121,44 @@ impl ButlerVolmer {
     ///
     /// Terms: PH-24-002
     pub fn overpotential(&self, i: CurrentDensity) -> ElectrochemResult<Voltage> {
+        self.overpotential_with_surface(i, Dimensionless::new(1.0), Dimensionless::new(1.0))
+    }
+
+    /// Overpotential, relative to the bulk equilibrium potential, that gives current density `i`
+    /// with the surface-to-bulk concentration ratios `ratio_red` and `ratio_ox` (both > 0).
+    ///
+    /// The result holds the activation and the concentration parts together. They do not simply
+    /// add: the exchange current falls with the surface concentration too. Far from equilibrium
+    /// the concentration part is `(RT/αnF) ln r`, a factor `1/α` more than the Nernst shift
+    /// `(RT/nF) ln r` of [`concentration_overpotential`].
+    ///
+    /// Terms: PH-24-002, PH-24-003
+    pub fn overpotential_with_surface(
+        &self,
+        i: CurrentDensity,
+        ratio_red: Dimensionless,
+        ratio_ox: Dimensionless,
+    ) -> ElectrochemResult<Voltage> {
+        if !(ratio_red.value() > 0.0
+            && ratio_ox.value() > 0.0
+            && ratio_red.value().is_finite()
+            && ratio_ox.value().is_finite())
+        {
+            return Err(ElectrochemError::InvalidInput(
+                "surface concentration ratios must be > 0",
+            ));
+        }
         let target = i.value();
         if !target.is_finite() {
             return Err(ElectrochemError::InvalidInput(
                 "current density must be finite",
             ));
         }
-        let f = |eta: f64| self.current_density(Voltage::new(eta)).value() - target;
+        let f = |eta: f64| {
+            self.current_density_with_surface(Voltage::new(eta), ratio_red, ratio_ox)
+                .value()
+                - target
+        };
         let mut lo = -1.0_f64;
         let mut hi = 1.0_f64;
         while f(lo) > 0.0 {
@@ -182,7 +214,9 @@ impl ButlerVolmer {
     }
 }
 
-/// Concentration overpotential of a diffusion-limited electrode (Nernst diffusion layer).
+/// Concentration overpotential of a diffusion-limited electrode (Nernst diffusion layer), for a
+/// reaction fast enough to stay at equilibrium with the surface concentration. With finite
+/// kinetics use [`ButlerVolmer::overpotential_with_surface`] instead of adding this term.
 ///
 /// `η_conc = −sign(i) (RT/nF) ln(1 − |i|/i_L)`. For cathodic current (`i < 0`) this is
 /// negative and tends to −∞ as |i| → i_L. For anodic current (`i > 0`) it is positive.
