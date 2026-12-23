@@ -13,6 +13,7 @@
 
 pub mod classes;
 pub mod ebm;
+pub mod moisture;
 pub mod orbit;
 
 use std::fmt;
