@@ -266,8 +266,12 @@ pub fn trace_path_mapped<const N: usize>(
         if let Some(spec) = medium {
             // A path that travels in a medium is outside the manifold classes.
             sun_path = SunPath::Other;
-            // Media are outside the caustic-map class too (both sides exclude them alike).
-            caustic = CausticState::Dead;
+            // A scattering medium is outside the caustic-map class (both sides exclude it alike).
+            // An absorbing-only medium keeps it: its collisions carry zero weight and the survival
+            // branch is the Beer–Lambert factor, which the light walker applies as well.
+            if !spec.is_absorbing_only() {
+                caustic = CausticState::Dead;
+            }
             let coeffs = spec.at(&lambdas);
             let d = hit_pair.as_ref().map_or(f64::INFINITY, |(h, _)| h.t);
             let dm = FIRST_MEDIUM_DIM + DIMS_PER_MEDIUM_EVENT * depth;

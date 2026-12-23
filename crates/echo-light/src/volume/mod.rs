@@ -48,6 +48,14 @@ impl MediumSpec {
         })
     }
 
+    /// Whether the medium only absorbs: every control value of `σ_s` is zero (T-0101). Such a
+    /// medium has no scattering event, so its effect on a path is the Beer–Lambert factor alone.
+    ///
+    /// Terms: PH-08-093, PH-08-022
+    pub fn is_absorbing_only(&self) -> bool {
+        self.sigma_s.points().all(|(_, value)| value == 0.0)
+    }
+
     /// Phase function of the medium.
     ///
     /// Terms: PH-08-022

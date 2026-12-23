@@ -188,7 +188,8 @@ pub fn trace_light_sample<C: CameraConnector>(
 /// First non-specular vertex of a light path that starts on the Sun, with the power it carries.
 ///
 /// `depth` is the number of specular vertices before it. `medium_free` is false when any segment
-/// of the path (from the emission disk to this vertex) lies in a medium.
+/// lies in a scattering medium, on the path from the emission disk to this vertex. Absorbing-only
+/// media keep it true (see [`MediumSpec::is_absorbing_only`]).
 ///
 /// Terms: PH-08-051
 pub(crate) struct Walk<'a> {
@@ -275,7 +276,7 @@ fn walk<'a>(
     // Ambient medium: the Sun is at infinity, so its light is attenuated by the whole
     // ambient medium (zero wherever σ_t > 0), as in the path tracer's shadow rays.
     let mut medium: Option<&MediumSpec> = scene.ambient_medium();
-    let mut medium_free = medium.is_none();
+    let mut medium_free = medium.is_none_or(MediumSpec::is_absorbing_only);
     if let Some(spec) = medium {
         let sigma_t = spec.at(&lambdas).sigma_t();
         for (p, s) in power.iter_mut().zip(sigma_t) {
@@ -291,7 +292,9 @@ fn walk<'a>(
         // The segment from the previous vertex to this one lies in `medium`: Beer–Lambert
         // transmittance (no scattering: a scattered path is not of this class, ADR-0004).
         if let Some(spec) = medium {
-            medium_free = false;
+            // Absorbing-only media keep the class: their factor is the same Beer–Lambert
+            // attenuation as in the path tracer, applied per wavelength above.
+            medium_free &= spec.is_absorbing_only();
             let sigma_t = spec.at(&lambdas).sigma_t();
             for (p, s) in power.iter_mut().zip(sigma_t) {
                 *p *= attenuation(s.value(), hit.t);
