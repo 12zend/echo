@@ -11,6 +11,7 @@ pub mod metal;
 pub mod microfacet;
 pub mod mie;
 pub mod molecular;
+pub mod natural;
 pub mod ocean;
 pub mod regolith;
 pub mod thinfilm;
