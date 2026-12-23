@@ -160,6 +160,50 @@ impl PlanarRestrictedResonance {
         ))
     }
 
+    /// 時刻 `t0` の状態から `duration` の間、`steps` 歩の RK4 で積分し、
+    /// 各歩の境界で（`samples` 個おきに）小天体の軌道長半径（二体の vis-viva）を記録する。
+    ///
+    /// 主天体の周りの二体の軌道長半径 `a = 1 / (2/r − v²/GM_h)` を、摂動の下でも各時刻で求める。
+    /// 戻り値の最初の要素は `t0` の値。
+    ///
+    /// # Errors
+    /// `steps` が 0、または `samples` が 0 のとき。
+    ///
+    /// Terms: PH-18-035, PH-18-039
+    pub fn track_semi_major_axis(
+        &self,
+        pos: [f64; 2],
+        vel: [f64; 2],
+        t0: f64,
+        duration: f64,
+        steps: usize,
+        samples: usize,
+    ) -> Result<Vec<f64>, CelestialError> {
+        if steps == 0 || samples == 0 {
+            return Err(CelestialError::InvalidParameter(
+                "steps and samples must be positive",
+            ));
+        }
+        let gm_h = self.host.m3_per_s2();
+        let a_of = |s: &[f64; 4]| {
+            let r = s[0].hypot(s[1]);
+            let v2 = s[2] * s[2] + s[3] * s[3];
+            1.0 / (2.0 / r - v2 / gm_h)
+        };
+        let h = duration / steps as f64;
+        let mut s = [pos[0], pos[1], vel[0], vel[1]];
+        let mut t = t0;
+        let mut out = vec![a_of(&s)];
+        for k in 0..steps {
+            s = rk4_step(&s, t, h, &|tt: f64, ss: &[f64; 4]| self.derivative(tt, ss));
+            t += h;
+            if (k + 1) % (steps / samples).max(1) == 0 {
+                out.push(a_of(&s));
+            }
+        }
+        Ok(out)
+    }
+
     /// 円制限三体問題のヤコビ定数（正規化単位）。
     ///
     /// 前提：`a_p = 1` かつ `GM_h + GM_p = 1`（平均運動 1、二天体の重心を原点にした回転座標系）。

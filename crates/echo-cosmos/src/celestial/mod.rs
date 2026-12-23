@@ -20,6 +20,7 @@ pub mod dust;
 pub mod integrator;
 pub mod nbody;
 pub mod resonance;
+pub mod ring_gap;
 pub mod rings;
 pub mod roche_ellipsoid;
 pub mod tail;
