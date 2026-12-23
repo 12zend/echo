@@ -11,7 +11,15 @@
 //! (forward then backward over the colours). With Pᵀ as restriction the preconditioner is
 //! symmetric positive definite, so it can be used inside conjugate gradients.
 //!
-//! Terms: PH-05-013
+//! With a per-face coefficient β (projection with a Darcy resistance), each coarse face takes the
+//! mean of β over the open fine faces in its footprint. The coarse operators then approximate the
+//! same variable-coefficient operator, which keeps the iteration count bounded when β varies by
+//! orders of magnitude. The preconditioner stays symmetric; only the fine operator defines the
+//! answer.
+//!
+//! Terms: PH-05-013, PH-05-047
+
+use std::ops::Range;
 
 use rayon::prelude::*;
 
@@ -43,6 +51,61 @@ fn factor(n: usize) -> usize {
     if n % 2 == 0 && n >= 4 { 2 } else { 1 }
 }
 
+/// All-ones face coefficients for `grid`.
+fn unit_coefficients(grid: &Grid) -> [Vec<f64>; 3] {
+    [0, 1, 2].map(|c| {
+        let d = grid.dims(c);
+        vec![1.0; d[0] * d[1] * d[2]]
+    })
+}
+
+/// Coarse face coefficients: the mean of `beta` over the open fine faces in each coarse face's
+/// footprint (the fine faces that lie in the same plane and inside its cross-section). A coarse
+/// face with no open fine face gets 1.
+fn coarsen_beta(
+    fine: &Grid,
+    open: &[Vec<bool>; 3],
+    beta: &[Vec<f64>; 3],
+    f: [usize; 3],
+    coarse: &Grid,
+) -> [Vec<f64>; 3] {
+    [0, 1, 2].map(|c| {
+        let dc = coarse.dims(c);
+        let mut out = vec![1.0; dc[0] * dc[1] * dc[2]];
+        for (flat, val) in out.iter_mut().enumerate() {
+            let i = flat % dc[0];
+            let rest = flat / dc[0];
+            let p = [i, rest % dc[1], rest / dc[1]];
+            // Fine indices covered by the coarse face: one along c, f[b] along each other axis.
+            let range = |b: usize| -> Range<usize> {
+                if b == c {
+                    p[b] * f[b]..p[b] * f[b] + 1
+                } else {
+                    p[b] * f[b]..p[b] * f[b] + f[b]
+                }
+            };
+            let (rx, ry, rz) = (range(0), range(1), range(2));
+            let mut sum = 0.0;
+            let mut count = 0usize;
+            for z in rz {
+                for y in ry.clone() {
+                    for x in rx.clone() {
+                        let idx = fine.comp_index(c, [x, y, z]);
+                        if open[c][idx] {
+                            sum += beta[c][idx];
+                            count += 1;
+                        }
+                    }
+                }
+            }
+            if count > 0 {
+                *val = sum / count as f64;
+            }
+        }
+        out
+    })
+}
+
 /// Faces (per component) that are unknowns: both neighbouring cells exist and are fluid.
 fn open_faces(grid: &Grid, solid: &[bool]) -> [Vec<bool>; 3] {
     let fluid = |q: [isize; 3]| match grid.wrap_cell(q) {
@@ -69,13 +132,18 @@ fn open_faces(grid: &Grid, solid: &[bool]) -> [Vec<bool>; 3] {
 
 impl Multigrid {
     /// Build the hierarchy down to the coarsest level (no axis can be coarsened further).
-    pub(crate) fn build(grid: &Grid, solid: &[bool]) -> Self {
+    /// `beta` is the per-face coefficient of the finest level; `None` means all ones.
+    pub(crate) fn build(grid: &Grid, solid: &[bool], beta: Option<&[Vec<f64>; 3]>) -> Self {
         let mut levels = Vec::new();
         let mut g = grid.clone();
         let mut s = solid.to_vec();
+        let mut b: [Vec<f64>; 3] = match beta {
+            Some(b) => b.clone(),
+            None => unit_coefficients(grid),
+        };
         loop {
             let open = open_faces(&g, &s);
-            let op = PressureOperator::build(&g, &s, &open);
+            let op = PressureOperator::build(&g, &s, &open, &b);
             let f: [usize; 3] = {
                 let n = g.cells_per_axis();
                 [factor(n[0]), factor(n[1]), factor(n[2])]
@@ -95,6 +163,7 @@ impl Multigrid {
                 to_coarse,
                 restrict_scale: f.iter().map(|&x| 1.0 / x as f64).product(),
             });
+            b = coarsen_beta(&g, &open, &b, f, &cg);
             g = cg;
             s = cs;
         }

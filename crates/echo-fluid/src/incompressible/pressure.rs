@@ -1,7 +1,9 @@
 //! The pressure-Poisson operator on the cell grid, in a precomputed sparse form.
 //!
-//! For a fluid cell k the operator is y_k = Σ_open w_a (x_k − x_nb) with w_a = 1/h_a². A face is
-//! open when both neighbouring cells are fluid (no-flux otherwise). Solid cells are identities.
+//! For a fluid cell k the operator is y_k = Σ_open β_f w_a (x_k − x_nb) with w_a = 1/h_a² and a
+//! per-face coefficient β_f (1 for the plain Poisson operator; 1/(1 + dt K_f) for the projection
+//! with a Darcy resistance). A face is open when both neighbouring cells are fluid (no-flux
+//! otherwise). Solid cells are identities. The operator stays symmetric for any β_f > 0.
 //!
 //! The operator has a constant null space when no Dirichlet cell exists (closed or periodic
 //! domains). One fluid cell, the pin, is fixed to φ = 0: its row becomes the identity and its
@@ -29,7 +31,8 @@ pub(crate) const NONE: usize = usize::MAX;
 #[derive(Debug, Clone)]
 pub(crate) struct PressureOperator {
     nb: Vec<[usize; 6]>,
-    w: [f64; 3],
+    /// Coefficient β_f w_a of the open neighbour in each slot (0 where there is none).
+    coef: Vec<[f64; 6]>,
     diag: Vec<f64>,
     /// Index of the pinned fluid cell (φ = 0 there), or `NONE` if there is no fluid.
     pub(crate) pin: usize,
@@ -38,18 +41,29 @@ pub(crate) struct PressureOperator {
 }
 
 impl PressureOperator {
-    /// Build from the grid, the solid mask and the per-face unknown mask `open[a][face]`
-    /// (indexed by `Grid::comp_index(a, ..)`).
-    pub(crate) fn build(grid: &Grid, solid: &[bool], open: &[Vec<bool>; 3]) -> Self {
+    /// Build from the grid, the solid mask, the per-face unknown mask `open[a][face]` and the
+    /// per-face coefficient `beta[a][face]` (both indexed by `Grid::comp_index(a, ..)`).
+    pub(crate) fn build(
+        grid: &Grid,
+        solid: &[bool],
+        open: &[Vec<bool>; 3],
+        beta: &[Vec<f64>; 3],
+    ) -> Self {
         let ncell = grid.cell_count();
         let mut nb = vec![[NONE; 6]; ncell];
+        let mut coef = vec![[0.0; 6]; ncell];
         let mut diag = vec![1.0; ncell];
         let w = [
             1.0 / (grid.h[0] * grid.h[0]),
             1.0 / (grid.h[1] * grid.h[1]),
             1.0 / (grid.h[2] * grid.h[2]),
         ];
-        for (k, (row, d)) in nb.iter_mut().zip(diag.iter_mut()).enumerate() {
+        for (k, ((row, crow), d)) in nb
+            .iter_mut()
+            .zip(coef.iter_mut())
+            .zip(diag.iter_mut())
+            .enumerate()
+        {
             if solid[k] {
                 continue;
             }
@@ -58,14 +72,16 @@ impl PressureOperator {
             for a in 0..3 {
                 // Lower face of this cell along a. A neighbour equal to the cell itself (an
                 // axis of length one) gives no coupling.
-                if open[a][grid.comp_index(a, cell)] {
+                let lo_face = grid.comp_index(a, cell);
+                if open[a][lo_face] {
                     let mut q = [cell[0] as isize, cell[1] as isize, cell[2] as isize];
                     q[a] -= 1;
                     if let Some(c) = grid.wrap_cell(q) {
                         let j = grid.cell_index(c);
                         if j != k {
                             row[2 * a] = j;
-                            dsum += w[a];
+                            crow[2 * a] = beta[a][lo_face] * w[a];
+                            dsum += crow[2 * a];
                         }
                     }
                 }
@@ -75,11 +91,13 @@ impl PressureOperator {
                 if grid.is_periodic(a) {
                     f[a] %= grid.cells_per_axis()[a];
                 }
-                if open[a][grid.comp_index(a, f)] {
+                let hi_face = grid.comp_index(a, f);
+                if open[a][hi_face] {
                     let j = grid.cell_index(f);
                     if j != k {
                         row[2 * a + 1] = j;
-                        dsum += w[a];
+                        crow[2 * a + 1] = beta[a][hi_face] * w[a];
+                        dsum += crow[2 * a + 1];
                     }
                 }
             }
@@ -91,11 +109,13 @@ impl PressureOperator {
         let pin = solid.iter().position(|&s| !s).unwrap_or(NONE);
         if pin != NONE {
             nb[pin] = [NONE; 6];
+            coef[pin] = [0.0; 6];
             diag[pin] = 1.0;
-            for row in nb.iter_mut() {
-                for slot in row.iter_mut() {
+            for (row, crow) in nb.iter_mut().zip(coef.iter_mut()) {
+                for (slot, c) in row.iter_mut().zip(crow.iter_mut()) {
                     if *slot == pin {
                         *slot = NONE;
+                        *c = 0.0;
                     }
                 }
             }
@@ -103,7 +123,7 @@ impl PressureOperator {
         let colours = greedy_colours(&nb, solid);
         Self {
             nb,
-            w,
+            coef,
             diag,
             pin,
             colours,
@@ -121,7 +141,7 @@ impl PressureOperator {
             let mut s = self.diag[k] * x[k];
             for (slot, &j) in self.nb[k].iter().enumerate() {
                 if j != NONE {
-                    s -= self.w[slot / 2] * x[j];
+                    s -= self.coef[k][slot] * x[j];
                 }
             }
             s
@@ -146,7 +166,7 @@ impl PressureOperator {
                 let mut s = b[k];
                 for (slot, &j) in self.nb[k].iter().enumerate() {
                     if j != NONE {
-                        s += self.w[slot / 2] * xs[j];
+                        s += self.coef[k][slot] * xs[j];
                     }
                 }
                 s / self.diag[k]
