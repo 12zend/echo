@@ -1,0 +1,15 @@
+# L6 reference photograph. Field: daytime blue sky (edge falloff). Terms: PH-30-015
+id = "sky_blue_aryal"
+field = "sky"
+file = "sky_blue_aryal.jpeg"
+source_url = "https://pd.w.org/2026/01/77569607627a4c4d2.11531001-rotated.jpeg"
+page_url = "https://wordpress.org/photos/photo/7756960762/"
+sha256 = "1c88c910b789b81a105cd2555f3d27628ecad0ba27590d70913d2c6b56cb8499"
+author = "Manjil Aryal"
+licence = "CC0 1.0"
+licence_evidence = "WordPress Photo Directory page: 'Photo contributors submit their original content under the CC0 license.'"
+page_checked = "2026-12-23"
+capture = "2026-01-09; f/2.2, 2.22 mm, ISO 50, 1/1531 s (camera not shown)"
+processing = "JPEG (re-encoded, quality 82, rotated). Developed. Not raw-equivalent."
+linear = false
+note = "Portrait frame, a rural view under a clear blue sky. Used for the sky's own luminance and chromaticity, not for a sun position."

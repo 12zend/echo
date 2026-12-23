@@ -1,0 +1,15 @@
+# L6 reference photograph. Field: Moon (crescent with earthshine). Terms: PH-30-015
+id = "moon_eso_crescent"
+field = "moon"
+file = "moon_crescent_earthshine_eso.jpg"
+source_url = "https://upload.wikimedia.org/wikipedia/commons/4/48/The_crescent_Moon_and_earthshine.jpg"
+page_url = "https://commons.wikimedia.org/wiki/File:The_crescent_Moon_and_earthshine.jpg"
+sha256 = "4c45047e461315378a6238122adcfc20b70ac56034178160edc292e9d1242646"
+author = "ESO / B. Tafreshi (TWAN)"
+licence = "CC BY 4.0"
+licence_evidence = "Commons page: 'This file is licensed under the Creative Commons Attribution 4.0 International license.'"
+page_checked = "2026-12-23"
+capture = "2011-10-27, Paranal Observatory, Chile (camera and exposure not stated on the page)"
+processing = "JPEG (Photoshop CS5). Developed. Not raw-equivalent."
+linear = false
+note = "Setting crescent over the observatory; the dark limb is lit by earthshine. The Commons source page is ESO eso1210a."

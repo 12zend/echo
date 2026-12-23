@@ -1,0 +1,15 @@
+# L6 reference photograph. Field: sky at sunset (horizon gradient). Terms: PH-30-015
+id = "sky_sunset_patil"
+field = "sky"
+file = "sky_sunset_patil.jpg"
+source_url = "https://pd.w.org/2025/02/94667bc2df7b6c250.12132884.jpg"
+page_url = "https://wordpress.org/photos/photo/94667bc2df/"
+sha256 = "6901ad63a7f0fb5aca440bb46fa957d08d27c87e203c5b2ec1a5cb6f4fea6d51"
+author = "Prashant Patil"
+licence = "CC0 1.0"
+licence_evidence = "WordPress Photo Directory page: 'Photo contributors submit their original content under the CC0 license.'"
+page_checked = "2026-12-23"
+capture = "2025-02-23 18:57 (EXIF); iPhone XR; f/1.8, 4.25 mm, ISO 400, 1/49 s"
+processing = "JPEG from a phone camera with on-device processing. Developed. Not raw-equivalent."
+linear = false
+note = "Orange horizon band with tree silhouettes, blue-grey zenith. Checked by eye: real sunset. Phone camera tone mapping is unknown."

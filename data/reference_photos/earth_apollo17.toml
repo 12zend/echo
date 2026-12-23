@@ -1,0 +1,15 @@
+# L6 reference photograph. Field: Earth from space. Terms: PH-30-015
+id = "earth_apollo17"
+field = "earth_from_space"
+file = "earth_apollo17_3000.jpg"
+source_url = "https://upload.wikimedia.org/wikipedia/commons/9/97/The_Earth_seen_from_Apollo_17.jpg"
+page_url = "https://commons.wikimedia.org/wiki/File:The_Earth_seen_from_Apollo_17.jpg"
+sha256 = "51049ed4e34514880bfbe39d34e2dd2c56e31f55919e7f4f0b34ef1698cb9f50"
+author = "Harrison Schmitt (NASA Apollo 17 crew; the page says either Schmitt or Ron Evans)"
+licence = "Public domain in the United States (NASA work)"
+licence_evidence = "Commons page: 'This file is in the public domain in the United States because it was solely created by NASA.' and quoted NASA policy: 'NASA material is not protected by copyright unless noted.'"
+page_checked = "2026-12-23"
+capture = "1972-12-07, Apollo 17, film photograph (scanned JPEG)"
+processing = "JPEG as published; developed. Not raw-equivalent."
+linear = false
+note = "Public domain status is stated for the United States only. A scanned film photograph, not a raw capture."

@@ -1,0 +1,15 @@
+# L6 reference photograph. Field: glass of water in sunlight (top view, sun in the glass). Terms: PH-30-015
+id = "glass_hollos_20201130"
+field = "water_glass"
+file = "glass_sun_hollos_20201130.jpg"
+source_url = "https://exstrom.com/doc/image/mpod/20201130_1.jpg"
+page_url = "https://exstrom.com/mpod/20201130.html"
+sha256 = "9e9cc2b87f66592fded16d4c6d0b24a2503f39644954561514604434d28a29f7"
+author = "Richard Hollos and Stefan Hollos"
+licence = "CC BY 4.0"
+licence_evidence = "Picture-of-the-day page: 'Creative Commons Attribution 4.0 International License.' (linked to creativecommons.org/licenses/by/4.0/)"
+page_checked = "2026-12-23"
+capture = "2020-11-30 (page publication date; EXIF datetime 2020-11-30 21:49:25); Canon EOS Rebel T5i; exposure not stated"
+processing = "JPEG 4038 x 3443 edited with GIMP 2.10.18 (per EXIF). Developed. Not raw-equivalent."
+linear = false
+note = "Same photographers and camera as glass_hollos_20201128; the second frame of the same subject group. GIMP editing of unknown extent."

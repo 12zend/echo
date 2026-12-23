@@ -1,0 +1,15 @@
+# L6 reference photograph. Field: glass of water in sunlight (refraction and caustics). Terms: PH-30-015
+id = "glass_hollos_20201128"
+field = "water_glass"
+file = "glass_sun_hollos_20201128.jpg"
+source_url = "https://exstrom.com/doc/image/mpod/20201128_1.jpg"
+page_url = "https://exstrom.com/mpod/20201128.html"
+sha256 = "3031303d081f1b44ffa619207b27e6438d7b6326cdb2eb005a65e51d99de13fe"
+author = "Richard Hollos and Stefan Hollos"
+licence = "CC BY 4.0"
+licence_evidence = "Picture-of-the-day page: 'Creative Commons Attribution 4.0 International License.' (linked to creativecommons.org/licenses/by/4.0/)"
+page_checked = "2026-12-23"
+capture = "2020-11-28; Canon EOS Rebel T5i, EF-S 18-55 mm; exposure not stated"
+processing = "JPEG 5184 x 3456 (Exif). Developed. Not raw-equivalent."
+linear = false
+note = "Sunlight through a cylindrical glass of water. The subject is the light, not the room."

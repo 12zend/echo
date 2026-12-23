@@ -1,0 +1,15 @@
+# L6 reference photograph. Field: Moon (earthshine). Terms: PH-30-015
+id = "moon_taiwan_earthshine"
+field = "moon"
+file = "moon_earthshine_taiwan.jpg"
+source_url = "https://upload.wikimedia.org/wikipedia/commons/d/dc/Earthshine_Moon.jpg"
+page_url = "https://commons.wikimedia.org/wiki/File:Earthshine_Moon.jpg"
+sha256 = "256881fbf8fc6fdb6415553b329363c30d9744577d0658b709c7babbfba39477"
+author = "User 阿爾特斯 (zh.wikipedia), own work"
+licence = "CC BY-SA 3.0 (also GFDL 1.2 or later)"
+licence_evidence = "Commons page: 'This file is licensed under the Creative Commons Attribution-Share Alike 3.0 Unported license.'"
+page_checked = "2026-12-23"
+capture = "2010-04-20 19:15 (UTC+8), Longjing Township, Taichung County, Taiwan; NIKON D90; 5 s, ISO 800, manual, Picasa 3.0 edit"
+processing = "JPEG, edited in Picasa 3.0. Developed. Not raw-equivalent."
+linear = false
+note = "Share-alike licence. Used for measurement only; no derived image is committed. The file metadata gives f/0, which is treated as unknown (not used in any calculation)."

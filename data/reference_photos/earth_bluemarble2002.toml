@@ -1,0 +1,15 @@
+# L6 reference photograph. Field: Earth from space (composite, not a single exposure). Terms: PH-30-015
+id = "earth_bluemarble2002"
+field = "earth_from_space"
+file = "earth_bluemarble2002_1280.jpg"
+source_url = "https://upload.wikimedia.org/wikipedia/commons/thumb/5/51/Blue_Marble_2002.jpg/1280px-Blue_Marble_2002.jpg"
+page_url = "https://commons.wikimedia.org/wiki/File:Blue_Marble_2002.jpg"
+sha256 = "ed48d6b8214261080a24d2760200dfe3cac60fb5b25e09de54fa1362e3265419"
+author = "NASA Goddard Space Flight Center; image by Reto Stoeckli (land, shallow water, clouds), Robert Simmon (enhancements); MODIS data from the Terra satellite"
+licence = "Public domain in the United States (NASA work)"
+licence_evidence = "Commons page: 'This file is in the public domain in the United States because it was solely created by NASA.'"
+page_checked = "2026-12-23"
+capture = "2002-02-11 (composite of MODIS data, not a single exposure)"
+processing = "Commons 1280 px thumbnail of the 43200 x 21600 original. Developed JPEG, colour-enhanced by NASA. Not raw-equivalent."
+linear = false
+note = "The original is 316 MB and the Commons thumbnail is used. A composite of cloud and surface data, so it is not an observation of a single moment. Used only as a field reference."
