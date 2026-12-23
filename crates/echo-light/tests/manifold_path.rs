@@ -369,9 +369,12 @@ fn sabotaged_drop_length_fails_the_comparison() {
 fn physical_sun_variance_per_time_is_reported() {
     let scene = ball_scene(physical_alpha());
     let size = (12, 12);
-    let spp = 256;
     let seeds = 8;
-    let measure = |config: &PathConfig| -> (f64, f64) {
+    // An escape into the real disk happens about once in 5e4 diffuse vertices (Omega cos / pi). With
+    // few samples most runs hold no hit and the sample variance of the path tracer is far too
+    // small, so the path tracer needs many more samples than the manifold search. The variance is
+    // per camera sample (variance of the mean times spp), which does not depend on spp.
+    let measure = |config: &PathConfig, spp: u32| -> (f64, f64) {
         let start = std::time::Instant::now();
         let mut runs = Vec::new();
         for seed in 0..seeds {
@@ -385,17 +388,24 @@ fn physical_sun_variance_per_time_is_reported() {
             let xs: Vec<f64> = runs.iter().map(|r| r[p]).collect();
             total_var += mean_and_error(&xs).1.powi(2) * seeds as f64;
         }
-        (total_var / n as f64, secs)
+        (total_var / n as f64 * f64::from(spp), secs / f64::from(spp))
     };
-    let (var_off, t_off) = measure(&PathConfig::default());
-    let (var_on, t_on) = measure(&on_config());
+    let (var_off, t_off) = measure(&PathConfig::default(), 10_000);
+    let (var_on, t_on) = measure(&on_config(), 256);
     let per_time_off = var_off * t_off;
     let per_time_on = var_on * t_on;
     eprintln!(
-        "physical sun: var off {var_off:.3e} ({t_off:.2} s), var on {var_on:.3e} ({t_on:.2} s), \
+        "physical sun: var off {var_off:.3e} ({t_off:.2e} s per spp), var on {var_on:.3e} ({t_on:.2e} s per spp), \
          variance×time factor off/on = {:.2}",
         per_time_off / per_time_on
     );
     let (count, _) = estimate_counts();
     eprintln!("estimates counted so far (process total): {count}");
+    // The factor per camera sample does not depend on the machine (measured: about 1500 with
+    // 40 000 samples per pixel, 2026-12-23; the path tracer's variance is still a lower estimate).
+    assert!(
+        var_off / var_on > 100.0,
+        "variance per sample: off/on = {}",
+        var_off / var_on
+    );
 }
