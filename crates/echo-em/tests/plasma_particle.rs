@@ -282,10 +282,7 @@ fn gradient_drift_has_the_textbook_size_and_charge_sign() {
 fn mirror_turns_at_the_adiabatic_point_and_loss_cone_is_45_deg() {
     let b0 = 1.0;
     let l = 1.0;
-    let field = MirrorField {
-        b0: MagneticFluxDensity::new(b0),
-        length: Length::new(l),
-    };
+    let field = MirrorField::new(MagneticFluxDensity::new(b0), Length::new(l), 2.0);
     let run = |species: Species, speed: f64, alpha_deg: f64, steps: usize, dt: f64| {
         let a = alpha_deg.to_radians();
         let start = state([0.0; 3], [speed * a.sin(), 0.0, speed * a.cos()]);

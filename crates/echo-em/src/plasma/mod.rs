@@ -10,6 +10,7 @@ use echo_core::units::{Dim, Quantity};
 use typenum::consts::{N1, N2, N3, P1, P2, Z0};
 
 pub mod constants;
+pub mod dipole;
 pub mod ionization;
 pub mod particle;
 pub mod pic;

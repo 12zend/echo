@@ -128,10 +128,11 @@ impl FieldModel for UniformField {
     }
 }
 
-/// Divergence-free mirror field `B_z = B0 (1 + z^2/L^2)`, `B_x = -x dB_z/dz` for `|z| <= L`,
-/// capped at `B_z = 2 B0` for `|z| > L` (so the maximum ratio is 2).
+/// Divergence-free mirror field `B_z = B0 (1 + min(z^2/L^2, c))` with `c = max_ratio - 1`,
+/// and `B_x = -x dB_z/dz`. The growth stops at `B_max = max_ratio B0`, which is a caller
+/// choice (no default). `div B = 0` holds everywhere, including the cap.
 ///
-/// `div B = d(B_x)/dx + d(B_z)/dz = 0` holds everywhere, including the cap.
+/// This is a test geometry for the loss cone, not an Earth field; see [`DipoleField`].
 ///
 /// Terms: PH-21-006
 #[derive(Debug, Clone, Copy)]
@@ -140,6 +141,22 @@ pub struct MirrorField {
     pub b0: MagneticFluxDensity,
     /// Length scale `L` of the quadratic growth.
     pub length: Length,
+    /// Ratio `B_max / B0` at which the growth stops (at least 1).
+    pub max_ratio: f64,
+}
+
+impl MirrorField {
+    /// Creates the mirror field. `max_ratio` must be at least 1.
+    ///
+    /// Terms: PH-21-006
+    pub fn new(b0: MagneticFluxDensity, length: Length, max_ratio: f64) -> Self {
+        assert!(max_ratio >= 1.0, "max_ratio must be at least 1");
+        Self {
+            b0,
+            length,
+            max_ratio,
+        }
+    }
 }
 
 impl FieldModel for MirrorField {
@@ -147,17 +164,15 @@ impl FieldModel for MirrorField {
         [ElectricField::new(0.0); 3]
     }
     fn magnetic_field(&self, position: [Length; 3]) -> [MagneticFluxDensity; 3] {
-        let [x, _, z] = [
-            position[0].value(),
-            position[1].value(),
-            position[2].value(),
-        ];
+        let x = position[0].value();
+        let z = position[2].value();
         let b0 = self.b0.value();
         let l = self.length.value();
-        let inside = z.abs() <= l;
-        let zc = z.clamp(-l, l);
-        let bz = b0 * (1.0 + zc * zc / (l * l));
-        let dbz_dz = if inside { 2.0 * b0 * z / (l * l) } else { 0.0 };
+        let c = self.max_ratio - 1.0;
+        let u = z * z / (l * l);
+        let growing = u < c;
+        let bz = b0 * (1.0 + u.min(c));
+        let dbz_dz = if growing { 2.0 * b0 * z / (l * l) } else { 0.0 };
         let bx = -x * dbz_dz;
         [
             MagneticFluxDensity::new(bx),
