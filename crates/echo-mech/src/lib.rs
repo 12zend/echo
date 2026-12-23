@@ -6,3 +6,4 @@ pub mod flight;
 pub mod oscillation;
 pub mod oscillator;
 pub mod rigid;
+pub mod tribology;
