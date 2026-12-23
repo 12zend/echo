@@ -889,7 +889,7 @@ impl ClothSystem {
         };
         self.positions = x;
         self.velocities = v_new;
-        self.resolve_contacts();
+        self.resolve_contacts(dt.value());
         Ok(StepStats {
             iterations,
             residual,
@@ -1048,7 +1048,12 @@ impl ClothSystem {
         })
     }
 
-    fn resolve_contacts(&mut self) {
+    /// Projects penetrating vertices to the surface and applies the contact and friction impulses.
+    ///
+    /// The step has already moved each vertex with its velocity before the impulses. The change of
+    /// the tangential velocity by friction therefore also moves the vertex back by `dv dt`; without
+    /// this a sheet that should stick creeps by `g sin(theta) dt^2` per step.
+    fn resolve_contacts(&mut self, dt: f64) {
         if self.contacts.is_empty() {
             return;
         }
@@ -1079,6 +1084,7 @@ impl ClothSystem {
                             let jn = m * (-vn);
                             v = v - normal * vn;
                             if mu > 0.0 {
+                                let before = v;
                                 let vt_norm = v.norm();
                                 if vt_norm > 0.0 {
                                     let max_dv = mu * jn / m;
@@ -1088,6 +1094,7 @@ impl ClothSystem {
                                         v = v * (1.0 - max_dv / vt_norm);
                                     }
                                 }
+                                p = p + (v - before) * dt;
                             }
                         }
                         changed = true;

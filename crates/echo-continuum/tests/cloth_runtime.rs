@@ -251,7 +251,7 @@ fn contacts_keep_sheet_out_of_plane_sphere_and_cylinder() {
 }
 
 #[test]
-fn friction_on_inclined_plane_reduces_sliding() {
+fn friction_on_an_incline_follows_coulomb() {
     let theta = 30.0_f64.to_radians();
     let normal = Vec3::new(theta.sin(), 0.0, theta.cos());
     let plane = ContactSurface::plane(Vec3::new(0.0, 0.0, 0.0), normal).expect("plane");
@@ -302,12 +302,25 @@ fn friction_on_inclined_plane_reduces_sliding() {
             * (1.0 / mesh.vertex_count() as f64);
         (center - initial_center).dot(e1)
     };
-    let slide_free = run(0.0);
-    let slide_friction = run(0.9);
-    println!("friction slide free={slide_free:e} mu0.9={slide_friction:e}");
-    assert!(slide_free > 0.005, "free sliding too small: {slide_free}");
-    assert!(
-        slide_friction < slide_free * 0.5,
-        "friction did not reduce sliding: free {slide_free}, mu=0.9 {slide_friction}"
-    );
+    // Rigid block on an incline: at rest for mu >= tan(theta), otherwise a = g (sin - mu cos). Backward
+    // Euler from rest moves it by a dt^2 n (n + 1) / 2 in n steps.
+    let expected = |mu: f64| {
+        let a = (9.81 * (theta.sin() - mu * theta.cos())).max(0.0);
+        a * 0.01 * 0.01 * 12.0 * 13.0 / 2.0
+    };
+    for mu in [0.0, 0.2, 0.4] {
+        let (slide, reference) = (run(mu), expected(mu));
+        assert!(
+            (slide / reference - 1.0).abs() < 1.0e-3,
+            "mu {mu}: slid {slide} m, expected {reference} m"
+        );
+    }
+    // tan(30 deg) = 0.577.
+    for mu in [0.6, 0.9] {
+        let slide = run(mu);
+        assert!(
+            slide.abs() < 1.0e-6,
+            "mu {mu}: a sticking sheet moved by {slide} m"
+        );
+    }
 }
