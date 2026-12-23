@@ -40,7 +40,7 @@ pub type CurrentDensity<T = f64> = Quantity<Dim<N2, Z0, Z0, P1, Z0, Z0, Z0>, T>;
 /// Terms: PH-24-003
 pub type Concentration<T = f64> = Quantity<Dim<N3, Z0, Z0, Z0, Z0, P1, Z0>, T>;
 
-/// Molar flux, mol m⁻² s⁻¹.
+/// Molar flux, mol m⁻² s⁻¹ (positive when leaving the particle).
 ///
 /// Terms: PH-24-001
 pub type MolarFlux<T = f64> = Quantity<Dim<N2, Z0, N1, Z0, Z0, P1, Z0>, T>;
@@ -79,6 +79,11 @@ pub type Capacitance<T = f64> = Quantity<Dim<N2, N1, P4, P2, Z0, Z0, Z0>, T>;
 ///
 /// Terms: PH-24-010
 pub type CapacitancePerArea<T = f64> = Quantity<Dim<N4, N1, P4, P2, Z0, Z0, Z0>, T>;
+
+/// Heat capacity, J K⁻¹ = kg m² s⁻² K⁻¹.
+///
+/// Terms: PH-24-001
+pub type HeatCapacity<T = f64> = Quantity<Dim<P2, P1, N2, Z0, N1, Z0, Z0>, T>;
 
 /// Molar flow rate, mol s⁻¹.
 ///

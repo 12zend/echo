@@ -32,11 +32,13 @@
 //! Every public function that returns a physical quantity is typed; `f64` is used
 //! only inside the function bodies.
 
+pub mod cell;
 pub mod constants;
 pub mod diffusion;
 pub mod double_layer;
 pub mod kinetics;
 pub mod nernst;
+pub mod particle;
 pub mod units;
 
 /// Errors for inputs outside the validity range of a model or for invalid parameters.
