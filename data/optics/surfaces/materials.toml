@@ -1,0 +1,146 @@
+# 自然の表面の分光反射率: 選んだ試料のメタデータ（出典と測定の幾何）。
+# 変換: fetch.sh -> convert.py -> splib07a_natural_10nm.csv。Rust 側はこのファイルを読まない（人間向けの記録）。
+# 出典: Driscoll & Klein (2017), USGS Spectral Library Version 7 (splib07a), USGS DS 1035, DOI 10.3133/ds1035。
+# 取得元: ScienceBase DOI 10.5066/F7RR1WDJ、ASCIIdata_splib07a.zip（sha256 は fetch.sh）。
+#
+# 全試料に共通: 反射率の型は AREF（絶対反射率）。格子は試料の計測器ごとに異なる:
+#   ASD    = ASD FieldSpec（0.35–2.5 µm、2151 点、1 nm 間隔）
+#   BECK   = Beckman 5270（0.2–3.0 µm、481 点、約 5.8 nm 間隔）
+#   AVIRIS = AVIRIS-classic 1996（0.37–2.5 µm、224 点、約 10 nm 間隔。RTGC は大気補正済みの群落）
+# 10 nm 表の値は、元の格子の点のうち ±max(5 nm, 局所間隔) の有効値の平均（convert.py 参照）。
+#
+# 注意: description と geometry は試料名と splib07a の記号（ASDFRa、AREF、RTGC など）からの要約であり、
+# 個々の試料の記述書（HTML 文書）は確認していない。産地や含水率など、試料名に無い情報は書いていない。
+# 確認が必要な項目は README.md の「未確認」を参照。
+
+[[sample]]
+id = "soil_playa_mud_2001"
+name = "Stonewall_Playa_Dry_Mud 2001"
+splib07a_file = "ChapterS_SoilsAndMixtures/splib07a_Stonewall_Playa_Dry_Mud_2001_ASDFRa_AREF.txt"
+record = 13304
+class = "soil"
+grid = "ASD"
+description = "試料名は playa（乾いた湖底）の泥、乾燥。細粒の堆積物で、農地の土壌とは限らない。"
+geometry = "実験室の反射計測（AREF）。照明と受光の角度は splib07a の記述を参照。"
+notes = "土の代表値としては不十分（splib07a に典型的な農地土壌の試料が見当たらなかった）。"
+
+[[sample]]
+id = "sand_grand_isle_1_dry"
+name = "Sand GrndIsle1 no oil"
+splib07a_file = "ChapterS_SoilsAndMixtures/splib07a_Sand_GrndIsle1_no_oil_ASDFRa_AREF.txt"
+record = 13249
+class = "sand"
+grid = "ASD"
+description = "Grand Isle の砂。試料名は no oil（油なし）。乾燥の記述は試料名からの推定。"
+geometry = "実験室の反射計測（AREF）。"
+notes = "元データの有効点は 2151 点中 1742 点（残りは欠損値）。10 nm 表の欠損は元データの欠損による。"
+
+[[sample]]
+id = "sand_del2_dry"
+name = "Sand DWO-3-DEL2ar1 no oil"
+splib07a_file = "ChapterS_SoilsAndMixtures/splib07a_Sand_DWO-3-DEL2ar1_no_oil_ASDFRa_AREF.txt"
+record = 13218
+class = "sand"
+grid = "ASD"
+description = "DWO-3 の砂（DEL2 試料）。乾いた状態（ar1）。"
+geometry = "実験室の反射計測（AREF）。"
+notes = "sand_del2_wet と同じ試料の乾湿の対。"
+
+[[sample]]
+id = "sand_del2_wet"
+name = "Sand DWO-3-DEL2ar2 wet noOil"
+splib07a_file = "ChapterS_SoilsAndMixtures/splib07a_Sand_DWO-3-DEL2ar2_wet_noOil_ASDFRa_AREF.txt"
+record = 13234
+class = "sand"
+grid = "ASD"
+description = "DWO-3 の砂（DEL2 試料）。水で湿らせた状態（ar2）。"
+geometry = "実験室の反射計測（AREF）。含水率は splib07a の記述に無い（未確認）。"
+notes = "sand_del2_dry と対。乾湿比は README.md。"
+
+[[sample]]
+id = "rock_basalt_fresh"
+name = "Basalt_fresh BR93-46B"
+splib07a_file = "ChapterS_SoilsAndMixtures/splib07a_Basalt_fresh_BR93-46B_BECKb_AREF.txt"
+record = 11848
+class = "rock"
+grid = "BECK"
+description = "新鮮な玄武岩（BR93-46B）。"
+geometry = "Beckman 5270 の反射計測（AREF）。"
+notes = "可視で暗い（約 0.09）。"
+
+[[sample]]
+id = "rock_limestone"
+name = "Limestone CU02-11A"
+splib07a_file = "ChapterS_SoilsAndMixtures/splib07a_Limestone_CU02-11A_ASDFRa_AREF.txt"
+record = 12770
+class = "rock"
+grid = "ASD"
+description = "石灰岩（CU02-11A）。"
+geometry = "ASD FieldSpec の反射計測（AREF）。"
+notes = "岩石の代表値としては一試料のみ。"
+
+[[sample]]
+id = "leaf_oak_fresh"
+name = "Oak-Leaf-1 fresh"
+splib07a_file = "ChapterV_Vegetation/splib07a_Oak_Oak-Leaf-1_fresh_ASDFRa_AREF.txt"
+record = 21769
+class = "vegetation_leaf"
+grid = "ASD"
+description = "オーク（Oak）の生葉（1 枚目）。"
+geometry = "ASD FieldSpec の反射計測（AREF）。"
+notes = "赤端は 700 付近。"
+
+[[sample]]
+id = "leaf_maple"
+name = "Maple_Leaves DW92-1"
+splib07a_file = "ChapterV_Vegetation/splib07a_Maple_Leaves_DW92-1_BECKa_AREF.txt"
+record = 21762
+class = "vegetation_leaf"
+grid = "BECK"
+description = "カエデの葉（DW92-1）。"
+geometry = "Beckman 5270 の反射計測（AREF）。"
+notes = "近赤外は 800 nm 付近で約 0.64。"
+
+[[sample]]
+id = "grass_lawn_green"
+name = "Lawn_Grass GDS91 green"
+splib07a_file = "ChapterV_Vegetation/splib07a_Lawn_Grass_GDS91_green_BECKa_AREF.txt"
+record = 21373
+class = "vegetation_grass"
+grid = "BECK"
+description = "芝（緑色）。GDS91。"
+geometry = "Beckman 5270 の反射計測（AREF）。葉（個葉か束か）の別は splib07a の記述を参照。"
+notes = "草地の群落ではなく芝の試料。"
+
+[[sample]]
+id = "canopy_spruce_forest"
+name = "Espruce-Sfir YNP-SF-1 forst"
+splib07a_file = "ChapterV_Vegetation/splib07a_Espruce-Sfir_YNP-SF-1_forst_AVIRISb_RTGC.txt"
+record = 21081
+class = "vegetation_canopy"
+grid = "AVIRIS"
+description = "試料名は Espruce-Sfir（Engelmann spruce と subalpine fir）の林、YNP（イエローストーン国立公園）の SF-1。AVIRIS の画素スペクトル。"
+geometry = "AVIRIS-classic（1996）の放射量から、放射伝達の地上校正（RTGC）で反射率に換算。"
+notes = "0.37–0.39 µm の欠損（AVIRIS の端）のため、可視の色度は 400–780 nm で計算する。群落の反射率。"
+
+[[sample]]
+id = "snow_melting_mSnw01a"
+name = "Melting_snow mSnw01a"
+splib07a_file = "ChapterL_Liquids/splib07a_Melting_snow_mSnw01a_ASDFRa_AREF.txt"
+record = 13518
+class = "snow"
+grid = "ASD"
+description = "融けかけの雪（mSnw01a）。実験室で作った試料。"
+geometry = "ASD FieldSpec の反射計測（AREF）。"
+notes = "新雪の代表値ではない（融解の途中）。可視で 0.8 以上（400–700 nm の最小 0.816）。"
+
+[[sample]]
+id = "ice_h2o_77K"
+name = "H2O-Ice GDS136 77K"
+splib07a_file = "ChapterL_Liquids/splib07a_H2O-Ice_GDS136_77K_BECKa_AREF.txt"
+record = 13510
+class = "ice"
+grid = "BECK"
+description = "水の氷（GDS136）。77 K で測定。"
+geometry = "Beckman 5270 の反射計測（AREF）。"
+notes = "77 K の試料。380–780 nm に有効値が無い（元データの有効範囲は近赤外寄り）。氷の可視反射率はこの表からは得られていない。"
