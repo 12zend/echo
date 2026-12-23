@@ -279,6 +279,32 @@ pub fn eddington_surface_temperature(
     Ok(Temperature::new(t4.powf(0.25)))
 }
 
+/// Logarithmic radiative forcing `Delta F = alpha ln(C / C_0)`.
+///
+/// `concentration_ratio` is `C / C0` (dimensionless, must be positive) and
+/// `alpha` the forcing coefficient in `W m^-2` supplied by the caller. The
+/// card PH-09-034 quotes `alpha = 5.35 W m^-2` from Myhre et al. (1998,
+/// Geophys. Res. Lett. 25, 2715); that source was not opened here
+/// (unverified), and the formula is an approximation near the reference
+/// concentration.
+///
+/// # Errors
+///
+/// Returns [`RadiativeError::InvalidInput`] for a non-positive/non-finite
+/// ratio or coefficient.
+///
+/// Terms: PH-09-034
+pub fn logarithmic_radiative_forcing(
+    concentration_ratio: Dimensionless,
+    alpha: Flux,
+) -> Result<Flux, RadiativeError> {
+    let ratio = concentration_ratio.value();
+    let alpha_v = alpha.value();
+    ensure_positive("concentration_ratio", ratio)?;
+    ensure_positive("alpha", alpha_v)?;
+    Ok(Flux::new(alpha_v * ratio.ln()))
+}
+
 /// Surface temperature of a single isothermal grey layer of emissivity `eps`.
 ///
 /// Radiative equilibrium of one isothermal layer (emissivity/absorptivity `eps`

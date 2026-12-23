@@ -7,9 +7,10 @@ use echo_atmos::radiative::{
     ArealHeatCapacity, Flux, LapseRate, LongwaveBand, OpticalDepth, RadiativeColumn,
     RadiativeError, ShortwaveLayer, SolarForcing, StefanBoltzmann, Temperature, ThermalState,
     TwoStreamScheme, eddington_surface_temperature, eddington_temperature_profile,
-    effective_temperature, evolve_radiative_equilibrium, exponential_integral, longwave_exact,
-    planetary_effective_temperature, radiative_convective_equilibrium, radiative_equilibrium,
-    radiative_heating, single_layer_surface_temperature,
+    effective_temperature, evolve_radiative_equilibrium, exponential_integral,
+    logarithmic_radiative_forcing, longwave_exact, planetary_effective_temperature,
+    radiative_convective_equilibrium, radiative_equilibrium, radiative_heating,
+    single_layer_surface_temperature,
 };
 use echo_core::units::{Dimensionless, InverseLength, Length, Time};
 
@@ -850,4 +851,20 @@ fn transparent_atmosphere_has_effective_temperature() {
     // Matches the global-mean formula S(1-A)/4 = sigma T_e^4.
     let direct = planetary_effective_temperature(flux(1361.0), dim(0.30), sigma()).unwrap();
     assert!((te.value() - direct.value()).abs() < 1.0e-12);
+}
+
+#[test]
+fn logarithmic_radiative_forcing_matches_card_formula() {
+    let doubled = logarithmic_radiative_forcing(dim(2.0), flux(5.35))
+        .unwrap()
+        .value();
+    let expected = 3.708_337_415_995_707;
+    assert!((doubled - expected).abs() < 1.0e-12, "forcing {doubled}");
+    let unchanged = logarithmic_radiative_forcing(dim(1.0), flux(5.35))
+        .unwrap()
+        .value();
+    assert!(unchanged.abs() < 1.0e-15);
+    assert!(logarithmic_radiative_forcing(dim(0.0), flux(5.35)).is_err());
+    assert!(logarithmic_radiative_forcing(dim(2.0), flux(0.0)).is_err());
+    assert!(logarithmic_radiative_forcing(dim(-1.0), flux(5.35)).is_err());
 }
