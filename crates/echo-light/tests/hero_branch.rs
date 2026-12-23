@@ -343,6 +343,43 @@ fn off_draws_the_independent_numbers_bit_for_bit() {
     }
 }
 
+/// What stratification is for: a path through dispersive glass carries one wavelength, so the colour of
+/// a pixel is a sum over the wavelengths its samples happened to draw. For a flat spectrum the pixel's
+/// XYZ must be the same whatever the draw; its spread over pixels is pure colour noise. With one sample
+/// per stratum the spread falls faster than 1/N.
+///
+/// (2026-12-23: on the D1 scene, 64 spp, the colour spread of the table fell to 1/4 and of the table seen
+/// through the water to about 1/2, at the same time. The plate scene below does not show it: its floor is
+/// lit through the plate as well, and the noise of that light hides the wavelength noise.)
+#[test]
+fn stratification_removes_colour_noise_of_single_wavelength_paths() {
+    use echo_core::spectral::{SampledWavelengths, cie1931_2deg};
+    let cmf = cie1931_2deg();
+    let rng = Rng::new(11, 0);
+    let spp = 64;
+    let spread = |on: bool| -> f64 {
+        let xy: Vec<f64> = (0..400)
+            .map(|pixel| {
+                let strata = HeroStrata::new(&rng, pixel, spp, on);
+                let (mut x, mut y) = (0.0, 0.0);
+                for s in 0..spp {
+                    let u = strata.uniform(&rng, pixel, s);
+                    let w = SampledWavelengths::<1>::sample_hero(u);
+                    let c = cmf.eval(w.wavelengths()[0]);
+                    x += c[0];
+                    y += c[1];
+                }
+                x / y
+            })
+            .collect();
+        let mean = xy.iter().sum::<f64>() / xy.len() as f64;
+        (xy.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / xy.len() as f64).sqrt() / mean
+    };
+    let (off, on) = (spread(false), spread(true));
+    println!("relative spread of X/Y over pixels: independent {off:.4}, stratified {on:.4}");
+    assert!(on < off / 8.0, "independent {off}, stratified {on}");
+}
+
 /// Measurement, not a check: the variance across seeds of the luminance and of the colour (the
 /// spectral shape of the four slots, normalised per pixel) of the plate scene, and the time of the
 /// pixel computation alone (one thread, no start-up work). Prints `variance × time` ratios.

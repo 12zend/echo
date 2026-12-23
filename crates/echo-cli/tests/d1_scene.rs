@@ -654,6 +654,8 @@ fn ice_faces_have_the_ice_and_water_media_where_they_face_water() {
 fn cup_with_caustics_refuses_polarizer_and_needs_the_sun() {
     let mut file = d1_file();
     file.camera.polarizer_deg = Some(0.0);
+    // The polarized tracer has no camera-side branching (T-0107).
+    file.render.camera_branch = 0;
     assert!(
         setup_of(&file).is_err(),
         "polarizer with the light tracer is refused"

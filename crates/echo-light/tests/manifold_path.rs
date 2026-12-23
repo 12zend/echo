@@ -273,7 +273,8 @@ fn fnv(img: &[[SpectralRadiance; 4]]) -> u64 {
     h
 }
 
-/// Test 1: with the search switched off, the render is bit-identical to the code before T-0095.
+/// Test 1: with the search switched off, the render is bit-identical to the code before T-0095. The
+/// stratified wavelengths (T-0107, on by default) are switched off: they draw other numbers.
 #[test]
 fn default_path_is_bit_identical_to_the_pre_change_render() {
     let scene = reference_scene();
@@ -284,11 +285,15 @@ fn default_path_is_bit_identical_to_the_pre_change_render() {
         32,
         7,
         3,
-        &PathConfig::default(),
+        &PathConfig {
+            hero_stratified: false,
+            ..PathConfig::default()
+        },
     );
     assert_eq!(fnv(&img), REFERENCE_FNV, "default render changed");
     let off = PathConfig {
         manifold: None,
+        hero_stratified: false,
         ..PathConfig::default()
     };
     let img_off = render(&scene, &camera(), (12, 10), 32, 7, 3, &off);
