@@ -3,3 +3,4 @@
 //! 担当分野: §19 複雑系（`docs/01_architecture.md` §11）。
 
 pub mod dynamics;
+pub mod statistical;
