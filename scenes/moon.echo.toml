@@ -1,0 +1,42 @@
+# 月の画像（T-0098）。場所と時刻から、月を望遠の視野（既定 1°）で描く。
+#
+# 実行: cargo run --release -p echo-cli -- moon-view scenes/moon.echo.toml --out <dir> [--utc <時刻>]
+#
+# 描くもの: 満ち欠け（太陽の分光放射と Hapke 型の反射、ROLO への当てはめ）、地球照（ランバート球の
+# 地球、アルベドは Bond albedo 0.294）、大気の減衰と大気差、空の明るさ（物理的な空、ドームと同じ）。
+# 描かないもの: 海や高地の模様、秤動、雲、エアロゾル、オーロラ（metadata の not_modelled に書く）。
+#
+# 時刻は --utc で変える。既定は 2026-03-03 22:00 UTC（満月の直前、月の高度 約 40°。説明用）。
+# 場所は説明用（北緯 40°、東経 0°）で、実在の所在地ではない。
+#
+# 投影: 中心が月の見かけの位置、上が天頂の向き、右が「観測者から見た右」（空を見る向き）。
+# 白の輝度（white_luminance_cd_m2）は表示用の値で、物理量ではない（メタデータに記録する）。
+
+[meta]
+title = "moon view (T-0098)"
+note = "北緯 40°、東経 0°、2026-03-03 18:00 UTC（満月の直前）、US1976 の大気（エアロゾル・雲なし）。月の模様なし。"
+
+[place_time]
+latitude_deg = 40.0
+longitude_deg = 0.0
+height_m = 0.0
+utc = "2026-03-03T22:00:00Z"
+# TT − UT1（s）。要確認（IERS の表で置き換える）。
+delta_t_s = 69.2
+north_azimuth_deg = 180.0
+
+[atmosphere]
+model = "us1976"
+# 屋外の地面の反射率（仮。出典なし）。
+ground_albedo = 0.2
+paths = 20000
+seed = 2026
+azimuth_nodes = 24
+
+[moon]
+width = 256
+height = 256
+# 視野（短辺、度）。既定の 1°。
+field_deg = 1.0
+# 表示の白（cd m⁻²）。表示用の値で、物理量ではない。
+white_luminance_cd_m2 = 3000.0

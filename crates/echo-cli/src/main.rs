@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use echo_cli::{CliError, err, load_registry, output, render, setup};
 
-const USAGE: &str = "usage: echo-cli render <scene.toml> --out <dir> [--params <dir>] [--threads <n>]\n       echo-cli sky-dome <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]";
+const USAGE: &str = "usage: echo-cli render <scene.toml> --out <dir> [--params <dir>] [--threads <n>]\n       echo-cli sky-dome <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli moon-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]";
 
 struct RenderArgs {
     scene: PathBuf,
@@ -126,11 +126,57 @@ fn run_sky_dome(args: &[String]) -> Result<(), CliError> {
     Ok(())
 }
 
+/// `echo-cli moon-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]`
+/// (T-0098): the Moon of the scene's place, drawn through a narrow field.
+fn run_moon_view(args: &[String]) -> Result<(), CliError> {
+    let mut scene = None;
+    let mut out = None;
+    let mut params = PathBuf::from("params");
+    let mut utc = None;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--out" => out = Some(PathBuf::from(next_value(&mut it, "--out")?)),
+            "--params" => params = PathBuf::from(next_value(&mut it, "--params")?),
+            "--utc" => utc = Some(next_value(&mut it, "--utc")?.to_owned()),
+            other if other.starts_with("--") => {
+                return Err(CliError(format!("unknown option: {other}\n{USAGE}")));
+            }
+            other => {
+                if scene.replace(PathBuf::from(other)).is_some() {
+                    return Err(CliError(format!("only one scene file is allowed\n{USAGE}")));
+                }
+            }
+        }
+    }
+    let scene = scene.ok_or_else(|| CliError(format!("missing scene file\n{USAGE}")))?;
+    let out = out.ok_or_else(|| CliError(format!("missing --out <dir>\n{USAGE}")))?;
+    let text = std::fs::read_to_string(&scene)
+        .map_err(|e| CliError(format!("cannot read {}: {e}", scene.display())))?;
+    let file: echo_cli::moon::MoonFile = toml::from_str(&text).map_err(err)?;
+    let registry = load_registry(&params)?;
+    let defaults = echo_cli::default_params(&registry)?;
+    let started = Instant::now();
+    let report = echo_cli::moon::render_moon(&defaults, &file, utc.as_deref(), &out)?;
+    let g = &report.geometry;
+    eprintln!(
+        "moon view: illuminated {:.4}, phase {:.2} deg, V {:.2} (outside atmosphere), altitude {:.2} deg, in {:.2} s -> {}",
+        g.illuminated_fraction,
+        g.phase_angle_rad.to_degrees(),
+        report.magnitude_outside,
+        g.altitude_rad.to_degrees(),
+        started.elapsed().as_secs_f64(),
+        out.display()
+    );
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("render") => run_render(&args[1..]),
         Some("sky-dome") => run_sky_dome(&args[1..]),
+        Some("moon-view") => run_moon_view(&args[1..]),
         _ => Err(CliError(USAGE.to_string())),
     };
     match result {

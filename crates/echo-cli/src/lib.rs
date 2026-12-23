@@ -14,6 +14,7 @@ pub mod atmos;
 pub mod caustics;
 pub mod config;
 pub mod dome;
+pub mod moon;
 pub mod objects;
 pub mod output;
 pub mod reference;
