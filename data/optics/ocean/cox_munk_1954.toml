@@ -1,0 +1,34 @@
+# Cox & Munk (1954) clean-sea mean-square slope fits (wind-speed dependence).
+#
+# Source (primary): C. Cox and W. Munk, "Measurement of the roughness of the sea surface
+#   from photographs of the sun's glitter", J. Opt. Soc. Am. 44, 838 (1954),
+#   doi:10.1364/JOSA.44.000838.
+#   Copy tried: https://data-ww3.ifremer.fr/BIB/Cox_Munk_JOSA1954.pdf (HTTP 503 on every
+#   attempt on 2026-12-23). The primary text has NOT been read; see status below.
+#
+# Source (secondary, the values used here): Eq. (12) of arXiv:2210.05456 (Section 6.2), which
+#   quotes Cox and Munk (1954a):
+#     mu_u = 3.16e-3 U12.5,   mu_c = 3.0e-3 + 1.92e-3 U12.5,
+#   with U12.5 the wind speed at 12.5 m (the height used by Cox & Munk) in m/s, valid for
+#   1 to 14 m/s. mu_u and mu_c are the upwind and crosswind mean-square slopes.
+#
+# Status: UNVERIFIED AT PRIMARY. The coefficients come from a secondary quotation only.
+#   The two components sum to 3.0e-3 + 5.08e-3 U, which differs in the last digit from the
+#   total 3.0e-3 + 5.12e-3 U that is often quoted from memory. The original text must decide
+#   which is right. Do not cite either as primary until it is read.
+#
+# Terms: (none in coverage; see crates/echo-optmat/src/ocean/mod.rs)
+
+name = "cox_munk_1954_clean"
+
+[fit]
+# mu_u = upwind_slope * U (dimensionless, U in m/s)
+upwind_slope = 3.16e-3
+# mu_c = crosswind_intercept + crosswind_slope * U
+crosswind_intercept = 3.0e-3
+crosswind_slope = 1.92e-3
+# Reference height of the wind speed U used by the fit (m).
+wind_reference_height_m = 12.5
+# Wind-speed range over which the fit was made (m/s), from the secondary source.
+fitted_wind_min_m_s = 1.0
+fitted_wind_max_m_s = 14.0
