@@ -2,7 +2,10 @@
 //!
 //! 担当分野: §6 熱・統計物理・相転移（`docs/01_architecture.md` §11）。
 
+pub mod boiling;
+pub mod contact;
 pub mod enthalpy;
 pub mod humid;
 pub mod kinetic;
+pub mod thermoelectric;
 pub mod water;
