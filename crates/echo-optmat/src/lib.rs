@@ -5,6 +5,7 @@
 pub mod air;
 pub mod bsdf;
 pub mod dispersion;
+pub mod droplet_optics;
 pub mod emission;
 pub mod fresnel;
 pub mod metal;
