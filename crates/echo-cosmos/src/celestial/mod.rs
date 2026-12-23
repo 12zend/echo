@@ -16,9 +16,12 @@
 //! `echo-core::units` の型で受ける。天体の定数（GM、半径、密度など）は関数の引数で受け、
 //! 試験では「試験用」と書いた値を使う。
 
+pub mod dust;
 pub mod integrator;
 pub mod nbody;
 pub mod resonance;
+pub mod rings;
+pub mod zvc;
 
 use std::fmt;
 
