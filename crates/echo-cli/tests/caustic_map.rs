@@ -1,7 +1,7 @@
 //! Caustic irradiance map settings of the CLI (T-0101): the `[render] caustic_map` section.
 //!
 //! The scene is parsed, not built, so the test does not compute the sky table. Building the map
-//! itself is covered by the light-path tests of `echo-light` (`tests/caustic_map.rs`).
+//! itself is covered by the light-path tests of `echo-light` (`tests/caustic_map*.rs`).
 //!
 //! Terms: PH-08-051
 
@@ -9,16 +9,20 @@ use std::path::Path;
 
 use echo_cli::config::SceneFile;
 
-/// The D1 scene with `caustic_map` inserted after `caustics` (the line the test varies).
-fn d1_with(line: &str) -> String {
+fn d1_text() -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/d1_window_glass.echo.toml");
-    let text = std::fs::read_to_string(path).expect("read the D1 scene");
+    std::fs::read_to_string(path).expect("read the D1 scene")
+}
+
+/// The D1 scene without its `caustic_map` line, with `line` inserted after `caustics`.
+fn d1_with(line: &str) -> String {
+    let base = d1_text().replace("caustic_map = { cell_mm = 0.2 }\n", "");
     let anchor = "caustics = \"light_tracer\"\n";
     assert!(
-        text.contains(anchor),
+        base.contains(anchor),
         "the D1 scene must enable the light tracer"
     );
-    text.replacen(anchor, &format!("{anchor}{line}\n"), 1)
+    base.replacen(anchor, &format!("{anchor}{line}\n"), 1)
 }
 
 #[test]
@@ -30,10 +34,16 @@ fn caustic_map_section_parses() {
 }
 
 #[test]
+fn d1_uses_the_caustic_map_by_default() {
+    let file: SceneFile = toml::from_str(&d1_text()).expect("the D1 scene parses");
+    let map = file.render.caustic_map.expect("D1 enables the caustic map");
+    assert_eq!(map.cell_mm, 0.2);
+}
+
+#[test]
 fn caustic_map_is_off_when_absent() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenes/d1_window_glass.echo.toml");
-    let text = std::fs::read_to_string(path).expect("read the D1 scene");
-    let file: SceneFile = toml::from_str(&text).expect("the D1 scene parses");
+    let base = d1_text().replace("caustic_map = { cell_mm = 0.2 }\n", "");
+    let file: SceneFile = toml::from_str(&base).expect("the scene without the map parses");
     assert!(file.render.caustic_map.is_none());
 }
 

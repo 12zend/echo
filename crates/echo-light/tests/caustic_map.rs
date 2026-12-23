@@ -95,6 +95,24 @@ fn dielectric(n: f64) -> Material {
 }
 
 /// A horizontal square of side `side` at `origin`, with its winding normal pointing up (+y).
+/// Horizontal square whose outward normal is `+y` (`up`) or `-y`.
+fn square_facing(origin: Vec3<f64>, side: f64, material: Material, up: bool) -> Primitive {
+    let o = origin;
+    let vertices = vec![
+        o,
+        o + v(0.0, 0.0, side),
+        o + v(side, 0.0, side),
+        o + v(side, 0.0, 0.0),
+    ];
+    let faces = if up {
+        vec![[0, 1, 2], [0, 2, 3]]
+    } else {
+        vec![[0, 2, 1], [0, 3, 2]]
+    };
+    let mesh = TriangleMesh::new(vertices, faces).expect("square mesh");
+    Primitive::new(Mesh::new(mesh), material)
+}
+
 fn square(origin: Vec3<f64>, side: f64, material: Material) -> Primitive {
     let o = origin;
     // Winding (0, 2, 1 order along the corners) so that the geometric normal is +y.
@@ -118,7 +136,13 @@ fn slab_scene(alpha: f64) -> Scene {
         0.6,
         Material::lambertian(flat_albedo(0.5)),
     ));
-    scene.push(square(v(-1.0, 0.9, -1.0), 2.0, dielectric(1.5)));
+    // The lower face points down (outward normal of the plate), so the plate is consistent.
+    scene.push(square_facing(
+        v(-1.0, 0.9, -1.0),
+        2.0,
+        dielectric(1.5),
+        false,
+    ));
     scene.push(square(v(-1.0, 1.0, -1.0), 2.0, dielectric(1.5)));
     scene.set_sun(sun_disk(alpha));
     scene

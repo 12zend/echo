@@ -7,7 +7,7 @@
 # （crates/echo-cli/src/objects.rs）。
 #
 # 推定器: caustics = "light_tracer"（ADR-0004）。光トレーサの寄与は、CFA と分光 EXR のビン・チャネルごとに
-# 足す。パストレーサは E D S⁺ L の寄与を捨てる。
+# 足す。パストレーサは E D S⁺ L の寄与を捨てる。さらに caustic_map（T-0101）で E S⁺ D S⁺ L を照度マップに移す。
 #
 # 値の出典の区別（メタデータの non_physical_inputs と materials にも記録される）:
 #   - 出典あり: N-BK7（data/optics/glass）、水の屈折率（IAPWS R9-97）、水の吸収（Segelstein 1981）、
@@ -42,6 +42,10 @@ height = 256
 spp = 256
 seed = 63
 caustics = "light_tracer"
+# 照度マップ（T-0101）: 机・壁の拡散面に、ガラスを経て届く太陽の照度を格子に積算し、パストレーサは
+# E S⁺ D S⁺ L の寄与を捨ててマップから読む。格子は 0.2 mm、ビン幅 10 nm（平滑化の偏り）。偏りは
+# メタデータ（caustic_map）に残る。既定で入（T-0101）。
+caustic_map = { cell_mm = 0.2 }
 
 [camera]
 # 50 mm 判の画角に相当する 33 mm（APS-C 相当の焦点距離）、F/4。焦点は氷の上（テスト用の配置）。
