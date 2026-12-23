@@ -5,16 +5,21 @@
 //! deposition profile.
 
 use echo_core::units::{Energy, Length};
-use echo_em::aurora::AtmosphereSample;
 use echo_em::aurora::column_above;
 use echo_em::aurora::deposition::{
-    ElectronBeam, RangeLaw, deposited_energy_per_electron, deposition_profile, peak_height,
+    ElectronBeam, MaxwellianBeam, RangeLaw, deposited_energy_per_electron, deposition_profile,
+    peak_height,
 };
+use echo_em::aurora::{AtmosphereProfile, AtmosphereSample};
 use echo_em::plasma::NumberDensity;
 
 const KEV: f64 = 1.602_176_634e-16;
 
 /// Exponential test atmosphere: O, N2, O2 with different scale heights (test values).
+fn prof() -> AtmosphereProfile {
+    AtmosphereProfile::from_fn(&atmosphere, 0.0, 300.0e3, 500.0)
+}
+
 fn atmosphere(h: Length) -> AtmosphereSample {
     let z = h.value() - 100.0e3;
     AtmosphereSample {
@@ -58,7 +63,7 @@ fn deposited_energy_equals_incident_minus_backscatter() {
     let dep = deposited_energy_per_electron(
         &law,
         &beam,
-        &atmosphere,
+        &prof(),
         Length::new(0.0),
         Length::new(300.0e3),
         2400,
@@ -109,7 +114,7 @@ fn peak_deposition_moves_down_as_energy_increases() {
         let h = peak_height(
             &law,
             &beam,
-            &atmosphere,
+            &prof(),
             Length::new(0.0),
             Length::new(300.0e3),
             3000,
@@ -137,7 +142,7 @@ fn deposition_quadrature_converges_with_the_range_end_singularity() {
         let d = deposited_energy_per_electron(
             &law,
             &beam,
-            &atmosphere,
+            &prof(),
             Length::new(0.0),
             Length::new(300.0e3),
             n,
@@ -165,7 +170,7 @@ fn deposition_profile_has_one_peak_and_stops_at_the_range() {
     let prof = deposition_profile(
         &law,
         &beam,
-        &atmosphere,
+        &prof(),
         Length::new(40.0e3),
         Length::new(300.0e3),
         500,
@@ -230,4 +235,56 @@ fn energy_loss_with_offset_integrates_to_the_initial_energy() {
         })
         .sum();
     assert!((sum - e0).abs() / e0 < 1e-3, "integral {sum} vs E0 {e0}");
+}
+
+/// Maxwellian spectrum: the number flux integrates to `Phi` and the mean energy to `E_c`.
+/// Checked on the same logarithmic energy grid as the deposition integral.
+///
+/// Terms: PH-21-015
+#[test]
+fn maxwellian_spectrum_has_the_stated_flux_and_mean_energy() {
+    let ec = 3.0 * KEV;
+    let n = 4000usize;
+    let (lo, hi) = ((1.0e-4 * ec).ln(), (60.0 * ec).ln());
+    let dy = (hi - lo) / n as f64;
+    let (mut phi, mut mean_num) = (0.0, 0.0);
+    for i in 0..n {
+        let e = (lo + (i as f64 + 0.5) * dy).exp();
+        let f = (1.0 / ec) * (-e / ec).exp(); // Phi = 1
+        phi += f * e * dy;
+        mean_num += e * f * e * dy;
+    }
+    assert!((phi - 1.0).abs() < 1e-4, "flux integral {phi}");
+    let mean = mean_num / phi;
+    assert!(
+        (mean - ec).abs() / ec < 1e-4,
+        "mean energy {mean} vs E_c {ec}"
+    );
+}
+
+/// Maxwellian beam: the energy deposited in the atmosphere is `(1 - eta) Phi E_c`, the energy flux
+/// times `(1 - eta)`. Height quadrature with the slow end-of-range convergence (about 1 % here).
+///
+/// Terms: PH-21-015
+#[test]
+fn maxwellian_deposition_conserves_the_energy_flux() {
+    let law = law_for();
+    let ec = 3.0 * KEV;
+    let flux_e = 1.0e-3; // W m^-2 (test value, 0.1 erg cm^-2 s^-1)
+    let eta = 0.2;
+    let beam = MaxwellianBeam::from_energy_flux(Energy::new(ec), flux_e, eta);
+    let profile = AtmosphereProfile::from_fn(&atmosphere, -150.0e3, 300.0e3, 500.0);
+    let (bottom, top, n) = (-150.0e3f64, 300.0e3f64, 4500usize);
+    let dh = (top - bottom) / n as f64;
+    let total: f64 = (0..n)
+        .map(|i| {
+            let h = bottom + (i as f64 + 0.5) * dh;
+            beam.deposition_power(&law, &profile, Length::new(h), Length::new(top), 400) * dh
+        })
+        .sum();
+    let expect = (1.0 - eta) * flux_e;
+    assert!(
+        (total - expect).abs() / expect < 2e-2,
+        "deposited {total} vs {expect}"
+    );
 }

@@ -6,15 +6,19 @@
 //! inputs. The colour order with height is what the model produces with these inputs.
 
 use echo_core::units::{Energy, Length, Time};
-use echo_em::aurora::AtmosphereSample;
 use echo_em::aurora::colour::{chromaticity, tristimulus, xbar, ybar, zbar};
 use echo_em::aurora::column_above;
 use echo_em::aurora::deposition::{ElectronBeam, RangeLaw, deposition_power};
 use echo_em::aurora::emission::EmissionLine;
+use echo_em::aurora::{AtmosphereProfile, AtmosphereSample};
 use echo_em::plasma::NumberDensity;
 use echo_em::plasma::ionization::RateCoefficient;
 
 const KEV: f64 = 1.602_176_634e-16;
+
+fn prof() -> AtmosphereProfile {
+    AtmosphereProfile::from_fn(&atmosphere, 0.0, 300.0e3, 500.0)
+}
 
 fn atmosphere(h: Length) -> AtmosphereSample {
     let z = h.value() - 100.0e3;
@@ -110,8 +114,8 @@ fn emission_by_height(heights_km: &[f64]) -> Vec<[f64; 3]> {
         .iter()
         .map(|&km| {
             let h = Length::new(km * 1.0e3);
-            let q = deposition_power(&law, &beam, &atmosphere, h, Length::new(300.0e3), 400);
-            let s = atmosphere(h);
+            let q = deposition_power(&law, &beam, &prof(), h, Length::new(300.0e3), 400);
+            let s = prof().sample(h);
             let l = lines();
             [
                 l[0].volume_emission_rate(q, &s) * l[0].photon_energy(),

@@ -16,7 +16,7 @@
 
 use echo_core::units::{Energy, Length};
 
-use super::{AtmosphereSample, ColumnMass, column_above, mass_density};
+use super::{AtmosphereProfile, ColumnMass};
 
 /// Electron range `R(E) = a + b E^p` (column mass, kg m^-2 for E in J).
 ///
@@ -125,13 +125,14 @@ pub struct ElectronBeam {
 pub fn deposition_power(
     law: &RangeLaw,
     beam: &ElectronBeam,
-    atmosphere: &dyn Fn(Length) -> AtmosphereSample,
+    atmosphere: &AtmosphereProfile,
     height: Length,
     top: Length,
     column_steps: usize,
 ) -> f64 {
-    let x = column_above(atmosphere, height, top, column_steps);
-    let rho = mass_density(&atmosphere(height)).value();
+    let _ = (top, column_steps);
+    let x = atmosphere.column_above(height);
+    let rho = super::mass_density(&atmosphere.sample(height)).value();
     beam.flux * (1.0 - beam.backscatter) * law.loss_per_column(beam.energy, x) * rho
 }
 
@@ -142,7 +143,7 @@ pub fn deposition_power(
 pub fn deposition_profile(
     law: &RangeLaw,
     beam: &ElectronBeam,
-    atmosphere: &dyn Fn(Length) -> AtmosphereSample,
+    atmosphere: &AtmosphereProfile,
     bottom: Length,
     top: Length,
     n: usize,
@@ -164,7 +165,7 @@ pub fn deposition_profile(
 pub fn deposited_energy_per_electron(
     law: &RangeLaw,
     beam: &ElectronBeam,
-    atmosphere: &dyn Fn(Length) -> AtmosphereSample,
+    atmosphere: &AtmosphereProfile,
     bottom: Length,
     top: Length,
     n: usize,
@@ -184,7 +185,7 @@ pub fn deposited_energy_per_electron(
 pub fn peak_height(
     law: &RangeLaw,
     beam: &ElectronBeam,
-    atmosphere: &dyn Fn(Length) -> AtmosphereSample,
+    atmosphere: &AtmosphereProfile,
     bottom: Length,
     top: Length,
     n: usize,
@@ -197,4 +198,79 @@ pub fn peak_height(
             if q > best.1 { (h, q) } else { best }
         })
         .0
+}
+
+/// Mean energy per ion pair (eV) in the standard value of 35 eV (Fang et al. 2010 / Rees; the lead's
+/// memory, unverified against the source).
+///
+/// Terms: PH-21-015
+pub const ENERGY_PER_ION_PAIR_EV: f64 = 35.0;
+
+/// Maxwellian (in energy) precipitating electron spectrum with characteristic energy `E_c`:
+/// `f(E) = (Phi / E_c) exp(-E / E_c)` (number flux per unit energy). The number flux is `Phi`,
+/// the mean energy is `E_c`, and the energy flux is `Phi E_c`.
+///
+/// Terms: PH-21-015
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MaxwellianBeam {
+    /// Characteristic energy `E_c`.
+    pub characteristic: Energy,
+    /// Number flux `Phi` at the top, m^-2 s^-1.
+    pub flux: f64,
+    /// Backscattered energy fraction.
+    pub backscatter: f64,
+}
+
+impl MaxwellianBeam {
+    /// Maxwellian beam with a given energy flux (W m^-2) and characteristic energy (J).
+    ///
+    /// Terms: PH-21-015
+    pub fn from_energy_flux(
+        characteristic: Energy,
+        energy_flux_w_m2: f64,
+        backscatter: f64,
+    ) -> Self {
+        Self {
+            characteristic,
+            flux: energy_flux_w_m2 / characteristic.value(),
+            backscatter,
+        }
+    }
+
+    /// Volumetric deposition (W m^-3) at a height, by integrating the monoenergetic deposition
+    /// over the Maxwellian spectrum on a log grid of `n` cells from `0.01 E_c` to `60 E_c`.
+    ///
+    /// Terms: PH-21-015
+    pub fn deposition_power(
+        &self,
+        law: &RangeLaw,
+        atmosphere: &AtmosphereProfile,
+        height: Length,
+        top: Length,
+        n: usize,
+    ) -> f64 {
+        let ec = self.characteristic.value();
+        let (lo, hi) = ((1.0e-4 * ec).ln(), (60.0 * ec).ln());
+        let dy = (hi - lo) / n as f64;
+        let mut sum = 0.0;
+        for i in 0..n {
+            let e = (lo + (i as f64 + 0.5) * dy).exp();
+            let weight = (self.flux / ec) * (-e / ec).exp() * e * dy; // f(E) dE with dE = E dy
+            let mono = ElectronBeam {
+                energy: Energy::new(e),
+                flux: 1.0,
+                backscatter: self.backscatter,
+            };
+            sum += weight * deposition_power(law, &mono, atmosphere, height, top, 400);
+        }
+        sum
+    }
+}
+
+/// Ion-pair production rate `q / W` (m^-3 s^-1) from a deposition power `q` (W m^-3) and the mean
+/// energy per ion pair `W` (eV).
+///
+/// Terms: PH-21-015
+pub fn ion_pair_rate(deposition_w_m3: f64, energy_per_pair_ev: f64) -> f64 {
+    deposition_w_m3 / (energy_per_pair_ev * KEV_IN_J)
 }
