@@ -8,7 +8,12 @@
 //!
 //! 試験用の質量比 μ = 0.01215（地球と月の質量比の概略値、要確認）。
 
-use echo_cosmos::celestial::zvc::{pseudo_potential, zvc_roots_on_x_axis};
+use echo_cosmos::celestial::zvc::zvc_roots_on_x_axis;
+use echo_cosmos::tides::cr3bp::effective_potential;
+
+fn omega(mu: f64, x: f64) -> f64 {
+    effective_potential(mu, [x, 0.0, 0.0]).unwrap()
+}
 
 const MU: f64 = 0.01215; // 試験用
 
@@ -36,7 +41,7 @@ fn l1_position(mu: f64) -> f64 {
 #[test]
 fn just_above_c_l1_the_boundary_pair_straddles_l1() {
     let l1 = l1_position(MU);
-    let c_l1 = 2.0 * pseudo_potential(MU, l1, 0.0);
+    let c_l1 = 2.0 * omega(MU, l1);
     let c = c_l1 + 1e-6;
     let roots = zvc_roots_on_x_axis(MU, c).unwrap();
     let between: Vec<f64> = roots
@@ -49,14 +54,14 @@ fn just_above_c_l1_the_boundary_pair_straddles_l1() {
     assert!(between[0] < l1 && l1 < between[1]);
     for x in &between {
         assert!((x - l1).abs() < 0.01, "root {x} far from L1 {l1}");
-        assert!((2.0 * pseudo_potential(MU, *x, 0.0) - c).abs() < 1e-9);
+        assert!((2.0 * omega(MU, *x) - c).abs() < 1e-9);
     }
 }
 
 #[test]
 fn below_c_l1_there_is_no_boundary_between_the_primaries() {
     let l1 = l1_position(MU);
-    let c_l1 = 2.0 * pseudo_potential(MU, l1, 0.0);
+    let c_l1 = 2.0 * omega(MU, l1);
     let roots = zvc_roots_on_x_axis(MU, c_l1 - 1e-3).unwrap();
     let between: Vec<f64> = roots
         .iter()
@@ -74,7 +79,7 @@ fn zvc_roots_are_on_the_level_set_outside_the_primaries() {
     let roots = zvc_roots_on_x_axis(MU, c).unwrap();
     assert!(!roots.is_empty());
     for x in &roots {
-        assert!((2.0 * pseudo_potential(MU, *x, 0.0) - c).abs() < 1e-9);
+        assert!((2.0 * omega(MU, *x) - c).abs() < 1e-9);
     }
 }
 

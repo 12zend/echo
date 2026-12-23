@@ -4,21 +4,12 @@
 //! ここでは x 軸（二天体を結ぶ直線）上の根だけを求める。L1 は `C = 2Ω(L1)` のとき ZVC の峠（鞍点）に当たり、
 //! C が `2Ω(L1)` より小さいと二天体の間に許される領域が開き、大きいと閉じる。
 //!
-//! Ω の定義は `tides::cr3bp` と同じ（無次元単位、主天体 `(−μ, 0)` と `(1−μ, 0)`）。重複は意図的な
-//! 最小限の定義で、統合時は `tides::cr3bp::effective_potential` に置き換えてよい。
+//! Ω は `tides::cr3bp::effective_potential` を使う（無次元単位、主天体 `(−μ, 0)` と `(1−μ, 0)`）。
 //!
 //! Terms: PH-18-036
 
 use super::CelestialError;
-
-/// 有効ポテンシャル Ω(x, y)（無次元）。`tides::cr3bp::effective_potential` と同じ定義。
-///
-/// Terms: PH-18-036
-pub fn pseudo_potential(mu: f64, x: f64, y: f64) -> f64 {
-    let r1 = ((x + mu).powi(2) + y * y).sqrt();
-    let r2 = ((x - 1.0 + mu).powi(2) + y * y).sqrt();
-    0.5 * (x * x + y * y) + (1.0 - mu) / r1 + mu / r2
-}
+use crate::tides::cr3bp::effective_potential;
 
 /// x 軸上で `2Ω(x, 0) = C` の根をすべて求める（左外、二天体の間、右外のそれぞれで符号変化を走査し二分法）。
 ///
@@ -32,7 +23,7 @@ pub fn zvc_roots_on_x_axis(mu: f64, jacobi: f64) -> Result<Vec<f64>, CelestialEr
             "mu must satisfy 0 < mu < 1/2",
         ));
     }
-    let g = |x: f64| 2.0 * pseudo_potential(mu, x, 0.0) - jacobi;
+    let g = |x: f64| 2.0 * effective_potential(mu, [x, 0.0, 0.0]).unwrap_or(f64::NAN) - jacobi;
     // 各区間は主天体の近傍を避けて走査する。
     let segments = [
         (-4.0, -mu - 1e-6),
