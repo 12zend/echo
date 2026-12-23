@@ -33,6 +33,8 @@
 //! only inside the function bodies.
 
 pub mod constants;
+pub mod diffusion;
+pub mod double_layer;
 pub mod kinetics;
 pub mod nernst;
 pub mod units;

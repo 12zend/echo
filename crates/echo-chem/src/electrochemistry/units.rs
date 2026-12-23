@@ -50,6 +50,11 @@ pub type MolarFlux<T = f64> = Quantity<Dim<N2, Z0, N1, Z0, Z0, P1, Z0>, T>;
 /// Terms: PH-24-003
 pub type Diffusivity<T = f64> = Quantity<Dim<P2, Z0, N1, Z0, Z0, Z0, Z0>, T>;
 
+/// Surface charge density, C m⁻².
+///
+/// Terms: PH-24-010
+pub type SurfaceChargeDensity<T = f64> = Quantity<Dim<N2, Z0, P1, P1, Z0, Z0, Z0>, T>;
+
 /// Molar energy (for example a molar Gibbs energy of reaction), J mol⁻¹.
 ///
 /// Terms: PH-24-008
