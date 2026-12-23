@@ -2,7 +2,9 @@
 //!
 //! Tests:
 //! 1. Stratification: the per-slot, per-region means with stratification on and off agree by 5σ
-//!    over seeds, on a dispersive glass plate and on a dispersive glass sphere.
+//!    over seeds, on a dispersive glass plate, a constant-index plate and a dispersive sphere.
+//!    On dispersive scenes only the hero slot (0) is non-zero (a dispersive path carries the hero
+//!    alone), so the comparison there is of that slot; the constant plate compares all four.
 //! 2. Branching: `camera_branch = 2` and `0` agree by 5σ in the same two scenes.
 //! 3. Sanity of the strata: for each pixel, the stratum indices of the `spp` samples are a
 //!    permutation of `0..spp`, and a stratified draw is in its own stratum.
@@ -77,9 +79,29 @@ fn square(origin: Vec3<f64>, side: f64, material: Material, up: bool) -> Primiti
     Primitive::new(Mesh::new(mesh), material)
 }
 
+/// Constant-index glass (`n = 1.5` at every wavelength): all four slots carry signal.
+fn constant_glass_material() -> Material {
+    let n: f64 = 1.5;
+    let b1 = n * n - 1.0;
+    let text = format!(
+        "name = \"const\"\n[sellmeier]\nB = [{b1}, 0.0, 0.0]\nC_um2 = [0.0, 0.0, 0.0]\nvalid_range_um = [0.3, 2.0]\n"
+    );
+    let glass = Glass::from_toml_str(&text).expect("constant glass");
+    Material::surface(SpectralSurface::dielectric(glass, 0.0).expect("glass range"))
+}
+
 /// A dispersive glass plate, 16 m wide (half width 8 m), at heights 0.9 and 1.0 over a floor
 /// patch of albedo 0.5. The Sun is blocked over the patch; the patch is lit through the plate.
 fn plate_scene() -> Scene {
+    plate_with(dispersive_glass)
+}
+
+/// The same plate with constant-index glass.
+fn constant_plate_scene() -> Scene {
+    plate_with(constant_glass_material)
+}
+
+fn plate_with(glass: fn() -> Material) -> Scene {
     let mut scene = Scene::new(SpectralRadiance::new(0.0));
     scene.push(square(
         v(-0.3, 0.0, -0.3),
@@ -87,8 +109,8 @@ fn plate_scene() -> Scene {
         Material::lambertian(flat_albedo(0.5)),
         true,
     ));
-    scene.push(square(v(-8.0, 0.9, -8.0), 16.0, dispersive_glass(), false));
-    scene.push(square(v(-8.0, 1.0, -8.0), 16.0, dispersive_glass(), true));
+    scene.push(square(v(-8.0, 0.9, -8.0), 16.0, glass(), false));
+    scene.push(square(v(-8.0, 1.0, -8.0), 16.0, glass(), true));
     scene.push(square(
         v(-8.0, 0.0, -8.0),
         16.0,
@@ -248,6 +270,26 @@ fn stratification_keeps_the_mean_on_the_sphere() {
 }
 
 #[test]
+fn stratification_keeps_the_mean_on_the_constant_plate() {
+    let (failures, worst, signal) = compare(&constant_plate_scene(), &off(), &stratified());
+    assert!(signal > 0.0, "the constant plate scene has no signal");
+    assert_eq!(
+        failures, 0,
+        "stratified differs by 5σ (worst ratio {worst:.2})"
+    );
+}
+
+#[test]
+fn branching_keeps_the_mean_on_the_constant_plate() {
+    let (failures, worst, signal) = compare(&constant_plate_scene(), &off(), &branched());
+    assert!(signal > 0.0, "the constant plate scene has no signal");
+    assert_eq!(
+        failures, 0,
+        "branched differs by 5σ (worst ratio {worst:.2})"
+    );
+}
+
+#[test]
 fn branching_keeps_the_mean_on_the_plate() {
     let (failures, worst, signal) = compare(&plate_scene(), &off(), &branched());
     assert!(signal > 0.0, "the plate scene has no signal");
@@ -299,6 +341,87 @@ fn off_draws_the_independent_numbers_bit_for_bit() {
             "sample {s}"
         );
     }
+}
+
+/// Measurement, not a check: the variance across seeds of the luminance and of the colour (the
+/// spectral shape of the four slots, normalised per pixel) of the plate scene, and the time of the
+/// pixel computation alone (one thread, no start-up work). Prints `variance × time` ratios.
+#[test]
+#[ignore = "measurement: cargo test --release -- --ignored --nocapture"]
+fn variance_times_time_on_the_plate() {
+    // Constant-index glass: the colour of the four slots is meaningful. The dispersive plate
+    // carries the hero alone, so only its luminance column (the hero slot) means something.
+    report_variance_times_time("constant", &constant_plate_scene());
+    report_variance_times_time("dispersive", &plate_scene());
+}
+
+fn report_variance_times_time(label: &str, scene: &Scene) {
+    use std::time::{Duration, Instant};
+    let cam = camera();
+    let size = (32, 32);
+    let spp = 64;
+    let seeds = 16_u64;
+    let mut report = Vec::new();
+    for (name, cfg) in [
+        ("off", off()),
+        ("stratified", stratified()),
+        ("branch2", branched()),
+    ] {
+        let mut images = Vec::new();
+        let mut time = Duration::ZERO;
+        for seed in 0..seeds {
+            let start = Instant::now();
+            let image = render_mapped(scene, &cam, size, spp, seed, 1, &cfg, None);
+            time += start.elapsed();
+            images.push(image);
+        }
+        let (mut var_y, mut var_c, mut n) = (0.0, 0.0, 0.0);
+        for p in 0..size.0 * size.1 {
+            let slots: Vec<[f64; 4]> = images.iter().map(|im| im[p].map(|s| s.value())).collect();
+            let lum: Vec<f64> = slots.iter().map(|s| s.iter().sum::<f64>() / 4.0).collect();
+            let mean_y = lum.iter().sum::<f64>() / seeds as f64;
+            if mean_y <= 0.0 {
+                continue;
+            }
+            // Chromatic residual: each slot minus its share of the luminance, the share taken
+            // from the pixel's mean spectrum. Its sum over the slots is zero for every seed, and
+            // it is defined for every seed, so pixels with a dark seed are kept. Normalised by
+            // the mean luminance squared.
+            let mean_slot: [f64; 4] =
+                std::array::from_fn(|k| slots.iter().map(|s| s[k]).sum::<f64>() / seeds as f64);
+            let residual: Vec<[f64; 4]> = slots
+                .iter()
+                .zip(&lum)
+                .map(|(s, y)| std::array::from_fn(|k| s[k] - mean_slot[k] / mean_y * y))
+                .collect();
+            var_y += sample_variance(&lum);
+            for k in 0..4 {
+                let xs: Vec<f64> = residual.iter().map(|r| r[k]).collect();
+                var_c += sample_variance(&xs) / (mean_y * mean_y) / 4.0;
+            }
+            // Luminance variance normalised the same way, so the two columns are comparable.
+            n += 1.0;
+        }
+        let (vy, vc) = (var_y / n, var_c / n);
+        let t = time.as_secs_f64();
+        eprintln!("{label} {name}: time {t:.3} s, mean var(Y) {vy:.6e}, mean var(colour) {vc:.6e}");
+        report.push((name, t, vy, vc));
+    }
+    let (_, t0, vy0, vc0) = report[0];
+    for (name, t, vy, vc) in &report {
+        eprintln!(
+            "{label} {name}: var×time ratio vs off: luminance {:.3}, colour {:.3} (time ratio {:.3})",
+            (vy * t) / (vy0 * t0),
+            (vc * t) / (vc0 * t0),
+            t / t0
+        );
+    }
+}
+
+fn sample_variance(xs: &[f64]) -> f64 {
+    let n = xs.len() as f64;
+    let mean = xs.iter().sum::<f64>() / n;
+    xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0)
 }
 
 #[test]
