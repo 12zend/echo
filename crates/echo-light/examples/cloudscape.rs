@@ -1,7 +1,7 @@
 //! Renders two cloud images, front-lit (sun behind the observer) and back-lit (sun on the far side
 //! of the cloud), as binary PPM files in `target/cloudscape/` of this checkout.
 //!
-//! Scene: a procedural cumulus-like cloud of liquid water, about 1 km wide and 800 m thick, over a
+//! Scene: a procedural cumulus-like cloud of liquid water, about 1 km wide and 1 km thick, over a
 //! Lambertian ground (reflectance 0.2) that casts shadows. The droplet optics are Mie theory for
 //! a 10 µm effective radius at three wavelengths (450, 550 and 650 nm), each with its own phase
 //! table and extinction, and no absorption. The liquid water content is 0.3 g m⁻³ at unit density.
@@ -115,7 +115,7 @@ fn main() {
 
     let domain = Aabb::new(
         Vec3::new(-500.0, -500.0, 0.0),
-        Vec3::new(500.0, 500.0, 800.0),
+        Vec3::new(500.0, 500.0, 1000.0),
     )
     .expect("domain");
     let radius = Length::new(10.0e-6);
@@ -147,7 +147,9 @@ fn main() {
             seed: SEED,
             base_cell: Length::new(250.0),
             octaves: 4,
-            threshold: 0.45,
+            threshold: 0.12,
+            softness: 0.2,
+            ramp: 0.2,
         },
     )
     .expect("cumulus density");
@@ -158,7 +160,7 @@ fn main() {
     let dz = 0.5;
     let mut column = 0.0;
     let mut z = dz / 2.0;
-    while z < 800.0 {
+    while z < 1000.0 {
         column += medium.density_at(Vec3::new(0.0, 0.0, z)) * dz;
         z += dz;
     }

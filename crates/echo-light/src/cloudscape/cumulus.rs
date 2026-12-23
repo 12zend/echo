@@ -27,6 +27,12 @@ pub struct CumulusShape {
     pub octaves: u32,
     /// Noise value below which the density is zero, in `[0, 1)`.
     pub threshold: f64,
+    /// Width of the ramp from zero to full density above the threshold, in noise units (> 0).
+    /// The density saturates at 1 (the reference water content).
+    pub softness: f64,
+    /// Fraction of the height over which the density ramps up at the ground and down at the top,
+    /// in `(0, 0.5]`. The density is flat between the ramps.
+    pub ramp: f64,
 }
 
 /// Value noise in `[0, 1]` on the lattice of cells of size `cell` (metres), from the counter RNG.
@@ -72,9 +78,10 @@ fn fractal(rng: &Rng, p: Vec3<f64>, base_cell: f64, octaves: u32) -> f64 {
 
 /// Samples the cumulus density on a lattice of spacing `spacing` covering `domain`.
 ///
-/// The density is `ρ = (f − θ)/(1 − θ)` for the fractal value `f` above the threshold `θ`
-/// (clamped at 0), multiplied by a height envelope `sin(π (z − z_min)/H)` that vanishes at the
-/// bottom and top of the domain.
+/// The density is `ρ = clamp((f − θ)/w, 0, 1)` for the fractal value `f`, the threshold `θ` and
+/// the softness `w`, multiplied by a height envelope that is linear over the bottom and top
+/// `ramp` fractions of the domain and flat in between. These are visual choices of a stand-in
+/// shape (see the module doc), not physical parameters.
 ///
 /// Terms: PH-09-036
 pub fn cumulus_density(
@@ -94,6 +101,18 @@ pub fn cumulus_density(
         return Err(HeterogeneousError::InvalidParameter {
             name: "base cell",
             value: base,
+        });
+    }
+    if !(shape.softness.is_finite() && shape.softness > 0.0) {
+        return Err(HeterogeneousError::InvalidParameter {
+            name: "softness",
+            value: shape.softness,
+        });
+    }
+    if !(shape.ramp.is_finite() && shape.ramp > 0.0 && shape.ramp <= 0.5) {
+        return Err(HeterogeneousError::InvalidParameter {
+            name: "ramp",
+            value: shape.ramp,
         });
     }
     if !(shape.threshold.is_finite() && (0.0..1.0).contains(&shape.threshold)) {
@@ -120,9 +139,9 @@ pub fn cumulus_density(
                     domain.min.z + k as f64 * h,
                 );
                 let f = fractal(&rng, p, base, shape.octaves);
-                let above = ((f - shape.threshold) / (1.0 - shape.threshold)).max(0.0);
+                let above = ((f - shape.threshold) / shape.softness).clamp(0.0, 1.0);
                 let s = ((p.z - domain.min.z) / height).clamp(0.0, 1.0);
-                let envelope = (std::f64::consts::PI * s).sin().max(0.0);
+                let envelope = (s / shape.ramp).min((1.0 - s) / shape.ramp).clamp(0.0, 1.0);
                 values.push(above * envelope);
             }
         }
