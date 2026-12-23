@@ -25,7 +25,7 @@
 //!
 //! Terms: PH-06-051
 
-use echo_core::units::{Length, Time};
+use echo_core::units::{Dimensionless, Length, Time};
 
 /// Errors from the Cahn–Hilliard solver.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -44,11 +44,11 @@ pub struct CahnHilliardParams {
     /// Grid spacing (same in both directions).
     pub dx: Length,
     /// Mobility `M` in the dimensionless model.
-    pub mobility: f64,
+    pub mobility: Dimensionless,
     /// Gradient coefficient `κ` in the dimensionless model.
-    pub kappa: f64,
+    pub kappa: Dimensionless,
     /// Height `h` of the double well, `f(c) = (h/4)(c² − 1)²`.
-    pub barrier_height: f64,
+    pub barrier_height: Dimensionless,
 }
 
 /// Cahn–Hilliard state on an `nx × ny` periodic grid (row-major, index `i * ny + j`).
@@ -80,9 +80,9 @@ impl CahnHilliard {
             return Err(CahnHilliardError::BadShape);
         }
         if params.dx.value() <= 0.0
-            || params.mobility <= 0.0
-            || params.kappa <= 0.0
-            || params.barrier_height <= 0.0
+            || params.mobility.value() <= 0.0
+            || params.kappa.value() <= 0.0
+            || params.barrier_height.value() <= 0.0
         {
             return Err(CahnHilliardError::NonPositiveParameter);
         }
@@ -120,8 +120,8 @@ impl CahnHilliard {
     ///
     /// Terms: PH-06-051
     pub fn free_energy(&self) -> f64 {
-        let h = self.params.barrier_height;
-        let kappa = self.params.kappa;
+        let h = self.params.barrier_height.value();
+        let kappa = self.params.kappa.value();
         let dx = self.params.dx.value();
         let mut bulk = 0.0;
         let mut grad = 0.0;
@@ -148,7 +148,7 @@ impl CahnHilliard {
         }
         let mu = self.chemical_potential(&self.c);
         let lap_mu = self.laplacian(&mu);
-        let m = self.params.mobility;
+        let m = self.params.mobility.value();
         for (c, l) in self.c.iter_mut().zip(lap_mu.iter()) {
             *c += dt * m * l;
         }
@@ -171,8 +171,8 @@ impl CahnHilliard {
         if dt <= 0.0 || stabilization < 0.0 {
             return Err(CahnHilliardError::NonPositiveParameter);
         }
-        let m = self.params.mobility;
-        let h = self.params.barrier_height;
+        let m = self.params.mobility.value();
+        let h = self.params.barrier_height.value();
         // rhs = c^n + dt M ∇²(f'(c^n) − S c^n)
         let fprime: Vec<f64> = self.c.iter().map(|&c| h * c * (c * c - 1.0)).collect();
         let g: Vec<f64> = fprime
@@ -219,8 +219,8 @@ impl CahnHilliard {
 
     /// `μ = f'(c) − κ ∇²c`.
     fn chemical_potential(&self, c: &[f64]) -> Vec<f64> {
-        let h = self.params.barrier_height;
-        let kappa = self.params.kappa;
+        let h = self.params.barrier_height.value();
+        let kappa = self.params.kappa.value();
         let lap = self.laplacian(c);
         c.iter()
             .zip(lap.iter())
@@ -230,8 +230,8 @@ impl CahnHilliard {
 
     /// Applies `A x = x + Δt M S L x + Δt M κ L² x`, with `L = −∇²`.
     fn apply_implicit(&self, x: &[f64], dt: f64, s: f64) -> Vec<f64> {
-        let m = self.params.mobility;
-        let kappa = self.params.kappa;
+        let m = self.params.mobility.value();
+        let kappa = self.params.kappa.value();
         let lx: Vec<f64> = self.laplacian(x).iter().map(|v| -v).collect();
         let llx: Vec<f64> = self.laplacian(&lx).iter().map(|v| -v).collect();
         x.iter()
@@ -281,12 +281,14 @@ impl CahnHilliard {
 ///
 /// Terms: PH-06-051
 pub fn continuum_growth_rate(
-    mobility: f64,
-    kappa: f64,
-    barrier_height: f64,
+    mobility: Dimensionless,
+    kappa: Dimensionless,
+    barrier_height: Dimensionless,
     c0: f64,
     k: f64,
 ) -> f64 {
+    let (mobility, kappa, barrier_height) =
+        (mobility.value(), kappa.value(), barrier_height.value());
     let fpp = barrier_height * (3.0 * c0 * c0 - 1.0);
     -mobility * k * k * (fpp + kappa * k * k)
 }

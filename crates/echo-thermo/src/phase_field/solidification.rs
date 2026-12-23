@@ -32,7 +32,19 @@
 //!
 //! Terms: PH-06-026, PH-06-048
 
-use echo_core::units::{Length, Time};
+use typenum::consts::{N1, P1, P2, Z0};
+
+use echo_core::units::{Dim, Dimensionless, Length, Quantity, Time};
+
+/// Thermal diffusivity, m² s⁻¹ (L² T⁻¹).
+///
+/// Terms: PH-06-048
+pub type Diffusivity<T = f64> = Quantity<Dim<P2, Z0, N1, Z0, Z0, Z0, Z0>, T>;
+
+/// Kinetic coefficient `β` with `u_i = −β V_n`, s m⁻¹ (T L⁻¹).
+///
+/// Terms: PH-06-026
+pub type KineticCoefficient<T = f64> = Quantity<Dim<N1, Z0, P1, Z0, Z0, Z0, Z0>, T>;
 
 /// `a₁ = 5√2/8`: solvability constant from the tanh profile, `a₁ = (15/16)(2√2/3)`.
 pub const A1: f64 = 5.0 * std::f64::consts::SQRT_2 / 8.0;
@@ -50,12 +62,12 @@ pub struct PureMeltParams {
     pub w0: Length,
     /// Phase-field relaxation time `τ`.
     pub tau: Time,
-    /// Thermal diffusivity `D` (m² s⁻¹). Stored as a plain number in the lattice-units test.
-    pub diffusivity: f64,
+    /// Thermal diffusivity `D`.
+    pub diffusivity: Diffusivity,
     /// Coupling `λ` (dimensionless).
-    pub lambda: f64,
+    pub lambda: Dimensionless,
     /// Four-fold anisotropy strength `ε` (dimensionless). Zero gives an isotropic interface.
-    pub anisotropy: f64,
+    pub anisotropy: Dimensionless,
 }
 
 /// Errors from the pure-melt model.
@@ -91,10 +103,10 @@ impl PureMeltSim {
         let dx = p.dx.value();
         let w = p.w0.value();
         let tau = p.tau.value();
-        let amp = (1.0 + p.anisotropy.abs()).powi(2);
+        let amp = (1.0 + p.anisotropy.value().abs()).powi(2);
         let phase_limit = tau * dx * dx / (4.0 * w * w * amp);
-        let thermal_limit = if p.diffusivity > 0.0 {
-            dx * dx / (4.0 * p.diffusivity)
+        let thermal_limit = if p.diffusivity.value() > 0.0 {
+            dx * dx / (4.0 * p.diffusivity.value())
         } else {
             f64::INFINITY
         };
@@ -117,9 +129,9 @@ impl PureMeltSim {
         if p.dx.value() <= 0.0
             || p.w0.value() <= 0.0
             || p.tau.value() <= 0.0
-            || p.lambda <= 0.0
-            || p.diffusivity < 0.0
-            || p.anisotropy.abs() >= 1.0
+            || p.lambda.value() <= 0.0
+            || p.diffusivity.value() < 0.0
+            || p.anisotropy.value().abs() >= 1.0
         {
             return Err(PureMeltError::BadParameter);
         }
@@ -186,7 +198,7 @@ impl PureMeltSim {
 
     /// Anisotropy factors `(a, a′)` at a gradient direction `(gx, gy)`.
     fn anisotropy_factors(&self, gx: f64, gy: f64) -> (f64, f64) {
-        let eps = self.p.anisotropy;
+        let eps = self.p.anisotropy.value();
         if eps == 0.0 || (gx == 0.0 && gy == 0.0) {
             return (1.0, 0.0);
         }
@@ -214,8 +226,8 @@ impl PureMeltSim {
         let dx = self.p.dx.value();
         let dt = self.p.dt.value();
         let tau = self.p.tau.value();
-        let lambda = self.p.lambda;
-        let d = self.p.diffusivity;
+        let lambda = self.p.lambda.value();
+        let d = self.p.diffusivity.value();
         let (nxi, nyi) = (self.nx as isize, self.ny as isize);
 
         // Face fluxes. Fx(i,j) sits between (i,j) and (i+1,j); Fy(i,j) between (i,j) and (i,j+1).
@@ -278,9 +290,14 @@ impl PureMeltSim {
 /// `W₀` and `λ` only.
 ///
 /// Terms: PH-06-048, PH-06-026
-pub fn thin_interface_coefficients(w0: Length, tau: Time, lambda: f64) -> (Length, f64) {
+pub fn thin_interface_coefficients(
+    w0: Length,
+    tau: Time,
+    lambda: Dimensionless,
+) -> (Length, KineticCoefficient) {
     let w = w0.value();
-    let d0 = A1 * w / lambda;
-    let beta = A1 * tau.value() / (lambda * w);
-    (Length::new(d0), beta)
+    let l = lambda.value();
+    let d0 = A1 * w / l;
+    let beta = A1 * tau.value() / (l * w);
+    (Length::new(d0), KineticCoefficient::new(beta))
 }

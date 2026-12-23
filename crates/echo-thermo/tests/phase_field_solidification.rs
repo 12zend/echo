@@ -13,9 +13,9 @@
 //!
 //! Tests that need many steps are `#[ignore]` and are run once in release mode.
 
-use echo_core::units::{Length, Time};
+use echo_core::units::{Dimensionless, Length, Time};
 use echo_thermo::phase_field::solidification::{
-    A1, PureMeltError, PureMeltParams, PureMeltSim, thin_interface_coefficients,
+    A1, Diffusivity, PureMeltError, PureMeltParams, PureMeltSim, thin_interface_coefficients,
 };
 
 fn params(dx: f64, w0: f64, tau: f64, d: f64, lambda: f64, eps: f64) -> PureMeltParams {
@@ -24,9 +24,9 @@ fn params(dx: f64, w0: f64, tau: f64, d: f64, lambda: f64, eps: f64) -> PureMelt
         dt: Time::new(0.0),
         w0: Length::new(w0),
         tau: Time::new(tau),
-        diffusivity: d,
-        lambda,
-        anisotropy: eps,
+        diffusivity: Diffusivity::new(d),
+        lambda: Dimensionless::new(lambda),
+        anisotropy: Dimensionless::new(eps),
     }
 }
 
@@ -86,7 +86,8 @@ fn planar_front_obeys_kinetic_relation_locally() {
     let dx = 1.0;
     let (w0, tau, lambda, d) = (4.0, 8.0, 1.0, 20.0);
     let u_inf = -0.1;
-    let (_, beta) = thin_interface_coefficients(Length::new(w0), Time::new(tau), lambda);
+    let (_, beta) =
+        thin_interface_coefficients(Length::new(w0), Time::new(tau), Dimensionless::new(lambda));
     let p = with_stable_dt(params(dx, w0, tau, d, lambda, 0.0), 0.25);
     let (x_left, x_right) = (30.0, 90.0);
     let s2w = 2.0_f64.sqrt() * w0;
@@ -129,7 +130,7 @@ fn planar_front_obeys_kinetic_relation_locally() {
     }
     let v = (right_edge(&sim) - x0) / (sim.time().value() - t0);
     let ui = ui_sum / ui_count as f64;
-    let predicted_ui = -beta * v;
+    let predicted_ui = -beta.value() * v;
     let rel = (ui - predicted_ui).abs() / ui.abs();
     // Finite-D and lattice corrections were about 6 % at D = 20, W = 4 (measured).
     assert!(
@@ -147,7 +148,8 @@ fn circle_obeys_gibbs_thomson_with_kinetics_locally() {
     let dx = 1.0;
     let (w0, tau, lambda, d) = (2.0, 6.0, 3.0, 20.0);
     let p = with_stable_dt(params(dx, w0, tau, d, lambda, 0.0), 0.25);
-    let (d0, beta) = thin_interface_coefficients(Length::new(w0), Time::new(tau), lambda);
+    let (d0, beta) =
+        thin_interface_coefficients(Length::new(w0), Time::new(tau), Dimensionless::new(lambda));
     let r0 = 14.0;
     let c = n as f64 / 2.0;
     let mut phi = vec![0.0; n * n];
@@ -174,7 +176,7 @@ fn circle_obeys_gibbs_thomson_with_kinetics_locally() {
             let v = (r - prev.1) / (t - prev.0);
             let r_mid = 0.5 * (r + prev.1);
             let ui = interface_temperature(sim.phi(), sim.u(), 0.1);
-            let predicted = -d0.value() / r_mid - beta * v;
+            let predicted = -d0.value() / r_mid - beta.value() * v;
             // Relative to the Gibbs–Thomson term, which is the largest.
             let err = (ui - predicted).abs() / (d0.value() / r_mid);
             worst = worst.max(err);

@@ -48,10 +48,11 @@ fn check(k: f64, fs: f64, upper_inclusive: bool) -> Result<(), SegregationError>
 ///
 /// Terms: PH-06-049
 pub fn lever_rule_solid(
-    partition: f64,
+    partition: Dimensionless,
     initial: Dimensionless,
-    solid_fraction: f64,
+    solid_fraction: Dimensionless,
 ) -> Result<Dimensionless, SegregationError> {
+    let (partition, solid_fraction) = (partition.value(), solid_fraction.value());
     check(partition, solid_fraction, true)?;
     let c0 = initial.value();
     Ok(Dimensionless::new(
@@ -63,10 +64,11 @@ pub fn lever_rule_solid(
 ///
 /// Terms: PH-06-049
 pub fn scheil_solid(
-    partition: f64,
+    partition: Dimensionless,
     initial: Dimensionless,
-    solid_fraction: f64,
+    solid_fraction: Dimensionless,
 ) -> Result<Dimensionless, SegregationError> {
+    let (partition, solid_fraction) = (partition.value(), solid_fraction.value());
     check(partition, solid_fraction, false)?;
     let c0 = initial.value();
     Ok(Dimensionless::new(
@@ -80,11 +82,12 @@ pub fn scheil_solid(
 ///
 /// Terms: PH-06-049
 pub fn scheil_solid_numerical(
-    partition: f64,
+    partition: Dimensionless,
     initial: Dimensionless,
-    solid_fraction: f64,
+    solid_fraction: Dimensionless,
     steps: usize,
 ) -> Result<Dimensionless, SegregationError> {
+    let (partition, solid_fraction) = (partition.value(), solid_fraction.value());
     check(partition, solid_fraction, false)?;
     let steps = steps.max(1);
     // dC_l/df = −(k − 1) C_l / (1 − f)

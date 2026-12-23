@@ -13,9 +13,13 @@ use echo_thermo::phase_field::segregation::{
 fn lever_rule_satisfies_the_solute_balance() {
     let (k, c0) = (0.35, 0.02);
     for f in [0.0_f64, 0.1, 0.5, 0.9, 1.0] {
-        let cs = lever_rule_solid(k, Dimensionless::new(c0), f)
-            .unwrap()
-            .value();
+        let cs = lever_rule_solid(
+            Dimensionless::new(k),
+            Dimensionless::new(c0),
+            Dimensionless::new(f),
+        )
+        .unwrap()
+        .value();
         let cl = cs / k;
         let total = (1.0 - f) * cl + f * cs;
         assert!(
@@ -24,9 +28,13 @@ fn lever_rule_satisfies_the_solute_balance() {
         );
     }
     // At f = 1 the whole melt has solidified and the solid carries C₀.
-    let cs1 = lever_rule_solid(k, Dimensionless::new(c0), 1.0)
-        .unwrap()
-        .value();
+    let cs1 = lever_rule_solid(
+        Dimensionless::new(k),
+        Dimensionless::new(c0),
+        Dimensionless::new(1.0),
+    )
+    .unwrap()
+    .value();
     assert!((cs1 - c0).abs() < 1.0e-14);
 }
 
@@ -45,7 +53,15 @@ fn simpson(g: impl Fn(f64) -> f64, b: f64, n: usize) -> f64 {
 fn scheil_closed_form_conserves_solute() {
     let (k, c0) = (0.2, 0.03);
     for fs in [0.1_f64, 0.5, 0.8, 0.95] {
-        let cs = |f: f64| scheil_solid(k, Dimensionless::new(c0), f).unwrap().value();
+        let cs = |f: f64| {
+            scheil_solid(
+                Dimensionless::new(k),
+                Dimensionless::new(c0),
+                Dimensionless::new(f),
+            )
+            .unwrap()
+            .value()
+        };
         let solid_solute = simpson(cs, fs, 4000);
         let cl = cs(fs) / k;
         let total = (1.0 - fs) * cl + solid_solute;
@@ -57,12 +73,23 @@ fn scheil_closed_form_conserves_solute() {
 #[test]
 fn scheil_numerical_matches_closed_form_at_fourth_order() {
     let (k, c0, fs) = (0.35, 0.02, 0.9);
-    let exact = scheil_solid(k, Dimensionless::new(c0), fs).unwrap().value();
+    let exact = scheil_solid(
+        Dimensionless::new(k),
+        Dimensionless::new(c0),
+        Dimensionless::new(fs),
+    )
+    .unwrap()
+    .value();
     let mut errors = Vec::new();
     for steps in [25_usize, 50, 100] {
-        let num = scheil_solid_numerical(k, Dimensionless::new(c0), fs, steps)
-            .unwrap()
-            .value();
+        let num = scheil_solid_numerical(
+            Dimensionless::new(k),
+            Dimensionless::new(c0),
+            Dimensionless::new(fs),
+            steps,
+        )
+        .unwrap()
+        .value();
         errors.push((num - exact).abs() / exact);
     }
     // Fourth-order RK: halving the step divides the error by about 16.
@@ -77,17 +104,25 @@ fn scheil_numerical_matches_closed_form_at_fourth_order() {
 fn no_partitioning_and_monotonic_rise_for_low_partition_coefficient() {
     // k = 1: no segregation at all, C_s = C₀ for every f.
     for f in [0.2_f64, 0.7] {
-        let cs = scheil_solid(1.0, Dimensionless::new(0.05), f)
-            .unwrap()
-            .value();
+        let cs = scheil_solid(
+            Dimensionless::new(1.0),
+            Dimensionless::new(0.05),
+            Dimensionless::new(f),
+        )
+        .unwrap()
+        .value();
         assert!((cs - 0.05).abs() < 1e-15);
     }
     // k < 1: the solid becomes richer in solute as solidification proceeds.
     let mut last = 0.0;
     for f in [0.1_f64, 0.3, 0.6, 0.9] {
-        let cs = scheil_solid(0.3, Dimensionless::new(0.05), f)
-            .unwrap()
-            .value();
+        let cs = scheil_solid(
+            Dimensionless::new(0.3),
+            Dimensionless::new(0.05),
+            Dimensionless::new(f),
+        )
+        .unwrap()
+        .value();
         assert!(cs > last, "C_s must rise with f");
         last = cs;
     }
@@ -97,11 +132,19 @@ fn no_partitioning_and_monotonic_rise_for_low_partition_coefficient() {
 fn invalid_inputs_are_errors() {
     use echo_thermo::phase_field::segregation::SegregationError;
     assert_eq!(
-        scheil_solid(0.0, Dimensionless::new(0.1), 0.5),
+        scheil_solid(
+            Dimensionless::new(0.0),
+            Dimensionless::new(0.1),
+            Dimensionless::new(0.5)
+        ),
         Err(SegregationError::NonPositivePartition)
     );
     assert_eq!(
-        scheil_solid(0.5, Dimensionless::new(0.1), 1.0),
+        scheil_solid(
+            Dimensionless::new(0.5),
+            Dimensionless::new(0.1),
+            Dimensionless::new(1.0)
+        ),
         Err(SegregationError::SolidFractionOutOfRange)
     );
 }

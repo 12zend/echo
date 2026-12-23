@@ -4,7 +4,7 @@
 //! (Cahn & Hilliard 1958), discretized to the grid's Laplacian eigenvalue in the
 //! convergence test. Mass and energy checks use the exact identities of the scheme.
 
-use echo_core::units::{Length, Time};
+use echo_core::units::{Dimensionless, Length, Time};
 use echo_thermo::phase_field::cahn_hilliard::{
     CahnHilliard, CahnHilliardParams, continuum_growth_rate,
 };
@@ -14,9 +14,9 @@ const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
 fn params(dx: f64, mobility: f64, kappa: f64, h: f64) -> CahnHilliardParams {
     CahnHilliardParams {
         dx: Length::new(dx),
-        mobility,
-        kappa,
-        barrier_height: h,
+        mobility: Dimensionless::new(mobility),
+        kappa: Dimensionless::new(kappa),
+        barrier_height: Dimensionless::new(h),
     }
 }
 
@@ -64,7 +64,13 @@ fn measured_rate_1d(n: usize, k: f64, mobility: f64, kappa: f64, h: f64) -> f64 
 fn growth_rate_converges_to_continuum_at_second_order() {
     // h = 1, κ = 0.1, M = 1, mode k = 2 (unstable since κk² = 0.4 < h).
     let (mobility, kappa, h, k) = (1.0, 0.1, 1.0, 2.0);
-    let beta = continuum_growth_rate(mobility, kappa, h, 0.0, k);
+    let beta = continuum_growth_rate(
+        Dimensionless::new(mobility),
+        Dimensionless::new(kappa),
+        Dimensionless::new(h),
+        0.0,
+        k,
+    );
     assert!((beta - 2.4).abs() < 1e-12, "analytic β(2) = {beta}");
     let mut errors = Vec::new();
     for n in [32_usize, 64, 128] {
