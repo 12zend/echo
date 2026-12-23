@@ -16,6 +16,7 @@
 
 pub mod aperture;
 pub mod bessel;
+pub mod multilayer;
 
 /// Errors for invalid inputs to the wave-optics functions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
