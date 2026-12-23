@@ -21,9 +21,11 @@ mod cg;
 mod grid;
 mod multigrid;
 mod pressure;
+mod scalar;
 mod solver;
 
 pub use grid::Grid;
+pub use scalar::{Limiter, ScalarTransport};
 pub use solver::{Side, Solver, StepReport, Walls};
 
 /// Kinematic viscosity ν = μ / ρ, L^2 T^-1 (m^2/s).

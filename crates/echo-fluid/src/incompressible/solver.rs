@@ -113,6 +113,10 @@ pub struct Solver {
     u: [Vec<f64>; 3],
     /// Multigrid hierarchy (its finest level is the pressure operator) for the current masks.
     multigrid: Multigrid,
+    /// Darcy resistance K per cell (1/s), applied implicitly: a porous cell damps u by 1/(1 + dt K).
+    darcy: Vec<f64>,
+    /// Spatially varying body acceleration per face, added to the constant `body`. Empty = none.
+    body_field: [Vec<f64>; 3],
     /// Kinematic pressure φ = p / ρ at cells.
     phi: Vec<f64>,
     time: f64,
@@ -138,6 +142,8 @@ impl Solver {
             active: [Vec::new(), Vec::new(), Vec::new()],
             u: [Vec::new(), Vec::new(), Vec::new()],
             multigrid,
+            darcy: vec![0.0; cells],
+            body_field: [Vec::new(), Vec::new(), Vec::new()],
             phi: vec![0.0; cells],
             time: 0.0,
             cg_rtol: 1e-13,
@@ -164,6 +170,36 @@ impl Solver {
     /// Terms: PH-05-029
     pub fn set_body_acceleration(&mut self, g: [Acceleration; 3]) {
         self.body = [g[0].value(), g[1].value(), g[2].value()];
+    }
+
+    /// Set the Darcy resistance per cell from a function of the cell centre (1/s).
+    ///
+    /// The resistance is applied implicitly, so any K ≥ 0 is stable. Brinkman's equation
+    /// is recovered when this is combined with the viscous term.
+    ///
+    /// Terms: PH-05-028
+    pub fn set_darcy_resistance(&mut self, k: impl Fn([Length; 3]) -> echo_core::units::Frequency) {
+        for flat in 0..self.darcy.len() {
+            let c = self.grid.cell_coords(flat);
+            let x = self.grid.cell_centre(c);
+            let pos = [Length::new(x[0]), Length::new(x[1]), Length::new(x[2])];
+            self.darcy[flat] = k(pos).value();
+        }
+    }
+
+    /// Set a spatially varying body acceleration on the faces of component `c`, in addition to the
+    /// constant body acceleration.
+    ///
+    /// Terms: PH-05-029
+    pub fn set_body_field(&mut self, c: usize, f: impl Fn([Length; 3]) -> Acceleration) {
+        let dims = self.grid.dims(c);
+        let mut v = vec![0.0; self.u[c].len()];
+        for (flat, slot) in v.iter_mut().enumerate() {
+            let p = decode(dims, flat);
+            let x = self.grid.position(c, p);
+            *slot = f([Length::new(x[0]), Length::new(x[1]), Length::new(x[2])]).value();
+        }
+        self.body_field[c] = v;
     }
 
     /// Set the solid mask (`true` = solid cell). Velocities on faces touching solid cells become 0.
@@ -225,6 +261,20 @@ impl Solver {
         for c in 0..3 {
             for (x, ((a, b), g)) in us[c].iter_mut().zip(k1[c].iter().zip(&k2[c]).zip(&g0[c])) {
                 *x += 0.5 * dt * (a + b) - dt * g;
+            }
+        }
+        // Implicit Darcy damping of the predictor: u ← u / (1 + dt K_face), K_face averaged over the two cells.
+        for c in 0..3 {
+            let dims = self.grid.dims(c);
+            for (flat, value) in us[c].iter_mut().enumerate() {
+                if !self.active[c][flat] {
+                    continue;
+                }
+                let p = decode(dims, flat);
+                let hi = self.cell_of_face(p);
+                let lo = self.cell_before(c, p);
+                let k_face = 0.5 * (self.darcy[lo] + self.darcy[hi]);
+                *value /= 1.0 + dt * k_face;
             }
         }
         // Projection: solve ∇²δφ = ∇·u* / dt, then u = u* - dt ∇δφ.
@@ -596,8 +646,11 @@ impl Solver {
                 }
                 let p = decode(dims, flat);
                 let pi = [p[0] as isize, p[1] as isize, p[2] as isize];
-                *slot =
-                    -self.advect(st, c, pi) + self.nu * self.laplacian(st, c, pi) + self.body[c];
+                let field = self.body_field[c].get(flat).copied().unwrap_or(0.0);
+                *slot = -self.advect(st, c, pi)
+                    + self.nu * self.laplacian(st, c, pi)
+                    + self.body[c]
+                    + field;
             });
             *out_c = v;
         }

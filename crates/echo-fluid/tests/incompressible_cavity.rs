@@ -178,7 +178,7 @@ const TOL: f64 = 0.03;
 #[ignore = "slow: about 15 min in the test profile; run with --ignored"]
 fn cavity_re100_matches_ghia_table_i() {
     let mut s = cavity(128, 0.01);
-    let t = run_to_steady(&mut s, 0.0012, 10.0, 1e-6);
+    let t = run_to_steady(&mut s, 0.0012, 30.0, 1e-6);
     let worst = compare("Re100 u", &s, &GHIA_U_RE100, true);
     let (budget, largest) = closed_budget(&s, 128, 0.01);
     eprintln!(
@@ -195,7 +195,7 @@ fn cavity_re100_matches_ghia_table_i() {
 #[ignore = "slow: about 15 min in the test profile; run with --ignored"]
 fn cavity_re1000_matches_ghia_tables_i_and_ii() {
     let mut s = cavity(128, 0.001);
-    let t = run_to_steady(&mut s, 0.004, 40.0, 1e-6);
+    let t = run_to_steady(&mut s, 0.004, 100.0, 1e-6);
     let worst_u = compare("Re1000 u", &s, &GHIA_U_RE1000, true);
     let worst_v = compare("Re1000 v", &s, &GHIA_V_RE1000, false);
     let (budget, largest) = closed_budget(&s, 128, 0.001);

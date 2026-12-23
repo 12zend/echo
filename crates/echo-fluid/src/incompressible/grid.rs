@@ -141,4 +141,16 @@ impl Grid {
         }
         x
     }
+
+    /// Position (m) of the centre of cell `p`.
+    ///
+    /// Terms: PH-05-013
+    #[must_use]
+    pub fn cell_centre(&self, p: [usize; 3]) -> [f64; 3] {
+        [
+            (p[0] as f64 + 0.5) * self.h[0],
+            (p[1] as f64 + 0.5) * self.h[1],
+            (p[2] as f64 + 0.5) * self.h[2],
+        ]
+    }
 }
