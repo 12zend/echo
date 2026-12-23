@@ -99,6 +99,22 @@ fn camera_hemisphere_matches_reference() {
     );
 }
 
+/// Same check at τ = 30.4, the centre optical depth of the rendered 1 km cloud (see the example).
+/// Run in release: `cargo test --release -p echo-light --test cloudscape_hemisphere -- --ignored --nocapture`.
+#[test]
+#[ignore = "slow in debug builds; run in release"]
+fn camera_hemisphere_matches_reference_tau30() {
+    let tau = 30.4;
+    let (r, se) = hemisphere_estimate(tau, 400_000);
+    let mu0 = 40f64.to_radians().cos();
+    let (rr, _) = dom::slab_rt(tau, 1.0, G, mu0, 32, 256, 30);
+    eprintln!("camera hemisphere τ={tau}: {r:.4} ± {se:.4} vs reference {rr:.4}");
+    assert!(
+        (r - rr).abs() <= 5.0 * se.max(1e-4),
+        "camera {r} vs reference {rr}, se {se}"
+    );
+}
+
 /// Same check at τ = 20, the optical depth of a dense cumulus, with more samples. Run in release:
 /// `cargo test --release -p echo-light --test cloudscape_hemisphere -- --ignored --nocapture`.
 #[test]
