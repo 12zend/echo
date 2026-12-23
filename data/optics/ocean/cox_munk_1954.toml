@@ -1,34 +1,41 @@
-# Cox & Munk (1954) clean-sea mean-square slope fits (wind-speed dependence).
+# Cox & Munk clean-sea mean-square slope regressions (wind-speed dependence).
 #
-# Source (primary): C. Cox and W. Munk, "Measurement of the roughness of the sea surface
-#   from photographs of the sun's glitter", J. Opt. Soc. Am. 44, 838 (1954),
-#   doi:10.1364/JOSA.44.000838.
-#   Copy tried: https://data-ww3.ifremer.fr/BIB/Cox_Munk_JOSA1954.pdf (HTTP 503 on every
-#   attempt on 2026-12-23). The primary text has NOT been read; see status below.
+# Source (primary, checked): C. Cox and W. Munk, "Slopes of the sea surface deduced from
+#   photographs of sun glitter", Bull. Scripps Inst. Oceanogr. 6(9), 401-488 (1956),
+#   eScholarship qt1p202179. Section 9.1 "Mean square slopes", p. 431, regression lines for
+#   the clean surface. The digits were checked on the page image (not only the text layer).
+#   The 1954 JOSA paper (doi:10.1364/JOSA.44.000838) was not read; its copy was unreachable.
 #
-# Source (secondary, the values used here): Eq. (12) of arXiv:2210.05456 (Section 6.2), which
-#   quotes Cox and Munk (1954a):
-#     mu_u = 3.16e-3 U12.5,   mu_c = 3.0e-3 + 1.92e-3 U12.5,
-#   with U12.5 the wind speed at 12.5 m (the height used by Cox & Munk) in m/s, valid for
-#   1 to 14 m/s. mu_u and mu_c are the upwind and crosswind mean-square slopes.
+# Clean-surface regressions (p. 431), W = wind speed at 41 ft (12.5 m) in m/s:
+#   sigma_c^2           = .003 + 1.92e-3 W  (+- .002, r = .956)   crosswind
+#   sigma_u^2           = .000 + 3.16e-3 W  (+- .004, r = .945)   upwind
+#   sigma_c^2+sigma_u^2 = .003 + 5.12e-3 W  (+- .004, r = .986)   total, a SEPARATE regression
+# The total is an independent fit. It need not equal the sum of the two components
+# (their sum is 5.08e-3 W, and the difference is not an error).
 #
-# Status: UNVERIFIED AT PRIMARY. The coefficients come from a secondary quotation only.
-#   The two components sum to 3.0e-3 + 5.08e-3 U, which differs in the last digit from the
-#   total 3.0e-3 + 5.12e-3 U that is often quoted from memory. The original text must decide
-#   which is right. Do not cite either as primary until it is read.
+# Limits (stated, not corrected here):
+# - The wind range covers roughly 0 to 14 m/s (the text: "wind speed of 14 m/sec at 41 feet").
+# - Wentz (1976, J. Geophys. Res. 81) calls these expressions rough approximations based on
+#   an arbitrary extrapolation of the data at large slopes. Wentz gives an accurate lower bound
+#   to the variance. Values here are approximations, not exact statistics.
+# - The skewness (c21, c03) and peakedness (c40, c22, c04) of section 9.2 and 9.3 are not used.
+#   The model is the isotropic-in-shape Gaussian with the upwind and crosswind variances only.
 #
 # Terms: (none in coverage; see crates/echo-optmat/src/ocean/mod.rs)
 
-name = "cox_munk_1954_clean"
+name = "cox_munk_1956_clean"
 
 [fit]
-# mu_u = upwind_slope * U (dimensionless, U in m/s)
+# sigma_u^2 = upwind_slope * W (dimensionless, W in m/s at 12.5 m)
 upwind_slope = 3.16e-3
-# mu_c = crosswind_intercept + crosswind_slope * U
+# sigma_c^2 = crosswind_intercept + crosswind_slope * W
 crosswind_intercept = 3.0e-3
 crosswind_slope = 1.92e-3
-# Reference height of the wind speed U used by the fit (m).
+# Total variance: a separate regression (p. 431), not the sum of the two above.
+total_intercept = 3.0e-3
+total_slope = 5.12e-3
+# Reference height of the wind speed W (m).
 wind_reference_height_m = 12.5
-# Wind-speed range over which the fit was made (m/s), from the secondary source.
-fitted_wind_min_m_s = 1.0
+# Wind-speed range covered by the observations (m/s), from the text.
+fitted_wind_min_m_s = 0.0
 fitted_wind_max_m_s = 14.0

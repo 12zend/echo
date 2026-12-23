@@ -64,7 +64,8 @@ fn reflect(wi: Vec3<f64>, h: Vec3<f64>) -> Vec3<f64> {
 
 #[test]
 fn fit_matches_cox_munk_equation_12_as_quoted() {
-    // arXiv:2210.05456 Eq. (12): mu_u = 3.16e-3 U, mu_c = 3.0e-3 + 1.92e-3 U (U at 12.5 m).
+    // Cox & Munk (1956) p. 431 (checked on the page image): sigma_u² = 3.16e-3 W, sigma_c² =
+    // 3.0e-3 + 1.92e-3 W, and the total 3.0e-3 + 5.12e-3 W as a separate regression.
     let fit = CoxMunkFit::load().expect("cox_munk_1954.toml");
     let v = fit.variance(wind(10.0));
     assert!((v.upwind - 0.0316).abs() < 1e-12, "upwind {}", v.upwind);
@@ -73,6 +74,7 @@ fn fit_matches_cox_munk_equation_12_as_quoted() {
         "crosswind {}",
         v.crosswind
     );
+    assert!((fit.total_variance(wind(10.0)) - 0.0542).abs() < 1e-12);
     assert!(fit.is_fitted_wind(wind(14.0)));
     assert!(
         !fit.is_fitted_wind(wind(15.0)),

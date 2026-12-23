@@ -59,6 +59,8 @@ struct FitSection {
     upwind_slope: f64,
     crosswind_intercept: f64,
     crosswind_slope: f64,
+    total_intercept: f64,
+    total_slope: f64,
     fitted_wind_min_m_s: f64,
     fitted_wind_max_m_s: f64,
 }
@@ -74,6 +76,8 @@ pub struct CoxMunkFit {
     upwind_slope: f64,
     crosswind_intercept: f64,
     crosswind_slope: f64,
+    total_intercept: f64,
+    total_slope: f64,
     fitted_min: f64,
     fitted_max: f64,
 }
@@ -104,6 +108,8 @@ impl CoxMunkFit {
             upwind_slope: f.upwind_slope,
             crosswind_intercept: f.crosswind_intercept,
             crosswind_slope: f.crosswind_slope,
+            total_intercept: f.total_intercept,
+            total_slope: f.total_slope,
             fitted_min: f.fitted_wind_min_m_s,
             fitted_max: f.fitted_wind_max_m_s,
         })
@@ -121,6 +127,12 @@ impl CoxMunkFit {
             upwind: self.upwind_slope * u,
             crosswind: self.crosswind_intercept + self.crosswind_slope * u,
         }
+    }
+
+    /// Total mean-square slope `sigma_c² + sigma_u²` from its own regression (Cox & Munk 1956,
+    /// p. 431). It is fitted independently, so it need not equal the sum of the components.
+    pub fn total_variance(&self, wind: Velocity<f64>) -> f64 {
+        self.total_intercept + self.total_slope * wind.value()
     }
 
     /// Whether `wind` lies in the range over which the fit was made.

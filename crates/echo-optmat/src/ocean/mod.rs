@@ -11,6 +11,7 @@
 pub mod reflection;
 pub mod shadowing;
 pub mod slopes;
+pub mod water_scattering;
 
 use core::f64::consts::PI;
 
