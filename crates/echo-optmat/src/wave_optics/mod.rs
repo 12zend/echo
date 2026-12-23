@@ -16,7 +16,12 @@
 
 pub mod aperture;
 pub mod bessel;
+pub mod fresnel_diffraction;
+pub mod grating;
+pub mod moire;
 pub mod multilayer;
+pub mod newton;
+pub mod speckle;
 
 /// Errors for invalid inputs to the wave-optics functions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
