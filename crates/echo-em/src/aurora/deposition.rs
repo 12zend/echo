@@ -68,7 +68,7 @@ impl RangeLaw {
     /// (Rees 1989 / Barrett & Hays 1976, as recalled by the lead; NOT verified against the source).
     ///
     /// Terms: PH-21-015
-    pub fn from_g_cm2_keV(a_g_cm2: f64, b_g_cm2: f64, p: f64) -> Self {
+    pub fn from_g_cm2_kev(a_g_cm2: f64, b_g_cm2: f64, p: f64) -> Self {
         let kev_pow = KEV_IN_J.powf(p);
         Self::with_offset(
             a_g_cm2 * G_PER_CM2_TO_KG_PER_M2,

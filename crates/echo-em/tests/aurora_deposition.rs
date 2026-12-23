@@ -197,7 +197,7 @@ fn deposition_profile_has_one_peak_and_stops_at_the_range() {
 /// Terms: PH-21-015
 #[test]
 fn offset_range_in_g_per_cm2_converts_to_si() {
-    let law = RangeLaw::from_g_cm2_keV(4.3e-7, 5.36e-6, 1.67);
+    let law = RangeLaw::from_g_cm2_kev(4.3e-7, 5.36e-6, 1.67);
     let r1 = law.range(Energy::new(KEV)).value();
     let expect = 10.0 * (4.3e-7 + 5.36e-6);
     assert!(
@@ -215,7 +215,7 @@ fn offset_range_in_g_per_cm2_converts_to_si() {
 /// Terms: PH-21-015
 #[test]
 fn energy_loss_with_offset_integrates_to_the_initial_energy() {
-    let law = RangeLaw::from_g_cm2_keV(4.3e-7, 5.36e-6, 1.67);
+    let law = RangeLaw::from_g_cm2_kev(4.3e-7, 5.36e-6, 1.67);
     let e0 = 3.0 * KEV;
     let x_max = law.penetration_column(Energy::new(e0)).value();
     // Midpoint in s = r / x_max with r = x_max s (dX = x_max ds): the (1/p - 1) singularity at s = 0
