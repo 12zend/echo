@@ -104,7 +104,8 @@ pub struct SkyEstimate {
 /// Terms: PH-08-106
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SkySettings {
-    /// Lambertian ground albedo `A ∈ [0, 1]`.
+    /// Lambertian ground albedo `A ∈ [0, 1]` used by [`trace_sky`]. [`trace_sky_with_ground`]
+    /// ignores it.
     pub ground_albedo: f64,
     /// King factor of the molecules (`1` = isotropic, the Rayleigh `ρ = 0` case).
     pub king: f64,
@@ -118,6 +119,53 @@ pub struct SkySettings {
     /// each with its sun term). `None` is unlimited, up to [`MAX_VERTICES`]. `Some(1)` keeps only
     /// single scattering, which the integrator tests use.
     pub max_scatterings: Option<u32>,
+}
+
+/// Reflection at the ground, as used by [`trace_sky_with_ground`].
+///
+/// The ground is unpolarized in this interface: the outgoing light is depolarized, as for a
+/// Lambertian surface. A polarizing surface needs a Mueller interface, which is not added here.
+/// The wavelength is not an argument: a ground object is made for one wavelength by its caller.
+///
+/// Directions are unit vectors leaving the surface. `to_source` points to the light source (the
+/// sun, or the next vertex of the path) and `to_observer` points toward the observer side.
+///
+/// Terms: PH-08-024
+pub trait GroundReflectance: Sync {
+    /// Scalar BRDF `f_r` in sr⁻¹ at the surface point `point` (m, from the planet centre), for the
+    /// directions `to_source` and `to_observer`. Used for the direct connection to the sun.
+    fn brdf(&self, point: Vec3f, to_source: Vec3f, to_observer: Vec3f) -> f64;
+
+    /// Probability of continuing a path after a ground vertex, in `(0, 1]`. The throughput is
+    /// divided by it, so it must be positive for paths that can continue.
+    fn continuation_probability(&self, point: Vec3f, to_observer: Vec3f) -> f64;
+
+    /// Samples the direction toward the source from `u1`, `u2` in `[0, 1)`. Returns that direction
+    /// and the throughput `f_r cos θ / pdf` (before the division by the continuation probability).
+    fn sample(&self, point: Vec3f, to_observer: Vec3f, u1: f64, u2: f64) -> (Vec3f, f64);
+}
+
+/// Lambertian ground with albedo `A`: `f_r = A/π`, cosine-weighted sampling, throughput `A`.
+///
+/// Terms: PH-08-024
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lambertian {
+    /// Albedo `A ∈ [0, 1]`.
+    pub albedo: f64,
+}
+
+impl GroundReflectance for Lambertian {
+    fn brdf(&self, _point: Vec3f, _to_source: Vec3f, _to_observer: Vec3f) -> f64 {
+        self.albedo / std::f64::consts::PI
+    }
+
+    fn continuation_probability(&self, _point: Vec3f, _to_observer: Vec3f) -> f64 {
+        self.albedo
+    }
+
+    fn sample(&self, point: Vec3f, _to_observer: Vec3f, u1: f64, u2: f64) -> (Vec3f, f64) {
+        (cosine_hemisphere(unit(point), u1, u2), self.albedo)
+    }
 }
 
 struct Sampler {
@@ -147,6 +195,25 @@ pub fn trace_sky(
         (0.0..=1.0).contains(&settings.ground_albedo),
         "ground albedo must be in [0, 1]"
     );
+    let ground = Lambertian {
+        albedo: settings.ground_albedo,
+    };
+    trace_sky_with_ground(atmosphere, sun, observer, settings, &ground)
+}
+
+/// Same as [`trace_sky`], with the ground given by `ground` instead of a Lambertian surface of
+/// `settings.ground_albedo`. `settings.ground_albedo` is ignored here.
+///
+/// For a Lambertian `ground` the result is bit-identical to [`trace_sky`].
+///
+/// Terms: PH-08-024, PH-08-106
+pub fn trace_sky_with_ground<G: GroundReflectance>(
+    atmosphere: &SphericalAtmosphere,
+    sun: &SunBeam,
+    observer: &Observer,
+    settings: &SkySettings,
+    ground: &G,
+) -> SkyEstimate {
     assert!(settings.king >= 1.0, "King factor must be >= 1");
     assert!(settings.paths > 0, "at least one path is needed");
     let rng = Rng::new(settings.seed, 0);
@@ -158,7 +225,7 @@ pub fn trace_sky(
         // sum does not depend on the number of threads.
         let block: Vec<[f64; 4]> = (start..end)
             .into_par_iter()
-            .map(|i| trace_path(atmosphere, sun, observer, settings, &rng, i as u32))
+            .map(|i| trace_path(atmosphere, sun, observer, settings, ground, &rng, i as u32))
             .collect();
         for v in &block {
             acc.push(v);
@@ -203,11 +270,12 @@ impl Accumulator {
     }
 }
 
-fn trace_path(
+fn trace_path<G: GroundReflectance>(
     atm: &SphericalAtmosphere,
     sun: &SunBeam,
     observer: &Observer,
     settings: &SkySettings,
+    ground: &G,
     rng: &Rng,
     index: u32,
 ) -> [f64; 4] {
@@ -219,7 +287,6 @@ fn trace_path(
     let p_sun = unit(sun.propagation);
     let to_sun = [-p_sun[0], -p_sun[1], -p_sun[2]];
     let f0 = sun.flux.value();
-    let albedo = settings.ground_albedo;
     let king = settings.king;
     let polarized = settings.polarized;
 
@@ -334,18 +401,22 @@ fn trace_path(
                 let mu_s = -dot(p_sun, n_hat);
                 if mu_s > 0.0 {
                     let t_sun = sun_transmittance_mc(atm, pos, to_sun, Some(0), &mut uniform);
-                    let value = albedo / std::f64::consts::PI * f0 * mu_s * t_sun;
+                    // Direct connection: the BRDF for the source (sun) and observer directions.
+                    let brdf = ground.brdf(pos, to_sun, p_out);
+                    let value = brdf * f0 * mu_s * t_sun;
                     let obs = mat_vec(&tmat, [value, 0.0, 0.0, 0.0]);
                     for c in 0..4 {
                         total[c] += obs[c];
                     }
                 }
-                // Russian roulette: continue with probability A, weight unchanged.
-                if uniform() >= albedo {
+                // Russian roulette with the continuation probability `q`. The sampled throughput
+                // `f cos / pdf` is divided by `q`, so the weight is 1 for a Lambertian surface.
+                let q = ground.continuation_probability(pos, p_out);
+                if uniform() >= q {
                     break;
                 }
-                let next = cosine_hemisphere(n_hat, uniform(), uniform());
-                tmat = mat_mul(&tmat, &depolarizer());
+                let (next, throughput) = ground.sample(pos, p_out, uniform(), uniform());
+                tmat = mat_scale(&mat_mul(&tmat, &depolarizer()), throughput / q);
                 p_out = [-next[0], -next[1], -next[2]];
                 cur = in_plane_reference(n_hat, p_out);
                 d = next;

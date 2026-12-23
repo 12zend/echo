@@ -21,6 +21,7 @@ pub mod aerosol;
 pub mod frame;
 pub mod refraction;
 pub mod shell;
+pub mod space;
 pub mod trace;
 
 pub use aerosol::{AerosolError, AerosolPhase};
