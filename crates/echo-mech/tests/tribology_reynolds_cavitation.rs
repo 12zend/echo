@@ -4,9 +4,8 @@
 //! References:
 //! - the semi-analytic pressure of the linear taper (see `tribology_reynolds.rs`), with the
 //!   load `W(H)` integrated from it, independently of the finite-volume scheme;
-//! - the known optimum of an infinitely wide linear (inclined) pad, `h_in/h_out = 11/9`
-//!   (literature value, not checked against the source text here; the test checks that the
-//!   reference load has its maximum there);
+//! - the optimum of an infinitely wide linear (inclined) pad at fixed outlet film: the maximum
+//!   over `H = h_in/h_out` of the closed-form load, near `H = 2.19` (computed in the test);
 //! - the constant volume flux `G = h³p′/(12η) − U_m h`.
 //!
 //! Terms: PH-25-003
@@ -105,8 +104,7 @@ fn finite_volume_load_matches_closed_form_linear_pad() {
 
 #[test]
 fn finite_volume_load_tracks_reference_load_across_ratios() {
-    // The finite-volume load agrees with the reference load (both positive) for several
-    // film ratios, so the maximum found from the reference is also the discrete one.
+    // The finite-volume load agrees with the reference load (both positive) at small film ratios.
     let u_mean = 5.0;
     for &hr in &[1.1, 11.0 / 9.0, 1.4] {
         let h_out = 1.0e-5;
@@ -140,10 +138,35 @@ fn volume_flux_is_constant_across_the_film() {
         .collect();
     let mean = fluxes.iter().sum::<f64>() / fluxes.len() as f64;
     let spread = fluxes.iter().fold(0.0_f64, |a, f| a.max((f - mean).abs()));
-    // Relative to the Couette term U_m h, the flux is constant to within the O(dx²) error.
+    // The scheme balances exactly this face flux, so it is constant to rounding.
     assert!(
-        spread / (u_mean * h_out) < 1e-2,
+        spread / (u_mean * h_out) < 1e-10,
         "relative spread {}",
         spread / (u_mean * h_out)
     );
+}
+
+/// At a fixed outlet film and speed the load is not monotonic in the inlet film: a flat pad and a
+/// very steep one both carry nothing. The maximum follows from `d/dH` of the closed form.
+#[test]
+fn inclined_pad_has_an_optimum_film_ratio() {
+    let (h2, u1) = (1.0e-5, 10.0);
+    let golden = |f: &dyn Fn(f64) -> f64| {
+        let (mut lo, mut hi) = (1.2_f64, 5.0_f64);
+        let g = 0.5 * (5.0_f64.sqrt() - 1.0);
+        for _ in 0..40 {
+            let (a, b) = (hi - g * (hi - lo), lo + g * (hi - lo));
+            if f(a) < f(b) {
+                lo = a;
+            } else {
+                hi = b;
+            }
+        }
+        0.5 * (lo + hi)
+    };
+    let analytic = golden(&|h| closed_form_linear_pad_load(h2, h, u1));
+    let numeric = golden(&|h| fd_solve(h * h2, h2, u1, 385, Cavitation::Full).1);
+    println!("optimum film ratio: closed form {analytic:.5}, finite volume {numeric:.5}");
+    assert!((analytic - 2.1887).abs() < 1e-3, "closed form {analytic}");
+    assert!((numeric - analytic).abs() < 2e-3, "finite volume {numeric}");
 }

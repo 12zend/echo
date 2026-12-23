@@ -11,8 +11,8 @@
 
 use echo_core::units::{Force, Length, Pressure};
 use echo_mech::tribology::hertz::{
-    ElasticBody, HertzError, LinearLoad, line_contact, reduced_modulus, reduced_radius,
-    sphere_on_plane, sphere_on_sphere,
+    ElasticBody, HertzError, LinearLoad, elliptic_contact, line_contact, reduced_modulus,
+    reduced_radius, sphere_on_plane, sphere_on_sphere,
 };
 use std::f64::consts::PI;
 
@@ -236,4 +236,82 @@ fn invalid_inputs_are_errors() {
         reduced_modulus([bad, STEEL]),
         Err(HertzError::PoissonOutOfRange)
     );
+}
+
+/// Surface displacement (times E*) of the pressure `√(1 − x²/ax² − y²/ay²)` at `(x, y)` inside the
+/// ellipse, by direct quadrature of the Boussinesq kernel `p/(π r)` in polar coordinates about the
+/// point: the kernel's `1/r` cancels, and the substitution `r = c + h sin θ` removes the square
+/// root at the edge.
+fn boussinesq_displacement(ax: f64, ay: f64, x: f64, y: f64) -> f64 {
+    let (n_phi, n_t) = (720, 200);
+    let mut sum = 0.0;
+    for i in 0..n_phi {
+        let phi = (i as f64 + 0.5) / n_phi as f64 * 2.0 * PI;
+        let (c, s) = (phi.cos(), phi.sin());
+        // 1 − q = −α r² − 2 β r + γ along the ray.
+        let alpha = c * c / (ax * ax) + s * s / (ay * ay);
+        let beta = x * c / (ax * ax) + y * s / (ay * ay);
+        let gamma = 1.0 - x * x / (ax * ax) - y * y / (ay * ay);
+        let centre = -beta / alpha;
+        let half = (centre * centre + gamma / alpha).sqrt();
+        let start = (-centre / half).asin();
+        let dt = (PI / 2.0 - start) / n_t as f64;
+        // √(1 − q) dr = √α half² cos² t dt.
+        let line: f64 = (0..n_t)
+            .map(|j| (start + (j as f64 + 0.5) * dt).cos().powi(2) * dt)
+            .sum();
+        sum += alpha.sqrt() * half * half * line;
+    }
+    sum * 2.0 * PI / n_phi as f64 / PI
+}
+
+/// Elliptical contact of different materials: the displacement of the pressure must follow the
+/// undeformed gap, `u = δ − x²/(2 R_x) − y²/(2 R_y)`, at points on and off the axes.
+#[test]
+fn elliptic_contact_pressure_flattens_the_gap() {
+    let bodies = [STEEL, ALUMINIUM_LIKE];
+    for (rx, ry) in [(0.012, 0.030), (0.050, 0.004), (0.010, 0.0101)] {
+        let c = elliptic_contact(Force::new(75.0), Length::new(rx), Length::new(ry), bodies)
+            .expect("contact");
+        let (ax, ay) = (c.semi_axis_x.value(), c.semi_axis_y.value());
+        assert_eq!(ax > ay, rx > ry, "the long axis follows the larger radius");
+        let scale = c.max_pressure.value() / c.reduced_modulus.value();
+        let delta = c.approach.value();
+        for (fx, fy) in [(0.0, 0.0), (0.7, 0.0), (0.0, 0.6), (0.5, 0.55), (-0.3, 0.8)] {
+            let (x, y) = (fx * ax, fy * ay);
+            let u = scale * boussinesq_displacement(ax, ay, x, y);
+            let gap = delta - x * x / (2.0 * rx) - y * y / (2.0 * ry);
+            assert!(
+                (u - gap).abs() < 2e-5 * delta,
+                "R = ({rx}, {ry}) at ({fx}, {fy}): u {u} vs {gap}"
+            );
+        }
+        let load = 2.0 / 3.0 * PI * ax * ay * c.max_pressure.value();
+        assert!(rel_err(load, 75.0) < 1e-12);
+    }
+}
+
+/// Limits: equal radii give the sphere on a plane, and a very long radius in one direction gives
+/// the local line contact (same pressure for the same half-width).
+#[test]
+fn elliptic_contact_has_the_circular_and_line_limits() {
+    let bodies = [STEEL, ALUMINIUM_LIKE];
+    let r = Length::new(0.02);
+    let c = elliptic_contact(Force::new(40.0), r, r, bodies).expect("contact");
+    let sphere = sphere_on_plane(Force::new(40.0), r, bodies).expect("sphere");
+    assert!(rel_err(c.semi_axis_x.value(), sphere.contact_radius.value()) < 1e-9);
+    assert!(rel_err(c.semi_axis_y.value(), sphere.contact_radius.value()) < 1e-9);
+    assert!(rel_err(c.approach.value(), sphere.approach.value()) < 1e-9);
+
+    let mut last = f64::INFINITY;
+    for ratio in [1e2, 1e4, 1e6] {
+        let c = elliptic_contact(Force::new(40.0), r, Length::new(0.02 * ratio), bodies)
+            .expect("contact");
+        // Line contact: p0 = E* b / (2 R), with b the half-width across the line.
+        let line = c.reduced_modulus.value() * c.semi_axis_x.value() / (2.0 * r.value());
+        let error = rel_err(c.max_pressure.value(), line);
+        assert!(error < last, "ratio {ratio}: {error}");
+        last = error;
+    }
+    assert!(last < 1e-4, "line limit error {last}");
 }

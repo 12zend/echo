@@ -180,3 +180,105 @@ pub fn line_contact(
         reduced_radius: radius,
     })
 }
+
+/// Result of an elliptical Hertz contact.
+///
+/// Terms: PH-25-002
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EllipticContact {
+    /// Semi-axis of the contact ellipse along x.
+    pub semi_axis_x: Length,
+    /// Semi-axis of the contact ellipse along y.
+    pub semi_axis_y: Length,
+    /// Largest pressure, `3 F / (2 π a_x a_y)`, at the centre.
+    pub max_pressure: Pressure,
+    /// Approach of distant points.
+    pub approach: Length,
+    /// Reduced modulus E*.
+    pub reduced_modulus: Pressure,
+}
+
+/// `(K(m), S)` for the parameter `m = e²`, with `S = (K − E) / K`, by the arithmetic–geometric
+/// mean. `S` is summed directly, so `K − E` keeps its accuracy as `m → 0`.
+fn elliptic_k_and_s(m: f64) -> (f64, f64) {
+    let (mut a, mut g) = (1.0_f64, (1.0 - m).sqrt());
+    let (mut s, mut weight) = (0.5 * m, 0.5_f64);
+    // The gap c shrinks quadratically, so after c < 1e-9 a the rest is below rounding.
+    for _ in 0..40 {
+        let c = 0.5 * (a - g);
+        (a, g) = (0.5 * (a + g), (a * g).sqrt());
+        weight *= 2.0;
+        s += weight * c * c;
+        if c.abs() < 1e-9 * a {
+            break;
+        }
+    }
+    (std::f64::consts::PI / (2.0 * a), s)
+}
+
+/// Contact of two bodies whose undeformed gap is `x²/(2 R_x) + y²/(2 R_y)`, with `R_x`, `R_y` the
+/// relative radii of curvature (`1/R = 1/R₁ + 1/R₂` in each direction, principal axes aligned).
+///
+/// The pressure `p₀ √(1 − x²/a² − y²/b²)` on an ellipse (long semi-axis `a`, `e² = 1 − b²/a²`)
+/// sinks an elastic half-space by `(p₀ b / E*) [K − (x²/a²) (K − E)/e² − (y²/a²) (E a²/b² − K)/e²]`
+/// (the potential of an ellipsoidal density; the tests check it against the direct Boussinesq
+/// integral of the pressure, also off the axes). Matching the two quadratic terms with the gap
+/// gives the eccentricity from `R_x/R_y`, and then the size from the force.
+///
+/// # Errors
+/// Non-positive force or radii, or an elastic constant out of range.
+///
+/// Terms: PH-25-002
+pub fn elliptic_contact(
+    force: Force,
+    radius_x: Length,
+    radius_y: Length,
+    bodies: [ElasticBody; 2],
+) -> Result<EllipticContact, HertzError> {
+    check_positive(force.value(), "force")?;
+    check_positive(radius_x.value(), "radius_x")?;
+    check_positive(radius_y.value(), "radius_y")?;
+    let e_star = reduced_modulus(bodies)?;
+    let (rx, ry) = (radius_x.value(), radius_y.value());
+    // The long axis lies along the direction of the larger radius.
+    let (long, short) = (rx.max(ry), rx.min(ry));
+    let ratio = long / short;
+    // Curvature ratio as a function of k = b/a: increasing from 1 as k falls from 1 to 0.
+    let curvature_ratio = |k: f64| {
+        let m = (1.0 - k) * (1.0 + k);
+        if m <= 0.0 {
+            return 1.0;
+        }
+        let (_, s) = elliptic_k_and_s(m);
+        (m - s) / (k * k * s)
+    };
+    // Bisection in ln k. For a slender ellipse k falls more slowly than 1/ratio.
+    let (mut lo, mut hi) = (-(ratio.ln() + 1.0), 0.0_f64);
+    for _ in 0..200 {
+        let mid = 0.5 * (lo + hi);
+        if curvature_ratio(mid.exp()) > ratio {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let k = (0.5 * (lo + hi)).exp();
+    let m = (1.0 - k) * (1.0 + k);
+    let (big_k, s_over_m) = if m > 0.0 {
+        let (big_k, s) = elliptic_k_and_s(m);
+        (big_k, s / m)
+    } else {
+        (std::f64::consts::FRAC_PI_2, 0.5)
+    };
+    let (f, es) = (force.value(), e_star.value());
+    let a = (3.0 * f * big_k * s_over_m * long / (std::f64::consts::PI * es)).cbrt();
+    let b = k * a;
+    let (ax, ay) = if rx >= ry { (a, b) } else { (b, a) };
+    Ok(EllipticContact {
+        semi_axis_x: Length::new(ax),
+        semi_axis_y: Length::new(ay),
+        max_pressure: Pressure::new(3.0 * f / (2.0 * std::f64::consts::PI * a * b)),
+        approach: Length::new(3.0 * f * big_k / (2.0 * std::f64::consts::PI * es * a)),
+        reduced_modulus: e_star,
+    })
+}
