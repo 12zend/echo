@@ -1,0 +1,60 @@
+[meta]
+title = "L6 glass match sweep nbk7"
+note = "config only: alt 25.0 deg, outer radius 0.04 m, fill 0.06 m, camera distance 0.35 m"
+
+[render]
+width = 600
+height = 400
+spp = 128
+seed = 228
+caustics = "light_tracer"
+caustic_map = { cell_mm = 0.2 }
+
+[camera]
+eye = [-0.0500, 0.1479, 0.3172]
+target = [-0.05, 0.0, 0.0]
+up = [0.0, 1.0, 0.0]
+model = "thin_lens"
+focal_length_m = 0.044
+f_number = 5.0
+focus_distance_m = 0.35
+sensor_width_m = 0.0223
+sensor_height_m = 0.0149
+
+[sun]
+zenith_deg = 65.0000
+azimuth_deg = 0.0000
+
+[ground]
+albedo = 0.5
+
+[[cup]]
+base = [0.0, 0.0001, 0.0]
+outer_radius_m = 0.04
+inner_radius_m = 0.0370
+height_m = 0.0900
+bottom_thickness_m = 0.006
+rim_radius_m = 0.0015
+glass_file = "../../data/optics/glass/N-BK7.toml"
+
+[cup.water]
+fill_m = 0.06
+temperature_c = 1.0
+density_kg_m3 = 999.90
+
+[exposure]
+rule = "sunny16"
+iso = 100.0
+
+[sensor]
+qe = 0.5
+gain_e_per_dn = 1000.0
+full_well_e = 6.5e7
+read_noise_e_rms = 10.0
+dark_rate_e_per_s = 0.0
+black_level_dn = 64
+adc_bits = 16
+
+[output]
+spectral_exr = true
+bin_width_nm = 5.0
