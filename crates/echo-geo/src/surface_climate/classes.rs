@@ -1,8 +1,8 @@
 //! Surface class fractions from climate (T-0237).
 //!
-//! The inputs at a place are the warmest and the coldest monthly mean temperature of the zonal
+//! The inputs at a place are the warmest monthly mean and the current temperature of the zonal
 //! climate ([`crate::surface_climate::ebm::ZonalClimate`]), the precipitation `P` (mm yr⁻¹, from
-//! a latitude-shape function), the potential evaporation `E₀` (mm yr⁻¹, from the net radiation),
+//! a latitude-shape function), the potential evaporation `E₀` (mm yr⁻¹, from the monthly temperatures),
 //! and the surface elevation (from the caller's terrain), which lowers the temperature by the
 //! lapse rate.
 //!
@@ -14,7 +14,7 @@
 //!
 //! The boundaries are logistic transitions, not steps: the fractions are a partition of unity
 //! (they sum to 1 at every place) and they change continuously with the inputs. The snow cover
-//! is an overlay on the ground, a fraction in `[0, 1]` from the coldest month.
+//! is an overlay on the ground, a fraction in `[0, 1]` from the temperature at the time of the view.
 //!
 //! What is not modelled: the distance from the sea (no continentality), the soil and the
 //! precipitation seasonality, the mountain snow line beyond the lapse rate.
@@ -27,20 +27,29 @@ use crate::surface_climate::ClimateError;
 /// unverified text). Used for the temperature fall with elevation.
 pub const LAPSE_RATE_K_PER_M: f64 = 0.0065;
 
-/// Latent heat of vaporization of water at 0 °C (J kg⁻¹), a commonly quoted value (unverified
-/// text). Used to convert the net radiation into a potential evaporation.
-pub const LATENT_HEAT_J_PER_KG: f64 = 2.5e6;
-
 /// Seconds in a Julian year (365.25 d), exact by definition.
 pub const SECONDS_PER_YEAR: f64 = 365.25 * 86_400.0;
 
-/// Potential evaporation (mm yr⁻¹) from the annual mean net radiation (W m⁻²), `E₀ = R/L`.
-/// A negative net radiation gives zero evaporation. Limit: this is the radiative part of the
-/// energy balance, without the sensible heat and the advection.
+/// Potential evapotranspiration per kelvin of biotemperature (mm yr⁻¹ °C⁻¹), Holdridge's life zone
+/// system. [status: 58.93 from memory, the source text was not opened]
+pub const HOLDRIDGE_MM_PER_C: f64 = 58.93;
+
+/// Potential evapotranspiration (mm yr⁻¹) from the monthly mean temperatures (°C):
+/// `58.93 × biotemperature`, where the biotemperature is the yearly mean of the monthly
+/// temperatures limited to 0–30 °C (Holdridge).
+///
+/// The radiative form `R/L` needs the net radiation at the surface. The zonal model only has the
+/// net radiation at the top of the atmosphere, which is negative outside the tropics (heat is
+/// carried there by the flow), so it cannot be used for the evaporation.
 ///
 /// Terms: PH-09-035
-pub fn potential_evaporation_mm_per_yr(net_radiation_w_m2: f64) -> f64 {
-    net_radiation_w_m2.max(0.0) * SECONDS_PER_YEAR / LATENT_HEAT_J_PER_KG
+pub fn potential_evaporation_mm_per_yr(monthly_mean_c: impl Iterator<Item = f64>) -> f64 {
+    let (mut sum, mut n) = (0.0, 0);
+    for t in monthly_mean_c {
+        sum += t.clamp(0.0, 30.0);
+        n += 1;
+    }
+    HOLDRIDGE_MM_PER_C * sum / f64::from(n.max(1))
 }
 
 /// Dryness index `E₀ / P` (Budyko). With no precipitation the index is the largest finite value.
@@ -148,13 +157,14 @@ pub struct ClassParams {
     pub temperature_width_k: f64,
     /// Width of the dryness transitions (dimensionless).
     pub dryness_width: f64,
-    /// Width of the snow transition around 0 °C in the coldest month (K).
+    /// Width of the snow transition around 0 °C (K).
     pub snow_width_k: f64,
 }
 
 impl ClassParams {
     /// The thresholds above with the lapse rate of the standard atmosphere and transitions of
-    /// 1 K, 0.1 and 1 K. The desert threshold 2 is provisional (unverified).
+    /// 1 K, 0.1 and 1 K. The desert threshold 4 is the lower limit of the arid province in Holdridge's
+    /// system (unverified).
     ///
     /// Terms: PH-08-007
     pub fn provisional() -> Self {
@@ -163,7 +173,7 @@ impl ClassParams {
             ice_warm_c: 0.0,
             tundra_warm_c: 10.0,
             forest_dryness: 1.0,
-            desert_dryness: 2.0,
+            desert_dryness: 4.0,
             temperature_width_k: 1.0,
             dryness_width: 0.1,
             snow_width_k: 1.0,
@@ -218,8 +228,9 @@ impl ClassParams {
 pub struct PlaceClimate {
     /// Warmest monthly mean at sea level (°C), from the zonal model.
     pub warmest_month_c: f64,
-    /// Coldest monthly mean at sea level (°C), from the zonal model.
-    pub coldest_month_c: f64,
+    /// Mean temperature at sea level (°C) at the time of the view, which decides the snow on the
+    /// ground. The delay of the melting is not modelled.
+    pub current_c: f64,
     /// Dryness index `E₀/P` (dimensionless).
     pub dryness: f64,
     /// Surface elevation (m). Negative values (below sea level) are treated as sea level.
@@ -242,7 +253,7 @@ pub struct SurfaceFractions {
     pub grassland: f64,
     /// Desert.
     pub desert: f64,
-    /// Snow cover on the ground in the coldest month, in `[0, 1]` (an overlay, not a partition).
+    /// Snow cover on the ground at the time of the view, in `[0, 1]` (an overlay, not a partition).
     pub snow_cover: f64,
 }
 
@@ -274,7 +285,7 @@ pub fn classify(
     params.validate()?;
     let values = [
         climate.warmest_month_c,
-        climate.coldest_month_c,
+        climate.current_c,
         climate.dryness,
         climate.elevation_m,
     ];
@@ -283,7 +294,7 @@ pub fn classify(
     }
     let lapse = params.lapse_k_per_m * climate.elevation_m.max(0.0);
     let warm = climate.warmest_month_c - lapse;
-    let cold = climate.coldest_month_c - lapse;
+    let now = climate.current_c - lapse;
     let tw = params.temperature_width_k;
     let dw = params.dryness_width;
 
@@ -296,7 +307,7 @@ pub fn classify(
     let not_desert = rest - desert;
     let grassland = not_desert * logistic((climate.dryness - params.forest_dryness) / dw);
     let forest = not_desert - grassland;
-    let snow_cover = logistic((0.0 - cold) / params.snow_width_k);
+    let snow_cover = logistic((0.0 - now) / params.snow_width_k);
     Ok(SurfaceFractions {
         ice,
         tundra,

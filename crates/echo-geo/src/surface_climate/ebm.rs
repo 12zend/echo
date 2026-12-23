@@ -372,6 +372,8 @@ pub struct ZonalClimate {
     pub warmest_month_c: Vec<f64>,
     /// Temperature of the coldest monthly mean (°C).
     pub coldest_month_c: Vec<f64>,
+    /// Mean temperature (°C) of each twelfth of the year, counted from perihelion, for every cell.
+    pub monthly_mean_c: Vec<Vec<f64>>,
     /// Annual mean absorbed shortwave `Q(1 − α)` (W m⁻²).
     pub annual_mean_absorbed_w_m2: Vec<f64>,
     /// Annual mean outgoing longwave `A + B T_C` (W m⁻²).
@@ -386,6 +388,18 @@ impl ZonalClimate {
     /// Terms: PH-09-035
     pub fn global_mean(&self, values: &[f64]) -> f64 {
         values.iter().sum::<f64>() / values.len() as f64
+    }
+
+    /// Temperature (°C) of cell `i` at the fraction `f` of the year from perihelion, linear between
+    /// the centres of the months and periodic over the year.
+    ///
+    /// Terms: PH-09-035
+    pub fn temperature_at(&self, i: usize, f: f64) -> f64 {
+        let u = f.rem_euclid(1.0) * 12.0 - 0.5;
+        let k = u.floor();
+        let t = u - k;
+        let month = |m: f64| self.monthly_mean_c[m.rem_euclid(12.0) as usize][i];
+        month(k) * (1.0 - t) + month(k + 1.0) * t
     }
 }
 
@@ -466,7 +480,13 @@ pub fn annual_climatology(
         }
     }
     let c = count as f64;
+    for (sums, &n_steps) in month_sum.iter_mut().zip(&month_count) {
+        for v in sums.iter_mut() {
+            *v /= n_steps.max(1) as f64;
+        }
+    }
     Ok(ZonalClimate {
+        monthly_mean_c: month_sum,
         latitude_rad: lat,
         annual_mean_c: sum_c.iter().map(|s| s / c).collect(),
         warmest_month_c: warmest,

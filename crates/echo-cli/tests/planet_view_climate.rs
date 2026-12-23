@@ -8,7 +8,9 @@
 //!
 //! Terms: PH-08-007, PH-09-035
 
-use echo_cli::planet_view::{PlanetFile, SurfaceKind, surface_spectra};
+use echo_cli::planet_view::{
+    PlanetFile, SurfaceKind, surface_spectra, year_fraction_from_perihelion,
+};
 use echo_core::units::Length;
 use echo_optmat::natural::SurfaceTable;
 
@@ -145,4 +147,15 @@ fn climate_render_writes_the_class_areas_and_the_zonal_summary() {
         .as_f64()
         .expect("global mean");
     println!("global mean annual temperature {global:.2} °C (zonal model, metadata)");
+}
+
+/// Perihelion was on 2000-01-03 and will be on 2026-01-03 (within two days of the mean value).
+#[test]
+fn the_year_starts_at_perihelion() {
+    // J2000 is 2000-01-01 12:00; 2026-01-03 17:00 is 9499.2 days later.
+    for days in [1.7, 9499.2] {
+        let f = year_fraction_from_perihelion(days * 86_400.0);
+        let from_perihelion = (f - f.round()) * 365.26;
+        assert!(from_perihelion.abs() < 2.5, "{from_perihelion} days");
+    }
 }

@@ -880,6 +880,7 @@ pub fn render_planet_view(
             &terrain,
             &nm,
             file.terrain.seed,
+            year_fraction_from_perihelion(place.utc_seconds_j2000),
         )?),
     };
     let grounds: Vec<SurfaceGround<'_>> = atmospheres
@@ -1199,6 +1200,15 @@ impl SeaMask {
     }
 }
 
+/// Fraction of the year since perihelion at a UTC time (s from J2000): the mean anomaly of the sun
+/// `357.529° + 0.98560028° d` of the low-precision formulae of the Astronomical Almanac.
+/// [status: coefficients from memory]
+///
+/// Terms: PH-09-035
+pub fn year_fraction_from_perihelion(utc_seconds_j2000: f64) -> f64 {
+    ((357.529 + 0.985_600_28 * utc_seconds_j2000 / 86_400.0) / 360.0).rem_euclid(1.0)
+}
+
 /// Builds the climate land (T-0237): the zonal energy balance model from the planet's orbit and
 /// the land fraction of the mask, the classes at each land cell from the zonal warmest and coldest
 /// month, the dryness index and the terrain elevation, and the spectral albedo by mixing.
@@ -1213,6 +1223,7 @@ fn build_climate_land(
     terrain: &TerrainModel,
     nodes_nm: &[f64],
     terrain_seed: u64,
+    year_fraction: f64,
 ) -> Result<ClimateLand, CliError> {
     let clim = |e: echo_geo::surface_climate::ClimateError| CliError(format!("climate: {e}"));
     // Orbit: the solar constant from the luminosity and the AU, the others from the parameters.
@@ -1248,14 +1259,6 @@ fn build_climate_land(
     .map_err(clim)?;
     let shape = PrecipitationShape::provisional();
     let class_params = ClassParams::provisional();
-    // Dryness index and the warmest and coldest months per zonal cell.
-    let zonal_dryness: Vec<f64> = (0..CLIMATE_EBM_CELLS)
-        .map(|i| {
-            let r = zonal.annual_mean_absorbed_w_m2[i] - zonal.annual_mean_outgoing_w_m2[i];
-            let pet = potential_evaporation_mm_per_yr(r);
-            dryness_index(pet, shape.at(zonal.latitude_rad[i]))
-        })
-        .collect();
     let zonal_index = |lat: f64| -> usize {
         let x = lat.sin();
         let i = ((x + 1.0) * 0.5 * CLIMATE_EBM_CELLS as f64).floor();
@@ -1282,8 +1285,14 @@ fn build_climate_land(
             let z = zonal_index(lat);
             let place = PlaceClimate {
                 warmest_month_c: zonal.warmest_month_c[z],
-                coldest_month_c: zonal.coldest_month_c[z],
-                dryness: zonal_dryness[z],
+                current_c: zonal.temperature_at(z, year_fraction),
+                dryness: {
+                    let lapse = class_params.lapse_k_per_m * elevation;
+                    let pet = potential_evaporation_mm_per_yr(
+                        zonal.monthly_mean_c.iter().map(|m| m[z] - lapse),
+                    );
+                    dryness_index(pet, shape.at(lat))
+                },
                 elevation_m: elevation,
             };
             let f = classify(&place, &class_params).map_err(clim)?;
@@ -1382,9 +1391,10 @@ fn build_climate_land(
             "ice": "warmest month below 0 °C (Köppen EF)",
             "tundra": "warmest month 0 to 10 °C (Köppen ET)",
             "forest": "dryness E0/P below 1 (Budyko humid boundary, source text unverified)",
-            "desert": "dryness above 2 (provisional, unverified)",
+            "desert": "dryness above 4 (Holdridge arid province, unverified)",
+            "evaporation": "Holdridge: 58.93 mm per °C of biotemperature (unverified)",
             "transitions": "logistic, widths 1 K and 0.1 in dryness; a partition of unity",
-            "snow": "overlay: logistic of the coldest month below 0 °C, width 1 K",
+            "snow": "overlay: logistic of the temperature at the time of the view below 0 °C, width 1 K; the delay of the melting is not modelled",
             "elevation": "temperature lowered by the lapse rate times the elevation (sea level if below)",
         },
         "spectra": {
@@ -1397,6 +1407,7 @@ fn build_climate_land(
             "soil": SAMPLE_SOIL,
             "assumption": "class mixes are assumed, not fitted",
         },
+        "year_fraction_from_perihelion": year_fraction,
         "terrain_seed": terrain_seed,
         "class_area_fractions_of_land": {
             "ice": class_areas.ice,

@@ -142,3 +142,28 @@ fn land_has_a_larger_seasonal_range_than_ocean() {
     );
     assert!(range_at(&land, i) > 2.0 * range_at(&ocean, i));
 }
+
+/// The temperature at a date: the months average to the annual mean, the interpolation passes through the
+/// month centres, and at the end of the southern summer (77 days after perihelion) the south is
+/// warmer than the north at the same latitude.
+#[test]
+fn temperature_at_a_date_follows_the_season() {
+    let n = 48;
+    let ebm = Ebm::new(EbmParams::north_1975(), &[0.3; 48]).expect("valid");
+    let c =
+        annual_climatology(&ebm, &earth_orbit(EPS), YEAR_S, 15, 2000, &[285.0; 48]).expect("runs");
+    for i in 0..n {
+        let mean = c.monthly_mean_c.iter().map(|m| m[i]).sum::<f64>() / 12.0;
+        assert!(
+            (mean - c.annual_mean_c[i]).abs() < 0.05,
+            "{mean} vs {}",
+            c.annual_mean_c[i]
+        );
+        for (k, m) in c.monthly_mean_c.iter().enumerate() {
+            let at = c.temperature_at(i, (k as f64 + 0.5) / 12.0);
+            assert!((at - m[i]).abs() < 1e-9);
+        }
+    }
+    let f = 77.0 / 365.0;
+    assert!(c.temperature_at(8, f) > c.temperature_at(n - 1 - 8, f) + 2.0);
+}

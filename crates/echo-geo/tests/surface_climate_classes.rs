@@ -1,6 +1,6 @@
 //! Tests of the surface classes from climate (T-0237).
 //!
-//! - Evaporation from the net radiation is `R / L` with the latent heat `L` (analytic).
+//! - Evaporation follows the biotemperature (hand calculation).
 //! - The partition of the classes sums to 1 at every place (a grid of inputs).
 //! - The Köppen and Budyko boundaries (warmest month 0 and 10 °C, dryness 1) are where the
 //!   transitions are centred: at the boundary each of the two neighbouring classes has 1/2.
@@ -12,28 +12,27 @@
 //! Terms: PH-08-007, PH-09-035
 
 use echo_geo::surface_climate::classes::{
-    ClassParams, LAPSE_RATE_K_PER_M, LATENT_HEAT_J_PER_KG, PlaceClimate, PrecipitationShape,
-    SECONDS_PER_YEAR, classify, dryness_index, potential_evaporation_mm_per_yr,
+    ClassParams, HOLDRIDGE_MM_PER_C, LAPSE_RATE_K_PER_M, PlaceClimate, PrecipitationShape,
+    classify, dryness_index, potential_evaporation_mm_per_yr,
 };
 
-fn place(warm: f64, cold: f64, dryness: f64, elevation: f64) -> PlaceClimate {
+fn place(warm: f64, now: f64, dryness: f64, elevation: f64) -> PlaceClimate {
     PlaceClimate {
         warmest_month_c: warm,
-        coldest_month_c: cold,
+        current_c: now,
         dryness,
         elevation_m: elevation,
     }
 }
 
 #[test]
-fn evaporation_is_radiation_over_latent_heat() {
-    // 100 W m⁻² for a year is 100 × 3.15576e7 J m⁻² = 3.15576e9 J m⁻², i.e. 3.15576e9 / 2.5e6 kg m⁻²
-    // = 1262.3 mm of water.
-    let e = potential_evaporation_mm_per_yr(100.0);
-    let exact = 100.0 * SECONDS_PER_YEAR / LATENT_HEAT_J_PER_KG;
-    assert!((e - exact).abs() < 1e-9 * exact);
-    assert!((e - 1262.304).abs() < 1e-2, "{e}");
-    assert_eq!(potential_evaporation_mm_per_yr(-50.0), 0.0);
+fn evaporation_follows_the_biotemperature() {
+    // Months below 0 °C count as 0 and above 30 °C as 30: (0 + 10 + 30 + 20) / 4 = 15 °C.
+    let e = potential_evaporation_mm_per_yr([-20.0, 10.0, 40.0, 20.0].into_iter());
+    assert!((e - 15.0 * HOLDRIDGE_MM_PER_C).abs() < 1e-9, "{e}");
+    // A wet tropical lowland (26 °C) has about 1500 mm, a frozen place none.
+    assert!((1500.0..1560.0).contains(&potential_evaporation_mm_per_yr([26.0; 12].into_iter())));
+    assert_eq!(potential_evaporation_mm_per_yr([-5.0; 12].into_iter()), 0.0);
     assert!((dryness_index(800.0, 400.0) - 2.0).abs() < 1e-15);
 }
 
