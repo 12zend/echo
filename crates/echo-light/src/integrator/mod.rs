@@ -6,6 +6,7 @@ mod camera;
 mod environment;
 pub mod light;
 mod lobe;
+pub mod manifold;
 mod path;
 pub mod polarized;
 mod scene;
