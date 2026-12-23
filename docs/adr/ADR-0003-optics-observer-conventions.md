@@ -30,6 +30,7 @@ wave 01 で §8（001〜060）・§20・§28 のカードを起草した。ワ�
 | `atmos.` | `params/atmos/` | 大気・雲・気象の過程（§9）のモデル選択・倍率（既定 1 ＝ 現実）。2026-12-22 追加（T-0152〜T-0158 の論点）。惑星の大気の**状態と組成**（地表の気圧、CO₂ 濃度、平均アルベドなど）は `env.atmos.*`・`env.planet.*` に置き、`atmos.*` は過程の強さだけに使う。カードで `env.atmos.*_scale` と提案されたものは、登録時にここへ入れる | `atmos.collection.efficiency.scale` |
 | `fluid.` | `params/fluid/` | 流体力学（§5）のモデル選択・倍率（既定 1 ＝ 現実）。2026-12-23 追加（wave 08） | `fluid.viscosity.scale` |
 | `time.` | `params/time/` | 過程ごとの時間の流れ（docs/04 §2） | `time.process_rate.<process>` |
+| `em.` | `params/em/` | 電磁気（§7）・プラズマ（§21、`em.plasma.*`）・電気化学（§24、`em.battery.*`）の過程の倍率（既定 1 ＝ 現実）。2026-12-23 追加（T-0170〜T-0172 の論点）。デバイ長さ、アルヴェーン速度など、ほかの量から決まる派生量の倍率は作らない | `em.plasma.ionization.rate.scale` |
 
 カードに書かれた `optics.*` などの仮 ID は、パラメータを登録するタスクでこの表に従って改名する。材料ごとの物性（屈折率、散乱係数）は ADR-0002 §2 どおり `data/` の材料データであり、パラメータにしない。
 
