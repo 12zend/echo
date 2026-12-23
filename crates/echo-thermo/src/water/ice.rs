@@ -14,8 +14,8 @@ use echo_core::units::{Density, Pressure, Temperature};
 
 use super::coefficients::{ICE_G0, ICE_R1, ICE_R2, ICE_S0, ICE_T1, ICE_T2};
 use super::{
-    NORMAL_PRESSURE_PA, SpecificEnergy, SpecificHeat, TRIPLE_POINT_P_PA, TRIPLE_POINT_T_K,
-    WaterError,
+    Conductivity, NORMAL_PRESSURE_PA, SpecificEnergy, SpecificHeat, TRIPLE_POINT_P_PA,
+    TRIPLE_POINT_T_K, WaterError,
 };
 
 /// Upper temperature bound, K.
@@ -258,4 +258,25 @@ pub(crate) fn enthalpy_gibbs_raw(t_k: f64, p_pa: f64) -> Result<(f64, f64), Wate
     checked_state(t_k, p_pa, "ice Ih enthalpy")?;
     let d = derivatives(t_k, p_pa);
     Ok((d.g - t_k * d.g_t, d.g))
+}
+
+/// Thermal conductivity of ice Ih, W/(m K), from Yen (1981) Eq. (33):
+/// `lambda = 9.828 exp(-0.0057 T)`, the regression over all temperatures of the review of
+/// Yen (CRREL Report 81-10, Table 3). The report gives about 2.2 W/(m K) near 273 K; Eq. (33)
+/// gives 2.07 W/(m K) at 273.15 K (the difference is reported, not adjusted).
+///
+/// # Errors
+///
+/// Returns [`WaterError::OutOfRange`] outside 150 K to 273.16 K (the range of the data).
+///
+/// Terms: PH-06-002
+pub fn thermal_conductivity(t: Temperature) -> Result<Conductivity, WaterError> {
+    let t_k = t.value();
+    if !(150.0..=TRIPLE_POINT_T_K).contains(&t_k) {
+        return Err(WaterError::OutOfRange {
+            quantity: "ice Ih thermal conductivity",
+            bound: "150 K <= T <= 273.16 K",
+        });
+    }
+    Ok(Conductivity::new(9.828 * (-0.0057 * t_k).exp()))
 }

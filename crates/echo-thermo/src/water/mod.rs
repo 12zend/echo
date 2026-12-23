@@ -20,8 +20,11 @@ use typenum::consts::{N1, N2, N3, P1, P2, Z0};
 
 pub mod ice;
 pub mod liquid;
+pub mod meltsub;
 pub mod phase;
+pub mod saturation;
 pub mod transport;
+pub mod vapor;
 
 mod coefficients;
 

@@ -13,7 +13,7 @@ use echo_core::units::{Pressure, Temperature};
 
 use super::{
     NORMAL_PRESSURE_PA, SpecificEnergy, TRIPLE_POINT_P_PA, TRIPLE_POINT_T_K, WaterError, ice,
-    liquid,
+    liquid, meltsub, saturation, vapor,
 };
 
 const BISECTION_STEPS: usize = 200;
@@ -115,6 +115,56 @@ pub fn latent_heat_of_fusion(p: Pressure) -> Result<SpecificEnergy, WaterError> 
     let (h_ice, _) = ice::enthalpy_gibbs_raw(t, p_pa)?;
     // The aligned ice enthalpy is h_ice + offset (a constant offset in g shifts h by the same amount).
     Ok(SpecificEnergy::new(h_liquid - (h_ice + offset)))
+}
+
+/// Specific enthalpy of ice Ih on the liquid-water reference state: `h_ice + offset`.
+///
+/// Using this function for ice and [`liquid::properties`] for water gives a consistent
+/// reference, so that `h_water - h_ice` is the latent heat at the same `(T, p)`. Adding a
+/// constant to g adds the same constant to h and u and leaves c_p, s and rho unchanged.
+///
+/// # Errors
+///
+/// Returns the range errors of [`ice::properties`].
+///
+/// Terms: PH-06-009
+pub fn aligned_ice_enthalpy(t: Temperature, p: Pressure) -> Result<SpecificEnergy, WaterError> {
+    let offset = triple_point_gibbs_offset()?.value();
+    let (h_ice, _) = ice::enthalpy_gibbs_raw(t.value(), p.value())?;
+    Ok(SpecificEnergy::new(h_ice + offset))
+}
+
+/// Specific enthalpy of vaporisation `h_vapour - h_liquid` on the saturation line at `t`.
+///
+/// # Errors
+///
+/// Returns the range errors of [`saturation::saturation_pressure`], [`vapor::properties`]
+/// and [`liquid::properties`].
+///
+/// Terms: PH-06-009
+pub fn vaporization_enthalpy(t: Temperature) -> Result<SpecificEnergy, WaterError> {
+    let p = saturation::saturation_pressure(t)?;
+    let h_v = vapor::properties(t, p)?.enthalpy.value();
+    let h_l = liquid::properties(t, p)?.enthalpy.value();
+    Ok(SpecificEnergy::new(h_v - h_l))
+}
+
+/// Specific enthalpy of sublimation `h_vapour - h_ice` on the sublimation curve at `t`.
+///
+/// Only 273.15 K to 273.16 K is supported: the vapour part uses IF97 region 2, which starts
+/// at 273.15 K; the metastable-vapour extension is not implemented.
+///
+/// # Errors
+///
+/// Returns the range errors of [`meltsub::sublimation_pressure`], [`vapor::properties`]
+/// and [`aligned_ice_enthalpy`].
+///
+/// Terms: PH-06-009
+pub fn sublimation_enthalpy(t: Temperature) -> Result<SpecificEnergy, WaterError> {
+    let p = meltsub::sublimation_pressure(t)?;
+    let h_v = vapor::properties(t, p)?.enthalpy.value();
+    let h_i = aligned_ice_enthalpy(t, p)?.value();
+    Ok(SpecificEnergy::new(h_v - h_i))
 }
 
 /// Temperature of maximum density of liquid water at pressure `p`.
