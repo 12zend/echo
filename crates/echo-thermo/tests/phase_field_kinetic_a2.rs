@@ -1,21 +1,33 @@
-//! Numerical determination of the kinetic-cancellation coefficient `a₂` (long runs, `--release`).
+//! Numerical determination of the thin-interface kinetic coefficient and `a₂` (long runs, `--release`).
 //!
-//! For a steadily moving planar front, the local interface temperature `u_i` (band mean of `u`
-//! over `|φ| < 0.5`) and the front speed `V` are measured for several relaxation times `τ`.
-//! The slope `s(τ) = u_i / V` is linear in `τ` with slope `−a₁/(λW)` (solvability, derived in
-//! the solver module). Its intercept `s₀` is the non-`τ` kinetic term of the discrete model.
-//! The kinetic coefficient vanishes at `τ*` where `s(τ*) = 0`, and the Karma–Rappel relation
-//! `τ* = a₂ λ W² / D` then gives
+//! The sharp-interface temperature `θ = u − φ/2` is continuous across the interface to leading
+//! order. The outer (liquid) solution of the steady planar front satisfies
+//! `D θ' = −V (θ − θ_∞)` for `x` beyond the interface, with `x` measured into the liquid.
+//! From a measured `θ₁` and its gradient `θ₁'` at `x₁ = 6W` (outside the interface), the far
+//! field is `θ_∞ = θ₁ + D θ₁' / V`, and the extrapolated interface temperature is
+//! `θ_i = θ_∞ + (θ₁ − θ_∞) exp(V x₁ / D)`. The solid-side value is recorded as a cross-check.
 //!
-//! `a₂ = τ* D / (λ W²)`,   with `τ* = −s₀ λ W / a₁`.
+//! Sharp-limit relation: `β_eff = −θ_i / V = a₁(τ/(λW) − a₂ W/D)`. The intercept in `τ` gives
+//! `a₂ = −c D / (a₁ W)` with `c` the intercept of `β_eff` in `τ`.
 //!
-//! This is a measurement of the model, not a transcription of the literature value.
+//! STATUS (not valid, kept for the record): the extrapolation gives negative `β_eff` and an
+//! inconsistent `a₁`. In this periodic box the planar front is not steady: latent heat warms the
+//! box, and in an unbounded liquid a steady planar front with latent heat needs the undercooling
+//! fixed at the full latent heat (the Stefan balance), so there is no steady outer solution to
+//! extrapolate. The printed numbers must not be used.
 
 use echo_core::units::{Dimensionless, Length, Time};
 use echo_thermo::phase_field::solidification::{A1, Diffusivity, PureMeltParams, PureMeltSim};
 
-/// Returns `(u_i, V)` for a planar front with relaxation time `tau`.
-fn front_state(w0: f64, dx: f64, tau: f64, d: f64, lambda: f64, u_inf: f64) -> (f64, f64) {
+/// Returns `(θ_i extrapolated from the liquid, θ at the solid side, V)`.
+fn planar_outer_state(
+    w0: f64,
+    dx: f64,
+    tau: f64,
+    d: f64,
+    lambda: f64,
+    u_inf: f64,
+) -> (f64, f64, f64) {
     let ny = 3usize;
     let lx = 120.0;
     let nx = (lx / dx).round() as usize;
@@ -46,6 +58,7 @@ fn front_state(w0: f64, dx: f64, tau: f64, d: f64, lambda: f64, u_inf: f64) -> (
     }
     let mut sim = PureMeltSim::new(nx, ny, p, phi, vec![u_inf; nx * ny]).unwrap();
     let dt = sim.time_step().value();
+    // Right-front position by linear interpolation of the zero crossing.
     let edge = |s: &PureMeltSim| -> f64 {
         let mut x_cross = f64::NAN;
         for i in (nx / 2)..nx - 1 {
@@ -57,52 +70,65 @@ fn front_state(w0: f64, dx: f64, tau: f64, d: f64, lambda: f64, u_inf: f64) -> (
         }
         x_cross
     };
-    // Warm up for several relaxation times, then measure.
-    for _ in 0..((10.0 * tau.max(10.0) / dt) as usize) {
+    // Warm up to a steady front, then measure the front speed over a window.
+    let warm = (10.0 / dt) as usize;
+    for _ in 0..warm {
         sim.step();
     }
-    let (x0, t0) = (edge(&sim), sim.time().value());
-    let meas = (10.0 / dt) as usize;
-    let (mut ui_sum, mut n) = (0.0, 0usize);
+    let (x0a, t0) = (edge(&sim), sim.time().value());
+    let meas = (5.0 / dt) as usize;
     for _ in 0..meas {
         sim.step();
-        for (&f, &t) in sim.phi().iter().zip(sim.u()) {
-            if f.abs() < 0.5 {
-                ui_sum += t;
-                n += 1;
-            }
-        }
     }
-    let v = (edge(&sim) - x0) / (sim.time().value() - t0);
-    (ui_sum / n as f64, v)
+    let x0 = edge(&sim);
+    let v = (x0 - x0a) / (sim.time().value() - t0);
+    // θ = u − φ/2 at a fixed snapshot; interface at the current zero crossing.
+    let theta = |s: &PureMeltSim, i: usize| s.u()[i * ny] - 0.5 * s.phi()[i * ny];
+    let idx = |x: f64| (x / dx).round() as usize;
+    let xi = x0;
+    let x1 = xi + 6.0 * w0;
+    let i1 = idx(x1);
+    let theta1 = theta(&sim, i1);
+    let dtheta1 = (theta(&sim, i1 + 1) - theta(&sim, i1 - 1)) / (2.0 * dx);
+    let kappa = v / d;
+    let theta_inf = theta1 + dtheta1 / kappa;
+    let theta_i = theta_inf + (theta1 - theta_inf) * (kappa * (x1 - xi)).exp();
+    let theta_solid = theta(&sim, idx(xi - 6.0 * w0));
+    (theta_i, theta_solid, v)
 }
 
 #[test]
 #[ignore = "long measurement; run once with --release"]
-fn kinetic_cancellation_coefficient_a2_measured_from_planar_fronts() {
-    let (w0, d, lambda, dx) = (4.0, 20.0, 1.0, 0.25);
+fn kinetic_cancellation_a2_from_outer_extrapolation() {
     let u_inf = -0.1;
-    let mut points = Vec::new();
-    for tau in [2.0, 4.0, 8.0] {
-        let (ui, v) = front_state(w0, dx, tau, d, lambda, u_inf);
-        let s = ui / v;
-        println!("tau = {tau}: u_i = {ui:.6}, V = {v:.6}, s = u_i/V = {s:.5}");
-        points.push((tau, s));
+    let lambda = 1.0;
+    let dx = 0.25;
+    // (W, D) pairs and τ values; the intercept in τ at fixed (W, D) gives a₂.
+    // Small D keeps the decay length D/V comparable to 6W (well-conditioned extrapolation)
+    // and makes W/D large, which sharpens the a₂ term.
+    for (w0, d, taus) in [(2.0, 2.0, [2.0, 4.0, 8.0]), (1.0, 2.0, [1.0, 2.0, 4.0])] {
+        let mut pts = Vec::new();
+        for tau in taus {
+            let (theta_i, theta_s, v) = planar_outer_state(w0, dx, tau, d, lambda, u_inf);
+            let beta_liq = -theta_i / v;
+            let beta_sol = -theta_s / v;
+            println!(
+                "W = {w0}, D = {d}, tau = {tau}: V = {v:.6}, β_liq = {beta_liq:.5}, β_sol = {beta_sol:.5}, β_liq/a1τ/(λW) = {:.5}",
+                beta_liq / (A1 * tau / (lambda * w0))
+            );
+            pts.push((tau, beta_liq));
+        }
+        let m = pts.len() as f64;
+        let st: f64 = pts.iter().map(|p| p.0).sum();
+        let sb: f64 = pts.iter().map(|p| p.1).sum();
+        let stt: f64 = pts.iter().map(|p| p.0 * p.0).sum();
+        let stb: f64 = pts.iter().map(|p| p.0 * p.1).sum();
+        let slope = (m * stb - st * sb) / (m * stt - st * st);
+        let intercept = (sb - slope * st) / m;
+        let a1_fit = slope * lambda * w0;
+        let a2_fit = -intercept * d / (A1 * w0);
+        println!(
+            "fit (W = {w0}, D = {d}): slope → a1 = {a1_fit:.4} (0.8839), intercept = {intercept:.5} → a2 = {a2_fit:.4} (KR 0.6267)"
+        );
     }
-    // Least-squares line s = slope·τ + intercept.
-    let m = points.len() as f64;
-    let st: f64 = points.iter().map(|p| p.0).sum();
-    let ss: f64 = points.iter().map(|p| p.1).sum();
-    let stt: f64 = points.iter().map(|p| p.0 * p.0).sum();
-    let sts: f64 = points.iter().map(|p| p.0 * p.1).sum();
-    let slope = (m * sts - st * ss) / (m * stt - st * st);
-    let intercept = (ss - slope * st) / m;
-    let a1_measured = -slope * w0 * lambda;
-    println!(
-        "fit: slope = {slope:.5} (expected −a1/(λW) = {:.5}), a1 measured = {a1_measured:.5} (a1 = {A1:.5})",
-        -A1 / (lambda * w0)
-    );
-    let tau_star = -intercept / slope;
-    let a2 = tau_star * d / (lambda * w0 * w0);
-    println!("intercept = {intercept:.5}, tau* = {tau_star:.5}, a2 (measured) = {a2:.5}");
 }
