@@ -1,7 +1,7 @@
 //! Capillary rise in a tube in time: Lucas–Washburn with inertia and gravity.
 //!
 //! The Bosanquet form for a vertical tube of radius `R` with rising length `L(t)`:
-//! `rho (L L'' + 3/2 L'^2) = 2 gamma cos theta / R - 8 mu L L' / R^2 - rho g L`.
+//! `rho d(L L')/dt = rho (L L'' + L'^2) = 2 gamma cos theta / R - 8 mu L L' / R^2 - rho g L`.
 //! Without inertia and gravity it gives the Washburn law `L^2 = gamma R cos theta t / (2 mu)`.
 //! With gravity the rise stops at Jurin's height `2 gamma cos theta / (rho g R)`.
 //! References: Washburn (1921), Lucas (1918), Bosanquet (1923); bibliographic detail
@@ -51,16 +51,17 @@ pub fn rise_history(
     let driving = 2.0 * gamma * t.cos() / r;
     let rhs = |y: &[f64; 2]| {
         let [l, v] = *y;
-        // rho (L L'' + 1.5 L'^2) = driving - 8 mu L L' / R^2 - rho g L.
+        // rho (L L'' + L'^2) = driving - 8 mu L L' / R^2 - rho g L.
         let force = driving - 8.0 * mu * l * v / (r * r) - rho * g * l;
-        let accel = (force / rho - 1.5 * v * v) / l;
+        let accel = (force / rho - v * v) / l;
         [v, accel]
     };
     let l0 = 1e-6 * r;
-    // Viscous balance L L' = gamma R cos(theta) / (4 mu) gives the seed velocity.
-    let mut y = [l0, gamma * r * t.cos() / (4.0 * mu * l0)];
+    // The column starts at the inertial speed sqrt(2 gamma cos(theta) / (rho R)), the t -> 0 limit
+    // of the equation (the viscous speed diverges there).
+    let mut y = [l0, (driving / rho).sqrt()];
     let mut out = vec![(Time::new(0.0), Length::new(l0))];
-    // The stiff term 3 v / L requires steps below about L / v; the step is capped at dt.
+    // The stiff term 2 v / L requires steps below about L / v; the step is capped at dt.
     let (mut time, t_stop, dt_max) = (0.0_f64, t_end.value(), dt.value());
     while time < t_stop {
         let speed = y[1].abs().max(f64::MIN_POSITIVE);

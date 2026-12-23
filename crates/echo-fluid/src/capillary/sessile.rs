@@ -11,7 +11,7 @@
 //! `beta^{3/2} * Vhat(beta) = V / l_c^3`, where `Vhat` is the dimensionless volume at
 //! unit apex radius. Limits used in tests: a sphere cap at small `beta`
 //! (`Vhat = pi (2 - 3 cos theta + cos^3 theta) / 3`) and the pool depth
-//! `2 l_c sin(theta/2)` at large volume (Young, Rayleigh; see the test notes).
+//! `2 l_c sin(theta/2)` at large volume, approached from above like `1/R` (see the test).
 //!
 //! Terms: PH-04-019, PH-04-021, PH-04-022
 
@@ -108,7 +108,9 @@ pub fn sessile_drop(
             None => -1.0e300,
         }
     };
-    let u = bisect(g, (1e-6_f64).ln(), (1e14_f64).ln(), 1e-12)
+    // The apex radius grows like exp(R / l_c) for a pool of radius R, so the Bond number spans
+    // many decades: 1e200 corresponds to R of about 200 l_c.
+    let u = bisect(g, (1e-6_f64).ln(), (1e200_f64).ln(), 1e-12)
         .ok_or(CapillaryError::NoSolution("sessile drop scale"))?;
     let beta = u.exp();
     let shot = shoot(beta, t, true).ok_or(CapillaryError::NoSolution("sessile profile"))?;

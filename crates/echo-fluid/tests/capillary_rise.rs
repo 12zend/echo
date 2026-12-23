@@ -143,3 +143,47 @@ fn rise_settles_at_jurin_height_with_gravity() {
         last.value()
     );
 }
+
+/// Inertia included, gravity off: `d(L L')/dt = B - A L L'` with `A = 8 mu / (rho R^2)`,
+/// `B = 2 gamma cos(theta) / (rho R)`, so `L^2 = (2 B / A) (t - (1 - exp(-A t)) / A)`
+/// (Bosanquet's closed form). The times cover the inertial start (A t << 1) and the
+/// viscous regime (A t >> 1), so the coefficient of the inertia term matters.
+///
+/// Terms: PH-04-020
+#[test]
+fn inertial_start_matches_the_closed_form() {
+    let liquid = Liquid::new(
+        SurfaceTension::new(0.0728),
+        Density::new(998.0),
+        Acceleration::new(0.0),
+    );
+    let (r, mu, theta) = (4e-4, 1.2e-3, 35.0_f64.to_radians());
+    let a = 8.0 * mu / (998.0 * r * r);
+    let b = 2.0 * 0.0728 * theta.cos() / (998.0 * r);
+    let history = washburn::rise_history(
+        &liquid,
+        Length::new(r),
+        DynamicViscosity::new(mu),
+        Dimensionless::new(theta),
+        Time::new(5.0 / a),
+        Time::new(1e-5),
+    )
+    .expect("rise");
+    let mut checked = 0;
+    for at in [0.03, 0.3, 1.0, 4.0] {
+        let (t, l) = *history
+            .iter()
+            .find(|(t, _)| t.value() * a >= at)
+            .expect("time covered");
+        let x = t.value() * a;
+        let exact = (2.0 * b / (a * a) * (x - (1.0 - (-x).exp()))).sqrt();
+        let rel = l.value() / exact - 1.0;
+        println!(
+            "A t = {x:.3}: L {:.6e}, exact {exact:.6e}, rel {rel:.1e}",
+            l.value()
+        );
+        assert!(rel.abs() < 1e-3, "A t = {x}: rel {rel}");
+        checked += 1;
+    }
+    assert_eq!(checked, 4);
+}

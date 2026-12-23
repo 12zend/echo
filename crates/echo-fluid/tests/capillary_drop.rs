@@ -125,28 +125,46 @@ fn vertical_force_balance_holds_at_the_contact_plane() {
     }
 }
 
-/// Pool-depth limit `2 l_c sin(theta/2)` for large drops. NOT MET by the current solver:
-/// at 30 and 100 l_c^3 the height is 4.8 % and 7.3 % above the limit, and the offset grows
-/// with volume. The step-size check (1.25e-4 vs 5e-4) agrees to 1e-8, so the discretisation
-/// is not the cause; the cause is open. Kept as an ignored test so the gap stays visible.
+/// Pool depth of large drops. The first integral of the profile (vertical force per length on
+/// the rim) with the hoop curvature `sin(psi)/r` gives, for a contact radius `R >> l_c`,
+/// `h^2 = 4 l^2 sin^2(theta/2) + (2 l^2 / R) * int sin(psi) dz`, and to first order
+/// `int sin(psi) dz = (4/3) l (1 - cos^3(theta/2))` on the two-dimensional profile. So the depth
+/// approaches `2 l sin(theta/2)` from above, like `1/R`. The remainder has no fixed sign, so its size is checked, not its order.
 ///
 /// Terms: PH-04-019, PH-04-022
 #[test]
-#[ignore = "open: pool-depth limit not reproduced (see doc comment)"]
 fn large_drop_approaches_the_pool_depth() {
     let liquid = water();
     let lc = liquid.capillary_length().value();
-    let theta = 60.0_f64.to_radians();
-    let depth_limit = 2.0 * lc * (theta / 2.0).sin();
-    let volume = 30.0 * lc * lc * lc;
-    let drop = sessile::sessile_drop(&liquid, Dimensionless::new(theta), Volume::new(volume))
-        .expect("drop solve");
-    let rel = (drop.height.value() / depth_limit - 1.0).abs();
-    assert!(
-        rel < 0.02,
-        "pool depth {} vs limit {depth_limit}, rel {rel}",
-        drop.height.value()
-    );
+    for theta_deg in [60.0_f64, 120.0] {
+        let theta = theta_deg.to_radians();
+        let limit = 2.0 * (theta / 2.0).sin();
+        let hoop = 4.0 / 3.0 * (1.0 - (theta / 2.0).cos().powi(3));
+        let mut errors = Vec::new();
+        for v in [3.0e2, 1.5e3, 7.5e3] {
+            let drop = sessile::sessile_drop(
+                &liquid,
+                Dimensionless::new(theta),
+                Volume::new(v * lc * lc * lc),
+            )
+            .expect("drop solve");
+            let (h, r) = (drop.height.value() / lc, drop.contact_radius.value() / lc);
+            let first_order = limit + hoop / (r * limit);
+            println!(
+                "theta {theta_deg} V {v}: R {r:.2} h/limit {:.5} h/first-order {:.6}",
+                h / limit,
+                h / first_order
+            );
+            assert!(h > limit);
+            errors.push((r, (h / first_order - 1.0).abs()));
+        }
+        // The first-order term itself is about 1 % at the largest volume.
+        assert!(errors[2].1 < 2e-4, "{errors:?}");
+        assert!(
+            errors[2].1 < errors[1].1 && errors[1].1 < errors[0].1,
+            "{errors:?}"
+        );
+    }
 }
 
 #[test]
