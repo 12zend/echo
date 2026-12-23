@@ -42,8 +42,10 @@ pub fn bohm_speed(electron_temperature: Temperature, ion_mass_kg: f64) -> Veloci
 ///
 /// Terms: PH-21-013
 pub fn sheath_first_integral(psi: f64, a: f64) -> f64 {
+    // a^2 (sqrt(1 + 2 psi / a^2) - 1) = 2 psi / (sqrt(1 + 2 psi / a^2) + 1) and
+    // exp(-psi) - 1 = expm1(-psi); both forms avoid cancellation at small psi.
     let a2 = a * a;
-    a2 * ((1.0 + 2.0 * psi / a2).sqrt() - 1.0) + (-psi).exp() - 1.0
+    2.0 * psi / ((1.0 + 2.0 * psi / a2).sqrt() + 1.0) + (-psi).exp_m1()
 }
 
 /// Bohm criterion: the ion speed at the sheath edge must be at least `u_B`, i.e. `a >= 1`.
@@ -185,4 +187,94 @@ fn thomas(diag: &[f64], off: f64, rhs: &[f64]) -> Vec<f64> {
         x[i] = dp[i] - cp[i] * x[i + 1];
     }
     x
+}
+
+/// Floating potential of a collisionless Bohm sheath (in units of `k_B T_e / e`), from the
+/// flux balance of Boltzmann electrons and Bohm-entry ions: the electron flux
+/// `n_0 e^{-Psi} sqrt(k_B T_e / (2 pi m_e))` equals the ion flux `n_0 u_B`, so
+/// `Psi_f = ln( sqrt(k_B T_e / (2 pi m_e)) / u_B ) = (1/2) ln(M / (2 pi m_e))`.
+///
+/// Terms: PH-21-013
+pub fn floating_psi(ion_mass_kg: f64) -> f64 {
+    0.5 * (ion_mass_kg / (2.0 * std::f64::consts::PI * super::constants::ELECTRON_MASS)).ln()
+}
+
+/// Right-hand side of the dimensionless Bohm sheath Poisson equation `Psi'' = (1+2Psi)^{-1/2} - exp(-Psi)`
+/// (lengths in units of the Debye length `lambda_D`).
+fn bohm_rhs(psi: f64) -> f64 {
+    (1.0 + 2.0 * psi).powf(-0.5) - (-psi).exp()
+}
+
+/// Distance from the sheath edge to the wall in Debye lengths, from the closed first integral
+/// `xi = int dPsi / sqrt(2 F(Psi))`, `F` from [`sheath_first_integral`] with `a = 1`.
+/// The integral is taken from `psi_edge` to `psi_wall` on a logarithmic grid in `Psi`,
+/// where the integrand is smooth.
+///
+/// Terms: PH-21-013
+pub fn bohm_sheath_thickness_quadrature(psi_edge: f64, psi_wall: f64, n: usize) -> f64 {
+    let (y0, y1) = (psi_edge.ln(), psi_wall.ln());
+    let h = (y1 - y0) / n as f64;
+    let mut sum = 0.0;
+    for i in 0..n {
+        let y = y0 + (i as f64 + 0.5) * h;
+        let psi = y.exp();
+        // dPsi = Psi dy
+        sum += psi / (2.0 * sheath_first_integral(psi, 1.0)).sqrt() * h;
+    }
+    sum
+}
+
+/// One classical RK4 step of the sheath system `(Psi, Psi')` with step `h`.
+fn rk4_sheath_step(y: [f64; 2], h: f64) -> [f64; 2] {
+    let f = |y: [f64; 2]| [y[1], bohm_rhs(y[0])];
+    let k1 = f(y);
+    let k2 = f([y[0] + 0.5 * h * k1[0], y[1] + 0.5 * h * k1[1]]);
+    let k3 = f([y[0] + 0.5 * h * k2[0], y[1] + 0.5 * h * k2[1]]);
+    let k4 = f([y[0] + h * k3[0], y[1] + h * k3[1]]);
+    [
+        y[0] + h / 6.0 * (k1[0] + 2.0 * k2[0] + 2.0 * k3[0] + k4[0]),
+        y[1] + h / 6.0 * (k1[1] + 2.0 * k2[1] + 2.0 * k3[1] + k4[1]),
+    ]
+}
+
+/// Integrates the sheath Poisson equation with classical RK4 from the edge `Psi = psi_edge`,
+/// `Psi' = sqrt(2 F(psi_edge))` (the first integral fixes the edge slope), until `Psi` reaches
+/// `psi_wall`. The last step is sized by a secant iteration so that `Psi` lands on `psi_wall`.
+/// Returns the wall position in Debye lengths.
+///
+/// Terms: PH-21-013
+pub fn bohm_sheath_wall_distance(psi_edge: f64, psi_wall: f64, dxi: f64) -> f64 {
+    let mut xi = 0.0;
+    let mut y = [
+        psi_edge,
+        (2.0 * sheath_first_integral(psi_edge, 1.0)).sqrt(),
+    ];
+    loop {
+        let next = rk4_sheath_step(y, dxi);
+        if next[0] >= psi_wall {
+            // Secant on the step size h: Psi(y, h) - psi_wall = 0, starting from 0 and dxi.
+            let g = |h: f64| rk4_sheath_step(y, h)[0] - psi_wall;
+            let (mut h0, mut h1) = (0.0f64, dxi);
+            let (mut g0, mut g1) = (g(h0), g(h1));
+            for _ in 0..50 {
+                if g1 == g0 {
+                    break;
+                }
+                let h2 = h1 - g1 * (h1 - h0) / (g1 - g0);
+                h0 = h1;
+                g0 = g1;
+                h1 = h2;
+                g1 = g(h1);
+                if g1.abs() < 1e-15 {
+                    break;
+                }
+            }
+            return xi + h1;
+        }
+        y = next;
+        xi += dxi;
+        if xi > 1e6 {
+            return f64::INFINITY;
+        }
+    }
 }
