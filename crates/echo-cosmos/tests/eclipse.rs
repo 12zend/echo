@@ -6,8 +6,9 @@
 //! - 2026-08-12 の皆既日食：NASA GSFC（Espenak）の公表値。
 //!   https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2026Aug12Tpath.html
 //!   最大食 17:45:53.8 UT、65°13.5′N、25°13.7′W（WGS 84）。
-//! - ΔT = 69.4 s（2026 年の値、要確認。NASA の ΔT のページには 2026 年の値が無かった）。
-//!   時刻の照合の許容 120 秒に対して、ΔT の 1 s の誤差は影響しない。
+//! - ΔT：USNO の長期予測（https://maia.usno.navy.mil/ser7/deltat.preds）。2026.50 年 69.11 s、
+//!   2026.75 年 69.09 s の間を、2026-08-12（2026.61 年）で線形に補間して 69.10 s。予測値である。
+//!   1 s の誤差は中心線の経度を 0.004° 動かす（地球の自転 15°/h）。時刻の許容 120 秒には影響しない。
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
@@ -24,8 +25,8 @@ const DAY: f64 = 86_400.0;
 const J2000_JD: f64 = 2_451_545.0;
 /// 2026-08-12 00:00 UT の JD（＝ 2026-08-12 00:00 TDB ではなく UT の 0 時。JD n.5）。
 const JD_2026_08_12_0H: f64 = 2_461_264.5;
-/// ΔT（秒）。2026 年の値（要確認）。
-const DELTA_T_2026_S: f64 = 69.4;
+/// ΔT（秒）。USNO の長期予測（deltat.preds）の 2026-08-12 への線形補間。予測値。
+const DELTA_T_2026_S: f64 = 69.10;
 
 fn param_default(text: &str, table: &str) -> f64 {
     let value: toml::Value = toml::from_str(text).expect("toml");
@@ -160,7 +161,6 @@ fn obliquity_constant_matches_params_earth() {
 
 /// 未達（リード判断待ち）。月の平均運動（沿軌道方向）の誤差が約 300 km（2026 年）あり、
 /// 最大食の時刻が約 4 分ずれる。原因の切り分けは T-0086 の報告を参照。
-#[ignore = "T-0086: 2026-08-12 の時刻は 2 分の受け入れ条件を満たさない（月の沿軌道方向の誤差）。リード判断待ち"]
 #[test]
 fn eclipse_2026_08_12_matches_nasa() {
     let e = integrate_default();

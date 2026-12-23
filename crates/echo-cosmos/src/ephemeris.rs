@@ -7,13 +7,31 @@
 //!   太陽系重心基準の ICRF、幾何学的状態。取得条件はそのファイルに書く）。
 //! - 時刻：J2000.0 TDB からの秒（[`echo_core::units::Time`]）。TDB と TT の差は約 1.7 ms で、
 //!   本モジュールでは同一とみなす。
-//! - 力：Newton の万有引力（点質量）に、地球の扁平（J2、[`EARTH_J2`]）による月の加速度を加える
-//!   （[`Ephemeris::integrate_with_step`] の `earth_j2` で切り替える）。太陽の一般相対論は
-//!   月の軌道では見積もりで無視できる（近日点の移動が 10⁻⁵ 度程度）。冥王星と小惑星は含まない。
-//!   残る誤差の内容と大きさは `tests/ephemeris.rs` と T-0086 の報告を参照。
-//! - 積分：Yoshida（1990）の 4 次のシンプレクティック合成（2 次の leapfrog を三回の三重ジャンプで組む）。
-//!   Yoshida, H. (1990), Phys. Lett. A 150, 262。係数 w₁ = 1/(2 − 2^{1/3})、w₀ = −2^{1/3} w₁。
-//! - 表：歩ごとに状態を保存し、一定間隔の節点で位置と速度を保つ。任意時刻は三次の Hermite 補間で得る。
+//! - 力（[`ForceModel`]）：
+//!   1. Newton の万有引力（点質量、GM のみ）。
+//!   2. 地球の扁平 J2（[`EARTH_J2`]、地心に対する月の加速度）。既定で入れる。
+//!   3. 1 次のポストニュートン（EIH、Einstein–Infeld–Hoffmann、β = γ = 1）。全天体どうし。
+//!      式は Damour, Soffel & Xu（arXiv:gr-qc/0504016）の式 (5.5) に従う（[`eih_accelerations`]）。
+//!      光速は SI の定義値（[`SPEED_OF_LIGHT`]）を既定とし、`speed_of_light` で変えられる。
+//!
+//!   太陽・惑星の扁平、冥王星、小惑星は含まない。残差の見積もりは下の節を参照。
+//! - 積分：固定刻みの古典的 4 次の Runge–Kutta（RK4）。EIH の項は速度に依存するため、
+//!   分離型のシンプレクティック積分は使えない。刻みは、刻みを半分にしたときの
+//!   月の位置の変化が 26 年で 1 km 未満であることを試験で確かめて決めた（既定 0.025 日）。
+//! - 表：節点（既定 0.5 日ごと）で位置と速度を保つ。任意時刻は三次の Hermite 補間で得る。
+//!
+//! # 残差（JPL Horizons DE441 との差）の見積もり
+//!
+//! 地心の月の位置（`tests/ephemeris.rs` の照合点、既定の力）の差は、2001 年の 2.7 km から
+//! 2026-08-12 の 93 km まで、ほぼ沿軌道方向に直線的に増える（EIH を切ると 90 km）。
+//! 月の沿軌道方向の 1 km は、新月付近で最大食の時刻の約 1 s に当たる。
+//! 残りの原因の候補（大きさは桁の見積もり、未検証）：
+//! - 月の扁平 J2_M ≈ 2×10⁻⁴（要確認）：地球の扁平（J2 ≈ 1.1×10⁻³）の寄与の約 1.5% → 26 年で約 1 km 程度。
+//! - 地球の潮汐の永年加速（月の平均運動の二次の項）：約 2 km 程度（26 年）。
+//! - 小惑星（ケレスなど）と冥王星：地球・月の相対運動への寄与は 1 km 未満と見積もる。
+//! - 太陽の扁平（J2_☉ ≈ 2×10⁻⁷）：地球の運動には効くが、地心の月の位置への寄与は小さい。
+//!
+//! 上の見積もりでは 93 km のうち大部分を説明できない。したがって残差の主因は未同定のままである。
 //!
 //! 角度は持たない。すべての SI 量は [`echo_core::units`] の型で受け渡す（内部の積分は m、m/s の `f64`）。
 //!
@@ -25,16 +43,18 @@ use echo_core::units::{Length, Time, Velocity};
 use serde::Deserialize;
 
 use crate::nbody::NEWTON_G;
+use crate::planet::SPEED_OF_LIGHT;
 use crate::{CosmosError, GravitationalParameter};
 
 /// 天体の数。
 pub const BODY_COUNT: usize = 10;
 
-/// 積分の一歩（秒）。0.1 日。
-pub const STEP_S: f64 = 8_640.0;
+/// 既定の積分の一歩（秒）。0.025 日。刻みを半分にしたときの月の位置の変化が 26 年で 1 km 未満であることを
+/// `tests/ephemeris.rs` で確かめている（RK4 の打ち切り誤差は 0.05 日で約 9 km、0.025 日で約 0.6 km）。
+pub const STEP_S: f64 = 2_160.0;
 
-/// 表の節点の間隔（積分の歩数）。5 歩 = 0.5 日。
-pub const NODE_STRIDE: usize = 5;
+/// 既定の表の節点の間隔（積分の歩数）。20 歩 = 0.5 日。
+pub const NODE_STRIDE: usize = 20;
 
 /// 地球の帯状調和係数 J2（無次元）。出典：NSSDC Earth Fact Sheet
 /// https://nssdc.gsfc.nasa.gov/planetary/factsheet/earthfact.html の "J 2 (x 10^-6) 1082.63"。
@@ -47,6 +67,40 @@ pub const EARTH_EQUATORIAL_RADIUS_M: f64 = 6_378_136.6;
 
 /// 元期 J2000.0 TDB の初期値を格納したデータファイル。
 const INITIAL_STATES_TOML: &str = include_str!("../../../data/cosmos/horizons_j2000_states.toml");
+
+/// 力のモデル。
+///
+/// Terms: PH-18-002
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ForceModel {
+    /// 地球の扁平（J2）による月の加速度を入れるか。
+    pub earth_j2: bool,
+    /// 1 次のポストニュートン（EIH）の項を入れるか。
+    pub eih_1pn: bool,
+    /// 光速（m/s）。既定は SI の定義値。
+    pub speed_of_light: f64,
+}
+
+impl Default for ForceModel {
+    /// 既定：Newton + J2 + EIH（1 次のポストニュートン）、光速は SI の定義値。
+    fn default() -> Self {
+        Self {
+            earth_j2: true,
+            eih_1pn: true,
+            speed_of_light: SPEED_OF_LIGHT,
+        }
+    }
+}
+
+impl ForceModel {
+    /// Newton + J2 のみ（エネルギーが保存される設定。試験に使う）。
+    pub fn newton_j2() -> Self {
+        Self {
+            eih_1pn: false,
+            ..Self::default()
+        }
+    }
+}
 
 /// 太陽系の天体。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,7 +192,7 @@ struct BodyEntry {
 
 /// データファイルから、J2000.0 TDB の初期状態を全天体ぶん読む（[`Body::ALL`] の順）。
 ///
-/// km、km/s、km³/s² の値を m、m/s、m³/s² に換算する（換算係数は 1 km = 10³ m の定義どおり）。
+/// km、km/s、km³/s² の値を m、m/s、m³/s² に換算する（1 km = 10³ m の定義どおり）。
 ///
 /// Terms: PH-18-002
 pub fn j2000_initial_states() -> Result<Vec<InitialState>, CosmosError> {
@@ -163,18 +217,172 @@ pub fn j2000_initial_states() -> Result<Vec<InitialState>, CosmosError> {
 
 type Vec3 = [f64; 3];
 
+fn sub(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn dot(a: Vec3, b: Vec3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn norm(a: Vec3) -> f64 {
+    dot(a, a).sqrt()
+}
+
+/// 任意個数の天体の加速度（m s⁻²）。Newton と、その 1 次のポストニュートン補正（EIH）。
+///
+/// `pos`、`vel` は同じ基準（ICRF、重心基準）の位置（m）と速度（m/s）。`gm` は各天体の GM（m³ s⁻²）。
+/// `c` が `Some(光速)` のとき EIH の項を加える。`None` なら Newton のみ。
+///
+/// 式（Damour, Soffel & Xu, arXiv:gr-qc/0504016, 式 (5.5)、ただし Newton の項を含む）。
+/// n_ab = (x_a − x_b)/r_ab。
+///
+/// a_a = −Σ_b (GM_b/r_ab²) n_ab { 1 + (1/c²)[ v_a² + 2v_b² − 4 v_a·v_b − (3/2)(n_ab·v_b)²
+///        − 4 Σ_{d≠a} GM_d/r_ad − Σ_{d≠b} (GM_d/r_bd)(1 + (r_ab/(2 r_bd)) n_ab·n_db) ] }
+///      − (7/(2c²)) Σ_b (GM_b/r_ab²) Σ_{d≠b} (GM_d/r_bd) n_bd
+///      + (1/c²) Σ_b (GM_b/r_ab²) [n_ab·(4v_a − 3v_b)] (v_a − v_b)
+///
+/// 物体の内部構造による項（6T_a/M_a など）は点質量なので 0。δ_b は質量の繰り込みに吸収される。
+///
+/// Terms: PH-18-002
+pub fn n_body_accelerations(pos: &[Vec3], vel: &[Vec3], gm: &[f64], c: Option<f64>) -> Vec<Vec3> {
+    let n = pos.len();
+    // 単位ベクトル n_ij = (x_i − x_j)/r_ij と距離（i ≠ j）。
+    let mut dist = vec![vec![0.0; n]; n];
+    let mut unit = vec![vec![[0.0; 3]; n]; n];
+    for i in 0..n {
+        for j in 0..n {
+            if i != j {
+                let d = sub(pos[i], pos[j]);
+                let r = norm(d);
+                dist[i][j] = r;
+                unit[i][j] = [d[0] / r, d[1] / r, d[2] / r];
+            }
+        }
+    }
+    let mut acc = vec![[0.0; 3]; n];
+    match c {
+        None => {
+            for a in 0..n {
+                for b in 0..n {
+                    if a != b {
+                        let f = -gm[b] / (dist[a][b] * dist[a][b]);
+                        for k in 0..3 {
+                            acc[a][k] += f * unit[a][b][k];
+                        }
+                    }
+                }
+            }
+        }
+        Some(c) => {
+            let c2 = c * c;
+            // 三体の項に使う w_b = Σ_{d≠b} (GM_d/r_bd) n_bd（a によらない）。
+            // w_b = Σ_{d≠b} (GM_d/r_bd) n_bd。
+            // s_ab = Σ_{d≠b} (GM_d/r_bd)(1 + (r_ab/(2 r_bd)) n_ab·n_db) = S1_b + (r_ab/2) n_ab·S2_b
+            // （S1_b = Σ_{d≠b} GM_d/r_bd、S2_b = Σ_{d≠b} (GM_d/r_bd²) n_db）。O(N²) で同じ値になる。
+            let mut w = vec![[0.0; 3]; n];
+            let mut s1 = vec![0.0; n];
+            let mut s2 = vec![[0.0; 3]; n];
+            for b in 0..n {
+                for d in 0..n {
+                    if d != b {
+                        let f = gm[d] / dist[b][d];
+                        s1[b] += f;
+                        for k in 0..3 {
+                            w[b][k] += f * unit[b][d][k];
+                            s2[b][k] += f / dist[b][d] * unit[d][b][k];
+                        }
+                    }
+                }
+            }
+            for a in 0..n {
+                // 4 Σ_{d≠a} GM_d/r_ad は b によらない。
+                let u_a: f64 = (0..n).filter(|&d| d != a).map(|d| gm[d] / dist[a][d]).sum();
+                let va = vel[a];
+                let va2 = dot(va, va);
+                for b in 0..n {
+                    if b == a {
+                        continue;
+                    }
+                    let rab = dist[a][b];
+                    let nab = unit[a][b];
+                    let vb = vel[b];
+                    let vb2 = dot(vb, vb);
+                    let nab_vb = dot(nab, vb);
+                    // s = Σ_{d≠b} (GM_d/r_bd)(1 + (r_ab/(2 r_bd)) n_ab·n_db)（n_db = (x_d − x_b)/r_bd）。
+                    let s = s1[b] + 0.5 * rab * dot(nab, s2[b]);
+                    let bracket = 1.0
+                        + (va2 + 2.0 * vb2
+                            - 4.0 * dot(va, vb)
+                            - 1.5 * nab_vb * nab_vb
+                            - 4.0 * u_a
+                            - s)
+                            / c2;
+                    let f = -gm[b] / (rab * rab) * bracket;
+                    // 速度の項：(1/c²)(GM_b/r_ab²) [n_ab·(4v_a − 3v_b)](v_a − v_b)
+                    let g = gm[b] / (rab * rab) / c2
+                        * dot(
+                            nab,
+                            [
+                                4.0 * va[0] - 3.0 * vb[0],
+                                4.0 * va[1] - 3.0 * vb[1],
+                                4.0 * va[2] - 3.0 * vb[2],
+                            ],
+                        );
+                    for k in 0..3 {
+                        acc[a][k] += f * nab[k] + g * (va[k] - vb[k]);
+                    }
+                    // 三体の項：−(7/(2c²)) (GM_b/r_ab²) w_b。次元：(m/s²)(m²/s²)/(m²/s²) = m/s²。
+                    let t = -7.0 / (2.0 * c2) * gm[b] / (rab * rab);
+                    for k in 0..3 {
+                        acc[a][k] += t * w[b][k];
+                    }
+                }
+            }
+        }
+    }
+    acc
+}
+
+/// 1 次のポストニュートン（EIH）の全天体の加速度（m s⁻²）。Newton の項を含む。
+///
+/// Terms: PH-18-002
+pub fn eih_accelerations(pos: &[Vec3], vel: &[Vec3], gm: &[f64], c: f64) -> Vec<Vec3> {
+    n_body_accelerations(pos, vel, gm, Some(c))
+}
+
+/// 状態（位置と速度、全天体）。
 #[derive(Clone)]
-struct Particles {
-    pos: [Vec3; BODY_COUNT],
-    vel: [Vec3; BODY_COUNT],
+struct State {
+    pos: Vec<Vec3>,
+    vel: Vec<Vec3>,
+}
+
+/// 右辺：(速度, 加速度)。地球の扁平は月にだけ加える。
+fn rhs(s: &State, gm: &[f64], model: ForceModel) -> (Vec<Vec3>, Vec<Vec3>) {
+    let c = model.eih_1pn.then_some(model.speed_of_light);
+    let mut acc = n_body_accelerations(&s.pos, &s.vel, gm, c);
+    if model.earth_j2 {
+        let rel = sub(s.pos[Body::Moon.index()], s.pos[Body::Earth.index()]);
+        let a = j2_acceleration(
+            rel,
+            gm[Body::Earth.index()],
+            EARTH_J2,
+            EARTH_EQUATORIAL_RADIUS_M,
+        );
+        for k in 0..3 {
+            acc[Body::Moon.index()][k] += a[k];
+        }
+    }
+    (s.vel.clone(), acc)
 }
 
 /// 地球の扁平（J2）による月の加速度（m s⁻²）。地心に対する月の相対位置 `rel` と、地球の極（ICRS の z 軸）で計算する。
 ///
 /// a = −(3/2) J2 GM R² / r⁵ · (x (1 − 5z²/r²), y (1 − 5z²/r²), z (3 − 5z²/r²))。
-/// 地球の反作用（月の引力による地球の扁平の揺れ）は入れない（見積もり：地球の運動に約 10⁻⁵ 倍の寄与）。
+/// 地球の反作用（月の引力による地球の扁平の揺れ）は入れない。
 fn j2_acceleration(rel: Vec3, gm_earth: f64, j2: f64, radius: f64) -> Vec3 {
-    let r2 = rel[0] * rel[0] + rel[1] * rel[1] + rel[2] * rel[2];
+    let r2 = dot(rel, rel);
     let r = r2.sqrt();
     let z2_over_r2 = rel[2] * rel[2] / r2;
     let fac = -1.5 * j2 * gm_earth * radius * radius / (r2 * r2 * r);
@@ -183,87 +391,36 @@ fn j2_acceleration(rel: Vec3, gm_earth: f64, j2: f64, radius: f64) -> Vec3 {
     [fac * rel[0] * a, fac * rel[1] * a, fac * rel[2] * b]
 }
 
-/// 各天体の加速度（m s⁻²）。a_i = Σ_j GM_j (r_j − r_i) / |r_j − r_i|³。
-/// `j2` が `Some((J2, 赤道半径))` のとき、地球の扁平による月の加速度を加える。
-fn accelerations(
-    pos: &[Vec3; BODY_COUNT],
-    gm: &[f64; BODY_COUNT],
-    j2: Option<(f64, f64)>,
-    acc: &mut [Vec3; BODY_COUNT],
-) {
-    *acc = [[0.0; 3]; BODY_COUNT];
+/// 古典的 4 次の Runge–Kutta の一歩。
+fn rk4_step(s: &State, gm: &[f64], model: ForceModel, h: f64) -> State {
+    fn axpy(s: &State, ks: (&[Vec3], &[Vec3]), f: f64) -> State {
+        State {
+            pos: s
+                .pos
+                .iter()
+                .zip(ks.0)
+                .map(|(p, k)| [p[0] + f * k[0], p[1] + f * k[1], p[2] + f * k[2]])
+                .collect(),
+            vel: s
+                .vel
+                .iter()
+                .zip(ks.1)
+                .map(|(v, k)| [v[0] + f * k[0], v[1] + f * k[1], v[2] + f * k[2]])
+                .collect(),
+        }
+    }
+    let (k1p, k1v) = rhs(s, gm, model);
+    let (k2p, k2v) = rhs(&axpy(s, (&k1p, &k1v), 0.5 * h), gm, model);
+    let (k3p, k3v) = rhs(&axpy(s, (&k2p, &k2v), 0.5 * h), gm, model);
+    let (k4p, k4v) = rhs(&axpy(s, (&k3p, &k3v), h), gm, model);
+    let mut out = s.clone();
     for i in 0..BODY_COUNT {
-        for j in (i + 1)..BODY_COUNT {
-            let d = [
-                pos[j][0] - pos[i][0],
-                pos[j][1] - pos[i][1],
-                pos[j][2] - pos[i][2],
-            ];
-            let r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-            let inv_r3 = 1.0 / (r2 * r2.sqrt());
-            let fi = gm[j] * inv_r3;
-            let fj = gm[i] * inv_r3;
-            for k in 0..3 {
-                acc[i][k] += fi * d[k];
-                acc[j][k] -= fj * d[k];
-            }
-        }
-    }
-    if let Some((j2, radius)) = j2 {
-        let rel = sub3(pos[Body::Moon.index()], pos[Body::Earth.index()]);
-        let a = j2_acceleration(rel, gm[Body::Earth.index()], j2, radius);
         for k in 0..3 {
-            acc[Body::Moon.index()][k] += a[k];
+            out.pos[i][k] += h / 6.0 * (k1p[i][k] + 2.0 * k2p[i][k] + 2.0 * k3p[i][k] + k4p[i][k]);
+            out.vel[i][k] += h / 6.0 * (k1v[i][k] + 2.0 * k2v[i][k] + 2.0 * k3v[i][k] + k4v[i][k]);
         }
     }
-}
-
-fn sub3(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-/// 2 次の leapfrog（kick-drift-kick）の一歩。
-fn leapfrog(
-    p: &mut Particles,
-    gm: &[f64; BODY_COUNT],
-    j2: Option<(f64, f64)>,
-    h: f64,
-    acc: &mut [Vec3; BODY_COUNT],
-) {
-    accelerations(&p.pos, gm, j2, acc);
-    kick(p, acc, 0.5 * h);
-    for (r, v) in p.pos.iter_mut().zip(p.vel.iter()) {
-        for (x, vk) in r.iter_mut().zip(v) {
-            *x += h * vk;
-        }
-    }
-    accelerations(&p.pos, gm, j2, acc);
-    kick(p, acc, 0.5 * h);
-}
-
-/// 速度を `c × 加速度` だけ更新する。
-fn kick(p: &mut Particles, acc: &[Vec3; BODY_COUNT], c: f64) {
-    for (v, a) in p.vel.iter_mut().zip(acc) {
-        for (vk, ak) in v.iter_mut().zip(a) {
-            *vk += c * ak;
-        }
-    }
-}
-
-/// Yoshida の 4 次の合成（三重ジャンプ）の一歩。
-fn yoshida4(
-    p: &mut Particles,
-    gm: &[f64; BODY_COUNT],
-    j2: Option<(f64, f64)>,
-    h: f64,
-    acc: &mut [Vec3; BODY_COUNT],
-) {
-    let cbrt2 = 2.0_f64.cbrt();
-    let w1 = 1.0 / (2.0 - cbrt2);
-    let w0 = -cbrt2 * w1;
-    leapfrog(p, gm, j2, w1 * h, acc);
-    leapfrog(p, gm, j2, w0 * h, acc);
-    leapfrog(p, gm, j2, w1 * h, acc);
+    out
 }
 
 /// 節点（位置と速度）の表と、補間の関数を持つ天体の表。
@@ -277,8 +434,8 @@ pub struct Ephemeris {
     spacing_s: f64,
     /// 天体の GM（m³ s⁻²）。
     gm: [f64; BODY_COUNT],
-    /// 地球の扁平（J2、赤道半径）。`None` なら点質量のみ。
-    j2: Option<(f64, f64)>,
+    /// 積分に使った力のモデル。
+    model: ForceModel,
     /// 節点ごとの (位置 3, 速度 3) × 天体。添字は (node × BODY_COUNT + body) × 6。
     samples: Vec<f64>,
     /// 節点の数。
@@ -286,10 +443,9 @@ pub struct Ephemeris {
 }
 
 impl Ephemeris {
-    /// 初期値から、元期（t = 0）の前後へ積分して表を作る。
+    /// 既定の力のモデル（[`ForceModel::default`]）と既定の刻みで、元期の前後へ積分して表を作る。
     ///
-    /// `t_min` と `t_max` は J2000.0 TDB からの秒（`t_min <= 0 <= t_max`）。表は
-    /// `NODE_STRIDE × STEP_S` の間隔の節点で保存される。
+    /// `t_min` と `t_max` は J2000.0 TDB からの秒（`t_min <= 0 <= t_max`）。
     ///
     /// Terms: PH-18-002, PH-18-052
     pub fn integrate(
@@ -297,22 +453,27 @@ impl Ephemeris {
         t_min: Time,
         t_max: Time,
     ) -> Result<Self, CosmosError> {
-        Self::integrate_with_step(initial, t_min, t_max, STEP_S, NODE_STRIDE, true)
+        Self::integrate_with_model(
+            initial,
+            t_min,
+            t_max,
+            STEP_S,
+            NODE_STRIDE,
+            ForceModel::default(),
+        )
     }
 
-    /// 歩の大きさ `step_s`（秒）と節点の歩数 `node_stride` を指定して積分する（収束の検査用）。
-    /// `earth_j2` が真なら、地球の扁平（J2）による月の加速度を入れる（既定は真）。
+    /// 力のモデル `model`、歩の大きさ `step_s`（秒）、節点の歩数 `node_stride` を指定して積分する。
     ///
     /// Terms: PH-30-023, PH-18-002
-    pub fn integrate_with_step(
+    pub fn integrate_with_model(
         initial: &[InitialState],
         t_min: Time,
         t_max: Time,
         step_s: f64,
         node_stride: usize,
-        earth_j2: bool,
+        model: ForceModel,
     ) -> Result<Self, CosmosError> {
-        let j2 = earth_j2.then_some((EARTH_J2, EARTH_EQUATORIAL_RADIUS_M));
         if initial.len() != BODY_COUNT {
             return Err(CosmosError::Data(format!(
                 "expected {BODY_COUNT} bodies, got {}",
@@ -325,10 +486,15 @@ impl Ephemeris {
                 "the integration range must contain the epoch J2000.0".into(),
             ));
         }
+        if step_s.is_nan() || step_s <= 0.0 || node_stride == 0 {
+            return Err(CosmosError::Data(
+                "step and node stride must be positive".into(),
+            ));
+        }
         let mut gm = [0.0; BODY_COUNT];
-        let mut p = Particles {
-            pos: [[0.0; 3]; BODY_COUNT],
-            vel: [[0.0; 3]; BODY_COUNT],
+        let mut start = State {
+            pos: vec![[0.0; 3]; BODY_COUNT],
+            vel: vec![[0.0; 3]; BODY_COUNT],
         };
         for (i, s) in initial.iter().enumerate() {
             if s.body.index() != i {
@@ -337,24 +503,17 @@ impl Ephemeris {
                 ));
             }
             gm[i] = s.gm.m3_per_s2();
-            p.pos[i] = s.position.map(|x| x.value());
-            p.vel[i] = s.velocity.map(|v| v.value());
-        }
-
-        if step_s.is_nan() || step_s <= 0.0 || node_stride == 0 {
-            return Err(CosmosError::Data(
-                "step and node stride must be positive".into(),
-            ));
+            start.pos[i] = s.position.map(|x| x.value());
+            start.vel[i] = s.velocity.map(|v| v.value());
         }
         // 範囲を覆うように、歩数を節点の間隔（stride 歩）の整数倍に切り上げる。
-        let block = (node_stride as f64 * step_s).max(f64::MIN_POSITIVE);
+        let block = node_stride as f64 * step_s;
         let n_fwd = ((t_max / block).ceil() as usize) * node_stride;
         let n_back = ((-t_min / block).ceil() as usize) * node_stride;
-        let fwd = run(&p, &gm, j2, step_s, n_fwd, node_stride);
-        let back = run(&p, &gm, j2, -step_s, n_back, node_stride);
+        let fwd = run(&start, &gm, model, step_s, n_fwd, node_stride);
+        let back = run(&start, &gm, model, -step_s, n_back, node_stride);
 
         // 節点の列を時刻の昇順に並べる（back の 0 番は fwd の 0 番と重複するので除く）。
-        let stride = node_stride;
         let mut samples = Vec::new();
         let back_nodes = back.len() - 1;
         for node in back.iter().rev().take(back_nodes) {
@@ -365,10 +524,10 @@ impl Ephemeris {
         }
         let node_count = back_nodes + fwd.len();
         Ok(Self {
-            t_first_s: -(back_nodes as f64) * stride as f64 * step_s,
-            spacing_s: stride as f64 * step_s,
+            t_first_s: -(back_nodes as f64) * node_stride as f64 * step_s,
+            spacing_s: node_stride as f64 * step_s,
             gm,
-            j2,
+            model,
             samples,
             node_count,
         })
@@ -383,6 +542,11 @@ impl Ephemeris {
     /// 天体の GM（m³ s⁻²）。
     pub fn gm(&self, body: Body) -> GravitationalParameter {
         GravitationalParameter::from_m3_per_s2(self.gm[body.index()])
+    }
+
+    /// 積分に使った力のモデル。
+    pub fn model(&self) -> ForceModel {
+        self.model
     }
 
     /// 時刻 `t`（J2000.0 TDB からの秒）における、天体の位置と速度（ICRF、太陽系重心基準）。
@@ -408,11 +572,14 @@ impl Ephemeris {
     pub fn geocentric_si(&self, body: Body, t: Time) -> Result<[f64; 3], CosmosError> {
         let (p, _) = self.state_si(body, t.value())?;
         let (e, _) = self.state_si(Body::Earth, t.value())?;
-        Ok([p[0] - e[0], p[1] - e[1], p[2] - e[2]])
+        Ok(sub(p, e))
     }
 
     /// 時刻 `t` における全エネルギー（J）と全角運動量（kg m² s⁻¹、重心基準）。
-    /// 質量は m = GM / G（G は [`NEWTON_G`]）で与える。
+    ///
+    /// 質量は m = GM / G（G は [`NEWTON_G`]）で与える。エネルギーは Newton と J2 の項で定義する。
+    /// EIH の項を含むモデルでは、この量は保存しない（1 次のポストニュートンの運動エネルギーと
+    /// 位置エネルギーの定義が異なるため）。保存の試験は `ForceModel::newton_j2()` で行う。
     ///
     /// Terms: PH-18-002
     pub fn energy_and_angular_momentum(&self, t: Time) -> Result<(f64, [f64; 3]), CosmosError> {
@@ -430,30 +597,28 @@ impl Ephemeris {
         for i in 0..BODY_COUNT {
             let v = vel[i];
             let r = pos[i];
-            kinetic += 0.5 * mass[i] * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            kinetic += 0.5 * mass[i] * dot(v, v);
             l[0] += mass[i] * (r[1] * v[2] - r[2] * v[1]);
             l[1] += mass[i] * (r[2] * v[0] - r[0] * v[2]);
             l[2] += mass[i] * (r[0] * v[1] - r[1] * v[0]);
             for j in (i + 1)..BODY_COUNT {
-                let d = [
-                    pos[i][0] - pos[j][0],
-                    pos[i][1] - pos[j][1],
-                    pos[i][2] - pos[j][2],
-                ];
-                let dist = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                let dist = norm(sub(pos[i], pos[j]));
                 potential -= NEWTON_G * mass[i] * mass[j] / dist;
             }
         }
-        // 地球の扁平による月のポテンシャル：m_M GM_E J2 R² P2(z/r) / r³（加速度 j2_acceleration と整合）。
-        if let Some((j2, radius)) = self.j2 {
-            let rel = sub3(pos[Body::Moon.index()], pos[Body::Earth.index()]);
-            let r2 = rel[0] * rel[0] + rel[1] * rel[1] + rel[2] * rel[2];
+        if self.model.earth_j2 {
+            let rel = sub(pos[Body::Moon.index()], pos[Body::Earth.index()]);
+            let r2 = dot(rel, rel);
             let r = r2.sqrt();
             let z2_over_r2 = rel[2] * rel[2] / r2;
             let p2 = 0.5 * (3.0 * z2_over_r2 - 1.0);
-            potential +=
-                mass[Body::Moon.index()] * self.gm[Body::Earth.index()] * j2 * radius * radius * p2
-                    / (r2 * r);
+            potential += mass[Body::Moon.index()]
+                * self.gm[Body::Earth.index()]
+                * EARTH_J2
+                * EARTH_EQUATORIAL_RADIUS_M
+                * EARTH_EQUATORIAL_RADIUS_M
+                * p2
+                / (r2 * r);
         }
         Ok((kinetic + potential, l))
     }
@@ -505,31 +670,30 @@ impl Ephemeris {
 
 /// 一方向へ `n` 歩積分し、節点ごとの (位置・速度) の列を返す（最初の要素は元期）。
 fn run(
-    start: &Particles,
+    start: &State,
     gm: &[f64; BODY_COUNT],
-    j2: Option<(f64, f64)>,
+    model: ForceModel,
     h: f64,
     n: usize,
     node_stride: usize,
 ) -> Vec<Vec<f64>> {
-    let mut p = start.clone();
-    let mut acc = [[0.0; 3]; BODY_COUNT];
+    let mut s = start.clone();
     let mut nodes = Vec::with_capacity(n / node_stride + 2);
-    nodes.push(pack(&p));
+    nodes.push(pack(&s));
     for step in 1..=n {
-        yoshida4(&mut p, gm, j2, h, &mut acc);
+        s = rk4_step(&s, gm, model, h);
         if step % node_stride == 0 {
-            nodes.push(pack(&p));
+            nodes.push(pack(&s));
         }
     }
     nodes
 }
 
-fn pack(p: &Particles) -> Vec<f64> {
+fn pack(s: &State) -> Vec<f64> {
     let mut out = Vec::with_capacity(BODY_COUNT * 6);
     for i in 0..BODY_COUNT {
-        out.extend_from_slice(&p.pos[i]);
-        out.extend_from_slice(&p.vel[i]);
+        out.extend_from_slice(&s.pos[i]);
+        out.extend_from_slice(&s.vel[i]);
     }
     out
 }
