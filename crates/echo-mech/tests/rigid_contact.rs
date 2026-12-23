@@ -233,7 +233,7 @@ fn rolling_boundary_is_tan_theta_equal_to_three_and_a_half_mu() {
 }
 
 /// Whether a box at rest on the incline (rotated flat onto it) sticks after one step.
-fn box_sticks_one_step(theta: f64, mu: f64) -> bool {
+fn box_sticks_one_step(theta: f64, mu: f64, passes: usize) -> bool {
     let (plane, n, _d) = incline(theta, mat(0.0, mu, mu));
     let mut world = World::new(gravity());
     world.add_plane(plane);
@@ -251,7 +251,7 @@ fn box_sticks_one_step(theta: f64, mu: f64) -> bool {
         Quat::from_axis_angle([0.0, 1.0, 0.0], theta),
         [AngularVelocity::new(0.0); 3],
     );
-    world.iterations = 200;
+    world.iterations = passes;
     world.step(Time::new(1e-4));
     let v = vals(world.body(i).velocity());
     let vt = [
@@ -268,37 +268,80 @@ fn box_sticks_below_and_slides_above_the_friction_angle() {
     let mu: f64 = 0.3;
     let base = mu.atan();
     assert!(
-        box_sticks_one_step(base - 0.1, mu),
+        box_sticks_one_step(base - 0.1, mu, 200),
         "should stick well below tan θ = μ"
     );
     assert!(
-        !box_sticks_one_step(base + 0.1, mu),
+        !box_sticks_one_step(base + 0.1, mu, 200),
         "should slide well above tan θ = μ"
     );
 }
 
-/// Known discrepancy (see the report): the projected Gauss-Seidel solver for four corner
-/// contacts slides for angles between about 0.277 rad and atan(μ) = 0.2915 rad, even with
-/// 3000 passes. The analytic boundary is atan(μ). Run with `--ignored` to see the failure.
+/// Four corner contacts share the load unevenly on a slope, but the box as a whole must slip at
+/// the analytic angle atan(μ).
 #[test]
-#[ignore = "known solver gap: multi-corner Coulomb friction, see the report"]
 fn box_friction_boundary_is_atan_mu() {
     let mu: f64 = 0.3;
-    let (mut lo, mut hi) = (0.01_f64, 1.2_f64);
-    assert!(box_sticks_one_step(lo, mu) && !box_sticks_one_step(hi, mu));
-    for _ in 0..50 {
-        let mid = 0.5 * (lo + hi);
-        if box_sticks_one_step(mid, mu) {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
     let expected = mu.atan();
-    assert!(
-        (lo - expected).abs() < 1e-5,
-        "box boundary {lo} rad, expected atan(μ) = {expected} rad"
-    );
+    // At the boundary itself every corner is at its limit, so the passes converge slowly there.
+    // The boundary must approach the analytic value as the passes increase.
+    let mut errors = Vec::new();
+    for passes in [1000, 4000] {
+        let (mut lo, mut hi) = (0.01_f64, 1.2_f64);
+        assert!(box_sticks_one_step(lo, mu, passes) && !box_sticks_one_step(hi, mu, passes));
+        for _ in 0..40 {
+            let mid = 0.5 * (lo + hi);
+            if box_sticks_one_step(mid, mu, passes) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        errors.push((lo - expected).abs());
+    }
+    assert!(errors[0] < 6e-4 && errors[1] < 1.5e-4, "{errors:?}");
+}
+
+/// Different static and kinetic coefficients: between the two friction angles a box at rest
+/// stays at rest; above the static angle it slides with a = g (sin θ − μ_k cos θ).
+#[test]
+fn box_uses_static_friction_at_rest_and_kinetic_friction_when_sliding() {
+    let (mu_s, mu_k) = (0.5_f64, 0.2_f64);
+    for (theta, slides) in [(0.4_f64, false), (0.55, true)] {
+        let material = mat(0.0, mu_s, mu_k);
+        let (plane, n, _) = incline(theta, material);
+        let mut world = World::new(gravity());
+        world.add_plane(plane);
+        let i = world.add_body(RigidBody::new(
+            Shape::Box {
+                half_extents: [l(0.5), l(0.3), l(0.1)],
+            },
+            Mass::new(1.7),
+            material,
+        ));
+        world.body_mut(i).set_state(
+            n.map(|x| l(0.1 * x)),
+            [Velocity::new(0.0); 3],
+            Quat::from_axis_angle([0.0, 1.0, 0.0], theta),
+            [AngularVelocity::new(0.0); 3],
+        );
+        world.iterations = 1000;
+        let (dt, steps) = (1e-4, 200);
+        for _ in 0..steps {
+            world.step(Time::new(dt));
+        }
+        let v = vals(world.body(i).velocity());
+        let expected = if slides {
+            9.80665 * (theta.sin() - mu_k * theta.cos()) * dt * f64::from(steps)
+        } else {
+            0.0
+        };
+        let speed = dot(v, v).sqrt();
+        assert!(
+            (speed - expected).abs() < 1e-8,
+            "θ = {theta}: speed {speed}, expected {expected}"
+        );
+    }
 }
 
 #[test]

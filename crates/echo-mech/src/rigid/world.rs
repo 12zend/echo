@@ -6,8 +6,9 @@
 //! 2. generate contacts at the current positions ([`collision`](super::collision));
 //! 3. solve the contacts by sequential impulses: a normal impulse with restitution, then a
 //!    friction impulse that stops the tangential motion within the Coulomb cone
-//!    `|λ_t| ≤ μ_s λ_n` (sticking), or sits on the cone `|λ_t| = μ_k λ_n` against the slip
-//!    (sliding). Several passes over all contacts are repeated (projected Gauss–Seidel);
+//!    `|λ_t| ≤ μ_s λ_n` (sticking), or sits on the cone against the slip (sliding). Several
+//!    passes over all contacts are repeated (projected Gauss–Seidel). Contacts that slip on
+//!    their static cone switch to `|λ_t| = μ_k λ_n`, and the passes are repeated;
 //! 4. advance the centres with the new velocities (semi-implicit Euler) and the orientations
 //!    with the free-rotation integrator.
 //!
@@ -153,6 +154,10 @@ struct Prepared {
     mu_k: f64,
     lam_n: f64,
     lam_t: [f64; 2],
+    /// Largest tangential effective inverse mass (trace bound), to turn impulses into speeds.
+    k_t_max: f64,
+    /// The contact has left static friction in this step.
+    sliding: bool,
 }
 
 /// Effective inverse mass of a body for two directions at offset `r`:
@@ -239,6 +244,8 @@ fn prepare(bodies: &[RigidBody], contacts: &[Contact], threshold: f64) -> Vec<Pr
                 mu_k: c.material.mu_kinetic,
                 lam_n: 0.0,
                 lam_t: [0.0; 2],
+                k_t_max: k_t[0][0] + k_t[1][1],
+                sliding: false,
             };
             let vn0 = dot(n, rel_velocity(bodies, &prep_partial));
             let e = c.material.restitution;
@@ -262,12 +269,56 @@ fn solve_contacts(
         return;
     }
     let mut prep = prepare(bodies, contacts, threshold);
-    for _ in 0..iterations {
+    // Speed scale of the step, to judge a residual slip against.
+    let scale_v = prep
+        .iter()
+        .map(|p| {
+            let v = rel_velocity(bodies, p);
+            dot(v, v).sqrt()
+        })
+        .fold(0.0_f64, f64::max);
+    // First every contact may use static friction. Contacts that still slip are on their static
+    // cone; they switch to kinetic friction, and the system is solved again. The switch can
+    // overload other contacts, so this repeats until no contact changes.
+    for _ in 0..=prep.len() {
+        gauss_seidel(bodies, &mut prep, iterations, 1e-14 * scale_v);
+        let mut changed = false;
         for p in &mut prep {
+            if p.sliding || p.mu_k == p.mu_s {
+                continue;
+            }
+            let v = rel_velocity(bodies, p);
+            let slip = dot(p.t[0], v).hypot(dot(p.t[1], v));
+            let on_cone = p.lam_t[0].hypot(p.lam_t[1]) >= p.mu_s * p.lam_n * (1.0 - 1e-9);
+            if on_cone && slip > SLIP_TOLERANCE * scale_v {
+                p.sliding = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
+/// Slip, relative to the largest contact speed before the solve, above which a contact on its
+/// static cone counts as sliding.
+const SLIP_TOLERANCE: f64 = 1e-6;
+
+/// Projected Gauss–Seidel passes, stopped early when no contact velocity changes by more than
+/// `tolerance` (m/s).
+fn gauss_seidel(
+    bodies: &mut [RigidBody],
+    prep: &mut [Prepared],
+    iterations: usize,
+    tolerance: f64,
+) {
+    for _ in 0..iterations {
+        let mut change = 0.0_f64;
+        for p in prep.iter_mut() {
             // Normal impulse: drive the normal relative velocity to the bias, λ_n ≥ 0.
             let vn = dot(p.n, rel_velocity(bodies, p));
-            let dj = (p.bias - vn) / p.k_n;
-            let new_n = (p.lam_n + dj).max(0.0);
+            let new_n = (p.lam_n + (p.bias - vn) / p.k_n).max(0.0);
             let d_n = new_n - p.lam_n;
             p.lam_n = new_n;
             apply(bodies, p, scale(p.n, d_n));
@@ -275,33 +326,51 @@ fn solve_contacts(
             // Friction: zero the tangential relative velocity within the cone.
             let vrel = rel_velocity(bodies, p);
             let vt = [dot(p.t[0], vrel), dot(p.t[1], vrel)];
-            let [[k00, k01], [_, k11]] = p.k_t;
-            let det = k00 * k11 - k01 * k01;
-            if det.abs() < 1e-300 {
-                continue;
-            }
-            // Solve K dλ = −vt for the 2×2 tangential effective mass.
-            let dl0 = -(k11 * vt[0] - k01 * vt[1]) / det;
-            let dl1 = -(-k01 * vt[0] + k00 * vt[1]) / det;
-            let cand = [p.lam_t[0] + dl0, p.lam_t[1] + dl1];
-            let limit_s = p.mu_s * p.lam_n;
-            let new_t = if (cand[0] * cand[0] + cand[1] * cand[1]).sqrt() <= limit_s {
-                cand
-            } else {
-                // Sliding: the friction is μ_k λ_n against the slip direction.
-                let slip = (vt[0] * vt[0] + vt[1] * vt[1]).sqrt();
-                let mag = p.mu_k * p.lam_n;
-                if slip > 1e-12 {
-                    [-mag * vt[0] / slip, -mag * vt[1] / slip]
-                } else {
-                    let c = (cand[0] * cand[0] + cand[1] * cand[1]).sqrt();
-                    [mag * cand[0] / c, mag * cand[1] / c]
-                }
-            };
+            let limit = if p.sliding { p.mu_k } else { p.mu_s } * p.lam_n;
+            let new_t = friction_impulse(&p.k_t, p.lam_t, vt, limit);
             let d_t = [new_t[0] - p.lam_t[0], new_t[1] - p.lam_t[1]];
             p.lam_t = new_t;
-            let j = add(scale(p.t[0], d_t[0]), scale(p.t[1], d_t[1]));
-            apply(bodies, p, j);
+            apply(bodies, p, add(scale(p.t[0], d_t[0]), scale(p.t[1], d_t[1])));
+            change = change.max((d_n.abs() * p.k_n).max(d_t[0].hypot(d_t[1]) * p.k_t_max));
+        }
+        if change <= tolerance {
+            break;
         }
     }
+}
+
+/// Tangential impulse of one contact, given the others: either the impulse that stops the slip
+/// (if it lies in the disc of radius `limit`), or the point of the circle where the impulse is
+/// opposite to the remaining slip (maximum dissipation).
+///
+/// The second case is the fixed point of `λ = P(λ − ρ (K(λ − λ₀) + v₀))` with `P` the projection
+/// on the disc and `ρ = 1 / tr K`; `K` is positive definite, so the map is a contraction. A
+/// fixed number of steps is enough because the outer passes repeat it from the last value.
+fn friction_impulse(k: &[[f64; 2]; 2], lam0: [f64; 2], v0: [f64; 2], limit: f64) -> [f64; 2] {
+    let [[k00, k01], [k10, k11]] = *k;
+    let det = k00 * k11 - k01 * k10;
+    if det > 1e-14 * k00 * k11 {
+        let stop = [
+            lam0[0] - (k11 * v0[0] - k01 * v0[1]) / det,
+            lam0[1] - (k00 * v0[1] - k10 * v0[0]) / det,
+        ];
+        if stop[0].hypot(stop[1]) <= limit {
+            return stop;
+        }
+    }
+    let rho = 1.0 / (k00 + k11);
+    let mut lam = lam0;
+    for _ in 0..8 {
+        let d = [lam[0] - lam0[0], lam[1] - lam0[1]];
+        let v = [
+            v0[0] + k00 * d[0] + k01 * d[1],
+            v0[1] + k10 * d[0] + k11 * d[1],
+        ];
+        lam = [lam[0] - rho * v[0], lam[1] - rho * v[1]];
+        let size = lam[0].hypot(lam[1]);
+        if size > limit {
+            lam = [lam[0] * limit / size, lam[1] * limit / size];
+        }
+    }
+    lam
 }
