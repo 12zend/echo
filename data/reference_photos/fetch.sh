@@ -10,7 +10,7 @@ set -euo pipefail
 
 DEST="${1:-target/reference_photos}"
 mkdir -p "$DEST"
-UA="echo-l6-fetch/0.1 (research; generic client)"
+UA="reference-fetch/0.1 (generic client)"
 
 # id|file name|source URL|SHA-256
 ENTRIES=(
@@ -22,6 +22,7 @@ ENTRIES=(
   "sky_blue_aryal|sky_blue_aryal.jpeg|https://pd.w.org/2026/01/77569607627a4c4d2.11531001-rotated.jpeg|1c88c910b789b81a105cd2555f3d27628ecad0ba27590d70913d2c6b56cb8499"
   "glass_hollos_20201128|glass_sun_hollos_20201128.jpg|https://exstrom.com/doc/image/mpod/20201128_1.jpg|3031303d081f1b44ffa619207b27e6438d7b6326cdb2eb005a65e51d99de13fe"
   "glass_hollos_20201130|glass_sun_hollos_20201130.jpg|https://exstrom.com/doc/image/mpod/20201130_1.jpg|9e9cc2b87f66592fded16d4c6d0b24a2503f39644954561514604434d28a29f7"
+  "moon_fullmoon_revera|fullmoon_revera.jpg|https://upload.wikimedia.org/wikipedia/commons/e/e1/FullMoon2010.jpg|c68a2ddc380e437bf54982a8bd178f3076b0f509d204c79829b04dfc73f1f90e"
 )
 
 for entry in "${ENTRIES[@]}"; do

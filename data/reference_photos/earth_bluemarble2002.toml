@@ -12,4 +12,4 @@ page_checked = "2026-12-23"
 capture = "2002-02-11 (composite of MODIS data, not a single exposure)"
 processing = "Commons 1280 px thumbnail of the 43200 x 21600 original. Developed JPEG, colour-enhanced by NASA. Not raw-equivalent."
 linear = false
-note = "The original is 316 MB and the Commons thumbnail is used. A composite of cloud and surface data, so it is not an observation of a single moment. Used only as a field reference."
+note = "The original is 316 MB and the Commons thumbnail is used. This is an equirectangular world map (latitude-longitude), not a disc: it is excluded from every disc measurement in L6-0002. A composite of cloud and surface data, not an observation of a single moment."

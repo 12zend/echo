@@ -1,0 +1,15 @@
+# L6 reference photograph. Field: full Moon (limb darkening). Terms: PH-30-015
+id = "moon_fullmoon_revera"
+field = "moon"
+file = "fullmoon_revera.jpg"
+source_url = "https://upload.wikimedia.org/wikipedia/commons/e/e1/FullMoon2010.jpg"
+page_url = "https://commons.wikimedia.org/wiki/File:FullMoon2010.jpg"
+sha256 = "c68a2ddc380e437bf54982a8bd178f3076b0f509d204c79829b04dfc73f1f90e"
+author = "Gregory H. Revera (own work)"
+licence = "CC BY-SA 3.0 (also GFDL 1.2 or later)"
+licence_evidence = "Commons page: 'This file is licensed under the Creative Commons Attribution-Share Alike 3.0 Unported license.'"
+page_checked = "2026-12-23"
+capture = "2010-10-22 23:21 (EXIF), Madison, Alabama; Celestron 9.25 SCT telescope; Canon EOS Rebel T1i; 1/640 s, ISO 200; 20 frames stacked (page description)"
+processing = "JPEG, Photoshop CS5, stacked and edited by the author. Developed. Not raw-equivalent. Used for measurement only."
+linear = false
+note = "Telescope image of the full disc. Share-alike licence; no derived image is committed."
