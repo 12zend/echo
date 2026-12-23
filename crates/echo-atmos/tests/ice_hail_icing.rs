@@ -179,13 +179,15 @@ fn hail_wet_growth_limit_matches_independent_root_finding() {
     let area = Area::new(4.0 * PI * radius * radius);
     let delta_max = 273.15 - 263.15;
 
-    // Independent root of the heat balance at the melting point:
-    // mdot*(Lf + cw*dT) - h*A*dT = 0.
+    // Independent root of the heat balance at the melting point. The water arrives at the air
+    // temperature, so warming it to the surface temperature takes heat away from the release:
+    // mdot*(Lf - cw*dT) - h*A*dT = 0.
     let balance = |ts: f64, mdot: f64| -> f64 {
         let delta = ts - t_air.value();
-        mdot * (lf.value() + cw.value() * delta) - h.value() * area.value() * delta
+        mdot * (lf.value() - cw.value() * delta) - h.value() * area.value() * delta
     };
-    let mdot_crit_root = bisect(|mdot| balance(t_melt.value(), mdot), 0.0, 1.0e-2);
+    // In units of 1e-6 kg/s, so that the root is of order one for the bisection tolerance.
+    let mdot_crit_root = 1.0e-6 * bisect(|m| balance(t_melt.value(), 1.0e-6 * m), 0.0, 10.0);
     let mdot_crit = wet_growth_limit_mass_rate(area, h, t_air, t_melt, lf, cw)
         .expect("critical rate")
         .value();
@@ -193,8 +195,8 @@ fn hail_wet_growth_limit_matches_independent_root_finding() {
         rel(mdot_crit, mdot_crit_root) < 1.0e-9,
         "critical rate {mdot_crit} vs root {mdot_crit_root}"
     );
-    // Closed form h A dT / (Lf + cw dT).
-    let mdot_closed = h.value() * area.value() * delta_max / (lf.value() + cw.value() * delta_max);
+    // Closed form h A dT / (Lf - cw dT).
+    let mdot_closed = h.value() * area.value() * delta_max / (lf.value() - cw.value() * delta_max);
     assert!(rel(mdot_crit, mdot_closed) < 1.0e-12);
 
     // Critical liquid-water content and its consistency with collection.
@@ -209,7 +211,7 @@ fn hail_wet_growth_limit_matches_independent_root_finding() {
     assert!(rel(lwc_crit, expected_lwc) < 1.0e-12);
 
     // Dry case below the limit: surface temperature from an independent root
-    // of mdot*(Lf + cw*(Ts-Ta)) = hA(Ts-Ta).
+    // of mdot*(Lf - cw*(Ts-Ta)) = hA(Ts-Ta).
     let mdot_dry = 0.5 * mdot_crit;
     let ts_root = bisect(|ts| balance(ts, mdot_dry), t_air.value(), t_melt.value());
     let dry = hail_surface_heat_balance(MassRate::new(mdot_dry), area, h, t_air, t_melt, lf, cw)
@@ -220,16 +222,44 @@ fn hail_wet_growth_limit_matches_independent_root_finding() {
     assert!(rel(dry.ice_mass_rate.value(), mdot_dry) < 1.0e-12);
     assert_eq!(dry.liquid_runoff_rate.value(), 0.0);
 
-    // Wet case above the limit: surface pinned at 0 C, frozen fraction from
-    // the critical rate, ice production saturated at the critical rate.
+    // Wet case above the limit: surface pinned at 0 C. The heat released by freezing goes into the
+    // air and into warming all the captured water to 0 C.
     let mdot_wet = 1.5 * mdot_crit;
     let wet = hail_surface_heat_balance(MassRate::new(mdot_wet), area, h, t_air, t_melt, lf, cw)
         .expect("wet balance");
     assert_eq!(wet.regime, HailGrowthRegime::Wet);
     assert!(rel(wet.surface_temperature.value(), t_melt.value()) < 1.0e-15);
-    assert!(rel(wet.freezing_fraction.value(), mdot_crit / mdot_wet) < 1.0e-12);
-    assert!(rel(wet.ice_mass_rate.value(), mdot_crit) < 1.0e-12);
-    assert!(rel(wet.liquid_runoff_rate.value(), mdot_wet - mdot_crit) < 1.0e-12);
+    let released = wet.ice_mass_rate.value() * lf.value();
+    let absorbed = (h.value() * area.value() + mdot_wet * cw.value()) * delta_max;
+    assert!(rel(released, absorbed) < 1.0e-12);
+
+    // The icing module solves the same balance per unit area: with the same heat transfer and the
+    // same captured water both must freeze the same fraction, dry or wet.
+    for factor in [0.4, 0.99, 1.01, 2.5] {
+        let mdot = factor * mdot_crit;
+        let hail = hail_surface_heat_balance(MassRate::new(mdot), area, h, t_air, t_melt, lf, cw)
+            .expect("hail balance");
+        let flux = mdot / area.value();
+        let plate = surface_icing(
+            Density::new(flux / 20.0),
+            v,
+            e,
+            Dimensionless::new(1.0),
+            h,
+            t_air,
+            t_melt,
+            cw,
+            lf,
+        )
+        .expect("icing balance");
+        assert!(
+            rel(
+                hail.freezing_fraction.value(),
+                plate.freezing_fraction.value()
+            ) < 1.0e-12,
+            "factor {factor}"
+        );
+    }
     assert!(
         rel(
             wet.ice_mass_rate.value() + wet.liquid_runoff_rate.value(),

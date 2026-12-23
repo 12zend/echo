@@ -16,18 +16,19 @@
 //! air-relative speed `V_t` enters the collection rate.
 //!
 //! The heat balance on the surface at temperature `T_s` uses:
-//! - heat released by captured water warming from `T_a` to `T_s` and freezing:
-//!   `m_dot_c [L_f + c_w (T_s - T_a)]`,
+//! - heat released by the captured water, which arrives at `T_a`: freezing gives `L_f`, and
+//!   warming the supercooled water to `T_s` takes up `c_w (T_s - T_a)`, so the net release is
+//!   `m_dot_c [L_f - c_w (T_s - T_a)]` (the ice is given the specific heat of water),
 //! - heat transferred to air: `h A (T_s - T_a)` (no evaporation or radiative
 //!   term in T1; the card's reduced form omits them).
 //!
 //! All captured water freezes (dry growth) while the surface stays below
 //! 0 °C. When the required heat removal exceeds the capacity at `T_s = T_0`,
-//! the surface is pinned at the melting point (wet growth); the frozen
-//! fraction is `f = m_dot_crit / m_dot_c`, and the excess water runs off. The
-//! critical captured mass rate is
-//! `m_dot_crit = h A (T_0 - T_a) / [L_f + c_w (T_0 - T_a)]`,
-//! the Schumann–Ludlam limit.
+//! the surface is pinned at the melting point (wet growth). The unfrozen excess also takes up
+//! heat before it runs off at `T_0`, so the frozen fraction is
+//! `f = (h A + m_dot_c c_w) (T_0 - T_a) / (m_dot_c L_f)`, the balance used for icing in
+//! [`crate::ice::icing`]. It reaches one at the critical captured mass rate
+//! `m_dot_crit = h A (T_0 - T_a) / [L_f - c_w (T_0 - T_a)]`, the Schumann–Ludlam limit.
 //!
 //! Terms: PH-09-046, PH-09-047
 
@@ -184,7 +185,7 @@ pub struct HailGrowthState {
 
 /// Critical captured mass rate at the dry/wet boundary (Schumann–Ludlam).
 ///
-/// `m_dot_crit = h A (T_0 - T_a) / [L_f + c_w (T_0 - T_a)]`.
+/// `m_dot_crit = h A (T_0 - T_a) / [L_f - c_w (T_0 - T_a)]`.
 /// The air temperature must be below the melting temperature `T_0`; the heat
 /// transfer coefficient and water specific heat must be non-negative.
 ///
@@ -210,7 +211,13 @@ pub fn wet_growth_limit_mass_rate(
         return Err(IceError::InvalidArgument("air_temperature"));
     }
     let delta = t_melt - t_air;
-    let rate = h * area * delta / (lf + cw * delta);
+    // Below about -80 C the supercooled water could freeze completely by its own cold; the
+    // balance has no wet limit there, and liquid drops do not exist.
+    let net = lf - cw * delta;
+    if net <= 0.0 {
+        return Err(IceError::InvalidArgument("air_temperature"));
+    }
+    let rate = h * area * delta / net;
     if !rate.is_finite() || rate < 0.0 {
         return Err(IceError::NonFinite("wet_growth_limit_mass_rate"));
     }
@@ -262,10 +269,10 @@ pub fn wet_growth_limit_lwc(
 /// Solves the hail surface heat balance for a captured water mass rate.
 ///
 /// The balance is
-/// `m_dot_c [L_f + c_w (T_s - T_a)] = h A (T_s - T_a)` in dry growth, with
+/// `m_dot_c [L_f - c_w (T_s - T_a)] = h A (T_s - T_a)` in dry growth, with
 /// `T_s < T_0`; when the left side cannot be balanced below `T_0`, the surface
 /// is pinned at `T_0` (wet growth) and the frozen fraction is
-/// `m_dot_crit / m_dot_c`.
+/// `(h A + m_dot_c c_w) (T_0 - T_a) / (m_dot_c L_f)`.
 ///
 /// Terms: PH-09-046
 #[allow(clippy::too_many_arguments)]
@@ -303,13 +310,14 @@ pub fn hail_surface_heat_balance(
     .value();
 
     if mdot <= mdot_crit {
-        // Dry growth: solve delta = mdot L_f / (h A - mdot c_w).
-        let denom = h * area - mdot * cw;
-        if denom <= 0.0 {
-            // Only possible at the roundoff edge of the wet boundary; pin wet.
-            return finish_wet(mdot, mdot_crit, t_melt);
-        }
-        let delta = (mdot * lf / denom).min(delta_max);
+        // Dry growth: delta (h A + mdot c_w) = mdot L_f. Without cooling nothing can freeze and
+        // mdot_crit is 0, so only mdot = 0 reaches this branch with h = 0.
+        let conductance = h * area + mdot * cw;
+        let delta = if mdot > 0.0 {
+            (mdot * lf / conductance).min(delta_max)
+        } else {
+            0.0
+        };
         let t_s = t_air + delta;
         Ok(HailGrowthState {
             regime: HailGrowthRegime::Dry,
@@ -320,21 +328,14 @@ pub fn hail_surface_heat_balance(
             captured_mass_rate: MassRate::new(mdot),
         })
     } else {
-        finish_wet(mdot, mdot_crit, t_melt)
+        let frozen = ((h * area + mdot * cw) * delta_max / (mdot * lf)).clamp(0.0, 1.0);
+        Ok(HailGrowthState {
+            regime: HailGrowthRegime::Wet,
+            surface_temperature: Temperature::new(t_melt),
+            freezing_fraction: Dimensionless::new(frozen),
+            ice_mass_rate: MassRate::new(mdot * frozen),
+            liquid_runoff_rate: MassRate::new(mdot * (1.0 - frozen)),
+            captured_mass_rate: MassRate::new(mdot),
+        })
     }
-}
-
-fn finish_wet(mdot: f64, mdot_crit: f64, t_melt: f64) -> IceResult<HailGrowthState> {
-    if mdot <= 0.0 {
-        return Err(IceError::InvalidArgument("captured_mass_rate"));
-    }
-    let fraction = (mdot_crit / mdot).clamp(0.0, 1.0);
-    Ok(HailGrowthState {
-        regime: HailGrowthRegime::Wet,
-        surface_temperature: Temperature::new(t_melt),
-        freezing_fraction: Dimensionless::new(fraction),
-        ice_mass_rate: MassRate::new(mdot * fraction),
-        liquid_runoff_rate: MassRate::new(mdot * (1.0 - fraction)),
-        captured_mass_rate: MassRate::new(mdot),
-    })
 }
