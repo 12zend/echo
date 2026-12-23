@@ -36,9 +36,13 @@ pub mod cell;
 pub mod constants;
 pub mod diffusion;
 pub mod double_layer;
+pub mod electrolysis;
+pub mod faraday;
+pub mod fuel_cell;
 pub mod kinetics;
 pub mod nernst;
 pub mod particle;
+pub mod self_discharge;
 pub mod units;
 
 /// Errors for inputs outside the validity range of a model or for invalid parameters.

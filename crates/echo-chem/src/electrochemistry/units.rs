@@ -80,6 +80,11 @@ pub type Capacitance<T = f64> = Quantity<Dim<N2, N1, P4, P2, Z0, Z0, Z0>, T>;
 /// Terms: PH-24-010
 pub type CapacitancePerArea<T = f64> = Quantity<Dim<N4, N1, P4, P2, Z0, Z0, Z0>, T>;
 
+/// Power per area, W m⁻² = kg s⁻³.
+///
+/// Terms: PH-24-009
+pub type PowerDensity<T = f64> = Quantity<Dim<Z0, P1, N3, Z0, Z0, Z0, Z0>, T>;
+
 /// Heat capacity, J K⁻¹ = kg m² s⁻² K⁻¹.
 ///
 /// Terms: PH-24-001
