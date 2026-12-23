@@ -1,12 +1,13 @@
-//! Collision detection for spheres and boxes against planes, and for box against box.
+//! Collision detection for spheres and boxes against planes and against each other.
 //!
 //! - Sphere against plane: a contact at the lowest point of the sphere.
 //! - Box against plane: one contact per corner that is below the plane (plus `margin`).
 //! - Box against box: the separating-axis test over the 15 candidate axes (3 + 3 face
-//!   normals and 9 edge cross products). The axis of least overlap gives the normal, and the
-//!   contacts are the corners of each box that lie inside the other box. This is exact for
-//!   face-to-face contact between aligned boxes (stacks) and approximate for edge contacts
-//!   (documented limit: no edge-edge contact points).
+//!   normals and 9 edge cross products). The axis of least overlap gives the normal. For a face
+//!   axis the contacts are the corners of each box that lie inside the other box (documented
+//!   limit: crossing face outlines, as in a plus sign, have no such corner and no contact). For
+//!   an edge axis the contact is the middle of the closest points of the two edges.
+//! - Sphere against sphere, and sphere against box from the closest point of the box.
 //!
 //! The first contact time of a body moving with constant linear and angular velocity is found
 //! by conservative advancement on the gap function, which is exact for planes in the limit of
@@ -84,8 +85,21 @@ pub(crate) fn generate_contacts(
     }
     for i in 0..bodies.len() {
         for j in (i + 1)..bodies.len() {
-            if let (Shape::Box { .. }, Shape::Box { .. }) = (bodies[i].shape, bodies[j].shape) {
-                box_box(i, &bodies[i], j, &bodies[j], margin, &mut out);
+            let (a, b) = (&bodies[i], &bodies[j]);
+            match (a.shape, b.shape) {
+                (Shape::Box { .. }, Shape::Box { .. }) => box_box(i, a, j, b, margin, &mut out),
+                (Shape::Sphere { radius: ra }, Shape::Sphere { radius: rb }) => {
+                    sphere_sphere((i, a, ra.value()), (j, b, rb.value()), margin, &mut out);
+                }
+                (Shape::Sphere { radius }, Shape::Box { half_extents }) => {
+                    let h = half_extents.map(|x| x.value());
+                    sphere_box((i, a, radius.value()), (j, b, h), margin, &mut out);
+                }
+                (Shape::Box { half_extents }, Shape::Sphere { radius }) => {
+                    let h = half_extents.map(|x| x.value());
+                    sphere_box((j, b, radius.value()), (i, a, h), margin, &mut out);
+                }
+                (Shape::Cylinder { .. }, _) | (_, Shape::Cylinder { .. }) => {}
             }
         }
     }
@@ -157,14 +171,15 @@ fn box_box(
     let axes_a = columns(&ra);
     let axes_b = columns(&rb);
 
-    let mut candidates: Vec<V3> = Vec::with_capacity(15);
-    candidates.extend(axes_a);
-    candidates.extend(axes_b);
-    for u in axes_a {
-        for v in axes_b {
-            let w = cross(u, v);
+    // Candidate axes, with the edge pair for the axes that come from two edges.
+    let mut candidates: Vec<(V3, Option<(usize, usize)>)> = Vec::with_capacity(15);
+    candidates.extend(axes_a.map(|u| (u, None)));
+    candidates.extend(axes_b.map(|u| (u, None)));
+    for (ka, u) in axes_a.iter().enumerate() {
+        for (kb, v) in axes_b.iter().enumerate() {
+            let w = cross(*u, *v);
             if norm(w) > 1e-9 {
-                candidates.push(normalize(w));
+                candidates.push((normalize(w), Some((ka, kb))));
             }
         }
     }
@@ -172,16 +187,22 @@ fn box_box(
     let d = sub(a.center, b.center);
     let mut best_overlap = f64::INFINITY;
     let mut best_axis = [0.0_f64; 3];
-    for l in candidates {
+    let mut best_edges = None;
+    let face_bias = 1e-6 * (norm(ha) + norm(hb));
+    for (l, edges) in candidates {
         let proj_a = radius_on(&axes_a, ha, l);
         let proj_b = radius_on(&axes_b, hb, l);
         let overlap = proj_a + proj_b - dot(d, l).abs();
         if overlap < -margin {
             return;
         }
-        if overlap < best_overlap {
+        // Nearly parallel edges give an axis next to a face normal. The face wins then, because it
+        // has several contact points.
+        let bias = if edges.is_some() { face_bias } else { 0.0 };
+        if overlap < best_overlap - bias {
             best_overlap = overlap;
             best_axis = l;
+            best_edges = edges;
         }
     }
     // Normal from b to a.
@@ -190,6 +211,17 @@ fn box_box(
     } else {
         scale(best_axis, -1.0)
     };
+
+    if let Some((ka, kb)) = best_edges {
+        out.push(Contact {
+            a: ia,
+            b: Some(ib),
+            point: edge_edge_point((a.center, &axes_a, ha, ka), (b.center, &axes_b, hb, kb), n),
+            normal: n,
+            material: combine(a.material, b.material),
+        });
+        return;
+    }
 
     // Corners of a inside b.
     let ca = box_corners(a.center, a.orientation, ha);
@@ -231,6 +263,94 @@ fn box_box(
             });
         }
     }
+}
+
+/// Contact of two spheres `(index, body, radius)`, at the middle of the gap or overlap.
+fn sphere_sphere(
+    (ia, a, ra): (usize, &RigidBody, f64),
+    (ib, b, rb): (usize, &RigidBody, f64),
+    margin: f64,
+    out: &mut Vec<Contact>,
+) {
+    let d = sub(a.center, b.center);
+    let dist = norm(d);
+    let gap = dist - ra - rb;
+    // Coincident centres have no normal; this state is outside the model.
+    if gap >= margin || dist <= f64::MIN_POSITIVE {
+        return;
+    }
+    let normal = scale(d, 1.0 / dist);
+    out.push(Contact {
+        a: ia,
+        b: Some(ib),
+        point: add(b.center, scale(normal, rb + 0.5 * gap)),
+        normal,
+        material: combine(a.material, b.material),
+    });
+}
+
+/// Contact of a sphere with a box, from the point of the box closest to the sphere centre. A
+/// centre inside the box is pushed out through the nearest face.
+fn sphere_box(
+    (is, sphere, radius): (usize, &RigidBody, f64),
+    (ib, cuboid, h): (usize, &RigidBody, V3),
+    margin: f64,
+    out: &mut Vec<Contact>,
+) {
+    let axes = columns(&cuboid.orientation.to_matrix());
+    let d = sub(sphere.center, cuboid.center);
+    let local = axes.map(|u| dot(d, u));
+    let mut closest = cuboid.center;
+    for ((u, x), hk) in axes.iter().zip(local).zip(h) {
+        closest = add(closest, scale(*u, x.clamp(-hk, hk)));
+    }
+    let offset = sub(sphere.center, closest);
+    let dist = norm(offset);
+    let (normal, gap) = if dist > 0.0 {
+        (scale(offset, 1.0 / dist), dist - radius)
+    } else {
+        let depth = |k: usize| h[k] - local[k].abs();
+        let k = (1..3).fold(0, |best, k| if depth(k) < depth(best) { k } else { best });
+        let normal = scale(axes[k], if local[k] < 0.0 { -1.0 } else { 1.0 });
+        closest = add(closest, scale(normal, depth(k)));
+        (normal, -depth(k) - radius)
+    };
+    if gap >= margin {
+        return;
+    }
+    out.push(Contact {
+        a: is,
+        b: Some(ib),
+        point: add(closest, scale(normal, 0.5 * gap)),
+        normal,
+        material: combine(sphere.material, cuboid.material),
+    });
+}
+
+/// Contact point of two crossing box edges: the middle of the closest points of the edge of `a`
+/// farthest along `-n` and the edge of `b` farthest along `n` (`n` from `b` to `a`).
+///
+/// `ka`, `kb` are the box axes along the two edges, whose cross product gave the normal.
+fn edge_edge_point(
+    (ca, axes_a, ha, ka): (V3, &[V3; 3], V3, usize),
+    (cb, axes_b, hb, kb): (V3, &[V3; 3], V3, usize),
+    n: V3,
+) -> V3 {
+    let edge_center = |c: V3, axes: &[V3; 3], h: V3, k: usize, dir: V3| {
+        (0..3).filter(|&i| i != k).fold(c, |p, i| {
+            let side = if dot(axes[i], dir) >= 0.0 { 1.0 } else { -1.0 };
+            add(p, scale(axes[i], side * h[i]))
+        })
+    };
+    let pa = edge_center(ca, axes_a, ha, ka, scale(n, -1.0));
+    let pb = edge_center(cb, axes_b, hb, kb, n);
+    let (u, v, w) = (axes_a[ka], axes_b[kb], sub(pa, pb));
+    // Closest points of the lines pa + s u and pb + t v; u and v are unit and not parallel.
+    let (uv, uw, vw) = (dot(u, v), dot(u, w), dot(v, w));
+    let det = 1.0 - uv * uv;
+    let s = (uv * vw - uw) / det;
+    let t = (vw - uv * uw) / det;
+    scale(add(add(pa, scale(u, s)), add(pb, scale(v, t))), 0.5)
 }
 
 /// Columns of a rotation matrix as body axes in the world frame.

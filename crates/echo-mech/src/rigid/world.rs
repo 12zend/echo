@@ -17,8 +17,7 @@
 //! passes converge geometrically; the tests report the residual.
 //!
 //! Limits (stated in the report): no position correction (penetration is not removed, only
-//! the normal velocity is), no edge-edge contacts, no sphere-sphere or sphere-box contacts,
-//! no warm starting.
+//! the normal velocity is), cylinders have inertia but no contacts, no warm starting.
 //!
 //! Terms: PH-03-020, PH-03-021, PH-03-022, PH-03-025, PH-03-026, PH-03-037, PH-03-055
 

@@ -575,3 +575,128 @@ fn separating_body_has_no_contact_time() {
     );
     assert!(first_contact_time(&sphere, &plane, 100.0, 1e-12).is_none());
 }
+
+fn body(shape: Shape, mass: f64, e: f64, mu: f64) -> RigidBody {
+    RigidBody::new(shape, Mass::new(mass), mat(e, mu, mu))
+}
+
+/// Oblique collision of two frictionless spheres of different mass and radius: only the velocity
+/// along the line of centres changes, by the one-dimensional collision law.
+#[test]
+fn oblique_sphere_collision_follows_the_line_of_centres() {
+    let e = 0.7;
+    let mut world = World::new([Acceleration::new(0.0); 3]);
+    let a = world.add_body(body(Shape::Sphere { radius: l(0.3) }, 2.0, e, 0.0));
+    let b = world.add_body(body(Shape::Sphere { radius: l(0.5) }, 0.7, e, 0.0));
+    // Unit normal from b to a, and centres that just touch.
+    let n = [2.0 / 7.0, 3.0 / 7.0, 6.0 / 7.0];
+    let (va, vb) = ([-1.0, 0.4, -3.0], [0.5, 1.5, 2.0]);
+    let set = |w: &mut World, i: usize, c: [f64; 3], v: [f64; 3]| {
+        let still = [AngularVelocity::new(0.0); 3];
+        w.body_mut(i)
+            .set_state(c.map(l), v.map(Velocity::new), Quat::IDENTITY, still);
+    };
+    set(&mut world, a, n.map(|x| 0.8 * x), va);
+    set(&mut world, b, [0.0; 3], vb);
+    world.step(Time::new(1e-9));
+    let (ua, ub) = (
+        vals(world.body(a).velocity()),
+        vals(world.body(b).velocity()),
+    );
+    let approach = dot(n, va) - dot(n, vb);
+    let impulse = -(1.0 + e) * approach * 2.0 * 0.7 / 2.7;
+    for k in 0..3 {
+        assert!((ua[k] - va[k] - impulse / 2.0 * n[k]).abs() < 1e-12);
+        assert!((ub[k] - vb[k] + impulse / 0.7 * n[k]).abs() < 1e-12);
+    }
+}
+
+/// A ball on the top face of a heavy box that lies on the ground stays there. A ball thrown at
+/// the box's edge is deflected along the line from the edge to its centre.
+#[test]
+fn sphere_against_box_uses_the_closest_point() {
+    let mut world = World::new(gravity());
+    world.add_plane(Plane::new([l(0.0); 3], [0.0, 0.0, 1.0], mat(0.0, 0.5, 0.5)));
+    let half = [l(0.5), l(0.4), l(0.2)];
+    let cube = world.add_body(body(Shape::Box { half_extents: half }, 5.0, 0.0, 0.5));
+    let ball = world.add_body(body(Shape::Sphere { radius: l(0.1) }, 0.3, 0.0, 0.5));
+    let still = [AngularVelocity::new(0.0); 3];
+    let zero = [Velocity::new(0.0); 3];
+    world
+        .body_mut(cube)
+        .set_state([l(0.0), l(0.0), l(0.2)], zero, Quat::IDENTITY, still);
+    world
+        .body_mut(ball)
+        .set_state([l(0.2), l(-0.1), l(0.5)], zero, Quat::IDENTITY, still);
+    world.iterations = 200;
+    for _ in 0..500 {
+        world.step(Time::new(1e-3));
+    }
+    let c = world.body(ball).center().map(|x| x.value());
+    assert!(
+        (c[0] - 0.2).abs() < 1e-8 && (c[1] + 0.1).abs() < 1e-8 && (c[2] - 0.5).abs() < 1e-7,
+        "ball moved to {c:?}"
+    );
+
+    // Edge hit without gravity or friction: the velocity change is along (3, 0, 4)/5.
+    let mut world = World::new([Acceleration::new(0.0); 3]);
+    let cube = world.add_body(body(Shape::Box { half_extents: half }, 5.0, 1.0, 0.0));
+    let ball = world.add_body(body(Shape::Sphere { radius: l(0.1) }, 0.3, 1.0, 0.0));
+    world
+        .body_mut(cube)
+        .set_state([l(0.0); 3], zero, Quat::IDENTITY, still);
+    let v0 = [-1.0, 0.2, -3.0];
+    world.body_mut(ball).set_state(
+        [l(0.56), l(0.0), l(0.28)],
+        v0.map(Velocity::new),
+        Quat::IDENTITY,
+        still,
+    );
+    let before = world.total_energy().value();
+    world.step(Time::new(1e-9));
+    let v = vals(world.body(ball).velocity());
+    let dv = [v[0] - v0[0], v[1] - v0[1], v[2] - v0[2]];
+    assert!(dv[2] > 1.0, "the ball must bounce: {dv:?}");
+    assert!(dv[1].abs() < 1e-12 && (dv[0] / dv[2] - 0.75).abs() < 1e-12);
+    assert!((world.total_energy().value() / before - 1.0).abs() < 1e-12);
+}
+
+/// Two crossed boxes that meet edge on edge, with no corner inside the other box.
+#[test]
+fn crossed_edges_collide() {
+    let mut world = World::new([Acceleration::new(0.0); 3]);
+    let long = Shape::Box {
+        half_extents: [l(1.0), l(0.1), l(0.1)],
+    };
+    let a = world.add_body(body(long, 1.0, 1.0, 0.0));
+    let b = world.add_body(body(long, 3.0, 1.0, 0.0));
+    let still = [AngularVelocity::new(0.0); 3];
+    let quarter = std::f64::consts::FRAC_PI_4;
+    // Each box stands on one of its long edges; the second is also turned about the vertical.
+    let roll = Quat::from_axis_angle([1.0, 0.0, 0.0], quarter);
+    let turned = Quat::from_axis_angle([0.0, 0.0, 1.0], 1.1).hamilton(roll);
+    let reach = 0.1 * 2.0_f64.sqrt();
+    world.body_mut(a).set_state(
+        [l(0.3), l(0.0), l(2.0 * reach)],
+        [0.0, 0.0, -2.0].map(Velocity::new),
+        roll,
+        still,
+    );
+    world
+        .body_mut(b)
+        .set_state([l(0.0); 3], [Velocity::new(0.0); 3], turned, still);
+    let energy = world.total_energy().value();
+    world.step(Time::new(1e-9));
+    let (va, vb) = (
+        vals(world.body(a).velocity()),
+        vals(world.body(b).velocity()),
+    );
+    assert!(vb[2] < -0.1, "the lower box must be pushed: {vb:?}");
+    assert!((va[2] + 3.0 * vb[2] + 2.0).abs() < 1e-12);
+    assert!((world.total_energy().value() / energy - 1.0).abs() < 1e-12);
+    // The contact is at the crossing (0, 0, r), 0.3 m from the centre of the upper box along its
+    // edge, so the impulse J satisfies 2 v = J (1/m_a + 1/m_b + 0.3^2 / I_yy).
+    let i_yy = (1.0 + 0.01) / 3.0;
+    let j = 2.0 * 2.0 / (1.0 + 1.0 / 3.0 + 0.09 / i_yy);
+    assert!((va[2] + 2.0 - j).abs() < 1e-9, "{} vs {j}", va[2] + 2.0);
+}
