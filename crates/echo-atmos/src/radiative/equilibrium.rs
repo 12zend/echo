@@ -529,7 +529,7 @@ fn solve_convective_active_set(
         f_hi = value;
     }
     let mut iterations = 0;
-    while (hi - lo) > 1.0e-10 * hi.max(1.0) {
+    while (hi - lo) > 1.0e-13 * hi.max(1.0) {
         let mid = 0.5 * (lo + hi);
         let (f_mid, _) = evaluate(mid)?;
         if f_mid > 0.0 {

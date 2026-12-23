@@ -452,14 +452,14 @@ fn windowed_grey_warms_surface_and_cools_upper_levels_with_more_absorber() {
         high.layer_temperatures[0].value()
     );
     for sol in [&low, &high] {
-        assert!(sol.toa_net_downward.value().abs() < 1.0e-7);
+        assert!(sol.toa_net_downward.value().abs() < 1.0e-8);
         let column_sum = sol
             .layer_radiative_heating
             .iter()
             .map(|f| f.value())
             .sum::<f64>()
             + sol.surface_radiative_heating.value();
-        assert!(column_sum.abs() < 1.0e-7, "column sum {column_sum}");
+        assert!(column_sum.abs() < 1.0e-8, "column sum {column_sum}");
         assert!(sol.surface_radiative_heating.value() > 0.0);
         assert!(sol.convective_top_layer.is_some());
         let caps = sol.convective_top_layer.unwrap();
@@ -542,7 +542,7 @@ fn radiative_convective_equilibrium_honours_lapse_rate_and_limits() {
         .sum::<f64>()
         + rce.surface_radiative_heating.value();
     assert!(
-        sum_heating.abs() < 1.0e-7,
+        sum_heating.abs() < 1.0e-8,
         "column heating sum {sum_heating}"
     );
     let k = rce.convective_top_layer.unwrap();
