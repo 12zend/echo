@@ -17,6 +17,7 @@
 pub mod integrator;
 pub mod nbody;
 pub mod restricted;
+pub mod tidal;
 
 use std::fmt;
 
