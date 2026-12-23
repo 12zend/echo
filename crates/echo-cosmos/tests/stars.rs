@@ -98,9 +98,8 @@ fn extinction_has_the_analytic_limits() {
     let b20 = 20f64.to_radians();
     let a_far = m.extinction_mag(b20, 1.0e9);
     assert!((a_far - 0.15 / b20.sin()).abs() < 1e-9);
-    // |b| ≥ 50° は 0（論文 Table 6 の注記）。
-    assert_eq!(m.extinction_mag(50f64.to_radians(), 1.0e5), 0.0);
-    assert_eq!(m.extinction_mag(-90f64.to_radians(), 1.0e5), 0.0);
+    // 極では A(90°) = 0.15。南北で同じ。
+    assert!((m.extinction_mag(-90f64.to_radians(), 1.0e5) - 0.15).abs() < 1e-12);
 }
 
 /// Table 6 の 10 方向、m = 10..20 の、モデルと論文の比（論文の値の順）。
@@ -121,7 +120,12 @@ fn table6_ratios(m: &GalaxyModel) -> Vec<(f64, f64, f64, f64, f64)> {
             let b = d["b"].as_float().unwrap().to_radians();
             let l = d["l"].as_float().unwrap().to_radians();
             let data = row[j].as_float().unwrap();
-            let model = m.cumulative_per_deg2(l, b, mags[k]);
+            // Table 6 の注記：b = 50°・90° は減光 0 で計算されている。
+            let mut here = *m;
+            if d["b"].as_float().unwrap() >= 50.0 {
+                here.dust_pole_mag = 0.0;
+            }
+            let model = here.cumulative_per_deg2(l, b, mags[k]);
             out.push((mags[k], b.to_degrees(), l.to_degrees(), model, data));
         }
     }
@@ -245,4 +249,36 @@ fn sample_counts_per_magnitude_bin_match_the_integral() {
         (mean - expected).abs() < 5.0 * se,
         "mean {mean} vs {expected}"
     );
+}
+
+/// 銀河座標の軸の、ICRS での成分。印刷された行列（ESA SP-1200 Vol. 1 式 [1.5.11]、10 桁）との比較。
+#[test]
+fn galactic_axes_match_the_hipparcos_matrix() {
+    use echo_cosmos::stars::galactic_to_icrs;
+    use std::f64::consts::FRAC_PI_2;
+    // 列 = x_G, y_G, z_G（銀河の中心、l = 90°、北極）。
+    let printed = [
+        [-0.054_875_560_4, -0.873_437_090_2, -0.483_835_015_5],
+        [0.494_109_427_9, -0.444_829_630_0, 0.746_982_244_5],
+        [-0.867_666_149_0, -0.198_076_373_4, 0.455_983_776_2],
+    ];
+    let axes = [
+        galactic_to_icrs(0.0, 0.0),
+        galactic_to_icrs(FRAC_PI_2, 0.0),
+        galactic_to_icrs(0.3, FRAC_PI_2),
+    ];
+    for (a, p) in axes.iter().zip(&printed) {
+        for k in 0..3 {
+            assert!((a[k] - p[k]).abs() < 6e-11, "{a:?} vs {p:?}");
+        }
+    }
+}
+
+/// 星の数は銀緯に対して連続（50° で減光を切ると約 10 % の段差ができる）。
+#[test]
+fn counts_are_continuous_across_latitude_50() {
+    let m = model_with(&[]);
+    let at = |deg: f64| m.cumulative_per_deg2(1.0, f64::to_radians(deg), 12.0);
+    let (below, above) = (at(49.99), at(50.01));
+    assert!((above / below - 1.0).abs() < 1e-3, "{below} {above}");
 }

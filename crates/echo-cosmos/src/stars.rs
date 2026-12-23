@@ -8,7 +8,6 @@
 //! 標本は同じセルの重みを引いて作り、カウンタベース RNG で決定論的にする。
 //!
 //! 注意：色（B−V）は入れない。論文の付録 C は主系列だけで、巨星を含まない（`not_modelled`）。
-//! 注意：銀河座標 → ICRS の変換は本モジュールにない（出典の本文を確認できていない）。
 //! 注意：実在の星表は使わない。
 //!
 //! Terms: PH-18-049
@@ -25,8 +24,11 @@ use crate::CosmosError;
 const LF_SPLIT_MAG: f64 = 15.0;
 /// de Vaucouleurs の逆投影（式 4）の指数の係数 b。Bahcall & Soneira 1980 式 (4) の定数。
 const SPHEROID_B: f64 = 7.669;
-/// 減光を適用する銀緯の上限（rad）。論文 Table 6 の注記：|b| ≥ 50° は減光 0。
-const DUST_CUTOFF_LAT_RAD: f64 = 50.0 * PI / 180.0;
+/// 銀河の北極の赤経・赤緯と、銀河面の昇交点（ICRS の赤道に対する）の銀経（度、定義値）。
+/// ESA SP-1200 Vol. 1 (1997) §1.5.3 式 [1.5.9]・[1.5.10]（リードが本文で確認、2026-12-23）。
+const GALACTIC_POLE_RA_DEG: f64 = 192.85948;
+const GALACTIC_POLE_DEC_DEG: f64 = 27.12825;
+const GALACTIC_NODE_LONGITUDE_DEG: f64 = 32.93192;
 /// 求積の M 方向のセル数（M_b..M_d を等分）。
 const N_MAG: usize = 250;
 /// 求積の見かけの等級方向のセル数（m_floor..m_lim を等分）。
@@ -203,13 +205,12 @@ impl GalaxyModel {
     /// 減光（mag）。式 (6)、(8)。b は銀緯（rad）、距離は pc。
     ///
     /// A(R) = A∞(b)[1 − exp(−R|sin b|/H)]、A∞(b) = A(90°) / |sin b|。
-    /// |b| ≥ 50° は減光 0（論文 Table 6 の注記）。b → 0 の極限は A(90°) R / H。
+    /// すべての銀緯に使う（論文 Table 1 の減光モデルの一つ、A = 0.15 csc b）。論文の Table 6 は |b| ≥ 50° を
+    /// 減光 0 で計算しているが、そのまま使うと銀緯 50° で星の数が不連続に変わるので、既定では使わない。
+    /// b → 0 の極限は A(90°) R / H。
     ///
     /// Terms: PH-18-049
     pub fn extinction_mag(&self, b: f64, dist_pc: f64) -> f64 {
-        if b.abs() >= DUST_CUTOFF_LAT_RAD {
-            return 0.0;
-        }
         let s = b.sin().abs();
         if s < 1e-12 {
             return self.dust_pole_mag * dist_pc / self.dust_scale_height_pc;
@@ -220,9 +221,6 @@ impl GalaxyModel {
 
     /// 減光の対数距離微分 dA/d(ln R)（mag）。解の求め方（ニュートン法）に使う。
     fn extinction_slope(&self, b: f64, dist_pc: f64) -> f64 {
-        if b.abs() >= DUST_CUTOFF_LAT_RAD {
-            return 0.0;
-        }
         let s = b.sin().abs();
         let x = dist_pc * s / self.dust_scale_height_pc;
         self.dust_pole_mag * (dist_pc / self.dust_scale_height_pc) * (-x).exp()
@@ -371,6 +369,33 @@ pub struct Star {
     pub m_abs: f64,
     /// 距離（pc）。
     pub distance_pc: f64,
+}
+
+/// 銀河座標（銀経 `l`、銀緯 `b`、rad）の方向を、ICRS の単位ベクトルに変換する。
+///
+/// 銀河の軸は、ICRS で定義値から作る直交座標：z 軸は銀河の北極、銀河面と赤道の昇交点の銀経が l_Ω。
+/// ESA SP-1200 Vol. 1 §1.5.3 式 [1.5.8]〜[1.5.11]。1960 年の定義とは約 0.1″ 以内で一致する（同書）。
+///
+/// Terms: PH-18-049
+pub fn galactic_to_icrs(l: f64, b: f64) -> [f64; 3] {
+    let (sa, ca) = GALACTIC_POLE_RA_DEG.to_radians().sin_cos();
+    let (sd, cd) = GALACTIC_POLE_DEC_DEG.to_radians().sin_cos();
+    // Node direction, pole, and the third axis (pole × node) that completes the right-handed frame.
+    let node = [-sa, ca, 0.0];
+    let pole = [cd * ca, cd * sa, sd];
+    let third = [-sd * ca, -sd * sa, cd];
+    let (sl, cl) = (l - GALACTIC_NODE_LONGITUDE_DEG.to_radians()).sin_cos();
+    let (sb, cb) = b.sin_cos();
+    std::array::from_fn(|k| cb * (cl * node[k] + sl * third[k]) + sb * pole[k])
+}
+
+impl Star {
+    /// ICRS での方向（単位ベクトル）。
+    ///
+    /// Terms: PH-18-049
+    pub fn direction_icrs(&self) -> [f64; 3] {
+        galactic_to_icrs(self.l, self.b)
+    }
 }
 
 impl SkyGrid {
