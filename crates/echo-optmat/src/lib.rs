@@ -18,3 +18,4 @@ pub mod ocean;
 pub mod regolith;
 pub mod thinfilm;
 pub mod transparent;
+pub mod wave_optics;
