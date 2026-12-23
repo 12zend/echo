@@ -288,3 +288,59 @@ pub fn slab_rt(
         + layer.s;
     (r, t)
 }
+
+/// Radiance factor `π I(0, μ) / (F₀ μ₀)` of the upward radiance leaving the top of the slab, at the
+/// positive quadrature cosines `μ` (returned in ascending order). Same method as [`slab_rt`], with
+/// the same parameters. The beam is `F₀ = 1`, so the factor of a Lambertian white surface under
+/// the sun is 1.
+///
+/// Terms: PH-08-090
+pub fn slab_radiance_factor(
+    tau: f64,
+    omega: f64,
+    g: f64,
+    mu0: f64,
+    n: usize,
+    n_phi: usize,
+    k: u32,
+) -> Vec<(f64, f64)> {
+    let (x, _) = gauss_half(n);
+    let kappa = 2.0 * PI * omega;
+    let mu_b = -mu0;
+    let up: Vec<f64> = x.clone();
+    let down: Vec<f64> = x.iter().map(|v| -v).collect();
+    let (_, w) = gauss_half(n);
+    let h = tau / 2f64.powi(k as i32);
+    let mut rd = zeros(n);
+    let mut ru = zeros(n);
+    let mut td = zeros(n);
+    let mut tu = zeros(n);
+    for i in 0..n {
+        for j in 0..n {
+            rd[i][j] = h * kappa * w[j] * p0(g, up[i], down[j], n_phi) / up[i];
+            ru[i][j] = h * kappa * w[j] * p0(g, down[i], up[j], n_phi) / x[i];
+            td[i][j] = h * kappa * w[j] * p0(g, down[i], down[j], n_phi) / x[i];
+            tu[i][j] = h * kappa * w[j] * p0(g, up[i], up[j], n_phi) / up[i];
+        }
+        td[i][i] += 1.0 - h / x[i];
+        tu[i][i] += 1.0 - h / up[i];
+    }
+    let rb: Vec<f64> = up.iter().map(|&m| h * omega * p0(g, m, mu_b, n_phi) / m).collect();
+    let tb: Vec<f64> = down.iter().map(|&m| h * omega * p0(g, m, mu_b, n_phi) / m.abs()).collect();
+    let mut layer = Layer {
+        rd,
+        ru,
+        td,
+        tu,
+        rb,
+        tb,
+        s: (-h / mu0).exp(),
+    };
+    for _ in 0..k {
+        layer = double(&layer);
+    }
+    up.iter()
+        .zip(layer.rb.iter())
+        .map(|(&m, &i)| (m, PI * i / mu0))
+        .collect()
+}
