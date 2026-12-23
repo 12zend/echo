@@ -12,6 +12,7 @@ use typenum::consts::{N1, N2, N3, P1, P2, Z0};
 pub mod constants;
 pub mod ionization;
 pub mod particle;
+pub mod pic;
 pub mod waves;
 
 /// Magnetic flux density, `M^1 T^-2 I^-1` (T = kg A^-1 s^-2).
