@@ -3,36 +3,33 @@
 //!
 //! # Transport
 //!
-//! - Free flights use the blockwise majorant of [`HeterogeneousMedium`] (T-0203): each block
-//!   crossed by the ray gives a constant rate `ρ̄_b σ_max`, where `σ_max = max_i σ_t,i` is the
-//!   largest extinction over the sampled wavelengths. The tentative collision is shared by all
-//!   wavelengths, so there is one technique and no wavelength MIS denominator.
-//! - At a tentative collision of density `ρ`, the real-collision probability is `ρ/ρ̄_b`. For
-//!   wavelength `i`, a null collision multiplies its weight by
-//!   `(ρ̄_b σ_max − ρ σ_t,i) / (ρ̄_b σ_max − ρ σ_max)`, which is the ratio of the two processes'
-//!   null probabilities (Miller et al. 2019, "null-collision" spectral transport; the citation
-//!   is unverified). A real collision is a scatter with probability `p_s = S/(S+A)` (`S`, `A`:
-//!   the largest scattering and absorption coefficients), weighted `σ_s,i / (σ_max p_s)`, or an
-//!   absorption weighted `σ_a,i / (σ_max (1 − p_s))`. Each weight is unbiased for its wavelength
-//!   (the processes are absolutely continuous, since `σ_t,i ≤ σ_max`), and every weight is at
-//!   most 2. For one wavelength the weights are exactly 1, which is analog sampling.
+//! - Free flights use blockwise majorants of [`HeterogeneousMedium`] (T-0203). The majorant
+//!   `μ̄ = ρ̄_b σ_max` is shared by all wavelengths, where `σ_max = max_i σ_t,i`. Tentative
+//!   collisions therefore have the same distances for every wavelength.
+//! - Spectral one-sample MIS (balance heuristic). A path picks a hero wavelength `k` uniformly.
+//!   At a tentative collision of density `ρ`, the hero decides real or null with probability
+//!   `ρ σ_t,k / μ̄`. A real collision is a scatter with probability `ω_k`, else an absorption.
+//!   The path density under technique `j`, `p_j`, is the product of the marks of technique `j`
+//!   over the tentative collisions, and of the phase densities of the sampled directions. A path
+//!   contributes `f_i / ((1/N) Σ_j p_j) = N p_i / Σ_j p_j` for wavelength `i`. Since `p_i` is the
+//!   analog density of wavelength `i`, the estimator is unbiased, and each weight is at most `N`.
+//!   (Miller et al. 2019, null-collision spectral transport; citation unverified.)
 //! - Next-event estimation toward the sun uses a disk of angular radius `θ_s`, sampled uniformly
 //!   in the cone (pdf `1/Ω`, `Ω = 2π(1 − cos θ_s)`). The sun's normal irradiance `F₀ = L_sun Ω`
-//!   is given directly, so the estimator for a vertex is `F₀ p(cos θ) T(x → sun)`, where `T` is
-//!   the spectral ratio-tracking transmittance. `θ_s = 0` gives a collimated beam.
-//! - Multiple scattering has no depth limit. Paths end by Russian roulette with survival
-//!   `min(max_i β_i, 0.95)`, which is unbiased.
-//! - The ground is a Lambertian plane at the lower face of the domain, with reflectance
-//!   `ground_albedo`. Cosine-weighted sampling of the bounce gives throughput factor `A`.
-//! - The phase function is shared by all wavelengths. For droplets this is an approximation:
-//!   the Mie table is computed at one reference wavelength (see [`droplet`]).
+//!   is given directly. The shadow transmittance is spectral ratio tracking (each factor lies in
+//!   `[0, 1]`). `θ_s = 0` gives a collimated beam.
+//! - The phase function is per wavelength ([`Phase`]). Each path samples its direction from the
+//!   hero wavelength's table and the MIS above handles the other tables.
+//! - The ground is a Lambertian plane at the lower face of the domain, with reflectance `A`.
+//!   A ray that leaves the box sideways and heads down reaches the ground plane outside the box in
+//!   free space (no medium there), so the ground is drawn beyond the box.
+//! - Lateral boundary: [`LateralBoundary::Periodic`] wraps the medium sideways (a laterally
+//!   infinite slab in tests). [`LateralBoundary::Open`] lets paths escape sideways.
 //!
 //! # Limits
 //!
-//! - Air between the cloud and the observer is not scattering (the first version has no
-//!   atmosphere). Sky radiance is a caller-supplied function of the escaping direction.
-//! - Paths that leave the domain sideways are treated as escaping to the sky, not to the ground
-//!   beyond the box.
+//! - Air between the cloud and the observer is not scattering (not yet modelled). Sky radiance is
+//!   a caller-supplied function of the escaping direction.
 //! - The cloud shape from [`cumulus`] is a procedural noise field. Its form is not a physical
 //!   computation; the physics of the shape will come from the fluid simulations (T-0204, T-0104).
 //!
@@ -55,11 +52,6 @@ use crate::volume::heterogeneous::{
     scatter_direction,
 };
 use crate::volume::{HenyeyGreenstein, HomogeneousMedium};
-
-/// Majorant factor `c` in `μ̄_b = c ρ̄_b σ_max`. With `c = 1` the shared technique has no null
-/// collision where `ρ = ρ̄_b`, but a wavelength with `σ_t,i < σ_max` needs null collisions there.
-/// `c = 2` keeps a null probability of at least `1/2` everywhere and every null weight at most 2.
-const MAJORANT_FACTOR: f64 = 2.0;
 
 /// Phase function of the medium. Both variants are normalised per steradian.
 ///
@@ -111,19 +103,73 @@ pub struct Sun<const N: usize> {
 /// Sky radiance as a function of the direction of an escaping camera ray (unit vector).
 pub type Sky<const N: usize> = Box<dyn Fn(Vec3<f64>) -> SampledSpectrum<N> + Send + Sync>;
 
+/// Treatment of the sides of the domain.
+///
+/// Terms: PH-08-026
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LateralBoundary {
+    /// Paths leave the domain sideways. Downward ones may reach the ground beyond the box.
+    Open,
+    /// The medium repeats sideways with the period of the domain.
+    Periodic,
+}
+
 /// Outcome of one free flight through the medium.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Flight {
     /// A real scattering at the point.
     Scattered(Vec3<f64>),
-    /// A real absorption. The weight is already applied to the throughput.
+    /// A real absorption.
     Absorbed,
-    /// The ray leaves the domain (or misses it) at the point.
+    /// The ray leaves the domain at the point (or misses it, then the point is the origin).
     Escaped(Vec3<f64>),
 }
 
+/// MIS state of one path: its hero wavelength and the path densities of all techniques.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Path<const N: usize> {
+    hero: usize,
+    p: [f64; N],
+}
+
+impl<const N: usize> Path<N> {
+    /// Path state for a hero chosen from the uniform `u`.
+    fn new(u: f64) -> Self {
+        let hero = ((u * N as f64) as usize).min(N - 1);
+        Self { hero, p: [1.0; N] }
+    }
+
+    /// Spectral MIS weights `N p_i / Σ_j p_j` for every wavelength.
+    fn weights(&self) -> [f64; N] {
+        let sum: f64 = self.p.iter().sum();
+        std::array::from_fn(|i| N as f64 * self.p[i] / sum)
+    }
+
+    /// Multiplies every technique's density by its factor and rescales the common scale away.
+    fn update(&mut self, factor: impl Fn(usize) -> f64) {
+        for (j, p) in self.p.iter_mut().enumerate() {
+            *p *= factor(j);
+        }
+        let max = self.p.iter().copied().fold(0.0, f64::max);
+        if max > 0.0 {
+            for p in self.p.iter_mut() {
+                *p /= max;
+            }
+        }
+    }
+}
+
+/// A block piece of a ray: the local origin, the parameter range and the block majorant `ρ̄`.
+#[derive(Debug, Clone, Copy)]
+struct Piece {
+    origin: Vec3<f64>,
+    t0: f64,
+    t1: f64,
+    rho_bar: f64,
+}
+
 /// Fate of one photon traced from the sun (see [`Cloudscape::trace_photon`]). Each field is the
-/// throughput weight that ends in that channel; the four sum to 1 in expectation over photons.
+/// MIS-weighted throughput that ends in that channel; the four sum to 1 in expectation.
 ///
 /// Terms: PH-08-090
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -134,7 +180,7 @@ pub struct PhotonTally<const N: usize> {
     pub ground_absorbed: SampledSpectrum<N>,
     /// Absorbed inside the medium.
     pub medium_absorbed: SampledSpectrum<N>,
-    /// Leaves through a side face of the domain.
+    /// Leaves through a side face of an open domain (lost).
     pub lateral: SampledSpectrum<N>,
 }
 
@@ -159,18 +205,26 @@ pub struct Cloudscape<const N: usize> {
     counts: [usize; 3],
     sigma_t: [f64; N],
     sigma_s: [f64; N],
-    sigma_a: [f64; N],
     sigma_max: f64,
-    /// Probability of choosing scattering (against absorption) at a real collision,
-    /// `S/(S + A)` with `S = max_i σ_s,i` and `A = max_i σ_a,i`. Any value in `(0, 1)` gives an
-    /// unbiased estimator; this one makes a single-wavelength medium reduce to analog sampling
-    /// and keeps every weight at most 2.
-    scatter_choice: f64,
+    lateral: LateralBoundary,
     ground_albedo: f64,
     sun: Sun<N>,
-    phase: Phase,
+    phases: [Phase; N],
     sky: Sky<N>,
     far: f64,
+}
+
+/// Parameters of a [`Cloudscape`] other than the medium and the sky.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Setup<const N: usize> {
+    /// Side treatment of the domain.
+    pub lateral: LateralBoundary,
+    /// Lambertian reflectance of the ground in `[0, 1]`.
+    pub ground_albedo: f64,
+    /// The sun.
+    pub sun: Sun<N>,
+    /// Phase function of each sampled wavelength.
+    pub phases: [Phase; N],
 }
 
 impl<const N: usize> Cloudscape<N> {
@@ -178,21 +232,23 @@ impl<const N: usize> Cloudscape<N> {
     ///
     /// - `reference`: spectral coefficients at unit density (m⁻¹ per sampled wavelength).
     /// - `density`, `domain`, `block_size`: the dimensionless density field (see
-    ///   [`HeterogeneousMedium::new`]). The bottom face of `domain` is the ground.
-    /// - `ground_albedo` `A ∈ [0, 1]`: Lambertian reflectance of the ground.
+    ///   [`HeterogeneousMedium::new`]). The bottom face of `domain` is the ground plane.
     ///
     /// Terms: PH-08-026, PH-09-036
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         reference: &HomogeneousMedium<N>,
         density: Density,
         domain: Aabb,
         block_size: Length,
-        ground_albedo: f64,
-        sun: Sun<N>,
-        phase: Phase,
+        setup: Setup<N>,
         sky: Sky<N>,
     ) -> Result<Self, HeterogeneousError> {
+        let Setup {
+            lateral,
+            ground_albedo,
+            sun,
+            phases,
+        } = setup;
         check_unit_interval("ground albedo", ground_albedo)?;
         let d = sun.direction;
         if !(d.x.is_finite() && d.y.is_finite() && d.z.is_finite())
@@ -224,15 +280,7 @@ impl<const N: usize> Cloudscape<N> {
         let counts = [0, 1, 2].map(|a| (extent(&domain, a) / b).ceil().max(1.0) as usize);
         let sigma_t = reference.sigma_t().map(|x| x.value());
         let sigma_s = reference.sigma_s().map(|x| x.value());
-        let sigma_a = reference.sigma_a().map(|x| x.value());
         let sigma_max = sigma_t.iter().copied().fold(0.0, f64::max);
-        let s_max = sigma_s.iter().copied().fold(0.0, f64::max);
-        let a_max = sigma_a.iter().copied().fold(0.0, f64::max);
-        let scatter_choice = if s_max + a_max > 0.0 {
-            s_max / (s_max + a_max)
-        } else {
-            0.5
-        };
         let diag = (0..3)
             .map(|a| extent(&domain, a).powi(2))
             .sum::<f64>()
@@ -244,12 +292,11 @@ impl<const N: usize> Cloudscape<N> {
             counts,
             sigma_t,
             sigma_s,
-            sigma_a,
             sigma_max,
-            scatter_choice,
+            lateral,
             ground_albedo,
             sun,
-            phase,
+            phases,
             sky,
             far: 4.0 * diag,
         })
@@ -262,8 +309,9 @@ impl<const N: usize> Cloudscape<N> {
         self.domain
     }
 
-    /// Spectral ratio-tracking transmittance from `origin` along the unit vector `dir`, up to
-    /// the distance `t_max` (unbounded if `None`). One sample, unbiased for `exp(−∫σ_t,i ds)`.
+    /// Spectral ratio-tracking transmittance from `origin` along the unit vector `dir`, up to the
+    /// distance `t_max` (unbounded if `None`). One sample, unbiased for `exp(−∫σ_t,i ds)`, with
+    /// the lateral boundary of the cloud.
     ///
     /// Terms: PH-08-027, PH-08-090
     pub fn transmittance(
@@ -273,14 +321,12 @@ impl<const N: usize> Cloudscape<N> {
         t_max: Option<Length>,
         u: &mut dyn FnMut() -> f64,
     ) -> SampledSpectrum<N> {
-        let t = t_max.unwrap_or(Length::new(self.far));
-        self.medium.transmittance_ratio(origin, dir, t, u)
+        let t = t_max.map_or(self.far, |l| l.value());
+        self.shadow(origin, dir, t, u)
     }
 
-    /// Radiance (per sampled wavelength) arriving at `origin` from the direction `-dir`, that is,
-    /// along a camera ray that starts at `origin` and travels along `dir`. One sample.
-    ///
-    /// `u` supplies uniforms in `[0, 1)`; the caller decides the sequence.
+    /// Radiance (per sampled wavelength) arriving at `origin` along a camera ray that travels
+    /// along `dir`. One sample. `u` supplies uniforms in `[0, 1)`.
     ///
     /// Terms: PH-08-026, PH-08-090, PH-09-036
     pub fn radiance(
@@ -290,55 +336,55 @@ impl<const N: usize> Cloudscape<N> {
         u: &mut dyn FnMut() -> f64,
     ) -> SampledSpectrum<N> {
         let mut l = [0.0; N];
-        let mut beta = [1.0; N];
+        let mut path = Path::<N>::new(u());
+        let mut scale = 1.0;
         let mut pos = origin;
         let mut d = dir;
         loop {
-            match self.free_flight(pos, d, &mut beta, u) {
+            match self.free_flight(pos, d, &mut path, u) {
                 Flight::Absorbed => break,
                 Flight::Escaped(p) => {
-                    if self.on_bottom(p) && d.z < 0.0 {
-                        let direct = self.sun_at_ground(p, u);
-                        for ((acc, &b), &d) in l.iter_mut().zip(beta.iter()).zip(direct.iter()) {
-                            *acc += b * d;
+                    if d.z < 0.0 {
+                        if let Some(q) = self.ground_point(p, d) {
+                            let w = path.weights();
+                            let direct = self.sun_at_ground(q, &w, u);
+                            for i in 0..N {
+                                l[i] += scale * direct[i];
+                            }
+                            scale *= self.ground_albedo;
+                            if scale == 0.0 {
+                                break;
+                            }
+                            d = cosine_direction(u);
+                            pos = q;
+                            continue;
                         }
-                        for b in beta.iter_mut() {
-                            *b *= self.ground_albedo;
-                        }
-                        if self.ground_albedo == 0.0 {
-                            break;
-                        }
-                        d = cosine_direction(u);
-                        pos = p;
-                    } else {
-                        let s = (self.sky)(d);
-                        for ((acc, &b), &v) in l.iter_mut().zip(beta.iter()).zip(s.values().iter())
-                        {
-                            *acc += b * v;
-                        }
-                        break;
                     }
+                    let w = path.weights();
+                    let s = (self.sky)(d);
+                    for i in 0..N {
+                        l[i] += scale * w[i] * s.values()[i];
+                    }
+                    break;
                 }
                 Flight::Scattered(x) => {
-                    let direct = self.sun_at_medium(x, d, &beta, u);
-                    for (acc, &d) in l.iter_mut().zip(direct.iter()) {
-                        *acc += d;
+                    let w = path.weights();
+                    let direct = self.sun_at_medium(x, d, &w, u);
+                    for i in 0..N {
+                        l[i] += scale * direct[i];
                     }
-                    let cos = self.phase.sample_cos_theta(u());
+                    let cos = self.phases[path.hero].sample_cos_theta(u());
+                    path.update(|j| self.phases[j].value(cos));
                     d = scatter_direction(d, cos, u());
                     pos = x;
                 }
-            }
-            if !roulette(&mut beta, u) {
-                break;
             }
         }
         SampledSpectrum::new(l)
     }
 
     /// Traces one photon from the sun, starting at `origin` and travelling along `dir` (the
-    /// direction the light travels, that is, away from the sun). The photon's weight starts at 1.
-    /// Returns its tally in the four channels of [`PhotonTally`].
+    /// direction the light travels, away from the sun). Returns its MIS-weighted tally.
     ///
     /// Terms: PH-08-090, PH-09-036
     pub fn trace_photon(
@@ -348,81 +394,74 @@ impl<const N: usize> Cloudscape<N> {
         u: &mut dyn FnMut() -> f64,
     ) -> PhotonTally<N> {
         let mut tally = PhotonTally::zero();
-        let mut beta = [1.0; N];
+        let mut path = Path::<N>::new(u());
+        let mut scale = 1.0;
         let mut pos = origin;
         let mut d = dir;
         loop {
-            match self.free_flight(pos, d, &mut beta, u) {
+            match self.free_flight(pos, d, &mut path, u) {
                 Flight::Absorbed => {
-                    add(&mut tally.medium_absorbed, &beta);
+                    add_scaled(&mut tally.medium_absorbed, scale, &path.weights());
                     break;
                 }
                 Flight::Escaped(p) => {
-                    if self.on_bottom(p) && d.z < 0.0 {
+                    if d.z < 0.0 && self.on_bottom(p) {
                         let a = self.ground_albedo;
-                        let lost: [f64; N] = std::array::from_fn(|i| beta[i] * (1.0 - a));
-                        add(&mut tally.ground_absorbed, &lost);
-                        for b in beta.iter_mut() {
-                            *b *= a;
-                        }
-                        if a == 0.0 {
+                        let w = path.weights();
+                        let lost: [f64; N] = std::array::from_fn(|i| scale * (1.0 - a) * w[i]);
+                        add_array(&mut tally.ground_absorbed, &lost);
+                        scale *= a;
+                        if scale == 0.0 {
                             break;
                         }
                         d = cosine_direction(u);
                         pos = p;
-                    } else if self.on_top(p) && d.z > 0.0 {
-                        add(&mut tally.reflected, &beta);
+                    } else if d.z > 0.0 && self.on_top(p) {
+                        add_scaled(&mut tally.reflected, scale, &path.weights());
                         break;
                     } else {
-                        add(&mut tally.lateral, &beta);
+                        add_scaled(&mut tally.lateral, scale, &path.weights());
                         break;
                     }
                 }
                 Flight::Scattered(x) => {
-                    let cos = self.phase.sample_cos_theta(u());
+                    let cos = self.phases[path.hero].sample_cos_theta(u());
+                    path.update(|j| self.phases[j].value(cos));
                     d = scatter_direction(d, cos, u());
                     pos = x;
                 }
-            }
-            if !roulette(&mut beta, u) {
-                break;
             }
         }
         tally
     }
 
     /// Direct sunlight at a medium vertex `x` for a camera path arriving along `d`:
-    /// `β F₀ p(d · s) T(x → s)` with `s` sampled from the sun disk.
+    /// `w_i F₀,i p_i(d · s) T_i(x → s)`, with `s` sampled from the sun disk.
     fn sun_at_medium(
         &self,
         x: Vec3<f64>,
         d: Vec3<f64>,
-        beta: &[f64; N],
+        w: &[f64; N],
         u: &mut dyn FnMut() -> f64,
     ) -> [f64; N] {
         let s = self.sample_sun(u);
-        let p = self.phase.value(d.dot(s));
-        let tr = self
-            .medium
-            .transmittance_ratio(x, s, Length::new(self.far), &mut *u);
+        let tr = self.shadow(x, s, self.far, u);
         let f0 = self.sun.irradiance.values();
         let tv = tr.values();
-        std::array::from_fn(|i| beta[i] * f0[i] * p * tv[i])
+        std::array::from_fn(|i| w[i] * f0[i] * self.phases[i].value(d.dot(s)) * tv[i])
     }
 
-    /// Direct sunlight on the ground at `p` (Lambertian, reflectance `A`): `F₀ (A/π) cos θ T`.
-    fn sun_at_ground(&self, p: Vec3<f64>, u: &mut dyn FnMut() -> f64) -> [f64; N] {
+    /// Direct sunlight on the ground at `q` (Lambertian, reflectance `A`): `w_i F₀,i (A/π) cos θ T`.
+    fn sun_at_ground(&self, q: Vec3<f64>, w: &[f64; N], u: &mut dyn FnMut() -> f64) -> [f64; N] {
         let s = self.sample_sun(u);
         if s.z <= 0.0 {
             return [0.0; N];
         }
-        let tr = self
-            .medium
-            .transmittance_ratio(p, s, Length::new(self.far), &mut *u);
+        let tr = self.shadow(q, s, self.far, u);
         let f0 = self.sun.irradiance.values();
         let tv = tr.values();
-        let w = self.ground_albedo / PI * s.z;
-        std::array::from_fn(|i| f0[i] * w * tv[i])
+        let k = self.ground_albedo / PI * s.z;
+        std::array::from_fn(|i| w[i] * f0[i] * k * tv[i])
     }
 
     /// A direction toward the sun, uniform over the solar disk (pdf `1/Ω` per steradian).
@@ -435,6 +474,21 @@ impl<const N: usize> Cloudscape<N> {
         scatter_direction(self.sun.direction, cos_alpha, u())
     }
 
+    /// The ground point hit by a ray that leaves the domain at `exit` along `d` (with `d.z < 0`):
+    /// the exit itself if it is on the bottom face, otherwise the crossing of the ground plane in
+    /// free space beyond the box. `None` if the ray does not reach the ground plane.
+    fn ground_point(&self, exit: Vec3<f64>, d: Vec3<f64>) -> Option<Vec3<f64>> {
+        if self.on_bottom(exit) {
+            return Some(exit);
+        }
+        let z0 = self.domain.min.z;
+        if exit.z <= z0 {
+            return None;
+        }
+        let t = (exit.z - z0) / (-d.z);
+        Some(exit + d * t)
+    }
+
     fn on_bottom(&self, p: Vec3<f64>) -> bool {
         (p.z - self.domain.min.z).abs() <= 1e-9 * extent(&self.domain, 2)
     }
@@ -443,10 +497,10 @@ impl<const N: usize> Cloudscape<N> {
         (p.z - self.domain.max.z).abs() <= 1e-9 * extent(&self.domain, 2)
     }
 
-    /// Parameter range `[t0, t1]` in which the ray `origin + t dir` lies in the domain, `t ≥ 0`.
-    fn clip(&self, origin: Vec3<f64>, dir: Vec3<f64>) -> Option<(f64, f64)> {
+    /// Parameter range `[t0, t1]` in which `origin + t dir` lies in the box, `0 ≤ t ≤ t_lim`.
+    fn clip(&self, origin: Vec3<f64>, dir: Vec3<f64>, t_lim: f64) -> Option<(f64, f64)> {
         let mut t0 = 0.0f64;
-        let mut t1 = f64::INFINITY;
+        let mut t1 = t_lim;
         for a in 0..3 {
             let o = component(origin, a);
             let d = component(dir, a);
@@ -466,88 +520,177 @@ impl<const N: usize> Cloudscape<N> {
         (t0 < t1).then_some((t0, t1))
     }
 
-    /// Free flight with blockwise majorants and spectral null-collision weights. Updates `beta`
-    /// with the weight of every null collision and of the final real event.
+    /// Block pieces of the ray up to the distance `t_lim` along it, following the periodic
+    /// wrap when the lateral boundary is periodic. Returns the pieces and the final exit point
+    /// (the origin if the ray misses the box).
+    fn ray_pieces(&self, origin: Vec3<f64>, dir: Vec3<f64>, t_lim: f64) -> (Vec<Piece>, Vec3<f64>) {
+        let mut pieces = Vec::new();
+        let mut o = origin;
+        let mut left = t_lim;
+        loop {
+            let Some((t0, t1)) = self.clip(o, dir, left) else {
+                return (pieces, o);
+            };
+            let walk = BlockWalk::new(self, o, dir, t0, t1);
+            for (ta, tb, rho_bar) in walk {
+                pieces.push(Piece {
+                    origin: o,
+                    t0: ta,
+                    t1: tb,
+                    rho_bar,
+                });
+            }
+            let exit = o + dir * t1;
+            // The ray continues across a periodic side only while its distance budget lasts.
+            let budget_left = !left.is_finite() || t1 < left - 1e-12;
+            if self.lateral == LateralBoundary::Periodic && budget_left && self.wrap_needed(exit) {
+                o = self.wrap(exit, dir);
+                left -= t1;
+                continue;
+            }
+            return (pieces, exit);
+        }
+    }
+
+    /// Whether an exit point lies on a side face of the box that is crossed outward.
+    fn wrap_needed(&self, p: Vec3<f64>) -> bool {
+        (0..2).any(|a| {
+            let tol = 1e-9 * extent(&self.domain, a);
+            (component(p, a) - component(self.domain.max, a)).abs() <= tol
+                || (component(p, a) - component(self.domain.min, a)).abs() <= tol
+        })
+    }
+
+    /// The exit point moved to the opposite side face (sideways periodicity), with the axes that
+    /// are on a side face. The direction is inward on those axes after the wrap.
+    fn wrap(&self, p: Vec3<f64>, dir: Vec3<f64>) -> Vec3<f64> {
+        let mut q = p;
+        for a in 0..2 {
+            let hi = component(self.domain.max, a);
+            let lo = component(self.domain.min, a);
+            let tol = 1e-9 * extent(&self.domain, a);
+            let c = component(p, a);
+            if (c - hi).abs() <= tol && component(dir, a) > 0.0 {
+                set_component(&mut q, a, lo);
+            } else if (c - lo).abs() <= tol && component(dir, a) < 0.0 {
+                set_component(&mut q, a, hi);
+            }
+        }
+        q
+    }
+
+    /// Spectral ratio-tracking transmittance along the ray up to `t_lim` (shadow rays).
+    fn shadow(
+        &self,
+        origin: Vec3<f64>,
+        dir: Vec3<f64>,
+        t_lim: f64,
+        u: &mut dyn FnMut() -> f64,
+    ) -> SampledSpectrum<N> {
+        let mut w = [1.0; N];
+        if self.sigma_max <= 0.0 {
+            return SampledSpectrum::new(w);
+        }
+        let (pieces, _) = self.ray_pieces(origin, dir, t_lim);
+        for piece in pieces {
+            let rate = piece.rho_bar * self.sigma_max;
+            if rate <= 0.0 {
+                continue;
+            }
+            let mut t = piece.t0;
+            loop {
+                let x = t - (1.0 - u()).ln() / rate;
+                if x >= piece.t1 {
+                    break;
+                }
+                t = x;
+                let rho = self.medium.density_at(piece.origin + dir * x);
+                for (wi, &s) in w.iter_mut().zip(self.sigma_t.iter()) {
+                    *wi *= 1.0 - rho * s / rate;
+                }
+            }
+        }
+        SampledSpectrum::new(w)
+    }
+
+    /// Free flight with blockwise majorants and the spectral MIS marks of the hero. Updates the
+    /// path densities with the marks of every tentative collision and of the final event.
     fn free_flight(
         &self,
         origin: Vec3<f64>,
         dir: Vec3<f64>,
-        beta: &mut [f64; N],
+        path: &mut Path<N>,
         u: &mut dyn FnMut() -> f64,
     ) -> Flight {
-        let Some((t0, t1)) = self.clip(origin, dir) else {
-            return Flight::Escaped(origin);
-        };
-        let exit = origin + dir * t1;
+        let (pieces, exit) = self.ray_pieces(origin, dir, f64::INFINITY);
         let s_max = self.sigma_max;
         if s_max <= 0.0 {
             return Flight::Escaped(exit);
         }
-        let walk = BlockWalk::new(self, origin, dir, t0, t1);
-        for (ta, tb, rho_bar) in walk {
-            let rate = MAJORANT_FACTOR * rho_bar * s_max;
+        let hero = path.hero;
+        let sig_hero = self.sigma_t[hero];
+        let albedo_hero = if sig_hero > 0.0 {
+            self.sigma_s[hero] / sig_hero
+        } else {
+            0.0
+        };
+        for piece in pieces {
+            let rate = piece.rho_bar * s_max;
             if rate <= 0.0 {
                 continue;
             }
-            let mut t = ta;
+            let mut t = piece.t0;
             loop {
                 let x = t - (1.0 - u()).ln() / rate;
-                if x >= tb {
+                if x >= piece.t1 {
                     break;
                 }
                 t = x;
-                let p = origin + dir * x;
+                let p = piece.origin + dir * x;
                 let rho = self.medium.density_at(p);
-                if u() * rate < rho * s_max {
-                    let choose = u();
-                    let p_s = self.scatter_choice;
-                    if choose < p_s {
-                        for (b, &s) in beta.iter_mut().zip(self.sigma_s.iter()) {
-                            *b *= s / (s_max * p_s);
-                        }
+                let real_hero = rho * sig_hero / rate;
+                if u() < real_hero {
+                    if u() < albedo_hero {
+                        path.update(|j| {
+                            let real = rho * self.sigma_t[j] / rate;
+                            let omega = if self.sigma_t[j] > 0.0 {
+                                self.sigma_s[j] / self.sigma_t[j]
+                            } else {
+                                0.0
+                            };
+                            real * omega
+                        });
                         return Flight::Scattered(p);
                     }
-                    for (b, &a) in beta.iter_mut().zip(self.sigma_a.iter()) {
-                        *b *= a / (s_max * (1.0 - p_s));
-                    }
+                    path.update(|j| {
+                        let real = rho * self.sigma_t[j] / rate;
+                        let omega = if self.sigma_t[j] > 0.0 {
+                            self.sigma_s[j] / self.sigma_t[j]
+                        } else {
+                            0.0
+                        };
+                        real * (1.0 - omega)
+                    });
                     return Flight::Absorbed;
                 }
-                // Null collision: the denominator is at least (c − 1) ρ̄ σ_max > 0.
-                let denom = rate - rho * s_max;
-                for (b, &t) in beta.iter_mut().zip(self.sigma_t.iter()) {
-                    *b *= (rate - rho * t) / denom;
-                }
+                path.update(|j| 1.0 - rho * self.sigma_t[j] / rate);
             }
         }
         Flight::Escaped(exit)
     }
 }
 
-/// Russian roulette on the throughput. Returns `false` when the path is terminated; otherwise the
-/// throughput is divided by the survival probability `q = min(max_i β_i, 1)` (unbiased). With
-/// `q = 1` the weight of a path never grows, so a photon of albedo 1 is not inflated by the
-/// roulette (the earlier cap at 0.95 inflated it by 1/0.95 per bounce and made the tally heavy-tailed).
-fn roulette<const N: usize>(beta: &mut [f64; N], u: &mut dyn FnMut() -> f64) -> bool {
-    let max = beta.iter().copied().fold(0.0, f64::max);
-    if max <= 0.0 {
-        return false;
-    }
-    let q = max.min(1.0);
-    if u() >= q {
-        return false;
-    }
-    for b in beta.iter_mut() {
-        *b /= q;
-    }
-    true
-}
-
-fn add<const N: usize>(acc: &mut SampledSpectrum<N>, w: &[f64; N]) {
+/// Adds `scale · w` to the accumulator.
+fn add_scaled<const N: usize>(acc: &mut SampledSpectrum<N>, scale: f64, w: &[f64; N]) {
     let mut v = *acc.values();
     for (x, &y) in v.iter_mut().zip(w.iter()) {
-        *x += y;
+        *x += scale * y;
     }
     *acc = SampledSpectrum::new(v);
+}
+
+fn add_array<const N: usize>(acc: &mut SampledSpectrum<N>, w: &[f64; N]) {
+    add_scaled(acc, 1.0, w);
 }
 
 /// Cosine-weighted direction in the upper hemisphere (pdf `cos θ / π`).
@@ -571,6 +714,14 @@ fn component(v: Vec3<f64>, axis: usize) -> f64 {
         0 => v.x,
         1 => v.y,
         _ => v.z,
+    }
+}
+
+fn set_component(v: &mut Vec3<f64>, axis: usize, x: f64) {
+    match axis {
+        0 => v.x = x,
+        1 => v.y = x,
+        _ => v.z = x,
     }
 }
 
