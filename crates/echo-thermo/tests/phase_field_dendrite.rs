@@ -2,7 +2,7 @@
 //!
 //! Model: the anisotropic pure-melt phase-field equations of `solidification.rs`, with
 //! `ε = 0.05` (four-fold), `D = 1`, `λ = 1.596`, `W = 1`, `Δ = 0.65` (`u_∞ = −Δ`),
-//! and `τ = a₂ λ W² / D` with `a₂ = √(π/8)`, which gives zero kinetic coefficient
+//! and `τ = a₂ λ W² / D` with `a₂ = (K + J F)/(2 I) = 0.626667`, which gives zero kinetic coefficient
 //! (`β = 0`). `d₀ = a₁W/λ = 0.554`.
 //!
 //! Quarter domain: the seed is at the origin. The planes `x = 0` and `y = 0` are symmetry planes
@@ -14,7 +14,7 @@
 //! Terms: PH-06-048, PH-06-026
 
 const A1: f64 = 0.883_883_476_483_184_4; // 5√2/8
-const A2: f64 = 0.626_657_068_657_75; // √(π/8)
+const A2: f64 = 0.626_666_667; // (K + J F)/(2 I), see phase_field_a2_integrals.rs
 
 struct Grid {
     n: usize,
@@ -191,6 +191,9 @@ fn dendrite_tip_velocity_at_zero_kinetics() {
     let v = (x2 - x1) / (t2 - t1);
     let ratio = v * d0 / d;
     println!("V = {v:.6}, V d₀/D = {ratio:.5} (reference 0.0469), a₂ = {A2:.4}");
+    // With dx = 0.4 W and this time the speed is 8 % above the reference and still falling slowly; the
+    // convergence with the grid has not been measured.
+    assert!((ratio / 0.0469 - 1.0).abs() < 0.12, "V d0/D = {ratio}");
     // Write the φ field for the image (raw f32 little-endian, row-major i (x) then j (y)).
     let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/crystal");
     std::fs::create_dir_all(&out).unwrap();

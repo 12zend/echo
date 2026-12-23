@@ -144,7 +144,7 @@ impl Front1d {
 #[ignore = "long run (minutes in release); the 1D check of β = (Ω−1)/V"]
 fn stefan_front_beta_gives_a2_within_three_percent() {
     let (w, d, lambda, omega, dx, tau) = (1.0, 2.0, 1.0, 1.1, 0.25, 2.0);
-    let a2_theory = 0.626_657_068_657_75; // √(π/8)
+    let a2_theory = 0.626_666_667; // (K + J F)/(2 I), see phase_field_a2_integrals.rs
     // Predicted front speed from the theory β_th = a₁(τ/(λW) − a₂ W/D), used only for the start.
     let beta_th = A1 * (tau / (lambda * w) - a2_theory * w / d);
     let v0 = (omega - 1.0) / beta_th;
@@ -179,7 +179,7 @@ fn stefan_front_beta_gives_a2_within_three_percent() {
     let ui = f.interface_u();
     let solid = f.solid_u(w);
     println!(
-        "Ω = {omega}, τ = {tau}, D = {d}, W = {w}: V = {v_last:.6}, last-window drift = {drift:.2e}, β = (Ω−1)/V = {beta:.5}, a₂ = {a2:.4} (√(π/8) = {a2_theory:.4}), u_i = {ui:.5}, solid u = {solid:.5} (1−Ω = {:.5})",
+        "Ω = {omega}, τ = {tau}, D = {d}, W = {w}: V = {v_last:.6}, last-window drift = {drift:.2e}, β = (Ω−1)/V = {beta:.5}, a₂ = {a2:.4} (thin-interface value {a2_theory:.4}), u_i = {ui:.5}, solid u = {solid:.5} (1−Ω = {:.5})",
         1.0 - omega
     );
     assert!(drift < 1e-3, "V not steady: drift {drift:.2e}");

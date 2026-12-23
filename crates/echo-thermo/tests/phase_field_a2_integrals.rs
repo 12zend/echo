@@ -61,10 +61,7 @@ fn constants_i_j_f_k_give_a1_and_a2() {
     println!("J = {j_const:.8} (16/15 = {:.8})", 16.0 / 15.0);
     println!("F = {f_const:.8} (√2 ln 2 = {:.8})", SQRT_2 * 2f64.ln());
     println!("K = {k_const:.8}");
-    println!(
-        "a1 = {a1:.8} (5√2/8 = {a1_exact:.8}),  a2 = {a2:.8} (√(π/8) = {:.8})",
-        (std::f64::consts::PI / 8.0).sqrt()
-    );
+    println!("a1 = {a1:.8} (5√2/8 = {a1_exact:.8}),  a2 = {a2:.8}");
     assert!((a1 - a1_exact).abs() < 1e-3, "a1 = {a1}");
     assert!((a2 - 0.6267).abs() < 1e-3, "a2 = {a2} vs 0.6267");
 }
