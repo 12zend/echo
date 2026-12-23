@@ -1145,3 +1145,34 @@ fn sky_distribution_is_per_solid_angle_and_conserves_flux() {
         Some(coarse.s0[best_idx])
     );
 }
+
+/// A grid over part of the sky must drop the rays outside it, not pile them up in its edge cells:
+/// inside the window it has to agree with the full-sky grid cell by cell.
+#[test]
+fn partial_sky_grid_matches_the_full_grid() {
+    let model = HaloModel::new(
+        HexPrism::plate(length_um(50.0), length_um(30.0)).expect("shape"),
+        OrientationDistribution::random(),
+        TraceConfig::default(),
+    )
+    .expect("model");
+    let rng = Rng::new(RAY_SEED, 0);
+    let ensemble = model
+        .scatter_at(0.35, Length::new(550e-9), &|_| N_ICE, 4000, &rng)
+        .expect("ensemble");
+    let full = SkyGrid::uniform(36, 72).expect("grid");
+    let window = SkyGrid::from_edges(
+        full.elevations[15..=28].to_vec(),
+        full.azimuths[30..=45].to_vec(),
+    )
+    .expect("window");
+    let all = ensemble.to_sky_distribution(&full).expect("full sky");
+    let part = ensemble.to_sky_distribution(&window).expect("window");
+    for i in 0..window.n_elevation() {
+        for j in 0..window.n_azimuth() {
+            let a = part.s0[i * window.n_azimuth() + j];
+            let b = all.s0[(i + 15) * full.n_azimuth() + j + 30];
+            assert!((a - b).abs() <= 1e-9 * b, "cell {i},{j}: {a} vs {b}");
+        }
+    }
+}

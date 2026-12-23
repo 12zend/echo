@@ -349,7 +349,7 @@ impl SkyGrid {
         Vec3::new(el.cos() * az.cos(), el.cos() * az.sin(), el.sin())
     }
 
-    /// Locates the cell containing a sky direction.
+    /// Locates the cell containing a sky direction, or `None` outside the grid.
     ///
     /// Terms: PH-08-054
     pub fn find_cell(&self, direction: Vec3<f64>) -> Option<(usize, usize)> {
@@ -366,6 +366,15 @@ impl SkyGrid {
         }
         let n_el = self.n_elevation();
         let n_az = self.n_azimuth();
+        // A grid may cover only part of the sky. The tolerance keeps the poles and the ±π seam of
+        // a full grid inside.
+        let tol = 1e-12;
+        if elevation < self.elevations[0] - tol
+            || elevation > self.elevations[n_el] + tol
+            || azimuth > self.azimuths[n_az] + tol
+        {
+            return None;
+        }
         let i_el = self
             .elevations
             .partition_point(|&e| e <= elevation)
