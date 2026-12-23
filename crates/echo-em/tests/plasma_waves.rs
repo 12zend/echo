@@ -326,3 +326,57 @@ fn alfven_wave_frequency_matches_the_discrete_dispersion() {
         "order ratio {ratio} for {rel_errs:?}"
     );
 }
+
+/// Oblique incidence on a flat layer: the critical frequency is `f_c sec(theta)`, where `f_c`
+/// is the vertical critical frequency. Checked by bisection on the frequency with a ray traced
+/// through a finely layered profile: Snell's law `n_i sin(psi_i) = sin(theta_0)` in each layer,
+/// with reflection when `sin(psi_i) >= 1`. The profile is a parabolic layer of peak `f_c`.
+///
+/// Terms: PH-21-016
+#[test]
+fn oblique_critical_frequency_follows_the_secant_law_by_snell_tracing() {
+    let fc = 5.0e6; // vertical critical frequency of the peak
+    let peak_height = 300.0e3;
+    let half = 100.0e3;
+    let layers = 200_000usize;
+    let dh = 2.0 * half / layers as f64;
+    // Trace a ray with zenith angle theta_0 at frequency f; true if it reflects.
+    let reflects = |f: f64, theta0: f64| -> bool {
+        let xm = (fc / f).powi(2);
+        let s0 = theta0.sin();
+        for i in 0..=layers {
+            let h = peak_height - half + i as f64 * dh;
+            let u = (h - peak_height) / half;
+            let x = if u.abs() <= 1.0 {
+                xm * (1.0 - u * u)
+            } else {
+                0.0
+            };
+            let n = (1.0 - x).max(0.0).sqrt();
+            // Snell: n sin(psi) = sin(theta0). Reflection when the ray cannot continue upward.
+            if n < s0 {
+                return true;
+            }
+        }
+        false
+    };
+    for deg in [0.0f64, 30.0, 45.0, 60.0] {
+        let theta0 = deg.to_radians();
+        // Reflection holds for f below f_max; bisect on [fc, 3 fc].
+        let (mut lo, mut hi) = (fc, 3.0 * fc);
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if reflects(mid, theta0) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let f_crit = 0.5 * (lo + hi);
+        let expected = fc / theta0.cos();
+        assert!(
+            (f_crit - expected).abs() / expected < 2e-4,
+            "theta {deg}: traced {f_crit} vs sec law {expected}"
+        );
+    }
+}
