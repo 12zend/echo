@@ -8,6 +8,7 @@ pub mod dispersion;
 pub mod droplet_optics;
 pub mod emission;
 pub mod fresnel;
+pub mod ice_halo;
 pub mod metal;
 pub mod microfacet;
 pub mod mie;
