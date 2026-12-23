@@ -4,5 +4,6 @@
 //! 毛細管現象と液滴の形（`capillary`）は §4 の PH-04-019〜022 を担当する。
 
 pub mod capillary;
+pub mod compressible;
 pub mod dispersed;
 pub mod incompressible;
