@@ -101,8 +101,7 @@ fn write_curtain_xyz_for_the_figure() {
     use echo_em::aurora::atmosphere::UpperAtmosphere;
     use echo_em::aurora::deposition::{MaxwellianBeam, RangeLaw};
     use echo_em::aurora::forward::{AuroraModel, Spectrum};
-    use echo_em::aurora::lines::{n2p_427, oi_557, oi_630};
-    let _ = (oi_557(0.0), oi_630(0.0), n2p_427(0.0));
+    use echo_em::aurora::lines::{O1D_ENERGY_FRACTION, O1S_ENERGY_FRACTION};
     let m = UpperAtmosphere::standard_1976();
     let profile = AtmosphereProfile::from_fn(
         &|h: echo_core::units::Length| m.sample(h),
@@ -111,28 +110,27 @@ fn write_curtain_xyz_for_the_figure() {
         250.0,
     );
     let model = AuroraModel {
-        law: RangeLaw::from_g_cm2_kev(4.3e-7, 5.36e-6, 1.67),
+        law: RangeLaw::barrett_hays(),
         profile,
         spectrum: Spectrum::Maxwellian(MaxwellianBeam::from_energy_flux(
-            Energy::new(3.0 * 1.602_176_634e-16),
+            Energy::new(4.0 * 1.602_176_634e-16),
             1.0e-3,
             0.0,
         )),
         energy_per_pair_ev: 35.0,
-        f_o1d: 0.01,
-        f_o1s: 0.02,
-        f_n2p_b: 0.5,
+        f_o1d: O1D_ENERGY_FRACTION,
+        f_o1s: O1S_ENERGY_FRACTION,
     };
-    let table: Vec<(f64, Vec<f64>)> = (0..=314)
+    let table: Vec<(f64, Vec<f64>)> = (0..=6200)
         .map(|i| {
-            let h = 86.0e3 + i as f64 * 1.0e3;
+            let h = 86.0e3 + i as f64 * 50.0;
             let e = model.emission(echo_core::units::Length::new(h));
             (h, vec![e.red_630, e.green_557, e.blue_428])
         })
         .collect();
     let curtain = Curtain {
         north_distance: 250.0e3,
-        half_width: 15.0e3,
+        half_width: 2.0e3,
         wavelength: 40.0e3,
         amplitude: 0.6,
     };

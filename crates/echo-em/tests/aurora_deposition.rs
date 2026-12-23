@@ -1,256 +1,146 @@
-//! Energy deposition of precipitating electrons (PH-21-015, PH-18-028).
-//!
-//! Range coefficients, backscatter fraction and the atmosphere are test inputs. They are not
-//! data; the tests check the energy bookkeeping and the height structure, not a measured
-//! deposition profile.
+//! Energy deposition of precipitating electrons (PH-21-015, PH-18-028), checked against the table of
+//! Barrett and Hays (1976), energy conservation and closed forms.
 
 use echo_core::units::{Energy, Length};
-use echo_em::aurora::column_above;
 use echo_em::aurora::deposition::{
-    ElectronBeam, MaxwellianBeam, RangeLaw, deposited_energy_per_electron, deposition_profile,
-    peak_height,
+    ElectronBeam, KEV_IN_J, MaxwellianBeam, RangeLaw, beam_absorbed_fraction,
+    deposited_energy_per_electron, ion_pair_rate, peak_height,
 };
-use echo_em::aurora::{AtmosphereProfile, AtmosphereSample};
+use echo_em::aurora::{AtmosphereProfile, AtmosphereSample, ColumnMass};
 use echo_em::plasma::NumberDensity;
 
-const KEV: f64 = 1.602_176_634e-16;
-
-/// Exponential test atmosphere: O, N2, O2 with different scale heights (test values).
-fn prof() -> AtmosphereProfile {
-    AtmosphereProfile::from_fn(&atmosphere, 0.0, 300.0e3, 500.0)
+/// Exponential test atmosphere (test values) that is thick enough to stop every electron.
+fn profile() -> AtmosphereProfile {
+    let sample = |h: Length| {
+        let z = h.value() - 100.0e3;
+        AtmosphereSample {
+            o: NumberDensity::new(1.0e18 * (-z / 40.0e3).exp()),
+            n2: NumberDensity::new(1.0e19 * (-z / 8.0e3).exp()),
+            o2: NumberDensity::new(2.0e18 * (-z / 8.0e3).exp()),
+        }
+    };
+    AtmosphereProfile::from_fn(&sample, 20.0e3, 400.0e3, 250.0)
 }
 
-fn atmosphere(h: Length) -> AtmosphereSample {
-    let z = h.value() - 100.0e3;
-    AtmosphereSample {
-        o: NumberDensity::new(1.0e18 * (-z / 40.0e3).exp()),
-        n2: NumberDensity::new(1.0e18 * (-z / 35.0e3).exp()),
-        o2: NumberDensity::new(2.0e17 * (-z / 35.0e3).exp()),
+/// The range against the measured column of Table I (g cm^-2). The fit and the measurements differ
+/// by up to 5.4 % (4 keV) in the paper itself.
+///
+/// Terms: PH-21-015
+#[test]
+fn range_matches_the_measurements_of_barrett_and_hays() {
+    let law = RangeLaw::barrett_hays();
+    for (kev, measured) in [
+        (0.3, 1.06e-6),
+        (0.5, 2.16e-6),
+        (1.0, 5.72e-6),
+        (2.0, 1.77e-5),
+        (3.0, 3.43e-5),
+        (4.0, 5.23e-5),
+        (5.0, 8.30e-5),
+    ] {
+        let r = law.range(Energy::new(kev * KEV_IN_J)).value() / 10.0;
+        assert!(
+            (r / measured - 1.0).abs() < 0.06,
+            "{kev} keV: {r} vs {measured} g/cm^2"
+        );
     }
 }
 
-/// Range law with `R(1 keV)` equal to three times the column above 100 km (a test choice that
-/// makes the electrons stop well below 100 km).
-fn law_for() -> RangeLaw {
-    let column_100 = column_above(
-        &atmosphere,
-        Length::new(100.0e3),
-        Length::new(300.0e3),
-        4000,
-    )
-    .value();
-    let p = 1.5;
-    let c = 3.0 * column_100 / KEV.powf(p);
-    RangeLaw::new(c, p)
+/// Gruen's independent range (`4.57e-6 E^1.75`, 5 to 54 keV) bounds the extrapolation above 5 keV.
+///
+/// Terms: PH-21-015
+#[test]
+fn extrapolated_range_stays_near_the_range_of_gruen() {
+    let law = RangeLaw::barrett_hays();
+    for kev in [10.0f64, 20.0, 30.0] {
+        let r = law.range(Energy::new(kev * KEV_IN_J)).value() / 10.0;
+        let gruen = 4.57e-6 * kev.powf(1.75);
+        assert!((r / gruen - 1.0).abs() < 0.12, "{kev} keV: {r} vs {gruen}");
+    }
 }
 
-/// Energy closure: the deposited energy per electron equals `(1 - eta) E0` (eta = backscatter).
-/// The height quadrature converges slowly, as `h^{2/3}`, because the loss rate has an integrable
-/// singularity at the end of the range (`dE/dX ~ (R0 - X)^{-1/3}` for `p = 3/2`). At 2400 cells the
-/// error is below 1 %; the exact closure is checked in the column variable.
+/// The mean vertical depth of an isotropic downward flux is `<mu> = 2/3` of the mean depth of the
+/// beam: `int (1 - F) dz = int 2 mu * mu dmu * int (1 - Lambda) dz`.
+///
+/// Terms: PH-21-015
+#[test]
+fn isotropic_mean_depth_is_two_thirds_of_the_beam() {
+    let law = RangeLaw::new(1.0, 1.0);
+    let n = 5000;
+    let mean = |f: &dyn Fn(f64) -> f64| {
+        (0..n)
+            .map(|i| 1.0 - f((i as f64 + 0.5) / n as f64))
+            .sum::<f64>()
+            / n as f64
+    };
+    let beam = mean(&beam_absorbed_fraction);
+    let isotropic = mean(&|z| law.absorbed_fraction(Energy::new(1.0), ColumnMass::new(z)));
+    assert!(
+        (isotropic / beam - 2.0 / 3.0).abs() < 1e-3,
+        "{isotropic} vs {beam}"
+    );
+}
+
+/// The deposited energy is `(1 - eta) E0` for any cell size.
 ///
 /// Terms: PH-21-015
 #[test]
 fn deposited_energy_equals_incident_minus_backscatter() {
-    let law = law_for();
-    let eta = 0.2;
-    let e0 = KEV;
+    let law = RangeLaw::barrett_hays();
     let beam = ElectronBeam {
-        energy: Energy::new(e0),
+        energy: Energy::new(KEV_IN_J),
         flux: 1.0,
-        backscatter: eta,
+        backscatter: 0.2,
     };
-    let dep = deposited_energy_per_electron(&law, &beam, &prof(), 0.0, 300.0e3, 2400);
-    let expect = (1.0 - eta) * e0;
-    assert!(
-        (dep - expect).abs() / expect < 1e-2,
-        "deposited {dep} vs {expect}"
-    );
+    for n in [100usize, 1000] {
+        let d = deposited_energy_per_electron(&law, &beam, &profile(), 20.0e3, 400.0e3, n);
+        assert!((d / (0.8 * KEV_IN_J) - 1.0).abs() < 1e-3, "n = {n}: {d}");
+    }
 }
 
-/// Analytic loss per column integrates to `E0`: `int_0^{R0} dE/dX dX = E0` (no backscatter).
-///
-/// Terms: PH-21-015
-#[test]
-fn energy_loss_per_column_integrates_to_the_initial_energy() {
-    let law = RangeLaw::new(1.0e-4 / KEV.powf(1.6), 1.6);
-    let e0 = 2.0 * KEV;
-    let r0 = law.penetration_column(Energy::new(e0)).value();
-    let n = 200_000usize;
-    let dx = r0 / n as f64;
-    let sum: f64 = (0..n)
-        .map(|i| {
-            law.loss_per_column(
-                Energy::new(e0),
-                echo_em::aurora::ColumnMass::new((i as f64 + 0.5) * dx),
-            ) * dx
-        })
-        .sum();
-    // The integrable singularity at the range end is handled by the midpoint rule to ~1e-4 here.
-    assert!((sum - e0).abs() / e0 < 2e-4, "integral {sum} vs E0 {e0}");
-}
-
-/// Higher initial energy deposits deeper, so the peak of the deposition moves to lower altitude.
+/// Higher energy penetrates deeper.
 ///
 /// Terms: PH-21-015
 #[test]
 fn peak_deposition_moves_down_as_energy_increases() {
-    let law = law_for();
-    let mut prev = f64::INFINITY;
-    for kev in [0.5f64, 1.0, 1.5] {
-        // Keep the same law but raise the energy; the range grows as E^p.
+    let law = RangeLaw::barrett_hays();
+    let mut previous = f64::INFINITY;
+    for kev in [0.5, 1.0, 3.0, 10.0] {
         let beam = ElectronBeam {
-            energy: Energy::new(kev * KEV),
+            energy: Energy::new(kev * KEV_IN_J),
             flux: 1.0,
             backscatter: 0.0,
         };
-        let h = peak_height(&law, &beam, &prof(), 0.0, 300.0e3, 3000).value();
-        assert!(h < prev, "{kev} keV: peak {h} not below {prev}");
-        prev = h;
+        let h = peak_height(&law, &beam, &profile(), 20.0e3, 400.0e3, 760).value();
+        assert!(h < previous, "{kev} keV: peak {h} not below {previous}");
+        previous = h;
     }
 }
 
-/// Cell integration: the deposited energy is exact for any number of cells (the cell-averaged loss
-/// telescopes), so the integrable singularity at the range end does not limit the accuracy.
-///
-/// Terms: PH-21-015
-#[test]
-fn cell_integrated_deposition_is_exact_for_any_grid() {
-    let law = law_for();
-    let beam = ElectronBeam {
-        energy: Energy::new(KEV),
-        flux: 1.0,
-        backscatter: 0.0,
-    };
-    // Cell-integrated loss telescopes, so the total is exact for any cell count.
-    for n in [300usize, 600, 1200, 2400] {
-        let d = deposited_energy_per_electron(&law, &beam, &prof(), 0.0, 300.0e3, n);
-        assert!((d - KEV).abs() / KEV < 1e-9, "n = {n}: {d} vs {KEV}");
-    }
-}
-
-/// The profile has a single maximum and vanishes below the range.
-///
-/// Terms: PH-21-015
-#[test]
-fn deposition_profile_has_one_peak_and_stops_at_the_range() {
-    let law = law_for();
-    let beam = ElectronBeam {
-        energy: Energy::new(KEV),
-        flux: 1.0,
-        backscatter: 0.0,
-    };
-    let prof = deposition_profile(&law, &beam, &prof(), 40.0e3, 300.0e3, 500);
-    let qs: Vec<f64> = prof.iter().map(|p| p.1).collect();
-    let imax = qs
-        .iter()
-        .enumerate()
-        .fold(0, |best, (i, &q)| if q > qs[best] { i } else { best });
-    for i in 1..imax {
-        assert!(
-            qs[i] >= qs[i - 1] * 0.999_999,
-            "not rising before the peak at index {i}"
-        );
-    }
-    for i in imax + 1..qs.len() - 1 {
-        assert!(
-            qs[i] <= qs[i - 1] * 1.000_001,
-            "not falling after the peak at index {i}"
-        );
-    }
-    // Below the range (the bottom of the grid, where X exceeds R0) the deposition is zero.
-    assert_eq!(qs[0], 0.0);
-}
-
-/// Offset range form `R = a + b E^p` in g cm^-2 with E in keV (task form; coefficients recalled by the
-/// lead, unverified). The conversion to kg m^-2 multiplies by 10.
-///
-/// Terms: PH-21-015
-#[test]
-fn offset_range_in_g_per_cm2_converts_to_si() {
-    let law = RangeLaw::from_g_cm2_kev(4.3e-7, 5.36e-6, 1.67);
-    let r1 = law.range(Energy::new(KEV)).value();
-    let expect = 10.0 * (4.3e-7 + 5.36e-6);
-    assert!(
-        (r1 - expect).abs() / expect < 1e-12,
-        "R(1 keV) = {r1} vs {expect}"
-    );
-    let r10 = law.range(Energy::new(10.0 * KEV)).value();
-    let expect10 = 10.0 * (4.3e-7 + 5.36e-6 * 10f64.powf(1.67));
-    assert!((r10 - expect10).abs() / expect10 < 1e-12);
-}
-
-/// With an offset, the loss per column still integrates to `E0` over `[0, R0 - a]`.
-/// The integral is taken in the remaining range `r = R0 - a - X` with a midpoint rule.
-///
-/// Terms: PH-21-015
-#[test]
-fn energy_loss_with_offset_integrates_to_the_initial_energy() {
-    let law = RangeLaw::from_g_cm2_kev(4.3e-7, 5.36e-6, 1.67);
-    let e0 = 3.0 * KEV;
-    let x_max = law.penetration_column(Energy::new(e0)).value();
-    // Midpoint in s = r / x_max with r = x_max s (dX = x_max ds): the (1/p - 1) singularity at s = 0
-    // is integrable, so the midpoint rule converges slowly; the tolerance reflects that.
-    let n = 200_000usize;
-    let ds = 1.0 / n as f64;
-    let sum: f64 = (0..n)
-        .map(|i| {
-            let s = (i as f64 + 0.5) * ds;
-            let x = x_max * (1.0 - s);
-            law.loss_per_column(Energy::new(e0), echo_em::aurora::ColumnMass::new(x)) * x_max * ds
-        })
-        .sum();
-    assert!((sum - e0).abs() / e0 < 1e-3, "integral {sum} vs E0 {e0}");
-}
-
-/// Maxwellian spectrum: the number flux integrates to `Phi` and the mean energy to `E_c`.
-/// Checked on the same logarithmic energy grid as the deposition integral.
-///
-/// Terms: PH-21-015
-#[test]
-fn maxwellian_spectrum_has_the_stated_flux_and_mean_energy() {
-    let ec = 3.0 * KEV;
-    let n = 4000usize;
-    let (lo, hi) = ((1.0e-4 * ec).ln(), (60.0 * ec).ln());
-    let dy = (hi - lo) / n as f64;
-    let (mut phi, mut mean_num) = (0.0, 0.0);
-    for i in 0..n {
-        let e = (lo + (i as f64 + 0.5) * dy).exp();
-        let f = (1.0 / ec) * (-e / ec).exp(); // Phi = 1
-        phi += f * e * dy;
-        mean_num += e * f * e * dy;
-    }
-    assert!((phi - 1.0).abs() < 1e-4, "flux integral {phi}");
-    let mean = mean_num / phi;
-    assert!(
-        (mean - ec).abs() / ec < 1e-4,
-        "mean energy {mean} vs E_c {ec}"
-    );
-}
-
-/// Maxwellian beam: the energy deposited in the atmosphere is `(1 - eta) Phi E_c`, the energy flux
-/// times `(1 - eta)`. Height quadrature with the slow end-of-range convergence (about 1 % here).
+/// The energy given to the atmosphere is the energy flux of the Maxwellian, `2 Phi E_c (1 - eta)`.
+/// The input is the energy flux, so an error in the normalization of the spectrum shows here.
 ///
 /// Terms: PH-21-015
 #[test]
 fn maxwellian_deposition_conserves_the_energy_flux() {
-    let law = law_for();
-    let ec = 3.0 * KEV;
-    let flux_e = 1.0e-3; // W m^-2 (test value, 0.1 erg cm^-2 s^-1)
-    let eta = 0.2;
-    let beam = MaxwellianBeam::from_energy_flux(Energy::new(ec), flux_e, eta);
-    let profile = AtmosphereProfile::from_fn(&atmosphere, -150.0e3, 300.0e3, 500.0);
-    let (bottom, top, n) = (-150.0e3f64, 300.0e3f64, 900usize);
-    let dh = (top - bottom) / n as f64;
-    let total: f64 = (0..n)
+    let law = RangeLaw::barrett_hays();
+    let beam = MaxwellianBeam::from_energy_flux(Energy::new(3.0 * KEV_IN_J), 1.0e-3, 0.2);
+    let dh = 500.0;
+    let total: f64 = (0..760)
         .map(|i| {
-            let lo = bottom + i as f64 * dh;
-            beam.cell_power(&law, &profile, lo, lo + dh, 400) * dh
+            let lo = 20.0e3 + i as f64 * dh;
+            beam.cell_power(&law, &profile(), lo, lo + dh, 400) * dh
         })
         .sum();
-    let expect = (1.0 - eta) * flux_e;
-    assert!(
-        (total - expect).abs() / expect < 2e-2,
-        "deposited {total} vs {expect}"
-    );
+    assert!((total / 0.8e-3 - 1.0).abs() < 2e-3, "{total}");
+    assert!((beam.flux * 2.0 * beam.characteristic.value() / 1.0e-3 - 1.0).abs() < 1e-12);
+}
+
+/// 1 erg cm^-2 s^-1 = 6.24e11 eV cm^-2 s^-1 makes 1.78e10 ion pairs cm^-2 s^-1 at 35 eV per pair.
+///
+/// Terms: PH-21-015
+#[test]
+fn ion_pair_rate_uses_electron_volts() {
+    let per_m2 = ion_pair_rate(1.0e-3, 35.0);
+    assert!((per_m2 / 1.783e14 - 1.0).abs() < 1e-3, "{per_m2}");
 }

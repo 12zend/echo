@@ -1,127 +1,71 @@
-//! Upper atmosphere by diffusive equilibrium (PH-18-028, PH-21-015).
-//!
-//! The base values and temperature nodes are read from `data/atmos/us1976/upper.toml` at
-//! compile time and compared with the code. The isothermal case has a closed form, which the
-//! quadrature must reproduce.
+//! Upper atmosphere table (PH-18-028, PH-21-015), checked against the hydrostatic equation.
 
-use echo_em::aurora::atmosphere::{EARTH_RADIUS_M, STANDARD_GRAVITY, UpperAtmosphere};
+use echo_em::aurora::atmosphere::UpperAtmosphere;
+use echo_em::aurora::mass_density;
 
-const DATA: &str = include_str!("../../../data/atmos/us1976/upper.toml");
+/// `dp/dz = -rho g`: the pressure column and the density columns are separate columns of the table,
+/// so an error in either breaks the balance. Trace gases (Ar, He, H) are not in the density
+/// columns; He matters above about 400 km, so the check stops there.
+///
+/// Terms: PH-18-028
+#[test]
+fn the_table_is_in_hydrostatic_balance() {
+    let m = UpperAtmosphere::standard_1976();
+    let g = |z: f64| 9.80665 * (6_356_766.0f64 / (6_356_766.0 + z)).powi(2);
+    for (a, b) in [(90.0e3, 110.0e3), (120.0e3, 150.0e3), (200.0e3, 300.0e3)] {
+        let p = |z: f64| m.nodes.iter().find(|n| n.height == z).unwrap().pressure;
+        let n = 4000;
+        let dz = (b - a) / n as f64;
+        let weight: f64 = (0..n)
+            .map(|i| {
+                let z = a + (i as f64 + 0.5) * dz;
+                mass_density(&m.sample(echo_core::units::Length::new(z))).value() * g(z) * dz
+            })
+            .sum();
+        let drop = p(a) - p(b);
+        assert!(
+            (weight / drop - 1.0).abs() < 0.02,
+            "{a}-{b} m: {weight} vs {drop} Pa"
+        );
+    }
+}
 
-/// Parses a `key = number` value from the data file section that starts with `[section]`.
-fn value(section: &str, key: &str) -> f64 {
-    let header = format!("[{section}]");
-    let mut inside = false;
-    for line in DATA.lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            inside = line == header;
+/// `p = n k T` with the three species (helium passes 1 % above 300 km).
+///
+/// Terms: PH-18-028
+#[test]
+fn the_table_obeys_the_ideal_gas_law() {
+    for n in UpperAtmosphere::standard_1976().nodes {
+        if n.height > 300.0e3 {
             continue;
         }
-        if inside && line.split('=').next().map(|k| k.trim()) == Some(key) {
-            return line.split('=').nth(1).unwrap().trim().parse().unwrap();
-        }
+        let p = n.density.iter().sum::<f64>() * 1.380_649e-23 * n.temperature;
+        assert!(
+            (p / n.pressure - 1.0).abs() < 0.03,
+            "{} m: {p} vs {}",
+            n.height,
+            n.pressure
+        );
     }
-    panic!("{section}.{key} not found");
 }
 
-/// The code constants equal the values in the data file.
+/// Atomic oxygen has a maximum near 100 km (photodissociation above, recombination below) and
+/// becomes the main constituent between 150 and 200 km.
 ///
 /// Terms: PH-18-028
 #[test]
-fn code_constants_equal_the_data_file() {
+fn atomic_oxygen_peaks_near_100_km_and_dominates_above_200_km() {
     let m = UpperAtmosphere::standard_1976();
-    assert_eq!(m.base_height, value("base", "height_m"));
-    assert_eq!(m.base_density[0], value("base", "n_n2_per_m3"));
-    assert_eq!(m.base_density[1], value("base", "n_o2_per_m3"));
-    assert_eq!(m.base_density[2], value("base", "n_o_per_m3"));
-    assert_eq!(m.molar_mass_g[0], value("molar_mass_g_per_mol", "n2"));
-    assert_eq!(m.molar_mass_g[1], value("molar_mass_g_per_mol", "o2"));
-    assert_eq!(m.molar_mass_g[2], value("molar_mass_g_per_mol", "o"));
-    // Temperature nodes: the first two lines of the arrays.
-    let t_line = DATA
-        .lines()
-        .find(|l| l.trim().starts_with("temperature_k"))
+    let top = m
+        .nodes
+        .iter()
+        .max_by(|a, b| a.density[2].total_cmp(&b.density[2]))
         .unwrap();
-    let t: Vec<f64> = t_line
-        .split('[')
-        .nth(1)
-        .unwrap()
-        .trim_end_matches(']')
-        .split(',')
-        .map(|v| v.trim().parse().unwrap())
-        .collect();
-    for (i, (_, temp)) in m.temperature_nodes.iter().enumerate() {
-        assert_eq!(*temp, t[i]);
-    }
-}
-
-/// At the base height the densities are the base values.
-///
-/// Terms: PH-18-028
-#[test]
-fn densities_equal_the_base_values_at_86_km() {
-    let m = UpperAtmosphere::standard_1976();
-    for i in 0..3 {
-        let n = m.density(i, 86_000.0);
-        assert!((n - m.base_density[i]).abs() / m.base_density[i] < 1e-12);
-    }
-}
-
-/// Isothermal case: `n(z)/n(z0) = exp(-(m/kT) g0 r0^2 (1/(r0+z0) - 1/(r0+z)))` exactly.
-/// The temperature nodes are set equal so that the model is isothermal.
-///
-/// Terms: PH-18-028
-#[test]
-fn isothermal_diffusive_equilibrium_matches_the_closed_form() {
-    let mut m = UpperAtmosphere::standard_1976();
-    m.temperature_nodes = vec![(86_000.0, 1000.0), (500_000.0, 1000.0)];
-    let kb = 1.380_649e-23;
-    let na = 6.022_140_76e23;
-    let z0 = 86_000.0;
-    for i in 0..3 {
-        let mass = m.molar_mass_g[i] * 1e-3 / na;
-        for z in [120_000.0f64, 200_000.0, 400_000.0] {
-            let gint = STANDARD_GRAVITY
-                * EARTH_RADIUS_M
-                * EARTH_RADIUS_M
-                * (1.0 / (EARTH_RADIUS_M + z0) - 1.0 / (EARTH_RADIUS_M + z));
-            let expect = m.base_density[i] * (-mass * gint / (kb * 1000.0)).exp();
-            let got = m.density(i, z);
-            assert!(
-                (got - expect).abs() / expect < 1e-9,
-                "species {i} at {z}: {got} vs {expect}"
-            );
-        }
-    }
-}
-
-/// The oxygen density decreases monotonically from 86 to 500 km.
-///
-/// Terms: PH-18-028
-#[test]
-fn oxygen_profile_is_smooth_and_monotone() {
-    let m = UpperAtmosphere::standard_1976();
-    let mut prev = f64::INFINITY;
-    for km in (86..=500).step_by(14) {
-        let n = m.density(2, km as f64 * 1e3);
-        assert!(n < prev, "not decreasing at {km} km");
-        prev = n;
-    }
-}
-
-/// The O/N2 ratio rises with height (O is lighter, so diffusive separation enriches it aloft).
-/// The height where O exceeds N2 is an output of this model, not an input.
-///
-/// Terms: PH-18-028
-#[test]
-fn oxygen_to_nitrogen_ratio_rises_with_height() {
-    let m = UpperAtmosphere::standard_1976();
-    let mut prev = 0.0;
-    for km in (100..=400).step_by(20) {
-        let z = km as f64 * 1e3;
-        let r = m.density(2, z) / m.density(0, z);
-        assert!(r > prev, "O/N2 not rising at {km} km");
-        prev = r;
-    }
+    assert!(
+        (94.0e3..=104.0e3).contains(&top.height),
+        "O peak at {} m",
+        top.height
+    );
+    assert!(m.density(2, 150.0e3) < m.density(0, 150.0e3));
+    assert!(m.density(2, 200.0e3) > m.density(0, 200.0e3));
 }

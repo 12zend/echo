@@ -8,7 +8,7 @@ use echo_core::units::Length;
 use super::AtmosphereProfile;
 use super::deposition::{ElectronBeam, MaxwellianBeam, RangeLaw};
 use super::emission::{EmissionLine, column_emission_photons, rayleigh_column_to_radiance_r};
-use super::lines::{n2_plus_volume_rate, n2p_427, oi_557, oi_630};
+use super::lines::{n2_plus_428_rate, oi_557, oi_630};
 
 /// Electron spectrum: monoenergetic or Maxwellian in energy.
 ///
@@ -37,8 +37,6 @@ pub struct AuroraModel {
     pub f_o1d: f64,
     /// Excitation fraction of O(1S) (share of deposited energy).
     pub f_o1s: f64,
-    /// Fraction of N2+ formed in the B state.
-    pub f_n2p_b: f64,
 }
 
 /// Volume emission rates (photons m^-3 s^-1) of the three lines at one height.
@@ -78,8 +76,7 @@ impl AuroraModel {
         Emission {
             red_630: red.volume_emission_rate(q, &s),
             green_557: green.volume_emission_rate(q, &s),
-            blue_428: n2_plus_volume_rate(q, &s, self.energy_per_pair_ev, self.f_n2p_b)
-                * n2p_427(0.0).branch,
+            blue_428: n2_plus_428_rate(q, &s, self.energy_per_pair_ev),
         }
     }
 
