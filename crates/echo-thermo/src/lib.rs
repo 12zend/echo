@@ -7,5 +7,6 @@ pub mod contact;
 pub mod enthalpy;
 pub mod humid;
 pub mod kinetic;
+pub mod phase_field;
 pub mod thermoelectric;
 pub mod water;
