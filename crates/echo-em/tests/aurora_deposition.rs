@@ -60,14 +60,7 @@ fn deposited_energy_equals_incident_minus_backscatter() {
         flux: 1.0,
         backscatter: eta,
     };
-    let dep = deposited_energy_per_electron(
-        &law,
-        &beam,
-        &prof(),
-        Length::new(0.0),
-        Length::new(300.0e3),
-        2400,
-    );
+    let dep = deposited_energy_per_electron(&law, &beam, &prof(), 0.0, 300.0e3, 2400);
     let expect = (1.0 - eta) * e0;
     assert!(
         (dep - expect).abs() / expect < 1e-2,
@@ -111,49 +104,29 @@ fn peak_deposition_moves_down_as_energy_increases() {
             flux: 1.0,
             backscatter: 0.0,
         };
-        let h = peak_height(
-            &law,
-            &beam,
-            &prof(),
-            Length::new(0.0),
-            Length::new(300.0e3),
-            3000,
-        )
-        .value();
+        let h = peak_height(&law, &beam, &prof(), 0.0, 300.0e3, 3000).value();
         assert!(h < prev, "{kev} keV: peak {h} not below {prev}");
         prev = h;
     }
 }
 
-/// Height grid convergence: the error of the height quadrature falls as `h^{2/3}` (order measured
-/// 0.6 over `n = 300..2400`), set by the integrable singularity at the range end.
+/// Cell integration: the deposited energy is exact for any number of cells (the cell-averaged loss
+/// telescopes), so the integrable singularity at the range end does not limit the accuracy.
 ///
 /// Terms: PH-21-015
 #[test]
-fn deposition_quadrature_converges_with_the_range_end_singularity() {
+fn cell_integrated_deposition_is_exact_for_any_grid() {
     let law = law_for();
     let beam = ElectronBeam {
         energy: Energy::new(KEV),
         flux: 1.0,
         backscatter: 0.0,
     };
-    let mut errs = Vec::new();
+    // Cell-integrated loss telescopes, so the total is exact for any cell count.
     for n in [300usize, 600, 1200, 2400] {
-        let d = deposited_energy_per_electron(
-            &law,
-            &beam,
-            &prof(),
-            Length::new(0.0),
-            Length::new(300.0e3),
-            n,
-        );
-        errs.push((d - KEV).abs() / KEV);
+        let d = deposited_energy_per_electron(&law, &beam, &prof(), 0.0, 300.0e3, n);
+        assert!((d - KEV).abs() / KEV < 1e-9, "n = {n}: {d} vs {KEV}");
     }
-    let order = (errs[0] / errs[3]).ln() / 8.0f64.ln();
-    assert!(
-        (0.5..0.8).contains(&order),
-        "observed order {order} for {errs:?}"
-    );
 }
 
 /// The profile has a single maximum and vanishes below the range.
@@ -167,14 +140,7 @@ fn deposition_profile_has_one_peak_and_stops_at_the_range() {
         flux: 1.0,
         backscatter: 0.0,
     };
-    let prof = deposition_profile(
-        &law,
-        &beam,
-        &prof(),
-        Length::new(40.0e3),
-        Length::new(300.0e3),
-        500,
-    );
+    let prof = deposition_profile(&law, &beam, &prof(), 40.0e3, 300.0e3, 500);
     let qs: Vec<f64> = prof.iter().map(|p| p.1).collect();
     let imax = qs
         .iter()
@@ -274,12 +240,12 @@ fn maxwellian_deposition_conserves_the_energy_flux() {
     let eta = 0.2;
     let beam = MaxwellianBeam::from_energy_flux(Energy::new(ec), flux_e, eta);
     let profile = AtmosphereProfile::from_fn(&atmosphere, -150.0e3, 300.0e3, 500.0);
-    let (bottom, top, n) = (-150.0e3f64, 300.0e3f64, 4500usize);
+    let (bottom, top, n) = (-150.0e3f64, 300.0e3f64, 900usize);
     let dh = (top - bottom) / n as f64;
     let total: f64 = (0..n)
         .map(|i| {
-            let h = bottom + (i as f64 + 0.5) * dh;
-            beam.deposition_power(&law, &profile, Length::new(h), Length::new(top), 400) * dh
+            let lo = bottom + i as f64 * dh;
+            beam.cell_power(&law, &profile, lo, lo + dh, 400) * dh
         })
         .sum();
     let expect = (1.0 - eta) * flux_e;

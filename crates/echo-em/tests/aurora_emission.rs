@@ -27,6 +27,7 @@ fn red_line(k_o2: f64) -> EmissionLine {
         excitation_fraction: 0.01,
         quench_o2: RateCoefficient::new(k_o2),
         quench_n2: RateCoefficient::new(0.0),
+        branch: 1.0,
     }
 }
 

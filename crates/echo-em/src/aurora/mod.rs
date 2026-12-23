@@ -17,6 +17,8 @@ pub mod atmosphere;
 pub mod colour;
 pub mod deposition;
 pub mod emission;
+pub mod forward;
+pub mod lines;
 
 /// Mass density, `M L^-3` (kg m^-3).
 ///
@@ -137,6 +139,20 @@ impl AtmosphereProfile {
             n2: mix(a.n2, b.n2),
             o2: mix(a.o2, b.o2),
         }
+    }
+
+    /// Grid spacing of the table (m).
+    ///
+    /// Terms: PH-18-028
+    pub fn spacing(&self) -> f64 {
+        self.z[1] - self.z[0]
+    }
+
+    /// Top height of the table (m).
+    ///
+    /// Terms: PH-18-028
+    pub fn top(&self) -> f64 {
+        self.z[self.z.len() - 1]
     }
 
     /// Column mass above a height (kg m^-2), linear interpolation of the cumulative table.

@@ -8,7 +8,7 @@
 use echo_core::units::{Energy, Length, Time};
 use echo_em::aurora::colour::{chromaticity, tristimulus, xbar, ybar, zbar};
 use echo_em::aurora::column_above;
-use echo_em::aurora::deposition::{ElectronBeam, RangeLaw, deposition_power};
+use echo_em::aurora::deposition::{ElectronBeam, RangeLaw};
 use echo_em::aurora::emission::EmissionLine;
 use echo_em::aurora::{AtmosphereProfile, AtmosphereSample};
 use echo_em::plasma::NumberDensity;
@@ -75,6 +75,7 @@ fn lines() -> [EmissionLine; 3] {
             excitation_fraction: 0.02,
             quench_o2: RateCoefficient::new(0.0),
             quench_n2: RateCoefficient::new(0.0),
+            branch: 1.0,
         },
         // O 557.7 nm: lifetime 0.74 s (test input), quenched by O2 and N2.
         EmissionLine {
@@ -83,6 +84,7 @@ fn lines() -> [EmissionLine; 3] {
             excitation_fraction: 0.02,
             quench_o2: RateCoefficient::new(1.0e-18),
             quench_n2: RateCoefficient::new(1.0e-18),
+            branch: 1.0,
         },
         // O 630.0 nm: lifetime 110 s (named in the task), quenched by O2 (test input).
         EmissionLine {
@@ -91,6 +93,7 @@ fn lines() -> [EmissionLine; 3] {
             excitation_fraction: 0.01,
             quench_o2: RateCoefficient::new(1.0e-17),
             quench_n2: RateCoefficient::new(0.0),
+            branch: 1.0,
         },
     ]
 }
@@ -114,7 +117,7 @@ fn emission_by_height(heights_km: &[f64]) -> Vec<[f64; 3]> {
         .iter()
         .map(|&km| {
             let h = Length::new(km * 1.0e3);
-            let q = deposition_power(&law, &beam, &prof(), h, Length::new(300.0e3), 400);
+            let q = beam.cell_power(&law, &prof(), km * 1.0e3 - 125.0, km * 1.0e3 + 125.0);
             let s = prof().sample(h);
             let l = lines();
             [

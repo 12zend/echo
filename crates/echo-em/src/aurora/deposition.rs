@@ -91,6 +91,18 @@ impl RangeLaw {
         ColumnMass::new(self.coefficient * e0.value().powf(self.power))
     }
 
+    /// Energy remaining after a column `x` for an electron of initial energy `e0` (J), zero below range.
+    ///
+    /// Terms: PH-21-015
+    pub fn remaining_energy(&self, e0: Energy, x: ColumnMass) -> f64 {
+        let rem = self.penetration_column(e0).value() - x.value();
+        if rem <= 0.0 {
+            0.0
+        } else {
+            (rem / self.coefficient).powf(1.0 / self.power)
+        }
+    }
+
     /// Energy loss per unit column at column depth `x` (measured from the top) for an electron of
     /// initial energy `e0`, in J per (kg m^-2). Zero below the penetration column.
     ///
@@ -105,7 +117,7 @@ impl RangeLaw {
     }
 }
 
-/// Incident electron beam: energy, number flux at the top, and backscatter fraction.
+/// Incident monoenergetic electron beam: energy, number flux at the top, and backscatter fraction.
 ///
 /// Terms: PH-21-015
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -118,64 +130,71 @@ pub struct ElectronBeam {
     pub backscatter: f64,
 }
 
-/// Volumetric power deposited at a height, W m^-3:
-/// `q(h) = flux (1 - eta) (dE/dX)(X(h)) rho(h)`.
-///
-/// Terms: PH-21-015, PH-18-028
-pub fn deposition_power(
-    law: &RangeLaw,
-    beam: &ElectronBeam,
-    atmosphere: &AtmosphereProfile,
-    height: Length,
-    top: Length,
-    column_steps: usize,
-) -> f64 {
-    let _ = (top, column_steps);
-    let x = atmosphere.column_above(height);
-    let rho = super::mass_density(&atmosphere.sample(height)).value();
-    beam.flux * (1.0 - beam.backscatter) * law.loss_per_column(beam.energy, x) * rho
+impl ElectronBeam {
+    /// Volumetric power (W m^-3) deposited between two heights `h_lo < h_hi`, averaged over the cell:
+    /// `flux (1 - eta) [E_rem(X(h_hi)) - E_rem(X(h_lo))] / (h_hi - h_lo)`. The energy in each
+    /// cell is the exact integral of the loss over the column of the cell, so the sum over cells
+    /// telescopes to `(1 - eta) E0` and does not depend on the cell size.
+    ///
+    /// Terms: PH-21-015
+    pub fn cell_power(
+        &self,
+        law: &RangeLaw,
+        profile: &AtmosphereProfile,
+        h_lo: f64,
+        h_hi: f64,
+    ) -> f64 {
+        let x_hi = profile.column_above(Length::new(h_hi));
+        let x_lo = profile.column_above(Length::new(h_lo));
+        let deposited =
+            law.remaining_energy(self.energy, x_hi) - law.remaining_energy(self.energy, x_lo);
+        self.flux * (1.0 - self.backscatter) * deposited / (h_hi - h_lo)
+    }
 }
 
-/// Deposition profile on uniform heights `[bottom, top]` with `n` midpoint cells:
-/// returns `(height, q(h))`.
+/// Deposition profile on the cells of the profile grid between `bottom` and `top`: returns
+/// `(cell centre, q)` with `q` in W m^-3 (cell-integrated, see [`ElectronBeam::cell_power`]).
 ///
 /// Terms: PH-21-015
 pub fn deposition_profile(
     law: &RangeLaw,
     beam: &ElectronBeam,
-    atmosphere: &AtmosphereProfile,
-    bottom: Length,
-    top: Length,
+    profile: &AtmosphereProfile,
+    bottom: f64,
+    top: f64,
     n: usize,
 ) -> Vec<(Length, f64)> {
-    let dh = (top.value() - bottom.value()) / n as f64;
+    let dh = (top - bottom) / n as f64;
     (0..n)
         .map(|i| {
-            let h = bottom.value() + (i as f64 + 0.5) * dh;
-            let z = Length::new(h);
-            (z, deposition_power(law, beam, atmosphere, z, top, 400))
+            let lo = bottom + i as f64 * dh;
+            let hi = lo + dh;
+            (
+                Length::new(0.5 * (lo + hi)),
+                beam.cell_power(law, profile, lo, hi),
+            )
         })
         .collect()
 }
 
-/// Energy deposited per incident electron, J, integrated over heights with `n` midpoint cells.
-/// Should equal `(1 - eta) E0` when the range fits in the atmosphere.
+/// Energy deposited per incident electron (J) between `bottom` and `top` on `n` cells.
+/// Equals `(1 - eta) E0` when the range lies within the interval (exact telescoping).
 ///
 /// Terms: PH-21-015
 pub fn deposited_energy_per_electron(
     law: &RangeLaw,
     beam: &ElectronBeam,
-    atmosphere: &AtmosphereProfile,
-    bottom: Length,
-    top: Length,
+    profile: &AtmosphereProfile,
+    bottom: f64,
+    top: f64,
     n: usize,
 ) -> f64 {
     let unit = ElectronBeam { flux: 1.0, ..*beam };
-    deposition_profile(law, &unit, atmosphere, bottom, top, n)
+    deposition_profile(law, &unit, profile, bottom, top, n)
         .iter()
         .map(|(_, q)| q)
         .sum::<f64>()
-        * (top.value() - bottom.value())
+        * (top - bottom)
         / n as f64
 }
 
@@ -185,13 +204,12 @@ pub fn deposited_energy_per_electron(
 pub fn peak_height(
     law: &RangeLaw,
     beam: &ElectronBeam,
-    atmosphere: &AtmosphereProfile,
-    bottom: Length,
-    top: Length,
+    profile: &AtmosphereProfile,
+    bottom: f64,
+    top: f64,
     n: usize,
 ) -> Length {
-    let profile = deposition_profile(law, beam, atmosphere, bottom, top, n);
-    profile
+    deposition_profile(law, beam, profile, bottom, top, n)
         .iter()
         .copied()
         .fold((Length::new(0.0), f64::NEG_INFINITY), |best, (h, q)| {
@@ -237,16 +255,16 @@ impl MaxwellianBeam {
         }
     }
 
-    /// Volumetric deposition (W m^-3) at a height, by integrating the monoenergetic deposition
-    /// over the Maxwellian spectrum on a log grid of `n` cells from `0.01 E_c` to `60 E_c`.
+    /// Cell-averaged deposition (W m^-3) between `h_lo` and `h_hi`, summed over the Maxwellian spectrum
+    /// on a log energy grid of `n` cells from `1e-4 E_c` to `60 E_c`.
     ///
     /// Terms: PH-21-015
-    pub fn deposition_power(
+    pub fn cell_power(
         &self,
         law: &RangeLaw,
-        atmosphere: &AtmosphereProfile,
-        height: Length,
-        top: Length,
+        profile: &AtmosphereProfile,
+        h_lo: f64,
+        h_hi: f64,
         n: usize,
     ) -> f64 {
         let ec = self.characteristic.value();
@@ -255,13 +273,14 @@ impl MaxwellianBeam {
         let mut sum = 0.0;
         for i in 0..n {
             let e = (lo + (i as f64 + 0.5) * dy).exp();
-            let weight = (self.flux / ec) * (-e / ec).exp() * e * dy; // f(E) dE with dE = E dy
+            // f(E) dE with dE = E dy; the flux is taken into account here, so the mono beam has flux 1.
+            let weight = (self.flux / ec) * (-e / ec).exp() * e * dy;
             let mono = ElectronBeam {
                 energy: Energy::new(e),
-                flux: 1.0,
+                flux: weight,
                 backscatter: self.backscatter,
             };
-            sum += weight * deposition_power(law, &mono, atmosphere, height, top, 400);
+            sum += mono.cell_power(law, profile, h_lo, h_hi);
         }
         sum
     }

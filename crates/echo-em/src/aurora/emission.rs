@@ -35,6 +35,9 @@ pub struct EmissionLine {
     pub quench_o2: RateCoefficient,
     /// Quenching coefficient by N2, m^3 s^-1 (input; zero for no quenching).
     pub quench_n2: RateCoefficient,
+    /// Fraction of the decays of the state that emit this line (the branching ratio). The total
+    /// radiative rate of the state is `1 / lifetime`.
+    pub branch: f64,
 }
 
 impl EmissionLine {
@@ -54,7 +57,7 @@ impl EmissionLine {
         let a = 1.0 / self.lifetime.value();
         let q = self.quench_o2.value() * atmosphere.o2.value()
             + self.quench_n2.value() * atmosphere.n2.value();
-        production * a / (a + q)
+        production * self.branch * a / (a + q)
     }
 }
 
