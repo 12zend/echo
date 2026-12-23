@@ -33,15 +33,27 @@
 //!   (public domain, CC0-1.0, <https://github.com/DOI-USGS/ISIS3>). The formulas are
 //!   written out again below from the named quantities, not copied from that code.
 //!
-//! The `B0 > 1` value of the Moon fit (`B0 ≈ 2.01`, `S(0) = 0.71`, `w = 0.21`,
-//! `b + c` as in Table 1) is a result of the fit, not a bound imposed here. Whether a
-//! physical bound applies to `B0` has not been confirmed against the source text, so
-//! the value is not clamped.
+//! # Which Moon parameters
+//! - [`RoloHapkeTable`]: the default. echo's fit to the ROLO disk model (Kieffer &
+//!   Stone 2005, Table 4, version 311g), per band in 350.0–872.6 nm. `h`, `B0` and
+//!   `theta_bar = 20 deg` are shared, and `w`, `b`, `c` are fitted per band. The data and
+//!   the script are in `data/optics/regolith/`.
+//! - [`MoonParamsFile`]: the literature set of Helfenstein & Veverka (1987), Table 1
+//!   (visual, disk-integrated; `B0 = 2.01`). It is kept for comparison.
+//!
+//! The `B0 > 1` values (the ROLO fit gives `B0 = 2.115`; H&V gives `2.01`) are results
+//! of the fits, not bounds imposed here. Whether a physical bound applies to `B0` has not
+//! been confirmed against the source text, so the values are not clamped.
+//!
+//! The phase angle range `g > 97 deg` is outside the ROLO fit (validity `1.55 < g < 97`
+//! deg). Results there are extrapolations of the Hapke form, not of the ROLO model.
 //!
 //! Terms: PH-18-053, PH-08-008
 
 use std::f64::consts::PI;
+use std::path::PathBuf;
 
+use echo_core::units::Length;
 use serde::Deserialize;
 
 /// Hapke parameters of one surface. Angles in radians, `theta_bar` is the mean slope.
@@ -81,6 +93,15 @@ pub enum RegolithError {
     Io(std::io::Error),
     /// A data file could not be parsed.
     Parse(toml::de::Error),
+    /// A wavelength outside the range covered by a fitted table was requested.
+    WavelengthOutOfRange {
+        /// Requested wavelength in nanometres.
+        nm: f64,
+        /// Lower end of the table in nanometres.
+        min: f64,
+        /// Upper end of the table in nanometres.
+        max: f64,
+    },
 }
 
 impl std::fmt::Display for RegolithError {
@@ -95,6 +116,12 @@ impl std::fmt::Display for RegolithError {
             }
             Self::Io(e) => write!(f, "cannot read regolith data: {e}"),
             Self::Parse(e) => write!(f, "cannot parse regolith data: {e}"),
+            Self::WavelengthOutOfRange { nm, min, max } => {
+                write!(
+                    f,
+                    "wavelength {nm} nm is outside the fitted range [{min}, {max}] nm"
+                )
+            }
         }
     }
 }
@@ -453,5 +480,221 @@ impl DiskIntegratedFile {
             theta_bar: self.theta_bar_deg.to_radians(),
         }
         .validated()
+    }
+}
+
+/// Directory of the regolith data files, relative to this crate.
+///
+/// Terms: PH-18-053
+#[must_use]
+pub fn default_data_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/optics/regolith")
+}
+
+#[derive(Deserialize)]
+struct RoloFitFile {
+    h: f64,
+    b0: f64,
+    theta_bar_deg: f64,
+    wavelength_nm: Vec<f64>,
+    w: Vec<f64>,
+    b: Vec<f64>,
+    c: Vec<f64>,
+}
+
+/// Wavelength-dependent Hapke parameters of the Moon, fitted to the ROLO disk model
+/// (echo's own fit: `data/optics/regolith/hapke_moon_rolo.toml`, written by
+/// `fit_rolo_hapke.py`). `h` and `B0` are shared over the bands, and `w`, `b`, `c` are
+/// linearly interpolated in wavelength. Outside the table range the lookup is an error.
+///
+/// Terms: PH-18-053
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoloHapkeTable {
+    wavelength_nm: Vec<f64>,
+    w: Vec<f64>,
+    b: Vec<f64>,
+    c: Vec<f64>,
+    h: f64,
+    b0: f64,
+    theta_bar: f64,
+}
+
+impl RoloHapkeTable {
+    /// Parses the fit file.
+    ///
+    /// Terms: PH-18-053
+    pub fn from_toml_str(text: &str) -> Result<Self, RegolithError> {
+        let f: RoloFitFile = toml::from_str(text)?;
+        let n = f.wavelength_nm.len();
+        if n < 2 || f.w.len() != n || f.b.len() != n || f.c.len() != n {
+            return Err(RegolithError::OutOfRange {
+                name: "rolo table length",
+                value: n as f64,
+                message: "at least two bands with w, b, c of equal length",
+            });
+        }
+        Ok(Self {
+            wavelength_nm: f.wavelength_nm,
+            w: f.w,
+            b: f.b,
+            c: f.c,
+            h: f.h,
+            b0: f.b0,
+            theta_bar: f.theta_bar_deg.to_radians(),
+        })
+    }
+
+    /// Loads `hapke_moon_rolo.toml` from [`default_data_dir`].
+    ///
+    /// Terms: PH-18-053
+    pub fn load() -> Result<Self, RegolithError> {
+        let text = std::fs::read_to_string(default_data_dir().join("hapke_moon_rolo.toml"))?;
+        Self::from_toml_str(&text)
+    }
+
+    /// Covered wavelength range in nanometres, `(min, max)`.
+    ///
+    /// Terms: PH-18-053
+    #[must_use]
+    pub fn range_nm(&self) -> (f64, f64) {
+        (
+            self.wavelength_nm[0],
+            self.wavelength_nm[self.wavelength_nm.len() - 1],
+        )
+    }
+
+    /// Hapke parameters at wavelength `lambda` (linear interpolation of `w`, `b`, `c`).
+    ///
+    /// Terms: PH-18-053
+    pub fn params_at(&self, lambda: Length<f64>) -> Result<HapkeParams, RegolithError> {
+        let nm = lambda.value() * 1.0e9;
+        let (lo, hi) = self.range_nm();
+        // A tolerance of 1e-9 nm absorbs the rounding of the unit conversion at the end nodes.
+        if !(lo - 1.0e-9..=hi + 1.0e-9).contains(&nm) {
+            return Err(RegolithError::WavelengthOutOfRange {
+                nm,
+                min: lo,
+                max: hi,
+            });
+        }
+        let k = self
+            .wavelength_nm
+            .partition_point(|&x| x <= nm)
+            .clamp(1, self.wavelength_nm.len() - 1);
+        let (x0, x1) = (self.wavelength_nm[k - 1], self.wavelength_nm[k]);
+        let t = (nm - x0) / (x1 - x0);
+        let mix = |v: &[f64]| v[k - 1] + t * (v[k] - v[k - 1]);
+        let (w, b, c) = (mix(&self.w), mix(&self.b), mix(&self.c));
+        HapkeParams {
+            w,
+            h: self.h,
+            s0: self.b0 * w * (1.0 + b + c),
+            b,
+            c,
+            theta_bar: self.theta_bar,
+        }
+        .validated()
+    }
+}
+
+#[derive(Deserialize)]
+struct RoloCoefFile {
+    p1: f64,
+    p2: f64,
+    p3: f64,
+    p4: f64,
+    wavelength_nm: Vec<f64>,
+    a0: Vec<f64>,
+    a1: Vec<f64>,
+    a2: Vec<f64>,
+    a3: Vec<f64>,
+    d1: Vec<f64>,
+    d2: Vec<f64>,
+    d3: Vec<f64>,
+}
+
+/// ROLO lunar disk model, Kieffer & Stone (2005) Table 4 (version 311g) and Eq. (10), with
+/// the sun-longitude and libration terms set to zero. Used as the reference for the fit.
+///
+/// The model is valid for `1.55 deg < g < 97 deg`. Evaluation outside that range is an
+/// extrapolation and is not a result of the paper.
+///
+/// Terms: PH-18-053
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoloLunarModel {
+    wavelength_nm: Vec<f64>,
+    coef: Vec<[f64; 7]>,
+    p1: f64,
+    p2: f64,
+    p3: f64,
+    p4: f64,
+}
+
+impl RoloLunarModel {
+    /// Parses the coefficient file.
+    ///
+    /// Terms: PH-18-053
+    pub fn from_toml_str(text: &str) -> Result<Self, RegolithError> {
+        let f: RoloCoefFile = toml::from_str(text)?;
+        let n = f.wavelength_nm.len();
+        let cols = [&f.a0, &f.a1, &f.a2, &f.a3, &f.d1, &f.d2, &f.d3];
+        if cols.iter().any(|c| c.len() != n) {
+            return Err(RegolithError::OutOfRange {
+                name: "rolo coefficient length",
+                value: n as f64,
+                message: "every coefficient array must match wavelength_nm",
+            });
+        }
+        let coef = (0..n)
+            .map(|k| {
+                [
+                    f.a0[k], f.a1[k], f.a2[k], f.a3[k], f.d1[k], f.d2[k], f.d3[k],
+                ]
+            })
+            .collect();
+        Ok(Self {
+            wavelength_nm: f.wavelength_nm,
+            coef,
+            p1: f.p1,
+            p2: f.p2,
+            p3: f.p3,
+            p4: f.p4,
+        })
+    }
+
+    /// Loads `rolo_311g_table4.toml` from [`default_data_dir`].
+    ///
+    /// Terms: PH-18-053
+    pub fn load() -> Result<Self, RegolithError> {
+        let text = std::fs::read_to_string(default_data_dir().join("rolo_311g_table4.toml"))?;
+        Self::from_toml_str(&text)
+    }
+
+    /// Wavelengths of the bands in nanometres.
+    ///
+    /// Terms: PH-18-053
+    #[must_use]
+    pub fn wavelengths_nm(&self) -> &[f64] {
+        &self.wavelength_nm
+    }
+
+    /// Disk-equivalent albedo `A` of band `band` at phase `g_deg` (degrees).
+    ///
+    /// `ln A = a0 + a1 g + a2 g^2 + a3 g^3 + d1 exp(-g/p1) + d2 exp(-g/p2) + d3 cos((g - p3)/p4)`,
+    /// with `g` in radians in the polynomial and in degrees in the exponentials and the cosine.
+    ///
+    /// Terms: PH-18-053
+    #[must_use]
+    pub fn albedo(&self, band: usize, g_deg: f64) -> f64 {
+        let [a0, a1, a2, a3, d1, d2, d3] = self.coef[band];
+        let g = g_deg.to_radians();
+        let ln_a = a0
+            + a1 * g
+            + a2 * g * g
+            + a3 * g * g * g
+            + d1 * (-g_deg / self.p1).exp()
+            + d2 * (-g_deg / self.p2).exp()
+            + d3 * ((g_deg - self.p3) / self.p4).cos();
+        ln_a.exp()
     }
 }
