@@ -42,14 +42,22 @@ use std::path::Path;
 use echo_core::math::Vec3;
 use echo_core::rng::Rng;
 use echo_core::spectral::cie::cie1931_2deg;
-use echo_core::units::{Length, Pressure, Radiance, Velocity};
+use echo_core::units::{Length, Power, Pressure, Radiance, Velocity};
 use echo_cosmos::earth::EarthModel;
+use echo_geo::surface_climate::Irradiance;
+use echo_geo::surface_climate::classes::{
+    ClassParams, LAPSE_RATE_K_PER_M, PlaceClimate, PrecipitationShape, SECONDS_PER_YEAR, classify,
+    dryness_index, potential_evaporation_mm_per_yr,
+};
+use echo_geo::surface_climate::ebm::{Ebm, EbmParams, ZonalClimate, annual_climatology};
+use echo_geo::surface_climate::orbit::Orbit;
 use echo_geo::terrain::{TerrainModel, TerrainParams};
 use echo_light::atmosphere::space::{ViewPath, space_radiance, view_path};
 use echo_light::atmosphere::trace::{GroundReflectance, Lambertian, SkySettings, SunBeam};
 use echo_light::integrator::{SunDisk, angular_radius};
 use echo_optmat::emission::planck::PlanckConstants;
 use echo_optmat::emission::sun::SunModel;
+use echo_optmat::natural::SurfaceTable;
 use echo_optmat::ocean::water_body::WaterBody;
 use echo_optmat::ocean::{CoxMunkFit, SeaSurface, ShadowingMode};
 use echo_params::ParamSet;
@@ -150,8 +158,24 @@ pub struct PlanetGroundSection {
     pub wind_speed_m_s: f64,
     /// Azimuth of the wind's upwind direction, from north towards east (degrees).
     pub wind_upwind_azimuth_deg: f64,
-    /// Land albedo `A ∈ (0, 1]` (Lambert). A provisional value without a source.
+    /// Land albedo `A ∈ (0, 1]` (Lambert). A provisional value without a source. Used when
+    /// `surface = "uniform"`; ignored by `surface = "climate"`.
     pub land_albedo: f64,
+    /// How the land is painted: `uniform` (the single albedo, the default) or `climate` (the
+    /// surface classes from the zonal energy balance model and the terrain, T-0237).
+    #[serde(default)]
+    pub surface: SurfaceKind,
+}
+
+/// The land surface model (`[ground] surface`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SurfaceKind {
+    /// One Lambert albedo for all land (the T-0100 behaviour, bit-identical).
+    #[default]
+    Uniform,
+    /// Surface classes from the climate and the terrain, with spectral mixing (T-0237).
+    Climate,
 }
 
 /// A planet scene file (`scenes/planet_from_space.echo.toml`).
@@ -421,6 +445,53 @@ impl GroundReflectance for PlanetGround<'_> {
     }
 }
 
+/// A planet surface at one wavelength: the sea of [`PlanetGround`], and on land either its
+/// uniform albedo (`land` is `None`) or the spectral albedo map of the climate surface (T-0237).
+///
+/// Terms: PH-08-007, PH-09-035
+#[derive(Clone, Copy)]
+pub struct SurfaceGround<'a> {
+    /// Sea and the uniform land.
+    pub ground: PlanetGround<'a>,
+    /// The climate land map and the wavelength index into it.
+    pub land: Option<(&'a LandAlbedoMap, usize)>,
+}
+
+impl SurfaceGround<'_> {
+    /// Land albedo at `dir` if the climate map is in use and the point is land.
+    fn climate_land_albedo(&self, point: Vec3f) -> Option<f64> {
+        let (map, k) = self.land?;
+        let dir = unit(point);
+        if self.ground.coverage.is_sea(dir) {
+            return None;
+        }
+        Some(map.albedo(dir, k))
+    }
+}
+
+impl GroundReflectance for SurfaceGround<'_> {
+    fn brdf(&self, point: Vec3f, to_source: Vec3f, to_observer: Vec3f) -> f64 {
+        match self.climate_land_albedo(point) {
+            Some(a) => a / PI,
+            None => self.ground.brdf(point, to_source, to_observer),
+        }
+    }
+
+    fn continuation_probability(&self, point: Vec3f, to_observer: Vec3f) -> f64 {
+        match self.climate_land_albedo(point) {
+            Some(a) => a.max(1e-6),
+            None => self.ground.continuation_probability(point, to_observer),
+        }
+    }
+
+    fn sample(&self, point: Vec3f, to_observer: Vec3f, u1: f64, u2: f64) -> (Vec3f, f64) {
+        match self.climate_land_albedo(point) {
+            Some(a) => Lambertian { albedo: a }.sample(point, to_observer, u1, u2),
+            None => self.ground.sample(point, to_observer, u1, u2),
+        }
+    }
+}
+
 /// Sea/land mask of the terrain: `true` where the elevation is `≤ 0`, on a latitude–longitude
 /// grid whose cells are looked up at the point.
 ///
@@ -659,7 +730,7 @@ struct Context<'a> {
     camera: Camera,
     observer_len: [Length; 3],
     atmospheres: Vec<SpectralAtmosphere>,
-    grounds: Vec<PlanetGround<'a>>,
+    grounds: Vec<SurfaceGround<'a>>,
     sun_beam: Vec<SunBeam>,
     solar_irradiance: Vec<f64>,
     cmf: Vec<[f64; 3]>,
@@ -801,13 +872,27 @@ pub fn render_planet_view(
     );
     let mask = SeaMask::from_terrain(&terrain, file.terrain.mask_nlat, file.terrain.mask_nlon);
     let upwind = file.ground.wind_upwind_azimuth_deg.to_radians();
-    let grounds: Vec<PlanetGround<'_>> = atmospheres
+    let climate_land = match file.ground.surface {
+        SurfaceKind::Uniform => None,
+        SurfaceKind::Climate => Some(build_climate_land(
+            params,
+            &mask,
+            &terrain,
+            &nm,
+            file.terrain.seed,
+        )?),
+    };
+    let grounds: Vec<SurfaceGround<'_>> = atmospheres
         .iter()
-        .map(|s| {
-            Ok(PlanetGround {
-                coverage: Coverage::Map(&mask),
-                sea: SeaSpec::new(s.lambda_m, file.ground.wind_speed_m_s, upwind)?,
-                land_albedo: file.ground.land_albedo,
+        .enumerate()
+        .map(|(k, s)| {
+            Ok(SurfaceGround {
+                ground: PlanetGround {
+                    coverage: Coverage::Map(&mask),
+                    sea: SeaSpec::new(s.lambda_m, file.ground.wind_speed_m_s, upwind)?,
+                    land_albedo: file.ground.land_albedo,
+                },
+                land: climate_land.as_ref().map(|c| (&c.map, k)),
             })
         })
         .collect::<Result<_, CliError>>()?;
@@ -936,8 +1021,16 @@ pub fn render_planet_view(
             "sea_body": "pure water (salinity 0): Segelstein absorption table and β(90°) of the density fluctuation (T-0097)",
             "glint_branch_probability": GLINT_BRANCH_PROBABILITY,
             "sea_continuation_probability": SEA_CONTINUATION_PROBABILITY,
+            "surface": match file.ground.surface {
+                SurfaceKind::Uniform => "uniform",
+                SurfaceKind::Climate => "climate",
+            },
             "land_albedo": file.ground.land_albedo,
-            "land_albedo_source": "provisional, no source (recorded as an assumption)",
+            "land_albedo_source": match file.ground.surface {
+                SurfaceKind::Uniform => "provisional, no source (recorded as an assumption)",
+                SurfaceKind::Climate => "not used: the land albedo comes from the climate surface map",
+            },
+            "climate": climate_land.as_ref().map(|c| c.summary.clone()),
             "sea_area_fraction_mask": sea_fraction,
             "mask_grid": [file.terrain.mask_nlat, file.terrain.mask_nlon],
             "coastline_mismatch_fraction_20000_random": coastline,
@@ -954,7 +1047,7 @@ pub fn render_planet_view(
             "the terrain height is not drawn: the ground is the sphere of radius R (the terrain only sets sea or land)",
             "sea ice, foam, the wave's shadowing by other waves, and whitecaps",
             "salinity and chlorophyll: the sea body is pure water",
-            "vegetation, desert and ice albedos: the land is one Lambert albedo",
+            "vegetation, desert and ice albedos: the land is one Lambert albedo (surface = uniform); with surface = climate they are spectral mixes of the zonal classes (see climate)",
             "clouds, aerosols, aurora and night lights",
             "the moon and stars are absent (the sky is the space black)",
         ],
@@ -962,6 +1055,375 @@ pub fn render_planet_view(
     let text = serde_json::to_string_pretty(&meta).map_err(err)?;
     write(dir.join("metadata.json"), text.as_bytes())?;
     Ok(report)
+}
+
+// ---- Climate surface (`[ground] surface = "climate"`, T-0237) ----
+
+/// Latitude cells of the zonal energy balance model.
+pub const CLIMATE_EBM_CELLS: usize = 90;
+/// Spin-up of the zonal model (years) before the recorded year.
+pub const CLIMATE_SPIN_UP_YEARS: u32 = 40;
+/// Time steps per year of the zonal model (the stiffest cell needs about 6000 per year).
+pub const CLIMATE_STEPS_PER_YEAR: usize = 8000;
+/// Desert class mixes this fraction of soil with dry sand (`砂漠は乾いた砂と土`, assumed 1:1).
+pub const DESERT_SOIL_FRACTION: f64 = 0.5;
+/// Tundra mixes this fraction of soil with grass (assumed 1:1).
+pub const TUNDRA_SOIL_FRACTION: f64 = 0.5;
+
+/// Samples of `echo-optmat::natural` used by the classes.
+const SAMPLE_FOREST: &str = "canopy_spruce_forest";
+const SAMPLE_GRASS: &str = "grass_lawn_green";
+const SAMPLE_SOIL: &str = "soil_playa_mud_2001";
+const SAMPLE_SAND: &str = "sand_del2_dry";
+const SAMPLE_SNOW: &str = "snow_melting_mSnw01a";
+
+/// Reflectance of each surface component at the wavelength nodes (dimensionless).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SurfaceSpectra {
+    /// Forest (the canopy of the spruce forest, not a single leaf).
+    pub forest: Vec<f64>,
+    /// Grassland (lawn grass).
+    pub grass: Vec<f64>,
+    /// Tundra: `TUNDRA_SOIL_FRACTION` soil and the rest grass.
+    pub tundra: Vec<f64>,
+    /// Desert: `DESERT_SOIL_FRACTION` soil and the rest dry sand.
+    pub desert: Vec<f64>,
+    /// Ice: the snow spectrum (the sea ice and the ice sheet are snow-covered, assumed).
+    pub ice: Vec<f64>,
+    /// Snow cover on the ground.
+    pub snow: Vec<f64>,
+}
+
+/// Mixes the `echo-optmat::natural` tables into the class spectra at the wavelength nodes.
+///
+/// # Errors
+/// If a sample is missing or has no value at a node.
+///
+/// Terms: PH-08-007
+pub fn surface_spectra(nodes_nm: &[f64]) -> Result<SurfaceSpectra, CliError> {
+    let table = SurfaceTable::load().map_err(err)?;
+    let spectrum = |id: &str| -> Result<Vec<f64>, CliError> {
+        nodes_nm
+            .iter()
+            .map(|&nm| table.reflectance(id, Length::new(nm * 1e-9)).map_err(err))
+            .collect()
+    };
+    let forest = spectrum(SAMPLE_FOREST)?;
+    let grass = spectrum(SAMPLE_GRASS)?;
+    let soil = spectrum(SAMPLE_SOIL)?;
+    let sand = spectrum(SAMPLE_SAND)?;
+    let snow = spectrum(SAMPLE_SNOW)?;
+    let mix = |a: &[f64], b: &[f64], fb: f64| -> Vec<f64> {
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| (1.0 - fb) * x + fb * y)
+            .collect()
+    };
+    Ok(SurfaceSpectra {
+        tundra: mix(&grass, &soil, TUNDRA_SOIL_FRACTION),
+        desert: mix(&sand, &soil, DESERT_SOIL_FRACTION),
+        ice: snow.clone(),
+        forest,
+        grass,
+        snow,
+    })
+}
+
+/// Area fractions of the land by class, and the mean snow cover, over the land cells.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ClassAreas {
+    /// Ice.
+    pub ice: f64,
+    /// Tundra.
+    pub tundra: f64,
+    /// Forest.
+    pub forest: f64,
+    /// Grassland.
+    pub grassland: f64,
+    /// Desert.
+    pub desert: f64,
+    /// Area-weighted mean snow cover (overlay).
+    pub snow_cover: f64,
+}
+
+/// Spectral albedo of the land at each cell and wavelength node.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LandAlbedoMap {
+    nlat: usize,
+    nlon: usize,
+    nodes: usize,
+    /// `albedo[cell * nodes + k]`; zero on sea cells.
+    albedo: Vec<f64>,
+}
+
+impl LandAlbedoMap {
+    /// Albedo at the unit direction `dir` for wavelength node `k`, from the cell that contains it.
+    ///
+    /// Terms: PH-08-007
+    pub fn albedo(&self, dir: Vec3f, k: usize) -> f64 {
+        let cell = cell_index(self.nlat, self.nlon, dir);
+        self.albedo[cell * self.nodes + k]
+    }
+}
+
+/// The climate land: the spectral map and the summary written to the metadata.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClimateLand {
+    /// Spectral albedo of the land cells.
+    pub map: LandAlbedoMap,
+    /// Area fractions of the classes.
+    pub areas: ClassAreas,
+    /// Zonal model output and the parameters in use (for the metadata).
+    pub summary: serde_json::Value,
+}
+
+/// Cell of a latitude–longitude grid that contains `dir`.
+fn cell_index(nlat: usize, nlon: usize, dir: Vec3f) -> usize {
+    let (lat, lon) = to_lat_lon(dir);
+    let i = ((lat + 0.5 * PI) / PI * nlat as f64).floor();
+    let j = ((lon + PI) / TAU * nlon as f64).floor();
+    let i = (i.max(0.0) as usize).min(nlat - 1);
+    let j = (j.max(0.0) as usize).min(nlon - 1);
+    i * nlon + j
+}
+
+impl SeaMask {
+    /// Fraction of land cells in the latitude row that contains `lat` (rad).
+    ///
+    /// Terms: PH-09-035
+    pub fn land_fraction_at_lat(&self, lat: f64) -> f64 {
+        let i = ((lat + 0.5 * PI) / PI * self.nlat as f64).floor();
+        let i = (i.max(0.0) as usize).min(self.nlat - 1);
+        let row = &self.sea[i * self.nlon..(i + 1) * self.nlon];
+        row.iter().filter(|&&s| !s).count() as f64 / self.nlon as f64
+    }
+}
+
+/// Builds the climate land (T-0237): the zonal energy balance model from the planet's orbit and
+/// the land fraction of the mask, the classes at each land cell from the zonal warmest and coldest
+/// month, the dryness index and the terrain elevation, and the spectral albedo by mixing.
+///
+/// # Errors
+/// If the parameters are missing or invalid, or the model fails.
+///
+/// Terms: PH-09-035, PH-08-007
+fn build_climate_land(
+    params: &ParamSet,
+    mask: &SeaMask,
+    terrain: &TerrainModel,
+    nodes_nm: &[f64],
+    terrain_seed: u64,
+) -> Result<ClimateLand, CliError> {
+    let clim = |e: echo_geo::surface_climate::ClimateError| CliError(format!("climate: {e}"));
+    // Orbit: the solar constant from the luminosity and the AU, the others from the parameters.
+    let luminosity = params
+        .get::<Power>("astro.sun.luminosity")
+        .map_err(err)?
+        .value();
+    let au = params.get::<Length>("astro.au").map_err(err)?.value();
+    let s0 = luminosity / (4.0 * PI * au * au);
+    let e = params.get_f64("astro.earth.eccentricity").map_err(err)?;
+    let varpi = params
+        .get_f64("astro.earth.perihelion_longitude")
+        .map_err(err)?;
+    let obliquity = params.get_f64("env.planet.axial_tilt").map_err(err)?;
+    let orbit = Orbit::new(Irradiance::new(s0), e, obliquity, varpi).map_err(clim)?;
+
+    // Zonal model on the land fraction of the mask, in x = sin φ cells.
+    let ebm_land: Vec<f64> = (0..CLIMATE_EBM_CELLS)
+        .map(|i| {
+            let x = -1.0 + (i as f64 + 0.5) * 2.0 / CLIMATE_EBM_CELLS as f64;
+            mask.land_fraction_at_lat(x.asin())
+        })
+        .collect();
+    let ebm = Ebm::new(EbmParams::north_1975(), &ebm_land).map_err(clim)?;
+    let zonal: ZonalClimate = annual_climatology(
+        &ebm,
+        &orbit,
+        SECONDS_PER_YEAR,
+        CLIMATE_SPIN_UP_YEARS,
+        CLIMATE_STEPS_PER_YEAR,
+        &vec![280.0; CLIMATE_EBM_CELLS],
+    )
+    .map_err(clim)?;
+    let shape = PrecipitationShape::provisional();
+    let class_params = ClassParams::provisional();
+    // Dryness index and the warmest and coldest months per zonal cell.
+    let zonal_dryness: Vec<f64> = (0..CLIMATE_EBM_CELLS)
+        .map(|i| {
+            let r = zonal.annual_mean_absorbed_w_m2[i] - zonal.annual_mean_outgoing_w_m2[i];
+            let pet = potential_evaporation_mm_per_yr(r);
+            dryness_index(pet, shape.at(zonal.latitude_rad[i]))
+        })
+        .collect();
+    let zonal_index = |lat: f64| -> usize {
+        let x = lat.sin();
+        let i = ((x + 1.0) * 0.5 * CLIMATE_EBM_CELLS as f64).floor();
+        (i.max(0.0) as usize).min(CLIMATE_EBM_CELLS - 1)
+    };
+
+    // Spectra and the cells: parallel over the mask grid.
+    let spectra = surface_spectra(nodes_nm)?;
+    let nodes = nodes_nm.len();
+    let (nlat, nlon) = (mask.nlat, mask.nlon);
+    // `None` on sea cells; on land, the spectral albedo and the class fractions of the cell.
+    type CellResult = Option<(Vec<f64>, [f64; 6])>;
+    let per_cell: Vec<(CellResult, f64)> = (0..nlat * nlon)
+        .into_par_iter()
+        .map(|c| -> Result<(CellResult, f64), CliError> {
+            let (i, j) = (c / nlon, c % nlon);
+            let lat = -0.5 * PI + (i as f64 + 0.5) * PI / nlat as f64;
+            let lon = -PI + (j as f64 + 0.5) * TAU / nlon as f64;
+            let weight = lat.cos();
+            if mask.sea[c] {
+                return Ok((None, weight));
+            }
+            let elevation = terrain.elevation(from_lat_lon(lat, lon)).value().max(0.0);
+            let z = zonal_index(lat);
+            let place = PlaceClimate {
+                warmest_month_c: zonal.warmest_month_c[z],
+                coldest_month_c: zonal.coldest_month_c[z],
+                dryness: zonal_dryness[z],
+                elevation_m: elevation,
+            };
+            let f = classify(&place, &class_params).map_err(clim)?;
+            let albedo: Vec<f64> = (0..nodes)
+                .map(|k| {
+                    let base = f.ice * spectra.ice[k]
+                        + f.tundra * spectra.tundra[k]
+                        + f.forest * spectra.forest[k]
+                        + f.grassland * spectra.grass[k]
+                        + f.desert * spectra.desert[k];
+                    (1.0 - f.snow_cover) * base + f.snow_cover * spectra.snow[k]
+                })
+                .collect();
+            let fractions = [
+                f.ice,
+                f.tundra,
+                f.forest,
+                f.grassland,
+                f.desert,
+                f.snow_cover,
+            ];
+            Ok((Some((albedo, fractions)), weight))
+        })
+        .collect::<Result<_, CliError>>()?;
+
+    let mut albedo = Vec::with_capacity(nlat * nlon * nodes);
+    let mut areas = [0.0f64; 6];
+    let mut land_weight = 0.0;
+    for (cell, weight) in &per_cell {
+        match cell {
+            Some((cell_albedo, fractions)) => {
+                albedo.extend_from_slice(cell_albedo);
+                land_weight += weight;
+                for (a, f) in areas.iter_mut().zip(fractions) {
+                    *a += weight * f;
+                }
+            }
+            None => albedo.extend(std::iter::repeat_n(0.0, nodes)),
+        }
+    }
+    let mean = |v: f64| {
+        if land_weight > 0.0 {
+            v / land_weight
+        } else {
+            0.0
+        }
+    };
+    let class_areas = ClassAreas {
+        ice: mean(areas[0]),
+        tundra: mean(areas[1]),
+        forest: mean(areas[2]),
+        grassland: mean(areas[3]),
+        desert: mean(areas[4]),
+        snow_cover: mean(areas[5]),
+    };
+    let global_mean_c = zonal.global_mean(&zonal.annual_mean_c);
+    let summary = json!({
+        "model": "north 1975 zonal energy balance, seasonal, latitude cells in x = sin φ",
+        "ebm_cells": CLIMATE_EBM_CELLS,
+        "spin_up_years": CLIMATE_SPIN_UP_YEARS,
+        "steps_per_year": CLIMATE_STEPS_PER_YEAR,
+        "solar_constant_1au_w_m2": s0,
+        "solar_constant_source": "astro.sun.luminosity / (4 π astro.au²), computed",
+        "eccentricity": e,
+        "obliquity_rad": obliquity,
+        "perihelion_longitude_rad": varpi,
+        "ebm_params": {
+            "A_w_m2": EbmParams::north_1975().outgoing_a_w_m2,
+            "B_w_m2_k": EbmParams::north_1975().outgoing_b_w_m2_k,
+            "D_w_m2_k": EbmParams::north_1975().diffusion_w_m2_k,
+            "albedo_ice": EbmParams::north_1975().albedo_ice,
+            "albedo_ice_free": EbmParams::north_1975().albedo_ice_free,
+            "ice_temperature_c": EbmParams::north_1975().ice_temperature_c,
+            "ice_ramp_width_k": EbmParams::north_1975().ice_ramp_width_k,
+            "heat_capacity_land_j_m2_k": EbmParams::north_1975().heat_capacity_land_j_m2_k,
+            "heat_capacity_ocean_j_m2_k": EbmParams::north_1975().heat_capacity_ocean_j_m2_k,
+            "source": "North (1975) as quoted in the literature: unverified (text not opened); ice albedo ramp and heat capacities are assumptions",
+        },
+        "global_mean_annual_c": global_mean_c,
+        "zonal_warmest_month_c": zonal.warmest_month_c,
+        "zonal_coldest_month_c": zonal.coldest_month_c,
+        "zonal_latitude_deg": zonal.latitude_rad.iter().map(|l| l.to_degrees()).collect::<Vec<_>>(),
+        "land_fraction_by_ebm_cell": ebm_land,
+        "lapse_rate_k_per_m": LAPSE_RATE_K_PER_M,
+        "lapse_rate_source": "ICAO standard atmosphere, unverified text",
+        "precipitation": {
+            "shape": "provisional (暫定): equatorial convergence, subtropical dry band, mid-latitude maximum",
+            "baseline_mm_yr": shape.baseline_mm_per_yr,
+            "bands": shape.bands.iter().map(|b| json!({
+                "center_deg": b.center_rad.to_degrees(),
+                "width_deg": b.width_rad.to_degrees(),
+                "amplitude_mm_yr": b.amplitude_mm_per_yr,
+            })).collect::<Vec<_>>(),
+        },
+        "class_rules": {
+            "ice": "warmest month below 0 °C (Köppen EF)",
+            "tundra": "warmest month 0 to 10 °C (Köppen ET)",
+            "forest": "dryness E0/P below 1 (Budyko humid boundary, source text unverified)",
+            "desert": "dryness above 2 (provisional, unverified)",
+            "transitions": "logistic, widths 1 K and 0.1 in dryness; a partition of unity",
+            "snow": "overlay: logistic of the coldest month below 0 °C, width 1 K",
+            "elevation": "temperature lowered by the lapse rate times the elevation (sea level if below)",
+        },
+        "spectra": {
+            "table": "data/optics/surfaces/splib07a_natural_10nm.csv (USGS splib07a, DS 1035)",
+            "forest": SAMPLE_FOREST,
+            "grass": SAMPLE_GRASS,
+            "tundra": format!("{:.2} grass + {:.2} soil", 1.0 - TUNDRA_SOIL_FRACTION, TUNDRA_SOIL_FRACTION),
+            "desert": format!("{:.2} dry sand + {:.2} soil", 1.0 - DESERT_SOIL_FRACTION, DESERT_SOIL_FRACTION),
+            "ice_and_snow": SAMPLE_SNOW,
+            "soil": SAMPLE_SOIL,
+            "assumption": "class mixes are assumed, not fitted",
+        },
+        "terrain_seed": terrain_seed,
+        "class_area_fractions_of_land": {
+            "ice": class_areas.ice,
+            "tundra": class_areas.tundra,
+            "forest": class_areas.forest,
+            "grassland": class_areas.grassland,
+            "desert": class_areas.desert,
+            "snow_cover_mean": class_areas.snow_cover,
+        },
+        "not_modelled_climate": [
+            "distance from the sea (no continentality)",
+            "precipitation seasonality and monsoons",
+            "altitude of the snow line beyond the lapse rate",
+            "rock and bare soil classes other than the listed mixes; basalt and limestone are not used",
+            "the one-dimensional latitude model: zonal climate only, the terrain changes the classes through the elevation",
+        ],
+    });
+    Ok(ClimateLand {
+        map: LandAlbedoMap {
+            nlat,
+            nlon,
+            nodes,
+            albedo,
+        },
+        areas: class_areas,
+        summary,
+    })
 }
 
 /// Astronomical unit (m), IAU 2012.
