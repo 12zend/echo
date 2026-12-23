@@ -48,6 +48,16 @@
 //! no-collision survival keeps this class, so the split discards it as before. A scattering
 //! event leaves the class (`chain = 2`) and is kept.
 //!
+//! Manifold search (T-0095, PH-08-051). With [`PathConfig::manifold`] set, the class
+//! `E S⁺ D S^{1..K} L` (at least one specular vertex before the first diffuse vertex `D`, then
+//! `1..=K` analytic smooth dielectric vertices up to the Sun, no media) is estimated at `D` by the
+//! specular manifold search of [`super::manifold`], and the BSDF escape into the disk is discarded
+//! for exactly that class. Both sides use the same class function ([`manifold_covers`] and the
+//! enumeration [`manifold_chains`]), so the two estimators split the paths without overlap. A
+//! path whose chain is longer than `K`, or has a triangle, rough or conductor vertex, stays in the
+//! path tracer. Media, dispersion at the sampled wavelengths and clipped or excluded primitives
+//! are not supported by the search and keep their paths in the path tracer.
+//!
 //! Dimension layout: a camera sample uses `0, 1` pixel jitter, `2` hero wavelength, then four
 //! per bounce (three for the BSDF sample, one for roulette), starting at `3`. The two numbers for
 //! the solar disk sample of bounce `d` are at `SUN_FIRST_DIM + 2d` and `+ 1`. A medium event at
@@ -77,9 +87,10 @@ use echo_core::units::{Length, SpectralRadiance};
 use echo_optmat::bsdf::Bsdf;
 
 use super::lobe::{Draws, Kind, Vertex};
-use super::scene::{Primitive, Scene};
+use super::manifold::{Interaction, Manifold, SmoothShape, SpecularElement};
+use super::scene::{Primitive, PrimitiveShape, Scene};
 use super::surface::SpectralSurface;
-use crate::geometry::{Ray, offset_ray_origin};
+use crate::geometry::{Ray, Shape, offset_ray_origin};
 use crate::volume::{MediumSpec, attenuation};
 
 /// Which strategies account for the solar disk.
@@ -121,6 +132,37 @@ pub struct PathConfig {
     ///
     /// Terms: PH-08-001
     pub portal_sampling: bool,
+    /// Specular manifold search for the Sun through smooth dielectric chains (T-0095). `None`
+    /// (the default) leaves the path tracer exactly as before.
+    ///
+    /// Terms: PH-08-051
+    pub manifold: Option<ManifoldConfig>,
+}
+
+/// Settings of the specular manifold search in the path tracer (T-0095, PH-08-051).
+///
+/// Terms: PH-08-051
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ManifoldConfig {
+    /// Longest chain (number of smooth vertices between the diffuse vertex and the Sun) that the
+    /// search enumerates. `1..=4`.
+    pub max_len: u32,
+    /// Recapture draws of each unbiased estimate. Reaching the cap biases the estimate; the cap
+    /// hits are counted by [`super::manifold::estimate_counts`].
+    pub max_draws: u32,
+    /// Longest chain whose BSDF escapes are discarded. It must equal `max_len` for an unbiased
+    /// split. Other values exist only for the sabotage tests, which must then fail.
+    pub drop_len: u32,
+}
+
+impl Default for ManifoldConfig {
+    fn default() -> Self {
+        Self {
+            max_len: 2,
+            max_draws: 64,
+            drop_len: 2,
+        }
+    }
 }
 
 impl Default for PathConfig {
@@ -131,6 +173,7 @@ impl Default for PathConfig {
             sun_sampling: SunSampling::Mis,
             light_split: false,
             portal_sampling: true,
+            manifold: None,
         }
     }
 }
@@ -148,6 +191,9 @@ const DIMS_PER_MEDIUM_EVENT: u32 = 8;
 /// First dimension of the opening samples, disjoint from the other ranges. Three numbers per
 /// bounce: the opening, and the two coordinates on it.
 const PORTAL_FIRST_DIM: u32 = 1 << 26;
+/// First dimension of the manifold guesses, disjoint from the other ranges (T-0095). Each
+/// (depth, chain, draw) takes `2 · max_len` dimensions, so a guess never shares a number.
+const MANIFOLD_FIRST_DIM: u64 = 1 << 27;
 
 /// Radiance estimate of one path for each of the sampled wavelengths.
 ///
@@ -182,11 +228,16 @@ pub fn trace_path<const N: usize>(
     let mut deltas: u32 = 0;
     // Medium the ray currently travels in.
     let mut medium: Option<&MediumSpec> = scene.ambient_medium();
+    // Class of the path for the manifold search (T-0095), and the chains enumerated for it.
+    let mut sun_path = SunPath::Specular { count: 0 };
+    let mut chain_cache: Option<Vec<Chain>> = None;
 
     for depth in 0..config.max_depth {
         let hit_pair = scene.intersect(&ray);
 
         if let Some(spec) = medium {
+            // A path that travels in a medium is outside the manifold classes.
+            sun_path = SunPath::Other;
             let coeffs = spec.at(&lambdas);
             let d = hit_pair.as_ref().map_or(f64::INFINITY, |(h, _)| h.t);
             let dm = FIRST_MEDIUM_DIM + DIMS_PER_MEDIUM_EVENT * depth;
@@ -311,7 +362,11 @@ pub fn trace_path<const N: usize>(
             }
             // A ray that escapes inside the solar cone sees the disk.
             if let Some(sun) = scene.sun() {
-                let discarded = config.light_split && chain == 1 && deltas >= 1;
+                // The manifold search estimates this class at its diffuse vertex (T-0095).
+                let manifold_drop = config
+                    .manifold
+                    .is_some_and(|m| manifold_covers(sun_path, m.drop_len));
+                let discarded = (config.light_split && chain == 1 && deltas >= 1) || manifold_drop;
                 if sun.contains(ray.dir) && !discarded {
                     let p_light = sun.solid_angle_pdf(ray.dir);
                     let w = bsdf_hit_weight(config.sun_sampling, sun_mis_prev, p_light);
@@ -370,6 +425,14 @@ pub fn trace_path<const N: usize>(
             _ => 2,
         };
 
+        // Class update for the manifold search. The state before this vertex decides whether the
+        // manifold estimate runs at a diffuse vertex (below).
+        let sun_path_before = sun_path;
+        if config.manifold.is_some() {
+            let eligible = s.is_delta && manifold_element(primitive, &lambdas).is_some();
+            sun_path = next_sun_path(sun_path, s.is_delta, dispersive, eligible);
+        }
+
         // Next-event estimation of the solar disk, from the throughput before this vertex.
         // It needs a non-specular vertex whose index does not depend on wavelength.
         let sun_nee = scene
@@ -426,6 +489,73 @@ pub fn trace_path<const N: usize>(
                     }
                 }
             }
+            // Manifold search from this diffuse vertex (T-0095): the class `E S⁺ D S^{1..K} L`
+            // that the BSDF escapes are discarded for. Its estimate uses the same Sun sample.
+            if let Some(mcfg) = config.manifold
+                && matches!(sun_path_before, SunPath::Specular { count } if count >= 1)
+                && medium.is_none()
+            {
+                assert!(
+                    (1..=4).contains(&mcfg.max_len),
+                    "manifold max_len must be in 1..=4"
+                );
+                let chains = chain_cache
+                    .get_or_insert_with(|| manifold_chains(scene, &lambdas, mcfg.max_len));
+                let omega = light.dir;
+                let target = hit.point;
+                let domain = manifold_domain(scene, target);
+                let stride = 2 * u64::from(mcfg.max_len);
+                let slots_per_depth = chains.len() as u64 * u64::from(mcfg.max_draws + 1) * stride;
+                for (c, chain) in chains.iter().enumerate() {
+                    let manifold = Manifold::new(&chain.elements, target, omega, domain);
+                    let m = chain.elements.len();
+                    // Dimensions of draw `k`, element `j`, coordinate `t` of this chain.
+                    let slot = u64::from(depth) * slots_per_depth
+                        + c as u64 * u64::from(mcfg.max_draws + 1) * stride;
+                    let dim = |offset: u64| -> u32 {
+                        let d = MANIFOLD_FIRST_DIM + offset;
+                        assert!(d <= u64::from(u32::MAX), "manifold dimension overflow");
+                        d as u32
+                    };
+                    let guess = |k: u32| {
+                        let base = slot + u64::from(k) * stride;
+                        manifold.random_guess_with(|j| {
+                            let at = base + 2 * j as u64;
+                            (
+                                rng.uniform_f64(pixel, sample, dim(at)),
+                                rng.uniform_f64(pixel, sample, dim(at + 1)),
+                            )
+                        })
+                    };
+                    let weight = |sol: &super::manifold::Solution| -> [f64; N] {
+                        let mut out = [0.0; N];
+                        if !chain_visible(scene, chain, &sol.vertices, target, hit.normal, omega) {
+                            return out;
+                        }
+                        let wi = frame.to_local((sol.vertices[m - 1] - target).normalized());
+                        let scale = sol.jacobian
+                            * manifold.chain_fresnel(sol, &chain.interfaces, &chain.reflect)
+                            * wi.z.abs();
+                        if scale == 0.0 {
+                            return out;
+                        }
+                        for (i, o) in out.iter_mut().enumerate() {
+                            *o = vertex.eval(i, wi, wo_local, &draws, Kind::SunNee) * scale;
+                        }
+                        out
+                    };
+                    let sums = manifold.estimate_sum_with(weight, guess, mcfg.max_draws);
+                    for i in 0..N {
+                        let b = beta.values()[i];
+                        if b == 0.0 || sums[i] == 0.0 {
+                            continue;
+                        }
+                        let le = sun.radiance(lambdas[i], omega);
+                        radiance[i] += le * (b * sums[i] / light.pdf);
+                    }
+                }
+            }
+
             sun_mis_prev = Some(s.pdf);
         }
 
@@ -734,4 +864,252 @@ impl Frame {
     pub(crate) fn to_world(&self, v: Vec3<f64>) -> Vec3<f64> {
         self.t * v.x + self.b * v.y + self.n * v.z
     }
+}
+
+/// Class of a path so far, for the manifold search (T-0095, ADR-0004 correction).
+///
+/// The classes that matter are `E S⁺` (only specular vertices so far), then one diffuse vertex
+/// `D`, then the specular vertices up to the Sun. Anything else is [`SunPath::Other`].
+///
+/// Terms: PH-08-051
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SunPath {
+    /// Only specular vertices so far (`count` of them).
+    Specular { count: u32 },
+    /// `before` specular vertices, then the first diffuse vertex, then `after` specular vertices.
+    /// `clean` is false once a dispersive diffuse vertex or a vertex outside the search's element
+    /// class occurred on the way.
+    AfterDiffuse {
+        before: u32,
+        after: u32,
+        clean: bool,
+    },
+    /// Any other path. The manifold search does not estimate it.
+    Other,
+}
+
+/// Class update at a surface vertex. `is_delta` is the vertex's type, `dispersive` says whether
+/// the diffuse vertex depends on the wavelength, and `eligible` says whether a specular vertex is
+/// one the manifold search can use as a chain element.
+///
+/// Terms: PH-08-051
+fn next_sun_path(state: SunPath, is_delta: bool, dispersive: bool, eligible: bool) -> SunPath {
+    match (state, is_delta) {
+        (SunPath::Specular { count }, true) => SunPath::Specular { count: count + 1 },
+        (SunPath::Specular { count }, false) if count >= 1 => SunPath::AfterDiffuse {
+            before: count,
+            after: 0,
+            clean: !dispersive,
+        },
+        (
+            SunPath::AfterDiffuse {
+                before,
+                after,
+                clean,
+            },
+            true,
+        ) => SunPath::AfterDiffuse {
+            before,
+            after: after + 1,
+            clean: clean && eligible,
+        },
+        _ => SunPath::Other,
+    }
+}
+
+/// The classification that both estimators use (T-0095): whether a path that reaches the Sun in
+/// `state` is the class `E S⁺ D S^{1..drop_len} L`, whose escape into the disk is discarded here
+/// and estimated by the manifold search at `D`. The search enumerates chains of `1..=max_len`
+/// elements, so `drop_len = max_len` gives a partition of the paths.
+///
+/// Terms: PH-08-051
+fn manifold_covers(state: SunPath, drop_len: u32) -> bool {
+    matches!(
+        state,
+        SunPath::AfterDiffuse { before, after, clean: true }
+            if before >= 1 && after >= 1 && after <= drop_len
+    )
+}
+
+/// A primitive the manifold search may use as a chain element (T-0095): an analytic smooth
+/// dielectric (`alpha = 0`) with no clip, no excluded solid and no medium, whose index ratio does
+/// not depend on the sampled wavelengths. Returns the smooth shape and the `(outside, inside)`
+/// indices of the interface.
+///
+/// Terms: PH-08-051, PH-08-008
+pub(crate) fn manifold_element<const N: usize>(
+    primitive: &Primitive,
+    lambdas: &[Length; N],
+) -> Option<(SmoothShape, (f64, f64))> {
+    if primitive.clip.is_some()
+        || !primitive.excluded.is_empty()
+        || primitive.material.interior.is_some()
+        || primitive.material.exterior.is_some()
+    {
+        return None;
+    }
+    let surface = &primitive.material.surface;
+    if !matches!(surface, SpectralSurface::Dielectric { alpha, .. } if *alpha == 0.0)
+        || is_dispersive(surface, lambdas)
+    {
+        return None;
+    }
+    let shape = match &primitive.shape {
+        PrimitiveShape::Analytic(Shape::Sphere(s)) => SmoothShape::Sphere {
+            center: s.center,
+            radius: s.radius,
+        },
+        PrimitiveShape::Analytic(Shape::Plane(p)) => SmoothShape::Plane {
+            point: p.point,
+            normal: p.normal,
+        },
+        PrimitiveShape::Analytic(Shape::Cylinder(c)) => SmoothShape::Cylinder {
+            point: c.base,
+            axis: c.axis,
+            radius: c.radius,
+        },
+        _ => return None,
+    };
+    let l = lambdas[0];
+    let outside = surface.exterior_index(l)?;
+    let inside = surface.dielectric_index(l)?;
+    Some((shape, (outside, inside)))
+}
+
+/// A chain of smooth elements from the Sun to a diffuse vertex, with its reflection or refraction
+/// choice at each element (sun side first). The solver runs on `elements`.
+///
+/// Terms: PH-08-051
+pub(crate) struct Chain {
+    /// Index of each element's primitive in [`Scene::primitives`].
+    prims: Vec<usize>,
+    shapes: Vec<SmoothShape>,
+    interfaces: Vec<(f64, f64)>,
+    reflect: Vec<bool>,
+    elements: Vec<SpecularElement>,
+}
+
+/// Every chain of `1..=max_len` eligible elements, each with both choices at each element. The
+/// order is fixed, so the random streams of the chains are reproducible.
+///
+/// Terms: PH-08-051
+pub(crate) fn manifold_chains<const N: usize>(
+    scene: &Scene,
+    lambdas: &[Length; N],
+    max_len: u32,
+) -> Vec<Chain> {
+    let eligible: Vec<(usize, SmoothShape, (f64, f64))> = scene
+        .primitives()
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| manifold_element(p, lambdas).map(|(s, f)| (i, s, f)))
+        .collect();
+    let base = eligible.len();
+    let mut chains = Vec::new();
+    for len in 1..=max_len as usize {
+        for code in 0..base.pow(len as u32) {
+            let mut rem = code;
+            let picks: Vec<usize> = (0..len)
+                .map(|_| {
+                    let p = rem % base;
+                    rem /= base;
+                    p
+                })
+                .collect();
+            for mask in 0..(1usize << len) {
+                let reflect: Vec<bool> = (0..len).map(|k| (mask >> k) & 1 == 1).collect();
+                let mut chain = Chain {
+                    prims: Vec::with_capacity(len),
+                    shapes: Vec::with_capacity(len),
+                    interfaces: Vec::with_capacity(len),
+                    reflect: reflect.clone(),
+                    elements: Vec::with_capacity(len),
+                };
+                for (k, &pick) in picks.iter().enumerate() {
+                    let (prim, shape, (outside, inside)) = eligible[pick];
+                    let interaction = if reflect[k] {
+                        Interaction::Reflect
+                    } else {
+                        Interaction::Refract { outside, inside }
+                    };
+                    chain.prims.push(prim);
+                    chain.shapes.push(shape);
+                    chain.interfaces.push((outside, inside));
+                    chain.elements.push(SpecularElement { shape, interaction });
+                }
+                chains.push(chain);
+            }
+        }
+    }
+    chains
+}
+
+/// Radius of a sphere around the origin that contains the scene's analytic primitives, grown to
+/// cover the target. It sets the region of the random guesses on planes and cylinders.
+///
+/// Terms: PH-08-051
+pub(crate) fn manifold_domain(scene: &Scene, target: Vec3<f64>) -> f64 {
+    let mut reach = target.norm();
+    for p in scene.primitives() {
+        if let PrimitiveShape::Analytic(shape) = &p.shape {
+            let r = match shape {
+                Shape::Sphere(s) => s.center.norm() + s.radius,
+                Shape::Plane(pl) => pl.point.norm(),
+                Shape::Cylinder(c) => c.base.norm() + c.height,
+                _ => 0.0,
+            };
+            reach = reach.max(r);
+        }
+    }
+    4.0 * (1.0 + reach)
+}
+
+/// Origin of a ray leaving `p` in direction `dir`, offset to the side of the normal `n` it leaves.
+fn leaving_origin(p: Vec3<f64>, n: Vec3<f64>, dir: Vec3<f64>) -> Vec3<f64> {
+    offset_ray_origin(p, if dir.dot(n) >= 0.0 { n } else { -n })
+}
+
+/// Whether a solution of the chain is a real path from `target` to the Sun (T-0095): each vertex
+/// `x_k` is the first hit of its element when seen from its neighbour toward the target (so the
+/// vertex lies on the finite surface and no other surface is in between), and nothing blocks the
+/// segment from `x_0` to the Sun. `target_normal` is the geometric normal of the diffuse vertex.
+///
+/// Terms: PH-08-051
+pub(crate) fn chain_visible(
+    scene: &Scene,
+    chain: &Chain,
+    x: &[Vec3<f64>],
+    target: Vec3<f64>,
+    target_normal: Vec3<f64>,
+    omega: Vec3<f64>,
+) -> bool {
+    let m = x.len();
+    let n0 = chain.shapes[0].normal(x[0]);
+    if scene
+        .intersect(&Ray::new(leaving_origin(x[0], n0, omega), omega))
+        .is_some()
+    {
+        return false;
+    }
+    for k in (0..m).rev() {
+        let (from, from_normal) = if k + 1 < m {
+            (x[k + 1], chain.shapes[k + 1].normal(x[k + 1]))
+        } else {
+            (target, target_normal)
+        };
+        let seg = x[k] - from;
+        let len = seg.norm();
+        if !(len.is_finite() && len > 0.0) {
+            return false;
+        }
+        let dir = seg * (1.0 / len);
+        let ray = Ray::new(leaving_origin(from, from_normal, dir), dir);
+        match scene.intersect(&ray) {
+            Some((hit, prim))
+                if std::ptr::eq(prim, &scene.primitives()[chain.prims[k]])
+                    && (hit.point - x[k]).norm() <= 1e-7 * (1.0 + len) => {}
+            _ => return false,
+        }
+    }
+    true
 }

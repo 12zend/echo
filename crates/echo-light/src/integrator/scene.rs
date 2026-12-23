@@ -361,6 +361,14 @@ impl Scene {
         self.portals.push(portal);
     }
 
+    /// The primitives in insertion order. The manifold search identifies a chain element by its
+    /// index in this list (T-0095).
+    ///
+    /// Terms: PH-08-051
+    pub fn primitives(&self) -> &[Primitive] {
+        &self.primitives
+    }
+
     /// The openings of the scene.
     ///
     /// Terms: PH-08-001

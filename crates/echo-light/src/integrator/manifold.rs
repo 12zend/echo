@@ -66,12 +66,31 @@
 //!
 //! Terms: PH-08-051
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use echo_core::math::Vec3;
 use echo_core::rng::Rng;
 
 use crate::geometry::uniform_sphere_direction;
 
 type V3 = Vec3<f64>;
+
+/// Unbiased estimates made by [`Manifold::estimate_sum_with`] in this process.
+static ESTIMATES: AtomicU64 = AtomicU64::new(0);
+/// Estimates whose first solution was found but never recaptured within `max_draws`. Each of
+/// them under-counts its solution by the factor `≈ exp(−P_s max_draws)` (the bias bound).
+static CAPPED: AtomicU64 = AtomicU64::new(0);
+
+/// `(estimates, capped)` counted since the process started. Counters are global, so only the
+/// difference over a single-threaded measurement is meaningful.
+///
+/// Terms: PH-08-051
+pub fn estimate_counts() -> (u64, u64) {
+    (
+        ESTIMATES.load(Ordering::Relaxed),
+        CAPPED.load(Ordering::Relaxed),
+    )
+}
 /// Row-major 3×3 matrix: `m[i][j] = ∂(component i)/∂(component j)`.
 type M3 = [[f64; 3]; 3];
 
@@ -236,13 +255,25 @@ impl<'a> Manifold<'a> {
     ///
     /// Terms: PH-08-051
     pub fn random_guess(&self, rng: &Rng, key: u32, draw: u32) -> Vec<V3> {
+        self.random_guess_with(|k| {
+            (
+                rng.uniform_f64(key, draw, 2 * k as u32),
+                rng.uniform_f64(key, draw, 2 * k as u32 + 1),
+            )
+        })
+    }
+
+    /// Initial guess whose two uniform numbers for element `k` come from `uniform(k)`. The
+    /// caller owns the random stream; the guess is uniform on each surface within the domain.
+    ///
+    /// Terms: PH-08-051
+    pub fn random_guess_with(&self, uniform: impl Fn(usize) -> (f64, f64)) -> Vec<V3> {
         let target = self.target;
         self.elements
             .iter()
             .enumerate()
             .map(|(k, element)| {
-                let u1 = rng.uniform_f64(key, draw, 2 * k as u32);
-                let u2 = rng.uniform_f64(key, draw, 2 * k as u32 + 1);
+                let (u1, u2) = uniform(k);
                 match element.shape {
                     SmoothShape::Sphere { center, radius } => {
                         center + uniform_sphere_direction(u1, u2) * radius
@@ -316,6 +347,78 @@ impl<'a> Manifold<'a> {
                 }
             })
             .product()
+    }
+
+    /// Unbiased estimate of `Σ_s weight(s)` as an array (one entry per wavelength), with the
+    /// initial guesses supplied by `guess(draw)`. Draw 0 is the first guess; draws `1..=max_draws`
+    /// look for a recapture. The same estimator as [`Self::estimate_sum`], for weights that
+    /// depend on the wavelength and for callers that own the random stream.
+    ///
+    /// Terms: PH-08-051
+    pub fn estimate_sum_with<const N: usize, W, G>(
+        &self,
+        weight: W,
+        guess: G,
+        max_draws: u32,
+    ) -> [f64; N]
+    where
+        W: Fn(&Solution) -> [f64; N],
+        G: Fn(u32) -> Vec<V3>,
+    {
+        ESTIMATES.fetch_add(1, Ordering::Relaxed);
+        let Some(first) = self.solve_from(&guess(0)) else {
+            return [0.0; N];
+        };
+        let g = weight(&first);
+        for k in 1..=max_draws {
+            if let Some(s) = self.solve_from(&guess(k))
+                && same_solution(&s.vertices, &first.vertices)
+            {
+                return g.map(|v| v * f64::from(k));
+            }
+        }
+        CAPPED.fetch_add(1, Ordering::Relaxed);
+        [0.0; N]
+    }
+
+    /// Fresnel and index factor of a solution, without the Jacobian. Element `k` has the
+    /// interface `(outside, inside)` (indices on the outward and the inward side) and is a
+    /// reflection when `reflect[k]`. A reflection gives the unpolarized reflectance `R` at the
+    /// incidence of the solution, and a refraction gives `(1 − R)(n_t/n_i)²`. Both use the
+    /// incidence and the sides of the solution, so the same interface works for either
+    /// direction of travel.
+    ///
+    /// Terms: PH-08-051
+    pub fn chain_fresnel(
+        &self,
+        solution: &Solution,
+        interfaces: &[(f64, f64)],
+        reflect: &[bool],
+    ) -> f64 {
+        let x = &solution.vertices;
+        let mut weight = 1.0;
+        for k in 0..x.len() {
+            let d_in = if k == 0 {
+                -self.omega
+            } else {
+                (x[k] - x[k - 1]).normalized()
+            };
+            let n = self.elements[k].shape.normal(x[k]);
+            let cos_i = d_in.dot(n);
+            let (outside, inside) = interfaces[k];
+            let (a, b) = if cos_i < 0.0 {
+                (outside, inside)
+            } else {
+                (inside, outside)
+            };
+            let r = unpolarized_reflectance(a, b, cos_i.abs());
+            weight *= if reflect[k] {
+                r
+            } else {
+                (1.0 - r) * (b / a) * (b / a)
+            };
+        }
+        weight
     }
 
     /// Per-vertex data at the chain `x`, or `None` for a zero-length segment.
@@ -529,7 +632,7 @@ impl SmoothShape {
     }
 
     /// Outward unit normal at the surface point `p`.
-    fn normal(&self, p: V3) -> V3 {
+    pub(crate) fn normal(&self, p: V3) -> V3 {
         match *self {
             SmoothShape::Sphere { center, .. } => (p - center).normalized(),
             SmoothShape::Plane { normal, .. } => normal,

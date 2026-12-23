@@ -15,7 +15,7 @@ mod surface;
 
 pub use camera::Camera;
 pub use environment::EnvironmentMap;
-pub use path::{PathConfig, SunSampling, trace_path};
+pub use path::{ManifoldConfig, PathConfig, SunSampling, trace_path};
 pub use scene::{ClipHalfSpace, Material, Portal, Primitive, PrimitiveShape, Scene};
 pub use sun::{SunDisk, SunSample, angular_radius};
 pub use surface::{Scattering, SpectralSurface};
