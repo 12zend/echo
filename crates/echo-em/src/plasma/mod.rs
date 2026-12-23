@@ -10,6 +10,7 @@ use echo_core::units::{Dim, Quantity};
 use typenum::consts::{N1, N2, N3, P1, Z0};
 
 pub mod constants;
+pub mod ionization;
 pub mod particle;
 
 /// Magnetic flux density, `M^1 T^-2 I^-1` (T = kg A^-1 s^-2).
@@ -21,3 +22,8 @@ pub type MagneticFluxDensity<T = f64> = Quantity<Dim<Z0, P1, N2, N1, Z0, Z0, Z0>
 ///
 /// Terms: PH-21-005
 pub type ElectricField<T = f64> = Quantity<Dim<P1, P1, N3, N1, Z0, Z0, Z0>, T>;
+
+/// Number density, `L^-3` (m^-3).
+///
+/// Terms: PH-21-001
+pub type NumberDensity<T = f64> = Quantity<Dim<N3, Z0, Z0, Z0, Z0, Z0, Z0>, T>;
