@@ -346,6 +346,10 @@ dependencies = [
 [[package]]
 name = "echo-hydro"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "typenum",
+]
 
 [[package]]
 name = "echo-hypotheses"
