@@ -1,6 +1,6 @@
 //! Time stepping, projection and diagnostics of the incompressible MAC solver.
 //!
-//! Terms: PH-05-001, PH-05-013, PH-05-026, PH-05-027, PH-05-028
+//! Terms: PH-05-001, PH-05-013, PH-05-026, PH-05-027, PH-05-028, PH-05-047
 
 use echo_core::units::{
     Acceleration, Density, Force, Frequency, Length, Momentum, Pressure, Time, Velocity,
@@ -177,7 +177,10 @@ impl Solver {
     /// The resistance is applied implicitly, so any K ≥ 0 is stable. Brinkman's equation
     /// is recovered when this is combined with the viscous term.
     ///
-    /// Terms: PH-05-028
+    /// Known limitation: only the predictor is damped, not the pressure correction dt ∇δφ. Steady
+    /// states are exact, but a transient leaves a spurious flow of order dt ∇δφ where K dt ≫ 1.
+    ///
+    /// Terms: PH-05-047
     pub fn set_darcy_resistance(&mut self, k: impl Fn([Length; 3]) -> echo_core::units::Frequency) {
         for flat in 0..self.darcy.len() {
             let c = self.grid.cell_coords(flat);
