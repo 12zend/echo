@@ -4,3 +4,9 @@
 
 pub mod electrochemistry;
 pub mod kinetics;
+
+/// Combustion. Only the diffusion-flame part is registered here (T-0278); the parent
+/// module is inline so that `combustion/mod.rs` is not needed by this task.
+pub mod combustion {
+    pub mod diffusion;
+}
