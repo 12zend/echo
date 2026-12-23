@@ -77,7 +77,7 @@ fn deposited_energy_equals_incident_minus_backscatter() {
 fn energy_loss_per_column_integrates_to_the_initial_energy() {
     let law = RangeLaw::new(1.0e-4 / KEV.powf(1.6), 1.6);
     let e0 = 2.0 * KEV;
-    let r0 = law.range(Energy::new(e0)).value();
+    let r0 = law.penetration_column(Energy::new(e0)).value();
     let n = 200_000usize;
     let dx = r0 / n as f64;
     let sum: f64 = (0..n)
@@ -189,4 +189,45 @@ fn deposition_profile_has_one_peak_and_stops_at_the_range() {
     }
     // Below the range (the bottom of the grid, where X exceeds R0) the deposition is zero.
     assert_eq!(qs[0], 0.0);
+}
+
+/// Offset range form `R = a + b E^p` in g cm^-2 with E in keV (task form; coefficients recalled by the
+/// lead, unverified). The conversion to kg m^-2 multiplies by 10.
+///
+/// Terms: PH-21-015
+#[test]
+fn offset_range_in_g_per_cm2_converts_to_si() {
+    let law = RangeLaw::from_g_cm2_keV(4.3e-7, 5.36e-6, 1.67);
+    let r1 = law.range(Energy::new(KEV)).value();
+    let expect = 10.0 * (4.3e-7 + 5.36e-6);
+    assert!(
+        (r1 - expect).abs() / expect < 1e-12,
+        "R(1 keV) = {r1} vs {expect}"
+    );
+    let r10 = law.range(Energy::new(10.0 * KEV)).value();
+    let expect10 = 10.0 * (4.3e-7 + 5.36e-6 * 10f64.powf(1.67));
+    assert!((r10 - expect10).abs() / expect10 < 1e-12);
+}
+
+/// With an offset, the loss per column still integrates to `E0` over `[0, R0 - a]`.
+/// The integral is taken in the remaining range `r = R0 - a - X` with a midpoint rule.
+///
+/// Terms: PH-21-015
+#[test]
+fn energy_loss_with_offset_integrates_to_the_initial_energy() {
+    let law = RangeLaw::from_g_cm2_keV(4.3e-7, 5.36e-6, 1.67);
+    let e0 = 3.0 * KEV;
+    let x_max = law.penetration_column(Energy::new(e0)).value();
+    // Midpoint in s = r / x_max with r = x_max s (dX = x_max ds): the (1/p - 1) singularity at s = 0
+    // is integrable, so the midpoint rule converges slowly; the tolerance reflects that.
+    let n = 200_000usize;
+    let ds = 1.0 / n as f64;
+    let sum: f64 = (0..n)
+        .map(|i| {
+            let s = (i as f64 + 0.5) * ds;
+            let x = x_max * (1.0 - s);
+            law.loss_per_column(Energy::new(e0), echo_em::aurora::ColumnMass::new(x)) * x_max * ds
+        })
+        .sum();
+    assert!((sum - e0).abs() / e0 < 1e-3, "integral {sum} vs E0 {e0}");
 }

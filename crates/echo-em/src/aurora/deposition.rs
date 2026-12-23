@@ -18,43 +18,85 @@ use echo_core::units::{Energy, Length};
 
 use super::{AtmosphereSample, ColumnMass, column_above, mass_density};
 
-/// Power-law electron range `R(E) = c E^p` (column mass, kg m^-2 for E in J).
+/// Electron range `R(E) = a + b E^p` (column mass, kg m^-2 for E in J).
+///
+/// `a` is an offset (zero for a pure power law). The remaining range after a column `X` is
+/// `R0 - X`, so `E(X) = ((R0 - a - X) / b)^{1/p}`, and the loss per unit column is
+/// `dE/dX = (1/p) b^{-1/p} (R0 - a - X)^{1/p - 1}`. The electron stops at `X = R0 - a`.
 ///
 /// Terms: PH-21-015
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RangeLaw {
-    /// Coefficient `c` (kg m^-2 J^-p).
+    /// Offset `a` (kg m^-2).
+    pub offset: f64,
+    /// Coefficient `b` (kg m^-2 J^-p).
     pub coefficient: f64,
     /// Power `p`.
     pub power: f64,
 }
 
+/// Conversion of a column mass from g cm^-2 to kg m^-2 (1 g cm^-2 = 10 kg m^-2).
+pub const G_PER_CM2_TO_KG_PER_M2: f64 = 10.0;
+/// One keV in J.
+pub const KEV_IN_J: f64 = 1.602_176_634e-16;
+
 impl RangeLaw {
-    /// Creates a range law. The coefficient and power are inputs.
+    /// Creates a pure power-law range `R = c E^p`. The coefficient and power are inputs.
     ///
     /// Terms: PH-21-015
     pub fn new(coefficient: f64, power: f64) -> Self {
-        assert!(
-            coefficient > 0.0 && power > 0.0,
-            "range law needs positive coefficient and power"
-        );
-        Self { coefficient, power }
+        Self::with_offset(0.0, coefficient, power)
     }
 
-    /// Column range of an electron of energy `e`.
+    /// Creates a range `R = a + b E^p` with the offset `a` (kg m^-2).
+    ///
+    /// Terms: PH-21-015
+    pub fn with_offset(offset: f64, coefficient: f64, power: f64) -> Self {
+        assert!(
+            coefficient > 0.0 && power > 0.0 && offset >= 0.0,
+            "range law needs positive coefficient and power, non-negative offset"
+        );
+        Self {
+            offset,
+            coefficient,
+            power,
+        }
+    }
+
+    /// Range law of the form `R = a + b E^p` with `a` and `b` in g cm^-2 and `E` in keV.
+    /// The coefficients given in the task are `a = 4.3e-7`, `b = 5.36e-6`, `p = 1.67`
+    /// (Rees 1989 / Barrett & Hays 1976, as recalled by the lead; NOT verified against the source).
+    ///
+    /// Terms: PH-21-015
+    pub fn from_g_cm2_keV(a_g_cm2: f64, b_g_cm2: f64, p: f64) -> Self {
+        let kev_pow = KEV_IN_J.powf(p);
+        Self::with_offset(
+            a_g_cm2 * G_PER_CM2_TO_KG_PER_M2,
+            b_g_cm2 * G_PER_CM2_TO_KG_PER_M2 / kev_pow,
+            p,
+        )
+    }
+
+    /// Column range of an electron of energy `e` (kg m^-2).
     ///
     /// Terms: PH-21-015
     pub fn range(&self, e: Energy) -> ColumnMass {
-        ColumnMass::new(self.coefficient * e.value().powf(self.power))
+        ColumnMass::new(self.offset + self.coefficient * e.value().powf(self.power))
+    }
+
+    /// Column at which an electron of energy `e0` stops, `R0 - a` (kg m^-2).
+    ///
+    /// Terms: PH-21-015
+    pub fn penetration_column(&self, e0: Energy) -> ColumnMass {
+        ColumnMass::new(self.coefficient * e0.value().powf(self.power))
     }
 
     /// Energy loss per unit column at column depth `x` (measured from the top) for an electron of
-    /// initial energy `e0`, in J per (kg m^-2). Zero below the range.
+    /// initial energy `e0`, in J per (kg m^-2). Zero below the penetration column.
     ///
     /// Terms: PH-21-015
     pub fn loss_per_column(&self, e0: Energy, x: ColumnMass) -> f64 {
-        let r0 = self.range(e0).value();
-        let rem = r0 - x.value();
+        let rem = self.penetration_column(e0).value() - x.value();
         if rem <= 0.0 {
             return 0.0;
         }
