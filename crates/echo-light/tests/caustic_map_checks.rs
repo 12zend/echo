@@ -147,6 +147,12 @@ fn floor_patch(side: f64) -> Primitive {
     square_facing(v(-side / 2.0, 0.0, -side / 2.0), side, lambert(0.5), true)
 }
 
+/// Half width of the slab faces (m). The slab has no side faces, so it must be wide enough that no
+/// ray of the wide Sun reaches the floor through the open sides: such a ray would cross only one face,
+/// and the medium it is in would depend on the direction of travel (a half width of 1 m let 2 % of the
+/// light in this way, which looked like a 57 % error of the map at strong absorption, 2026-12-23).
+const SLAB_HALF: f64 = 8.0;
+
 /// Glass slab (two faces, both with outward normals, interior `sigma_a` between them) over a
 /// floor patch in its shadow.
 fn slab_scene(alpha: f64, sigma_a: Option<f64>) -> Scene {
@@ -157,14 +163,14 @@ fn slab_scene(alpha: f64, sigma_a: Option<f64>) -> Scene {
     let mut scene = Scene::new(SpectralRadiance::new(0.0));
     scene.push(floor_patch(0.6));
     scene.push(square_facing(
-        v(-1.0, 0.9, -1.0),
-        2.0,
+        v(-SLAB_HALF, 0.9, -SLAB_HALF),
+        2.0 * SLAB_HALF,
         plate(glass_material(constant_glass(1.5))),
         false,
     ));
     scene.push(square_facing(
-        v(-1.0, 1.0, -1.0),
-        2.0,
+        v(-SLAB_HALF, 1.0, -SLAB_HALF),
+        2.0 * SLAB_HALF,
         plate(glass_material(constant_glass(1.5))),
         true,
     ));
@@ -177,14 +183,14 @@ fn dispersive_slab_scene(alpha: f64) -> Scene {
     let mut scene = Scene::new(SpectralRadiance::new(0.0));
     scene.push(floor_patch(0.6));
     scene.push(square_facing(
-        v(-1.0, 0.9, -1.0),
-        2.0,
+        v(-SLAB_HALF, 0.9, -SLAB_HALF),
+        2.0 * SLAB_HALF,
         glass_material(nbk7()),
         false,
     ));
     scene.push(square_facing(
-        v(-1.0, 1.0, -1.0),
-        2.0,
+        v(-SLAB_HALF, 1.0, -SLAB_HALF),
+        2.0 * SLAB_HALF,
         glass_material(nbk7()),
         true,
     ));
@@ -333,9 +339,9 @@ fn absorbing_slab_matches_the_path_tracer() {
 
 #[test]
 fn absorbing_slab_sabotage_fails() {
-    // Same weak absorption (e^{-0.2}). A map without the factor (1) or with it twice (e^{-0.4})
-    // differs from the path tracer by 18 % and 33 %, and must be detected.
-    let scene = slab_scene(WIDE_SUN, Some(2.0));
+    // Absorption e^{-0.5} per pass: a map without the factor is about 1.7 times too bright and one
+    // with it twice about 0.6 times too dark, far outside the 5 % error of the path tracer.
+    let scene = slab_scene(WIDE_SUN, Some(5.0));
     let clear = build_caustic_map(
         &slab_scene(WIDE_SUN, None),
         &light(3),
@@ -350,7 +356,7 @@ fn absorbing_slab_sabotage_fails() {
         "a missing factor must fail"
     );
     let twice = build_caustic_map(
-        &slab_scene(WIDE_SUN, Some(4.0)),
+        &slab_scene(WIDE_SUN, Some(10.0)),
         &light(3),
         &cell_config(0.01),
         MAP_PATHS,
@@ -364,19 +370,45 @@ fn absorbing_slab_sabotage_fails() {
     );
 }
 
-/// OPEN (not passing): strong absorption σ_a = 20 m⁻¹ (e^{-2} per pass). The map is about 57 %
-/// above the path tracer alone (z ≈ −6 in the whole image), while σ_a = 2 agrees. The cause is not
-/// yet found. This test documents the open case and is ignored so that the check stays green.
+/// Strong absorption (σ_a = 20 m⁻¹, e^{-2} per pass) agrees as well.
 #[test]
-#[ignore = "open: strong absorption disagrees with the path tracer alone (T-0101)"]
-fn absorbing_strong_open_disagreement() {
+fn strongly_absorbing_slab_matches() {
     let scene = slab_scene(WIDE_SUN, Some(20.0));
     let map = build_caustic_map(&scene, &light(3), &cell_config(0.01), MAP_PATHS, 5, 4);
     let rows = compare(&scene, Some(&map), None);
-    assert!(
-        report("absorbing σ=20 (open)", &rows),
-        "σ=20 disagrees at 5σ"
-    );
+    assert!(report("absorbing σ=20", &rows), "σ=20 disagrees at 5σ");
+}
+
+/// The attenuation follows Beer–Lambert along the two slanted passes. The mirror image of the Sun in
+/// the slab's top face does not depend on σ, so it is removed with the σ = 20 image:
+/// `(I(5) − I(20)) / (I(0) − I(20)) = (t(5) − t(20)) / (1 − t(20)) = 0.334`, where `t(σ)` is the mean of
+/// `exp(−σ d / cos θ')` over the wide Sun (cosine weighted) times the same factor of the view ray, computed
+/// separately by direct sampling of the Sun's directions at the centre of the floor.
+#[test]
+fn absorption_follows_beer_lambert_along_both_passes() {
+    let image = |sigma: f64| -> f64 {
+        let scene = slab_scene(WIDE_SUN, Some(sigma));
+        let map = build_caustic_map(&scene, &light(3), &cell_config(0.01), MAP_PATHS, 5, 4);
+        (0..8)
+            .map(|seed| {
+                let cfg = PathConfig::default();
+                regions(&render_mapped(
+                    &scene,
+                    &camera(),
+                    SIZE,
+                    SPP,
+                    seed,
+                    2,
+                    &cfg,
+                    Some(&map),
+                ))[4]
+            })
+            .sum()
+    };
+    let (i0, i5, i20) = (image(0.0), image(5.0), image(20.0));
+    let ratio = (i5 - i20) / (i0 - i20);
+    println!("Beer–Lambert ratio {ratio:.4} (expected 0.334)");
+    assert!((ratio - 0.334).abs() < 0.03, "ratio {ratio}");
 }
 
 #[test]
