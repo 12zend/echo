@@ -4,4 +4,5 @@
 
 pub mod enthalpy;
 pub mod humid;
+pub mod kinetic;
 pub mod water;
