@@ -11,6 +11,7 @@ use echo_core::spectral::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, LAMBDA_RANGE_NM, Spectru
 use echo_core::units::{Area, Density, Frequency, Length, SpectralRadiance, Temperature, Time};
 use echo_light::geometry::{ConvexSolid, HalfSpace, Mesh, Plane, Shape, Sphere, TriangleMesh};
 use echo_light::integrator::light::LightConfig;
+use echo_light::integrator::{CausticMap, CausticMapConfig, build_caustic_map};
 use echo_light::integrator::{
     Material, PathConfig, Portal, Primitive, Scene, SpectralSurface, SunDisk, angular_radius,
 };
@@ -174,6 +175,9 @@ pub struct RenderSetup {
     /// Light-tracer configuration. `Some` when the caustic estimator is on (ADR-0004); then the
     /// path tracer discards `E D S⁺ L` in [`RenderSetup::path`].
     pub caustic_light: Option<LightConfig>,
+    /// Caustic irradiance map (T-0101), built from the light paths `spp × width × height` of the
+    /// seed. `Some` makes the thin-lens path tracer read it and discard its class.
+    pub caustic_map: Option<CausticMap>,
     /// Whether the preview is adapted from the Sun's white to D65 (T-0041).
     pub white_balance: bool,
     /// Colour filter array (T-0065). `Some` makes the RAW a Bayer mosaic.
@@ -679,6 +683,41 @@ fn build_inner(
         light_split: caustic_on,
         ..PathConfig::default()
     };
+    let map_light = match &r.caustic_map {
+        None => None,
+        Some(section) => {
+            if !(section.cell_mm.is_finite() && section.cell_mm > 0.0) {
+                return Err(CliError("caustic_map.cell_mm must be positive".into()));
+            }
+            if sun_disk.is_none() {
+                return Err(CliError("caustic_map needs the sun section".into()));
+            }
+            if polarizer.is_some() || lens_optics.is_some() {
+                return Err(CliError(
+                    "caustic_map needs the thin lens without a polarizer (the lens model and the \
+                     polarized tracer are not connected to the map)"
+                        .into(),
+                ));
+            }
+            let spheres: Vec<([f64; 3], f64)> = file
+                .spheres
+                .iter()
+                .map(|s| (s.center, s.radius_m))
+                .collect();
+            let (center, radius) =
+                bounding_sphere_with_points(&spheres, &cup_points).ok_or_else(|| {
+                    CliError("caustic_map needs at least one sphere, cup or ice".into())
+                })?;
+            Some((
+                LightConfig {
+                    center,
+                    radius,
+                    max_depth: path.max_depth,
+                },
+                section.cell_mm * 1e-3,
+            ))
+        }
+    };
     let caustic_light = if caustic_on {
         let spheres: Vec<([f64; 3], f64)> = file
             .spheres
@@ -785,9 +824,30 @@ fn build_inner(
         None
     };
 
+    // The caustic map is built from as many light paths as the path tracer has samples (as the
+    // light tracer does). The result does not depend on the thread count (T-0101).
+    let caustic_map = match map_light {
+        None => None,
+        Some((light, cell_m)) => {
+            let paths =
+                u32::try_from(u64::from(r.spp) * (r.width * r.height) as u64).map_err(|_| {
+                    CliError("spp × width × height must fit in u32 for the caustic map".into())
+                })?;
+            let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+            let config = CausticMapConfig {
+                cell_m,
+                bin_nm: 10.0,
+            };
+            Some(build_caustic_map(
+                &scene, &light, &config, paths, r.seed, threads,
+            ))
+        }
+    };
+
     Ok(RenderSetup {
         title: file.meta.title.clone(),
         scene,
+        caustic_map,
         camera,
         eye,
         axes,

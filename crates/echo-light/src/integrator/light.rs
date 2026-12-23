@@ -35,10 +35,10 @@ use echo_optmat::bsdf::Bsdf;
 
 use super::lobe::{Draws, Kind, Vertex};
 use super::path::{Frame, is_dispersive, medium_after};
-use super::scene::Scene;
+use super::scene::{Primitive, Scene};
 use super::sun::SunDisk;
 use super::surface::SpectralSurface;
-use crate::geometry::{Ray, offset_ray_origin};
+use crate::geometry::{Hit, Ray, offset_ray_origin};
 use crate::volume::{MediumSpec, attenuation};
 
 /// Stream reserved for the light tracer. Distinct from the path tracer (1) and from the CLI's
@@ -185,20 +185,56 @@ pub fn trace_light_sample<C: CameraConnector>(
     })
 }
 
-/// One light path from the eye `eye`. Returns the sensor position, the deposit per wavelength
-/// and the wavelengths.
+/// First non-specular vertex of a light path that starts on the Sun, with the power it carries.
+///
+/// `depth` is the number of specular vertices before it. `medium_free` is false when any segment
+/// of the path (from the emission disk to this vertex) lies in a medium.
 ///
 /// Terms: PH-08-051
-#[allow(clippy::too_many_arguments)]
-fn trace_light_path<C: CameraConnector>(
-    scene: &Scene,
+pub(crate) struct Walk<'a> {
+    /// Number of specular vertices between the emission disk and this vertex.
+    pub(crate) depth: u32,
+    /// The primitive hit at this vertex.
+    pub(crate) primitive: &'a Primitive,
+    /// Hit record of this vertex.
+    pub(crate) hit: Hit,
+    /// Direction from this vertex toward the emission disk (the light side).
+    pub(crate) wi: Vec3<f64>,
+    /// Power per wavelength arriving at this vertex (zero after a dispersive event for all but
+    /// the hero).
+    pub(crate) power: [f64; N],
+    /// The sampled wavelengths.
+    pub(crate) lambdas: [Length; N],
+    /// Whether no segment of the path lies in a medium.
+    pub(crate) medium_free: bool,
+}
+
+/// Walks light path number `index` of the stream `seed` from the Sun's disk to its first
+/// non-specular vertex. Returns `None` when the path is dropped (it leaves the scene, its power
+/// vanishes, or it exhausts `config.max_depth` specular vertices).
+///
+/// Terms: PH-08-051
+pub(crate) fn walk_path<'a>(
+    scene: &'a Scene,
+    config: &LightConfig,
+    seed: u64,
+    index: u32,
+) -> Option<Walk<'a>> {
+    let sun = scene.sun()?;
+    let rng = Rng::new(seed, STREAM_LIGHT);
+    walk(scene, sun, config, &rng, index)
+}
+
+/// The walk of [`walk_path`] with the caller's random stream.
+///
+/// Terms: PH-08-051
+fn walk<'a>(
+    scene: &'a Scene,
     sun: &SunDisk,
-    connector: &C,
     config: &LightConfig,
     rng: &Rng,
     index: u32,
-    eye: Vec3<f64>,
-) -> Option<(Sensor, [f64; N], [Length; N])> {
+) -> Option<Walk<'a>> {
     let u_hero = rng.uniform_f64(index, 0, 0);
     let waves = SampledWavelengths::<N>::sample_hero(u_hero);
     let lambdas = waves.wavelengths();
@@ -239,6 +275,7 @@ fn trace_light_path<C: CameraConnector>(
     // Ambient medium: the Sun is at infinity, so its light is attenuated by the whole
     // ambient medium (zero wherever σ_t > 0), as in the path tracer's shadow rays.
     let mut medium: Option<&MediumSpec> = scene.ambient_medium();
+    let mut medium_free = medium.is_none();
     if let Some(spec) = medium {
         let sigma_t = spec.at(&lambdas).sigma_t();
         for (p, s) in power.iter_mut().zip(sigma_t) {
@@ -254,6 +291,7 @@ fn trace_light_path<C: CameraConnector>(
         // The segment from the previous vertex to this one lies in `medium`: Beer–Lambert
         // transmittance (no scattering: a scattered path is not of this class, ADR-0004).
         if let Some(spec) = medium {
+            medium_free = false;
             let sigma_t = spec.at(&lambdas).sigma_t();
             for (p, s) in power.iter_mut().zip(sigma_t) {
                 *p *= attenuation(s.value(), hit.t);
@@ -276,20 +314,15 @@ fn trace_light_path<C: CameraConnector>(
         // Decided from the surface, not from a trial sample: sampling a rough lobe can fail (a
         // direction below the horizon), and dropping the path then would lose its light.
         if !surface.is_specular() {
-            // First non-specular vertex: connect to the camera and stop (ADR-0004).
-            // Every earlier vertex was specular, so `depth` counts the specular vertices.
-            if depth == 0 {
-                return None;
-            }
-            let draws = Draws {
-                rng,
-                pixel: index,
-                sample: 0,
+            return Some(Walk {
                 depth,
-            };
-            return connect(
-                scene, connector, eye, surface, &lambdas, hit.point, hit.normal, wi, &power, &draws,
-            );
+                primitive,
+                hit,
+                wi,
+                power,
+                lambdas,
+                medium_free,
+            });
         }
 
         let hero = surface.bsdf_at(lambdas[0], front);
@@ -344,6 +377,46 @@ fn trace_light_path<C: CameraConnector>(
         ray = Ray::new(offset_ray_origin(hit.point, leave_normal), next);
     }
     None
+}
+
+/// One light path from the eye `eye`. Returns the sensor position, the deposit per wavelength
+/// and the wavelengths.
+///
+/// Terms: PH-08-051
+#[allow(clippy::too_many_arguments)]
+fn trace_light_path<C: CameraConnector>(
+    scene: &Scene,
+    sun: &SunDisk,
+    connector: &C,
+    config: &LightConfig,
+    rng: &Rng,
+    index: u32,
+    eye: Vec3<f64>,
+) -> Option<(Sensor, [f64; N], [Length; N])> {
+    let walk = walk(scene, sun, config, rng, index)?;
+    // The first non-specular vertex is the first vertex of the path: it belongs to the path tracer.
+    if walk.depth == 0 {
+        return None;
+    }
+    // Every earlier vertex was specular, so `depth` counts the specular vertices.
+    let draws = Draws {
+        rng,
+        pixel: index,
+        sample: 0,
+        depth: walk.depth,
+    };
+    connect(
+        scene,
+        connector,
+        eye,
+        &walk.primitive.material.surface,
+        &walk.lambdas,
+        walk.hit.point,
+        walk.hit.normal,
+        walk.wi,
+        &walk.power,
+        &draws,
+    )
 }
 
 /// Connects the diffuse vertex `point` to the eye `eye` and returns the sensor position, the

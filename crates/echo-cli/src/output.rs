@@ -147,6 +147,22 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
         }),
         None => json!("off"),
     };
+    let caustic_map = match &setup.caustic_map {
+        Some(map) => json!({
+            "estimator": "caustic irradiance map (T-0101, ADR-0004 decision 3): the path tracer reads it at E S+ D and discards E S+ D S+ L",
+            "biased": true,
+            "bias": "box smoothing over the cell side (on the target face) and over the wavelength bin; the sun-side media are outside the class",
+            "cell_m": map.cell_m(),
+            "bin_nm": map.bin_nm(),
+            "bins": map.bins(),
+            "cells": map.cell_count(),
+            "light_paths": map.paths(),
+            "deposited_paths": map.arrivals(),
+            "max_specular": map.max_specular(),
+            "discard_max_specular": map.drop_max(),
+        }),
+        None => json!("off"),
+    };
     let white_balance = match &frame.white_balance {
         Some(r) => json!({
             "method": r.method,
@@ -176,6 +192,7 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
                 None => "thin lens (paraxial camera equation, uniform-radiance form)",
             },
             "caustics": caustics,
+            "caustic_map": caustic_map,
             "tier": "T0 reference (CPU, f64)",
         },
         "params": {

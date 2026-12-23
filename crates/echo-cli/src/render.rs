@@ -36,7 +36,7 @@ use echo_core::spectral::{LAMBDA_RANGE_NM, SampledWavelengths, cie1931_2deg};
 use echo_core::units::{Length, SpectralRadiance};
 use echo_light::geometry::Ray;
 use echo_light::integrator::polarized::trace_path_polarized;
-use echo_light::integrator::trace_path;
+use echo_light::integrator::{trace_path, trace_path_mapped};
 use echo_observer::camera::{camera_equation_spectral_irradiance, sample_unit_disk};
 use echo_observer::output::demosaic::bilinear;
 use echo_observer::output::white_balance::{self, SourceWhite, WhiteBalanceRecord};
@@ -339,7 +339,16 @@ fn thin_lens_radiance(
     sample: u32,
 ) -> [SpectralRadiance; 4] {
     match setup.polarizer {
-        None => trace_path(&setup.scene, ray, waves, rng, pixel, sample, &setup.path),
+        None => trace_path_mapped(
+            &setup.scene,
+            ray,
+            waves,
+            rng,
+            pixel,
+            sample,
+            &setup.path,
+            setup.caustic_map.as_ref(),
+        ),
         Some(angle) => {
             let stokes = trace_path_polarized(
                 &setup.scene,

@@ -128,6 +128,22 @@ pub struct RenderSection {
     /// render is the same as before the light tracer existed.
     #[serde(default)]
     pub caustics: Option<String>,
+    /// Caustic irradiance map (T-0101): `caustic_map = { cell_mm = 0.2 }`. Absent means off. The
+    /// map is read by the path tracer for the class `E S⁺ D S⁺ L` at Lambertian targets. Needs the
+    /// sun, a sphere, cup or ice (for the bounding sphere), and the thin lens without a polarizer.
+    #[serde(default)]
+    pub caustic_map: Option<CausticMapSection>,
+}
+
+/// Caustic irradiance map settings (T-0101).
+///
+/// Terms: PH-08-051
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CausticMapSection {
+    /// Side of a grid cell on the target face, in millimetres. Must be positive. The default
+    /// of the design is 0.2 mm; halving it changes the map's smoothing bias (see the metadata).
+    pub cell_mm: f64,
 }
 
 /// Camera in world coordinates (metres).

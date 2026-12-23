@@ -86,6 +86,7 @@ use echo_core::spectral::{SampledSpectrum, SampledWavelengths};
 use echo_core::units::{Length, SpectralRadiance};
 use echo_optmat::bsdf::Bsdf;
 
+use super::caustic_map::{CausticMap, caustic_target};
 use super::lobe::{Draws, Kind, Vertex};
 use super::manifold::{Interaction, Manifold, SmoothShape, SpecularElement};
 use super::scene::{Primitive, PrimitiveShape, Scene};
@@ -202,14 +203,41 @@ const MANIFOLD_FIRST_DIM: u64 = 1 << 27;
 /// Terms: PH-08-085, PH-08-038, PH-08-087, PH-08-021
 pub fn trace_path<const N: usize>(
     scene: &Scene,
-    mut ray: Ray,
+    ray: Ray,
     wavelengths: &SampledWavelengths<N>,
     rng: &Rng,
     pixel: u32,
     sample: u32,
     config: &PathConfig,
 ) -> [SpectralRadiance; N] {
+    trace_path_mapped(scene, ray, wavelengths, rng, pixel, sample, config, None)
+}
+
+/// [`trace_path`] with the caustic irradiance map of T-0101 (`None` is the path tracer alone).
+///
+/// With a map, the class `E S⁺ D S⁺ L` at a target diffuse vertex `D` (see [`CausticState`]) is read
+/// from the map at `D`, and its escapes into the disk are discarded. The map and the manifold search
+/// classify the same paths, so they cannot both be on.
+///
+/// Terms: PH-08-051, PH-08-085
+#[allow(clippy::too_many_arguments)]
+pub fn trace_path_mapped<const N: usize>(
+    scene: &Scene,
+    mut ray: Ray,
+    wavelengths: &SampledWavelengths<N>,
+    rng: &Rng,
+    pixel: u32,
+    sample: u32,
+    config: &PathConfig,
+    map: Option<&CausticMap>,
+) -> [SpectralRadiance; N] {
+    assert!(
+        map.is_none() || config.manifold.is_none(),
+        "the caustic map and the manifold search classify the same paths; enable one of them"
+    );
     let mut radiance = [SpectralRadiance::new(0.0); N];
+    // State of the caustic class along this path (used only with a map).
+    let mut caustic = CausticState::Eye { n: 0 };
     let mut beta = SampledSpectrum::splat(1.0);
     // Set after a dispersive event: only the hero wavelength is carried from then on.
     let mut hero_only = false;
@@ -238,6 +266,8 @@ pub fn trace_path<const N: usize>(
         if let Some(spec) = medium {
             // A path that travels in a medium is outside the manifold classes.
             sun_path = SunPath::Other;
+            // Media are outside the caustic-map class too (both sides exclude them alike).
+            caustic = CausticState::Dead;
             let coeffs = spec.at(&lambdas);
             let d = hit_pair.as_ref().map_or(f64::INFINITY, |(h, _)| h.t);
             let dm = FIRST_MEDIUM_DIM + DIMS_PER_MEDIUM_EVENT * depth;
@@ -366,7 +396,15 @@ pub fn trace_path<const N: usize>(
                 let manifold_drop = config
                     .manifold
                     .is_some_and(|m| manifold_covers(sun_path, m.drop_len));
-                let discarded = (config.light_split && chain == 1 && deltas >= 1) || manifold_drop;
+                let caustic_drop = map.is_some_and(|m| {
+                    matches!(
+                        caustic,
+                        CausticState::Target { after } if after >= 1 && after <= m.drop_max()
+                    )
+                });
+                let discarded = (config.light_split && chain == 1 && deltas >= 1)
+                    || manifold_drop
+                    || caustic_drop;
                 if sun.contains(ray.dir) && !discarded {
                     let p_light = sun.solid_angle_pdf(ray.dir);
                     let w = bsdf_hit_weight(config.sun_sampling, sun_mis_prev, p_light);
@@ -424,6 +462,40 @@ pub fn trace_path<const N: usize>(
             }
             _ => 2,
         };
+
+        // Caustic map (T-0101). At a Lambertian target `D` reached through at least one specular
+        // vertex, the sun side of `D` is the map's class: its irradiance is read here, from the
+        // throughput before `D`, and the escapes of that class are discarded at the escape branch.
+        if let Some(map) = map {
+            caustic = if s.is_delta {
+                match caustic {
+                    CausticState::Eye { n } => CausticState::Eye { n: n + 1 },
+                    CausticState::Target { after } => CausticState::Target { after: after + 1 },
+                    CausticState::Dead => CausticState::Dead,
+                }
+            } else {
+                match caustic {
+                    CausticState::Eye { n } if n >= 1 && caustic_target(primitive) => {
+                        if let (Some(irradiance), SpectralSurface::Lambert { albedo }) =
+                            (map.lookup(scene, primitive, &hit, -ray.dir), surface)
+                        {
+                            for i in 0..N {
+                                let b = beta.values()[i];
+                                if b == 0.0 {
+                                    continue;
+                                }
+                                // Lambertian reflection of the irradiance: f = albedo / π.
+                                let f = albedo.eval(lambdas[i]) / std::f64::consts::PI;
+                                let e = irradiance[map.bin_of(lambdas[i])];
+                                radiance[i] += SpectralRadiance::new(b * f * e);
+                            }
+                        }
+                        CausticState::Target { after: 0 }
+                    }
+                    _ => CausticState::Dead,
+                }
+            };
+        }
 
         // Class update for the manifold search. The state before this vertex decides whether the
         // manifold estimate runs at a diffuse vertex (below).
@@ -864,6 +936,25 @@ impl Frame {
     pub(crate) fn to_world(&self, v: Vec3<f64>) -> Vec3<f64> {
         self.t * v.x + self.b * v.y + self.n * v.z
     }
+}
+
+/// State of the caustic-map class along a camera path (T-0101, PH-08-051).
+///
+/// The class is `E S⁺ D S⁺ L`, with `D` a target of the map. `Eye` counts the specular vertices
+/// before the first non-specular one, `Target` counts those after `D` (the chain to the Sun). Any
+/// other vertex, a medium segment, or a non-target diffuse vertex leads to `Dead`. The map is read
+/// at `D` for every path in `Target` at once, and the escapes of the chain are discarded for the
+/// same `after` bounds the light walker accepts (`1..=max_specular`).
+///
+/// Terms: PH-08-051
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CausticState {
+    /// Only specular vertices so far (`n` of them).
+    Eye { n: u32 },
+    /// At the target diffuse vertex, with `after` specular vertices since.
+    Target { after: u32 },
+    /// Outside the class.
+    Dead,
 }
 
 /// Class of a path so far, for the manifold search (T-0095, ADR-0004 correction).
