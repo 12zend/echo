@@ -22,6 +22,7 @@ pub mod nbody;
 pub mod resonance;
 pub mod rings;
 pub mod roche_ellipsoid;
+pub mod tail;
 pub mod zvc;
 
 use std::fmt;
