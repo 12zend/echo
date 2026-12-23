@@ -4,5 +4,7 @@
 //! PH-06-049（溶質の分配）、PH-06-051（スピノーダル分解）、PH-06-052（オストワルド熟成）。
 
 pub mod cahn_hilliard;
+pub mod coarsening;
 pub mod ivantsov;
 pub mod nucleation;
+pub mod segregation;
