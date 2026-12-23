@@ -34,6 +34,11 @@ wave 01 で §8（001〜060）・§20・§28 のカードを起草した。ワ�
 | `chem.` | `params/chem/` | 化学反応・燃焼（§11）・電気化学と電池（§24、`chem.cell.*`・`chem.kinetics.*` など）の過程の倍率（既定 1 ＝ 現実）。2026-12-23 追加（T-0172 の論点）。物質の値は `data/materials/`、セル単位の測定値（OCV の表など）は `data/chem/` に置く。電気化学の符号は §24 のカードの規約（酸化電流が正、放電の電流が正、V = OCV + η_+ − η_− − I R）を共通とする | `chem.kinetics.exchange_current.scale` |
 | `hydro.` | `params/hydro/` | 海洋・水圏・雪氷（§10）の過程の倍率（既定 1 ＝ 現実）。2026-12-23 追加（T-0180〜T-0183）。海流・潮汐・水深などの派生量の倍率は作らない。海水・雪・氷・土の値は `data/materials/` | `hydro.snowmelt.degree_day.scale` |
 | `acoustics.` | `params/acoustics/` | 音響（§17）の過程の倍率（既定 1 ＝ 現実）。2026-12-23 追加（T-0184〜T-0188）。固有振動数・残響時間などの派生量の倍率は作らない。クーロン力・ローレンツ力など法則の形を変えるものは `law.` に置く | `acoustics.wall.absorption.scale` |
+| `geo.` | `params/geo/` | 地球・地質・地形（§13）の過程の倍率（既定 1 ＝ 現実）。2026-12-23 追加（wave 14）。派生量の倍率は作らない。物質の値は `data/materials/` | `geo.erosion.stream_power.scale` |
+| `complex.` | `params/complex/` | 複雑系（§19）の過程の倍率（既定 1 ＝ 現実）。2026-12-23 追加（wave 14）。派生量の倍率は作らない。物質の値は `data/materials/` | `complex.sync.coupling.scale` |
+| `solid.` | `params/solid/` | 固体物理・半導体（§22）の過程の倍率（既定 1 ＝ 現実）。2026-12-23 追加（wave 14）。派生量の倍率は作らない。物質の値は `data/materials/` | `solid.band.gap.scale` |
+| `soft.` | `params/soft/` | ソフトマター（§23）の過程の倍率（既定 1 ＝ 現実）。2026-12-23 追加（wave 14）。派生量の倍率は作らない。物質の値は `data/materials/` | `soft.lc.anchoring.strong` |
+| `everyday.` | `params/everyday/` | 日常・調理（§27）の過程の倍率（既定 1 ＝ 現実）。2026-12-23 追加（wave 14）。派生量の倍率は作らない。物質の値は `data/materials/` | `everyday.fading.quantum_yield.scale` |
 
 カードに書かれた `optics.*` などの仮 ID は、パラメータを登録するタスクでこの表に従って改名する。材料ごとの物性（屈折率、散乱係数）は ADR-0002 §2 どおり `data/` の材料データであり、パラメータにしない。
 
