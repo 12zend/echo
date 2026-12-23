@@ -259,8 +259,10 @@ impl DsmcGas {
             .fold(0.0_f64, |a, b| a.max(b));
         let sigma_max = PI * d_max * d_max;
 
-        let candidates =
-            (0.5 * (n * (n - 1)) as f64 * sigma_max * g_max * dt_s / self.volume).ceil() as usize;
+        // The expected number is not an integer. Rounding it up or down at random, with the
+        // fractional part as the probability, keeps the collision rate unbiased for any step.
+        let expected = 0.5 * (n * (n - 1)) as f64 * sigma_max * g_max * dt_s / self.volume;
+        let candidates = (expected + rng.uniform_f64(0, step_index, 5)).floor() as usize;
         let mut collisions = 0usize;
         for k in 0..candidates {
             let kk = k as u32;

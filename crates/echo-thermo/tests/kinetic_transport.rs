@@ -244,3 +244,35 @@ fn dsmc_collision_count_reproduces_the_hard_sphere_mean_free_path() {
     assert!(collisions > 20_000.0, "too few collisions: {collisions}");
     assert!(rel < 0.02, "DSMC mean free path rel error = {rel}");
 }
+
+/// The collision rate is a property of the gas, not of the time step. With very short steps the
+/// expected number of candidate pairs per step is far below one, so any rounding of that number
+/// that is not unbiased shows up here.
+#[test]
+fn collision_rate_does_not_depend_on_the_time_step() {
+    let (n, m, d, t) = (400usize, 4.65e-26, 3.7e-10, 300.0);
+    let volume = 400.0 / 2.5e25;
+    let total = 2.0e-9;
+    // Pair rate of a hard-sphere gas: (N^2 / 2 V) pi d^2 sqrt(2) <v>, for N >> 1.
+    let mean_speed = (8.0 * 1.380_649e-23 * t / (std::f64::consts::PI * m)).sqrt();
+    let pairs = 0.5 * (n * (n - 1)) as f64;
+    let expected =
+        pairs / volume * std::f64::consts::PI * d * d * 2.0_f64.sqrt() * mean_speed * total;
+    for steps in [40u32, 40_000] {
+        let mut count = 0usize;
+        for seed in 0..6u64 {
+            let species = Species::new(Mass::new(m), Length::new(d), n, Temperature::new(t));
+            let mut gas =
+                DsmcGas::from_equilibrium(&[species], Volume::new(volume), 11 + seed).expect("gas");
+            let rng = Rng::new(90 + seed, 1);
+            let dt = Time::new(total / f64::from(steps));
+            for k in 0..steps {
+                gas.step(dt, &rng, k).expect("step");
+            }
+            count += gas.collision_count();
+        }
+        let ratio = count as f64 / (6.0 * expected);
+        println!("{steps} steps: {count} collisions, ratio to kinetic theory {ratio}");
+        assert!((ratio - 1.0).abs() < 0.04, "steps {steps}: ratio {ratio}");
+    }
+}
