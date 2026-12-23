@@ -109,3 +109,63 @@ fn resonant_angle_librates_inside_and_circulates_outside_the_3_2_resonance() {
         "outside span {span_out}"
     );
 }
+
+/// 正規化単位（a_J = 1、平均運動 1、GM_h + GM_p = 1）の共鳴外の小天体。4.3 AU は a = 4.3/5.2 に対応する。
+fn normalized_outside_model(mu: f64) -> (PlanarRestrictedResonance, KeplerElements) {
+    let gm_h = 1.0 - mu;
+    let model = PlanarRestrictedResonance {
+        host: GravitationalParameter::from_m3_per_s2(gm_h),
+        perturber: GravitationalParameter::from_m3_per_s2(mu),
+        perturber_a: Length::new(1.0),
+    };
+    let el = KeplerElements {
+        semi_major_axis: Length::new(4.3 / 5.2),
+        eccentricity: 0.1,
+        inclination_rad: 0.0,
+        node_rad: 0.0,
+        arg_periapsis_rad: 0.0,
+        mean_anomaly_epoch_rad: 0.5,
+        epoch: Time::new(0.0),
+    };
+    (model, el)
+}
+
+#[test]
+fn outside_orbit_converges_under_step_halving_and_conserves_jacobi_before_scattering() {
+    // 試験用の質量比 μ = 9.5e-4。散乱（h ≤ 0 になる）前の時間 T = 10（約 19 年）で比べる。
+    let mu = 9.5e-4;
+    let (model, el) = normalized_outside_model(mu);
+    let gm_h = GravitationalParameter::from_m3_per_s2(1.0 - mu);
+    let s0 = el.state_at(gm_h, Time::new(0.0)).unwrap();
+    let pos = [s0.position[0], s0.position[1]];
+    let vel = [s0.velocity[0], s0.velocity[1]];
+    let t_end = Time::new(10.0);
+    let c0 = model.jacobi_constant(pos, vel, Time::new(0.0)).unwrap();
+
+    let reference = model.propagate(pos, vel, t_end, 16000).unwrap();
+    let err = |steps: usize| {
+        let (p, v) = model.propagate(pos, vel, t_end, steps).unwrap();
+        let mut sum = 0.0;
+        for k in 0..2 {
+            sum += (p[k].value() - reference.0[k].value()).powi(2);
+            sum += (v[k].value() - reference.1[k].value()).powi(2);
+        }
+        sum.sqrt()
+    };
+    let drift = |steps: usize| {
+        let (p, v) = model.propagate(pos, vel, t_end, steps).unwrap();
+        (model.jacobi_constant(p, v, t_end).unwrap() - c0).abs()
+    };
+    let (e1, e2, e3) = (err(1000), err(2000), err(4000));
+    assert!(e1 > 1e-12, "step too coarse to measure: {e1}");
+    let r12 = e1 / e2;
+    let r23 = e2 / e3;
+    assert!((12.0..20.0).contains(&r12), "state order 4: e1/e2 = {r12}");
+    assert!((12.0..20.0).contains(&r23), "state order 4: e2/e3 = {r23}");
+    let (d1, d2, d3) = (drift(1000), drift(2000), drift(4000));
+    eprintln!(
+        "state err {e1:e} {e2:e} {e3:e}; ratios {r12:.2} {r23:.2}; Jacobi drift {d1:e} {d2:e} {d3:e}"
+    );
+    // ヤコビ定数はほぼ保存する（刻みを半分にすると誤差は小さくなる）。
+    assert!(d3 < d1 && d1 < 1e-5, "Jacobi drift {d1} {d2} {d3}");
+}

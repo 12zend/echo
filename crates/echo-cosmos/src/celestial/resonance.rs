@@ -122,10 +122,82 @@ pub struct PlanarRestrictedResonance {
 }
 
 impl PlanarRestrictedResonance {
-    /// 摂動天体の平均運動 `n_p = √(GM_h / a_p³)`。
+    /// 摂動天体の平均運動 `n_p = √((GM_h + GM_p) / a_p³)`（二体の公転。主天体の反跳を含む）。
     fn perturber_rate(&self) -> f64 {
         let a = self.perturber_a.value();
-        (self.host.m3_per_s2() / (a * a * a)).sqrt()
+        ((self.host.m3_per_s2() + self.perturber.m3_per_s2()) / (a * a * a)).sqrt()
+    }
+
+    /// 時刻 `0` から `t_end` まで `steps` 歩の RK4 で積分し、終端の位置と速度を返す。
+    ///
+    /// # Errors
+    /// `steps` が 0 のとき。
+    ///
+    /// Terms: PH-18-035
+    pub fn propagate(
+        &self,
+        pos: [Length; 2],
+        vel: [Velocity; 2],
+        t_end: Time,
+        steps: usize,
+    ) -> Result<([Length; 2], [Velocity; 2]), CelestialError> {
+        if steps == 0 {
+            return Err(CelestialError::InvalidParameter("steps must be positive"));
+        }
+        let s0 = [
+            pos[0].value(),
+            pos[1].value(),
+            vel[0].value(),
+            vel[1].value(),
+        ];
+        let s =
+            super::integrator::integrate_rk4(s0, t_end.value(), steps, &|t: f64, y: &[f64; 4]| {
+                self.derivative(t, y)
+            });
+        Ok((
+            [Length::new(s[0]), Length::new(s[1])],
+            [Velocity::new(s[2]), Velocity::new(s[3])],
+        ))
+    }
+
+    /// 円制限三体問題のヤコビ定数（正規化単位）。
+    ///
+    /// 前提：`a_p = 1` かつ `GM_h + GM_p = 1`（平均運動 1、二天体の重心を原点にした回転座標系）。
+    /// 慣性系の状態を、重心の周りの回転座標系に変換し、`tides::cr3bp::effective_potential` で
+    /// `C = 2Ω − v²` を求める。
+    ///
+    /// # Errors
+    /// 正規化単位でないとき、または Ω の特異点のとき。
+    ///
+    /// Terms: PH-18-036, PH-18-037
+    pub fn jacobi_constant(
+        &self,
+        pos: [Length; 2],
+        vel: [Velocity; 2],
+        t: Time,
+    ) -> Result<f64, CelestialError> {
+        let gm_p = self.perturber.m3_per_s2();
+        let total = self.host.m3_per_s2() + gm_p;
+        if (total - 1.0).abs() > 1e-12 || (self.perturber_a.value() - 1.0).abs() > 1e-12 {
+            return Err(CelestialError::InvalidParameter(
+                "normalized units required: a_p = 1, GM_h + GM_p = 1",
+            ));
+        }
+        let mu = gm_p;
+        let (sn, cs) = t.value().sin_cos();
+        // 重心の位置：主天体は −μ r_p、摂動天体は (1−μ) r_p（r_p は摂動天体の位置、|r_p| = 1）。
+        let (x, y) = (pos[0].value(), pos[1].value());
+        let (vx, vy) = (vel[0].value(), vel[1].value());
+        let xb = [x - mu * cs, y - mu * sn];
+        let vb = [vx - mu * (-sn), vy - mu * cs];
+        // 角速度 1 で回る座標系へ（R(−t)）。
+        let xr = [cs * xb[0] + sn * xb[1], -sn * xb[0] + cs * xb[1]];
+        let vi = [cs * vb[0] + sn * vb[1], -sn * vb[0] + cs * vb[1]];
+        // v_rot = R(−t) v_b − ω × x_rot、ω × x = (−y, x)。
+        let vr = [vi[0] + xr[1], vi[1] - xr[0]];
+        let omega = crate::tides::cr3bp::effective_potential(mu, [xr[0], xr[1], 0.0])
+            .map_err(|_| CelestialError::InvalidParameter("singular point in Jacobi constant"))?;
+        Ok(2.0 * omega - (vr[0] * vr[0] + vr[1] * vr[1]))
     }
 
     /// 時刻 `t` の摂動天体の位置（λ_p(t) = n_p t）。
