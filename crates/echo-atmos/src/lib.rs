@@ -14,6 +14,8 @@ pub mod cloud;
 pub mod constants;
 pub mod hydrostatic;
 pub mod moist;
+
+pub mod ice;
 pub mod ozone;
 pub mod profile;
 pub mod us1976;
