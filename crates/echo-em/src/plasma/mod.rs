@@ -13,6 +13,7 @@ pub mod constants;
 pub mod ionization;
 pub mod particle;
 pub mod pic;
+pub mod sheath;
 pub mod waves;
 
 /// Magnetic flux density, `M^1 T^-2 I^-1` (T = kg A^-1 s^-2).
