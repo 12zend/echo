@@ -19,6 +19,8 @@ pub mod ice;
 pub mod ozone;
 pub mod profile;
 pub mod thunderstorm;
+
+pub mod radiative;
 pub mod us1976;
 
 pub use altitude::{GeometricAltitude, GeopotentialAltitude};
