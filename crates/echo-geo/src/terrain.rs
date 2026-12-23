@@ -1,16 +1,17 @@
-//! Procedural planet terrain (minimal version, T-0091).
+//! Procedural planet terrain (minimal version, T-0091, revised).
 //!
 //! The elevation is `h(x) = Q(F(f(x)))`, where `f` is the Gaussian field of
 //! [`crate::field`], `F` is the area-weighted empirical distribution function
 //! of `f` over the sphere (the rank of the field), and `Q` is the hypsometric
-//! quantile function of [`crate::hypsometry`]. Because `F` is built from the
-//! same field, the sea fraction, mean ocean depth and mean land elevation of
-//! the generated surface match the input statistics up to the quadrature error
-//! of the CDF grid.
+//! quantile function of the Earth's surface ([`crate::hypsometry`], from the
+//! ETOPO1 area statistics). `F` is a PCHIP through the sorted field samples, so
+//! both `F` and `Q` are C¹ and so is `h`.
 //!
-//! The gradient is analytic: `∂h/∂x = Q'(u) · F'(f) · ∂f/∂x` with `F'` the
-//! slope of the piecewise-linear CDF table (piecewise constant; it changes at
-//! the table knots, where the numerical derivative is not smooth).
+//! The gradient is analytic: `∂h/∂x = Q'(u) · F'(f) · ∂f/∂x`.
+//!
+//! The field is a random realization of the degree variance `C_ℓ = ℓ^-β`
+//! (β is the exponent of the equivalent-rock topography, Rapp 1989). The
+//! field's own spectrum is not the spectrum of `h`: the rank mapping changes it.
 //!
 //! Terms: (planet terrain, card pending)
 
@@ -18,26 +19,23 @@ use echo_core::units::Length;
 
 use crate::field::Field;
 use crate::hypsometry::Hypsometry;
+use crate::pchip::Pchip;
 use crate::quadrature::gauss_legendre;
 
-/// Published summary statistics of the planet's surface (metres, dimensionless).
+/// Statistics of the planet's surface (metres, dimensionless).
 ///
-/// The defaults are the Earth values recorded in `params/env/terrain.toml`.
-/// Some of them are still unverified against primary sources; see that file.
+/// The defaults are the values recorded in `params/env/terrain.toml`. The
+/// extreme heights are not parameters: they come from the node table.
 ///
 /// Terms: (planet terrain, card pending)
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TerrainParams {
-    /// Ocean area fraction `p` (dimensionless).
+    /// Sea area fraction `p` (dimensionless; the table value for Earth).
     pub ocean_fraction: f64,
-    /// Mean ocean depth.
+    /// Mean depth of the ocean below sea level (positive).
     pub mean_ocean_depth: Length,
-    /// Maximum ocean depth.
-    pub max_ocean_depth: Length,
-    /// Mean land elevation above sea level.
+    /// Mean height of the land above sea level.
     pub mean_land_elevation: Length,
-    /// Maximum land elevation above sea level.
-    pub max_land_elevation: Length,
     /// Exponent `β` of the degree variance `C_ℓ ∝ ℓ^(-β)`.
     pub degree_variance_exponent: f64,
 }
@@ -48,39 +46,25 @@ impl TerrainParams {
     /// Terms: (planet terrain, card pending)
     pub fn earth() -> Self {
         Self {
-            ocean_fraction: 0.7078,
-            mean_ocean_depth: Length::new(3682.22),
-            max_ocean_depth: Length::new(10935.0),
-            mean_land_elevation: Length::new(840.0),
-            max_land_elevation: Length::new(8848.86),
+            ocean_fraction: 0.709_495_298_054_605_6,
+            mean_ocean_depth: Length::new(3_683.893_803_920_001_6),
+            mean_land_elevation: Length::new(796.561_760_404_988_5),
             degree_variance_exponent: 2.16,
         }
     }
 }
 
-/// Empirical distribution function of the field over the sphere.
+/// Empirical distribution function of the field: a PCHIP from field values to
+/// cumulative area fractions.
 #[derive(Debug, Clone, PartialEq)]
 struct CdfTable {
-    values: Vec<f64>,
-    cumulative: Vec<f64>,
+    interp: Pchip,
 }
 
 impl CdfTable {
-    /// Area fraction `F(f)` and its slope `F'(f)` (piecewise linear interpolation).
+    /// Area fraction `F(f)` and its derivative `F'(f)`.
     fn fraction_and_slope(&self, f: f64) -> (f64, f64) {
-        let n = self.values.len();
-        if f < self.values[0] {
-            return (0.0, 0.0);
-        }
-        if f >= self.values[n - 1] {
-            return (1.0, 0.0);
-        }
-        // Index of the last knot <= f.
-        let i = self.values.partition_point(|&v| v <= f) - 1;
-        let (f0, f1) = (self.values[i], self.values[i + 1]);
-        let (u0, u1) = (self.cumulative[i], self.cumulative[i + 1]);
-        let slope = (u1 - u0) / (f1 - f0);
-        (u0 + slope * (f - f0), slope)
+        self.interp.eval(f)
     }
 }
 
@@ -115,8 +99,7 @@ impl Default for CdfGrid {
 impl TerrainModel {
     /// Builds the terrain with the default CDF grid.
     ///
-    /// `lmax` is the maximum harmonic degree (the terrain's smallest feature
-    /// is about `π R / lmax`).
+    /// `lmax` is the maximum harmonic degree.
     ///
     /// Terms: (planet terrain, card pending)
     pub fn new(seed: u64, lmax: usize, params: &TerrainParams) -> Self {
@@ -128,12 +111,10 @@ impl TerrainModel {
     /// Terms: (planet terrain, card pending)
     pub fn with_grid(seed: u64, lmax: usize, params: &TerrainParams, grid: CdfGrid) -> Self {
         let field = Field::power_law(seed, lmax, params.degree_variance_exponent);
-        let hypsometry = Hypsometry::new(
+        let hypsometry = Hypsometry::earth(
             params.ocean_fraction,
             params.mean_ocean_depth.value(),
-            params.max_ocean_depth.value(),
             params.mean_land_elevation.value(),
-            params.max_land_elevation.value(),
         );
         let cdf = build_cdf(&field, grid);
         Self {
@@ -180,8 +161,7 @@ impl TerrainModel {
     pub fn gradient(&self, dir: [f64; 3]) -> [Length; 2] {
         let s = self.field.sample(dir);
         let (u, slope) = self.cdf.fraction_and_slope(s.value);
-        let dh_du = self.hypsometry.d_elevation(u);
-        let k = dh_du * slope;
+        let k = self.hypsometry.d_elevation(u) * slope;
         [
             Length::new(k * s.d_theta),
             Length::new(k * s.d_phi_over_sin),
@@ -198,19 +178,26 @@ fn build_cdf(field: &Field, grid: CdfGrid) -> CdfTable {
         for j in 0..grid.n_phi {
             let phi = (j as f64 + 0.5) * dphi;
             let dir = [s * phi.cos(), s * phi.sin(), x];
-            let value = field.sample(dir).value;
-            samples.push((value, w * dphi));
+            samples.push((field.sample(dir).value, w * dphi));
         }
     }
     samples.sort_by(|a, b| a.0.partial_cmp(&b.0).expect("field values are finite"));
     let total: f64 = samples.iter().map(|s| s.1).sum();
-    let mut values = Vec::with_capacity(samples.len());
-    let mut cumulative = Vec::with_capacity(samples.len());
+    // Merge equal values (the knots of the PCHIP must be strictly increasing).
+    let mut xs: Vec<f64> = Vec::with_capacity(samples.len());
+    let mut ys: Vec<f64> = Vec::with_capacity(samples.len());
     let mut acc = 0.0;
     for (v, w) in samples {
         acc += w;
-        values.push(v);
-        cumulative.push(acc / total);
+        let frac = acc / total;
+        if xs.last() == Some(&v) {
+            *ys.last_mut().expect("same length") = frac;
+        } else {
+            xs.push(v);
+            ys.push(frac);
+        }
     }
-    CdfTable { values, cumulative }
+    CdfTable {
+        interp: Pchip::new(xs, ys),
+    }
 }

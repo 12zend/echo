@@ -1,0 +1,44 @@
+# 地球の高度分布（ヒプソグラフ）の節点表のメタデータ。T-0091 の改訂。
+#
+# 目的：手続き地形（crates/echo-geo）の標高の分位関数。面積の統計だけを使う。
+#       場所の情報（地名・座標の分布の細部）は使わない（docs/10_data_policy.md §1）。
+#
+# 出典：
+#   Eakins, B. W. and Sharman, G. F. (2012), "Hypsographic Curve of Earth's Surface
+#   from ETOPO1", NOAA National Geophysical Data Center（米国政府の公表物）。
+#   本文：https://www.ncei.noaa.gov/sites/default/files/2023-01/Hypsographic%20Curve%20of%20Earth%E2%80%99s%20Surface%20from%20ETOPO1.pdf
+#   表 1（1 m 幅の標高ごとの面積）：https://web.archive.org/web/2016id_/https://www.ngdc.noaa.gov/mgg/global/etopo1_elevation_histogram.xls
+#   取得日：2026-12-23。
+#   入力ファイルの SHA-256：e8166eaa36da0c0db7f043b3670ed01a2ac82170dfaba2bca83c167ff41be3e9
+#     （xls 本体はリポジトリにコミットしない。make_table.py の引数に渡す）。
+#   ライセンス：米国政府の公表物（リードが本文で確認）。出典を明記して使う。
+#
+# 格子：ETOPO1（1 弧分の格子、約 1.85 km）。山頂は格子平均で低く出る（最高 8333 m。
+#       実際の最高は 8848.86 m）。最深 -10803 m も同様に実際より浅い。
+#       これは手続き地形の極端値の目安としてのみ使う。
+#
+# 変換：make_table.py。面積（km²）から累積面積割合を作り、標高 z [m] との対応を
+#       貪欲法で節点化する（最大誤差 1 m 目標、結果は下記）。
+#
+# 節点：nodes.csv（126 行、ヘッダ 1 行）。列：cum_area_fraction（z 以下の面積割合）、elevation_m。
+#   分位の誤差（単調 3 次補間と格子の段階関数との差）：最大 2.53 m、海面 ±200 m の範囲で最大 2.30 m。
+#   目標の 10 m 以下を満たす。
+#
+# 統計（節点の元データ）：
+#   総面積 510 065 579 km²
+#   標高 > 0 の割合 0.290505、= 0 の割合 0.000443、<= 0 の割合 0.709495
+#   海（<= 0）の平均深さ 3683.894 m（= 0 を含む海の面積で平均）
+#   陸（> 0）の平均標高 796.562 m
+#   最深 -10803 m、最高 8333 m（格子値）
+#
+# 注意：この表の陸の平均 796.6 m は、教科書の値 840 m（出典未確認）と違う。
+#       エコーの既定値はこの表から取る（params/env/terrain.toml の source を参照）。
+
+[hypsometry]
+name = "ETOPO1 hypsographic curve (area statistics only)"
+version = "2012 (Eakins & Sharman)"
+table = "nodes.csv"
+script = "make_table.py"
+n_nodes = 126
+max_error_m = 2.531
+sea_level_fraction = 0.7094952980546056

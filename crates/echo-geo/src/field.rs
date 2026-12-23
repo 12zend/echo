@@ -112,6 +112,10 @@ impl Field {
         let mut p = vec![0.0; table_len(self.lmax)];
         pbar_table(cos_t, sin_t, self.lmax, &mut p);
 
+        // cos(mφ) and sin(mφ) for every order, computed once per point.
+        let cos_m: Vec<f64> = (0..=self.lmax).map(|m| (m as f64 * phi).cos()).collect();
+        let sin_m: Vec<f64> = (0..=self.lmax).map(|m| (m as f64 * phi).sin()).collect();
+
         let mut value = 0.0;
         let mut d_theta = 0.0;
         let mut d_phi = 0.0;
@@ -122,9 +126,9 @@ impl Field {
                 let mf = m as f64;
                 let c = self.coeff[offset + k] * harmonic_norm(m);
                 let (ang, dang) = if is_cos {
-                    ((mf * phi).cos(), -mf * (mf * phi).sin())
+                    (cos_m[m], -mf * sin_m[m])
                 } else {
-                    ((mf * phi).sin(), mf * (mf * phi).cos())
+                    (sin_m[m], mf * cos_m[m])
                 };
                 let pl = p[tri(l, m)];
                 value += c * pl * ang;
