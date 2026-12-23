@@ -215,6 +215,12 @@ pub(crate) fn integrate_until(
     let mut t = t0;
     let mut y = y0.to_vec();
     let mut event_prev = event(t0, y0)?;
+    if event_prev == 0.0 && t1 > t0 {
+        // The start lies on the event surface, e.g. a launch from the ground. Probe a short step
+        // to see whether the trajectory leaves the surface on the positive side.
+        let probe = rk4_step(f, t0, y0, 1.0e-6 * (t1 - t0).min(1.0))?;
+        event_prev = event(t0, &probe)?;
+    }
     if event_prev <= 0.0 {
         return Ok(IntegrationOutcome {
             time: t0,

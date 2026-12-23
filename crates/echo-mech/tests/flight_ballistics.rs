@@ -570,3 +570,29 @@ fn zero_cross_section_and_volume_types_compile_and_are_positive() {
     assert!(sphere_volume(r).value() > 0.0);
     let _: Volume = sphere_volume(r);
 }
+
+/// A launch from the ground itself: the start lies on the event surface, so the impact must be
+/// the return to the ground, t = 2 v_z / g, not t = 0. A downward start is an impact at once.
+#[test]
+fn launch_from_ground_level_returns_to_the_ground() {
+    let g = 9.8;
+    let mut config = FlightConfig::new(Mass::new(0.3), Length::new(0.05));
+    config.gravity = gravity_down(g);
+    let shoot = |vz: f64| {
+        simulate_to_ground(
+            &config,
+            state(1.0, -2.0, 0.0, 7.0, 1.5, vz),
+            Length::new(0.0),
+            Time::new(3.0),
+            Time::new(20.0),
+            &NoWind,
+            &IntegrationOptions::default(),
+        )
+        .unwrap()
+    };
+    let up = shoot(11.0);
+    let flight = 2.0 * 11.0 / g;
+    assert!((up.time.value() - 3.0 - flight).abs() < 1e-9);
+    assert!((up.state.position.x.value() - 1.0 - 7.0 * flight).abs() < 1e-8);
+    assert_eq!(shoot(-11.0).time.value(), 3.0);
+}
