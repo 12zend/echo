@@ -18,6 +18,7 @@ pub mod colour;
 pub mod deposition;
 pub mod emission;
 pub mod forward;
+pub mod image;
 pub mod lines;
 
 /// Mass density, `M L^-3` (kg m^-3).
