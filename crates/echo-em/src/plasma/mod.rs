@@ -7,11 +7,12 @@
 //! Public APIs take and return typed SI quantities. Internal arithmetic is `f64`.
 
 use echo_core::units::{Dim, Quantity};
-use typenum::consts::{N1, N2, N3, P1, Z0};
+use typenum::consts::{N1, N2, N3, P1, P2, Z0};
 
 pub mod constants;
 pub mod ionization;
 pub mod particle;
+pub mod waves;
 
 /// Magnetic flux density, `M^1 T^-2 I^-1` (T = kg A^-1 s^-2).
 ///
@@ -27,3 +28,8 @@ pub type ElectricField<T = f64> = Quantity<Dim<P1, P1, N3, N1, Z0, Z0, Z0>, T>;
 ///
 /// Terms: PH-21-001
 pub type NumberDensity<T = f64> = Quantity<Dim<N3, Z0, Z0, Z0, Z0, Z0, Z0>, T>;
+
+/// Electric potential, `L^2 M^1 T^-3 I^-1` (V).
+///
+/// Terms: PH-21-004
+pub type ElectricPotential<T = f64> = Quantity<Dim<P2, P1, N3, N1, Z0, Z0, Z0>, T>;
