@@ -452,6 +452,10 @@ version = "0.0.0"
 [[package]]
 name = "echo-soft"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "typenum",
+]
 
 [[package]]
 name = "echo-solidstate"
