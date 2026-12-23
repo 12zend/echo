@@ -1,0 +1,192 @@
+//! Energy deposition of precipitating electrons (PH-21-015, PH-18-028).
+//!
+//! Range coefficients, backscatter fraction and the atmosphere are test inputs. They are not
+//! data; the tests check the energy bookkeeping and the height structure, not a measured
+//! deposition profile.
+
+use echo_core::units::{Energy, Length};
+use echo_em::aurora::AtmosphereSample;
+use echo_em::aurora::column_above;
+use echo_em::aurora::deposition::{
+    ElectronBeam, RangeLaw, deposited_energy_per_electron, deposition_profile, peak_height,
+};
+use echo_em::plasma::NumberDensity;
+
+const KEV: f64 = 1.602_176_634e-16;
+
+/// Exponential test atmosphere: O, N2, O2 with different scale heights (test values).
+fn atmosphere(h: Length) -> AtmosphereSample {
+    let z = h.value() - 100.0e3;
+    AtmosphereSample {
+        o: NumberDensity::new(1.0e18 * (-z / 40.0e3).exp()),
+        n2: NumberDensity::new(1.0e18 * (-z / 35.0e3).exp()),
+        o2: NumberDensity::new(2.0e17 * (-z / 35.0e3).exp()),
+    }
+}
+
+/// Range law with `R(1 keV)` equal to three times the column above 100 km (a test choice that
+/// makes the electrons stop well below 100 km).
+fn law_for() -> RangeLaw {
+    let column_100 = column_above(
+        &atmosphere,
+        Length::new(100.0e3),
+        Length::new(300.0e3),
+        4000,
+    )
+    .value();
+    let p = 1.5;
+    let c = 3.0 * column_100 / KEV.powf(p);
+    RangeLaw::new(c, p)
+}
+
+/// Energy closure: the deposited energy per electron equals `(1 - eta) E0` (eta = backscatter).
+/// The height quadrature converges slowly, as `h^{2/3}`, because the loss rate has an integrable
+/// singularity at the end of the range (`dE/dX ~ (R0 - X)^{-1/3}` for `p = 3/2`). At 2400 cells the
+/// error is below 1 %; the exact closure is checked in the column variable.
+///
+/// Terms: PH-21-015
+#[test]
+fn deposited_energy_equals_incident_minus_backscatter() {
+    let law = law_for();
+    let eta = 0.2;
+    let e0 = KEV;
+    let beam = ElectronBeam {
+        energy: Energy::new(e0),
+        flux: 1.0,
+        backscatter: eta,
+    };
+    let dep = deposited_energy_per_electron(
+        &law,
+        &beam,
+        &atmosphere,
+        Length::new(0.0),
+        Length::new(300.0e3),
+        2400,
+    );
+    let expect = (1.0 - eta) * e0;
+    assert!(
+        (dep - expect).abs() / expect < 1e-2,
+        "deposited {dep} vs {expect}"
+    );
+}
+
+/// Analytic loss per column integrates to `E0`: `int_0^{R0} dE/dX dX = E0` (no backscatter).
+///
+/// Terms: PH-21-015
+#[test]
+fn energy_loss_per_column_integrates_to_the_initial_energy() {
+    let law = RangeLaw::new(1.0e-4 / KEV.powf(1.6), 1.6);
+    let e0 = 2.0 * KEV;
+    let r0 = law.range(Energy::new(e0)).value();
+    let n = 200_000usize;
+    let dx = r0 / n as f64;
+    let sum: f64 = (0..n)
+        .map(|i| {
+            law.loss_per_column(
+                Energy::new(e0),
+                echo_em::aurora::ColumnMass::new((i as f64 + 0.5) * dx),
+            ) * dx
+        })
+        .sum();
+    // The integrable singularity at the range end is handled by the midpoint rule to ~1e-4 here.
+    assert!((sum - e0).abs() / e0 < 2e-4, "integral {sum} vs E0 {e0}");
+}
+
+/// Higher initial energy deposits deeper, so the peak of the deposition moves to lower altitude.
+///
+/// Terms: PH-21-015
+#[test]
+fn peak_deposition_moves_down_as_energy_increases() {
+    let law = law_for();
+    let mut prev = f64::INFINITY;
+    for kev in [0.5f64, 1.0, 1.5] {
+        // Keep the same law but raise the energy; the range grows as E^p.
+        let beam = ElectronBeam {
+            energy: Energy::new(kev * KEV),
+            flux: 1.0,
+            backscatter: 0.0,
+        };
+        let h = peak_height(
+            &law,
+            &beam,
+            &atmosphere,
+            Length::new(0.0),
+            Length::new(300.0e3),
+            3000,
+        )
+        .value();
+        assert!(h < prev, "{kev} keV: peak {h} not below {prev}");
+        prev = h;
+    }
+}
+
+/// Height grid convergence: the error of the height quadrature falls as `h^{2/3}` (order measured
+/// 0.6 over `n = 300..2400`), set by the integrable singularity at the range end.
+///
+/// Terms: PH-21-015
+#[test]
+fn deposition_quadrature_converges_with_the_range_end_singularity() {
+    let law = law_for();
+    let beam = ElectronBeam {
+        energy: Energy::new(KEV),
+        flux: 1.0,
+        backscatter: 0.0,
+    };
+    let mut errs = Vec::new();
+    for n in [300usize, 600, 1200, 2400] {
+        let d = deposited_energy_per_electron(
+            &law,
+            &beam,
+            &atmosphere,
+            Length::new(0.0),
+            Length::new(300.0e3),
+            n,
+        );
+        errs.push((d - KEV).abs() / KEV);
+    }
+    let order = (errs[0] / errs[3]).ln() / 8.0f64.ln();
+    assert!(
+        (0.5..0.8).contains(&order),
+        "observed order {order} for {errs:?}"
+    );
+}
+
+/// The profile has a single maximum and vanishes below the range.
+///
+/// Terms: PH-21-015
+#[test]
+fn deposition_profile_has_one_peak_and_stops_at_the_range() {
+    let law = law_for();
+    let beam = ElectronBeam {
+        energy: Energy::new(KEV),
+        flux: 1.0,
+        backscatter: 0.0,
+    };
+    let prof = deposition_profile(
+        &law,
+        &beam,
+        &atmosphere,
+        Length::new(40.0e3),
+        Length::new(300.0e3),
+        500,
+    );
+    let qs: Vec<f64> = prof.iter().map(|p| p.1).collect();
+    let imax = qs
+        .iter()
+        .enumerate()
+        .fold(0, |best, (i, &q)| if q > qs[best] { i } else { best });
+    for i in 1..imax {
+        assert!(
+            qs[i] >= qs[i - 1] * 0.999_999,
+            "not rising before the peak at index {i}"
+        );
+    }
+    for i in imax + 1..qs.len() - 1 {
+        assert!(
+            qs[i] <= qs[i - 1] * 1.000_001,
+            "not falling after the peak at index {i}"
+        );
+    }
+    // Below the range (the bottom of the grid, where X exceeds R0) the deposition is zero.
+    assert_eq!(qs[0], 0.0);
+}
