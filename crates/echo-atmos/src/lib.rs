@@ -10,6 +10,7 @@
 //! Terms: PH-09-001, PH-09-038, PH-09-060
 
 pub mod altitude;
+pub mod cloud;
 pub mod constants;
 pub mod hydrostatic;
 pub mod ozone;
