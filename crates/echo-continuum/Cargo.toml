@@ -9,7 +9,6 @@ publish = false
 
 [dependencies]
 echo-core.workspace = true
-
 rayon.workspace = true
 typenum.workspace = true
 
