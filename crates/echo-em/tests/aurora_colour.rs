@@ -6,7 +6,7 @@
 //! inputs. The colour order with height is what the model produces with these inputs.
 
 use echo_core::units::{Energy, Length, Time};
-use echo_em::aurora::colour::{chromaticity, tristimulus, xbar, ybar, zbar};
+use echo_em::aurora::colour::{chromaticity, tristimulus};
 use echo_em::aurora::column_above;
 use echo_em::aurora::deposition::{ElectronBeam, RangeLaw};
 use echo_em::aurora::emission::EmissionLine;
@@ -29,27 +29,32 @@ fn atmosphere(h: Length) -> AtmosphereSample {
     }
 }
 
-/// Colour-matching fit at a few reference wavelengths (CIE 1931 values recalled, unverified):
-/// `y(555) = 1`, `x(450) = 0.336`, `y(450) = 0.038`, `z(450) = 1.772`.
+/// The colour-matching table at reference wavelengths: the official CIE values (table in echo_core):
+/// y-bar(555) = 1.0, x-bar(450) = 0.3362, y-bar(450) = 0.0380, z-bar(450) = 1.7721.
 ///
 /// Terms: PH-21-015
 #[test]
-fn colour_matching_fit_is_close_to_the_cie_values() {
-    assert!((ybar(555.0) - 1.0).abs() < 0.02, "y(555) = {}", ybar(555.0));
+fn colour_matching_table_has_the_cie_values() {
+    use echo_em::aurora::colour::cmf;
     assert!(
-        (xbar(450.0) - 0.336).abs() < 0.02,
+        (cmf(555.0)[1] - 1.0).abs() < 1e-3,
+        "y(555) = {}",
+        cmf(555.0)[1]
+    );
+    assert!(
+        (cmf(450.0)[0] - 0.3362).abs() < 1e-3,
         "x(450) = {}",
-        xbar(450.0)
+        cmf(450.0)[0]
     );
     assert!(
-        (ybar(450.0) - 0.038).abs() < 0.01,
+        (cmf(450.0)[1] - 0.0380).abs() < 1e-3,
         "y(450) = {}",
-        ybar(450.0)
+        cmf(450.0)[1]
     );
     assert!(
-        (zbar(450.0) - 1.772).abs() < 0.05,
+        (cmf(450.0)[2] - 1.7721).abs() < 1e-3,
         "z(450) = {}",
-        zbar(450.0)
+        cmf(450.0)[2]
     );
 }
 
