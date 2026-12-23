@@ -301,7 +301,10 @@ fn compare(
         .collect()
 }
 
-fn report(label: &str, rows: &[((f64, f64), (f64, f64))]) -> bool {
+/// Mean and standard error of the path tracer alone and of the other estimator, for one region.
+type Estimate = ((f64, f64), (f64, f64));
+
+fn report(label: &str, rows: &[Estimate]) -> bool {
     let names = ["q00", "q10", "q01", "q11", "all"];
     let mut ok = true;
     for (name, (a, b)) in names.iter().zip(rows) {
