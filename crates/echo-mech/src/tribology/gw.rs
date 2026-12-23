@@ -15,6 +15,11 @@
 //! against the original paper in this implementation (status: unverified against the
 //! original text, consistent with the card).
 //!
+//! Property of the model (measured, not an approximation the code makes): only for the
+//! exponential height density is `A_r/F` independent of the separation, so the real area
+//! is exactly proportional to the load. For a Gaussian density the ratio changes by about
+//! 13 % between separations 2σ and 3σ, so "A_r proportional to F" holds only approximately.
+//!
 //! The integrals are evaluated by composite Simpson quadrature over `[d, z_max]`. Exact
 //! results for the exponential height distribution `φ(z) = λ e^(−λz)` are used as the
 //! test reference (see `tests/tribology_gw.rs`).
