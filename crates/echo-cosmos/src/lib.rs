@@ -22,6 +22,7 @@ pub mod planet;
 pub mod precession;
 pub mod relativity;
 pub mod stars;
+pub mod tides;
 pub mod time;
 
 use std::fmt;

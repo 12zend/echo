@@ -12,6 +12,7 @@ echo-core.workspace = true
 echo-params.workspace = true
 serde.workspace = true
 toml.workspace = true
+typenum.workspace = true
 
 [lints]
 workspace = true
