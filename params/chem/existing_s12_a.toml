@@ -1,1 +1,12 @@
 # T-0439: echo-chem の実験室 existing_s12_a のパラメータ。既定値は現実の値（出典付き）。
+
+[chem.existing_s12_a]
+temperature = { label = "反応の温度", unit = "K", default = 298.15, source = "室温", range = [273.15, 370.0], propagation = ["direct"], terms = ["PH-11-007", "PH-11-008", "PH-11-009"] }
+initiation = { label = "連鎖反応の始まりの速さ", unit = "s^-1", default = 1e-05, source = "過酸化物の開始剤、60 ℃ の程度（未照合）", range = [1e-07, 0.001], propagation = ["direct"], terms = ["PH-11-038"] }
+acid = { label = "酢酸の濃度", unit = "mol m^-3", default = 100.0, source = "0.1 mol/L", range = [1.0, 1000.0], propagation = ["direct"], terms = ["PH-11-014", "PH-11-015", "PH-11-035", "PH-11-041"] }
+acidity = { label = "並べた試験管の pH の中央", unit = "1", default = 7.0, source = "中性", range = [4.5, 9.5], propagation = ["direct"], terms = ["PH-11-014"] }
+feed = { label = "振動する反応の供給（ブリュッセレータの B）", unit = "1", default = 2.6, source = "しきい値 2 を超えた例", range = [1.0, 4.0], propagation = ["direct"], terms = ["PH-11-032"] }
+excitability = { label = "反応の波の起こりやすさ（模型の量 b、小さいほど起こりやすい）", unit = "1", default = 0.02, source = "Barkley (1991) の模型の値", range = [0.005, 0.06], propagation = ["direct"], terms = ["PH-11-030"] }
+oxide_time = { label = "酸化の時間", unit = "s", default = 3600.0, source = "1000 ℃ の炉の例", range = [60.0, 36000.0], propagation = ["direct"], terms = ["PH-11-012"] }
+area_ratio = { label = "貴な金属と卑な金属の面積の比", unit = "1", default = 1.0, source = "同じ面積", range = [0.05, 50.0], propagation = ["direct"], terms = ["PH-11-051", "PH-11-028"] }
+film_growth = { label = "不動態の膜にかかる電位差", unit = "V", default = 0.5, source = "ステンレス鋼や鉄の不動態の程度（未照合）", range = [0.05, 1.5], propagation = ["direct"], terms = ["PH-11-050"] }

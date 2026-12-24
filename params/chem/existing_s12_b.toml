@@ -1,1 +1,10 @@
 # T-0440: echo-chem の実験室 existing_s12_b のパラメータ。既定値は現実の値（出典付き）。
+
+[chem.existing_s12_b]
+flow_speed = { label = "バーナーの混合気の速さ", unit = "m s^-1", default = 1.5, source = "ブンゼンバーナーの程度", range = [0.6, 4.0], propagation = ["direct"], terms = ["PH-12-002", "PH-12-003", "PH-12-005", "PH-12-007"] }
+soot = { label = "すすの体積分率の最大", unit = "1", default = 2e-06, source = "ろうそくの炎の程度（約 1–2 ppm、未照合）", range = [1e-08, 1e-05], propagation = ["direct"], terms = ["PH-12-008", "PH-12-009", "PH-12-010", "PH-12-004"] }
+gas_temperature = { label = "混合気を熱した温度", unit = "K", default = 1200.0, source = "着火遅れの測定の範囲", range = [1000.0, 1600.0], propagation = ["direct"], terms = ["PH-12-030"] }
+discharge = { label = "電池の放電電流（1 時間で空になる電流に対する比）", unit = "1", default = 1.0, source = "1C 放電", range = [0.1, 4.0], propagation = ["direct"], terms = ["PH-24-001", "PH-24-002", "PH-24-003"] }
+store_temperature = { label = "電池を置く温度", unit = "K", default = 298.15, source = "室温", range = [263.15, 333.15], propagation = ["direct"], terms = ["PH-24-011"] }
+cell_current = { label = "燃料電池・電解の電流密度", unit = "A m^-2", default = 10000.0, source = "固体高分子形の定格の程度（1 A/cm²）", range = [500.0, 18000.0], propagation = ["direct"], terms = ["PH-24-008", "PH-24-009"] }
+salt = { label = "電解液の濃度", unit = "mol m^-3", default = 100.0, source = "0.1 mol/L", range = [1.0, 2000.0], propagation = ["direct"], terms = ["PH-24-010"] }
