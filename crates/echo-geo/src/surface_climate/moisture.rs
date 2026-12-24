@@ -76,15 +76,24 @@ pub fn mm_per_yr_from_mass_flux(flux: MassFlux) -> f64 {
 /// Terms: PH-08-007, PH-09-035
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MoistureParams {
-    /// Residence time of the water vapour in the air column, `τ`. Provisional: 9 days
-    /// (unverified; the value of the global mean residence time was not checked against a
-    /// published budget).
+    /// Residence time of the water vapour in the air column, `τ`. Provisional: 9 days.
+    /// Source (text opened): van der Ent & Tuinenburg, HESS 21, 779–790 (2017),
+    /// <https://hess.copernicus.org/articles/21/779/2017/>, abstract: "we derive a global average
+    /// residence time of 8.9 ± 0.4 days" and "the traditional 8–10-day estimate". Their value is
+    /// the 2017 derivation; the older 8–10 day figure is attributed to Trenberth (1998), not
+    /// checked here. Another study cited there gives 4–5 days (disputed).
     pub residence_time: Time,
-    /// Scale height of the water vapour, `H`, for the upslope precipitation. Provisional: 2 km
-    /// (unverified).
+    /// Scale height of the water vapour, `H`, for the upslope precipitation. Provisional: 2 km.
+    /// Source (text opened): Otárola et al., arXiv:1103.3025 (site fits, Antofagasta, Chile):
+    /// the fitted scale heights show a flat peak from 1.5 to 2.3 km, median about 1.7 km at one
+    /// site. This is a regional radiosonde fit, not a global value; the 2 km of ITU-R P.835
+    /// (reference atmosphere) was seen only in a search snippet, not in the document text.
     pub vapour_scale_height: Length,
-    /// Re-evaporation fraction over land, `β` (0 to 1). Provisional: 0.5 (unverified; it stands
-    /// for the soil and plant supply, which the model does not resolve).
+    /// Re-evaporation fraction over land, `β` (0 to 1). Provisional: 0.5, unverified. No source
+    /// was found with a readable text. Brubaker et al. (1993, NASA report): a search snippet gives
+    /// a local recycling ratio of 0.10–0.30 (up to 0.40), but that PDF is a scanned image without
+    /// a text layer, so the value is not checked. The value stands for the soil and plant supply, which the
+    /// model does not resolve.
     pub land_reevaporation: f64,
 }
 
@@ -282,6 +291,10 @@ pub struct MoistureField {
     pub evaporation_total: MassRate,
     /// Total precipitation over the sphere (kg s⁻¹). Equal to the evaporation (conservation).
     pub precipitation_total: MassRate,
+    /// Sweeps of the iterative solver (0 for the row solver, which is direct).
+    pub sweeps: usize,
+    /// Largest relative change of the column in the last sweep (0 for the row solver).
+    pub relative_change: f64,
 }
 
 /// Solves the steady moisture budget on the grid, row by row.
@@ -382,6 +395,226 @@ pub fn solve_steady_budget(
         column,
         evaporation_total: MassRate::new(evap_total),
         precipitation_total: MassRate::new(precip_total),
+        sweeps: 0,
+        relative_change: 0.0,
+    })
+}
+
+/// Provisional amplitude of the lower-layer meridional wind (m s⁻¹, unverified).
+pub const PROVISIONAL_MERIDIONAL_WIND_M_S: f64 = 1.0;
+
+/// Provisional meridional wind of the lower layer (northward positive): `−1 m s⁻¹ · sin 6φ`.
+/// Equatorward in 0° to 30° and 60° to 90°, poleward in 30° to 60° (the Hadley and polar
+/// circulation as seen at the surface). It is odd in φ and has the convergence at the equator and
+/// at 60°, the divergence at 30°. The amplitude and the shape are unverified.
+///
+/// Terms: PH-08-007
+pub fn provisional_meridional_wind(lat: f64) -> Velocity {
+    Velocity::new(-PROVISIONAL_MERIDIONAL_WIND_M_S * (6.0 * lat).sin())
+}
+
+/// Stopping rule of the iterative solver.
+///
+/// Terms: PH-08-007
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SolveControl {
+    /// Largest number of symmetric sweeps.
+    pub max_sweeps: usize,
+    /// Stop when the largest relative change of the column in one sweep is below this.
+    pub tolerance: f64,
+}
+
+/// Steady two-dimensional budget on the sphere: `∇·(W V) = S − W (1/τ + κ)`, where `V = (u, v)` is
+/// the lower-layer wind, `κ = max(0, V·∇h)/H` the orographic lift of the vapour over land (none over
+/// the sea), and the upper-layer return flow carries no vapour.
+///
+/// Discretisation: a finite-volume grid on the sphere. The zonal face between two cells of a row
+/// has the length `R Δφ`, the meridional face between two rows has the length `R cos φ_face Δλ`,
+/// and the faces at the poles have length zero. The fluxes are upwind (the vapour of the cell
+/// the wind comes from) and conservative, so the sum of the net outflow over the sphere is zero
+/// and the global budget closes exactly at convergence. The discrete equation of each cell is
+/// `(A·sink + Σ|c_out|) W = A S + Σ |c_in| W_upwind`, solved by symmetric Gauss–Seidel sweeps.
+///
+/// Accuracy: the upwind scheme is first order in the cell size (numerical diffusion). The
+/// convergence in the tests is measured, not assumed.
+///
+/// `v_faces` has `nlat + 1` entries: the meridional wind at the south edge of row 0, ..., the north
+/// edge of the last row (the edges at the poles are not used).
+///
+/// # Errors
+/// If the sizes differ, a value is invalid, or the parameters or the control are out of range.
+///
+/// Terms: PH-08-007, PH-09-035
+pub fn solve_steady_budget_2d(
+    input: &MoistureInput,
+    v_faces: &[Velocity],
+    params: &MoistureParams,
+    radius: Length,
+    control: SolveControl,
+) -> Result<MoistureField, ClimateError> {
+    params.check()?;
+    let (nlat, nlon) = (input.nlat, input.nlon);
+    let cells = nlat * nlon;
+    if nlat < 2 || nlon < 3 {
+        return Err(ClimateError(
+            "the 2D grid needs at least two rows and three columns".into(),
+        ));
+    }
+    if input.sea.len() != cells
+        || input.elevation.len() != cells
+        || input.potential_evaporation.len() != cells
+        || input.wind.len() != nlat
+        || v_faces.len() != nlat + 1
+    {
+        return Err(ClimateError(
+            "grid input sizes do not match nlat × nlon (and nlat + 1 faces)".into(),
+        ));
+    }
+    if control.max_sweeps == 0 || !(control.tolerance.is_finite() && control.tolerance > 0.0) {
+        return Err(ClimateError(
+            "solver control must have sweeps ≥ 1 and a positive tolerance".into(),
+        ));
+    }
+    let r = radius.value();
+    if !(r.is_finite() && r > 0.0) {
+        return Err(ClimateError("radius must be positive".into()));
+    }
+    let dphi = PI / nlat as f64;
+    let dlambda = 2.0 * PI / nlon as f64;
+    let beta = params.land_reevaporation;
+    let tau = params.residence_time.value();
+    let h_scale = params.vapour_scale_height.value();
+    let lat_c: Vec<f64> = (0..nlat)
+        .map(|i| -0.5 * PI + (i as f64 + 0.5) * dphi)
+        .collect();
+    // Zonal face of row i: the meridional edge length R Δφ, the velocity u_i.
+    let ly = r * dphi;
+    let lx: Vec<f64> = lat_c.iter().map(|&lat| r * lat.cos() * dlambda).collect();
+    let zonal_coef: Vec<f64> = (0..nlat).map(|i| input.wind[i].value() * ly).collect();
+    // Meridional face k (between rows k−1 and k), k = 0..=nlat: length R cos φ_k Δλ, zero at the poles.
+    let face_len: Vec<f64> = (0..=nlat)
+        .map(|k| {
+            if k == 0 || k == nlat {
+                0.0
+            } else {
+                r * (-0.5 * PI + k as f64 * dphi).cos() * dlambda
+            }
+        })
+        .collect();
+    let north_coef: Vec<f64> = (0..nlat)
+        .map(|i| face_len[i + 1] * v_faces[i + 1].value())
+        .collect();
+    let south_coef: Vec<f64> = (0..nlat)
+        .map(|i| face_len[i] * v_faces[i].value())
+        .collect();
+
+    // Source, the sink (1/τ + κ) and the cell areas.
+    let mut source = vec![0.0; cells];
+    let mut sink = vec![0.0; cells];
+    let mut area = vec![0.0; cells];
+    let height = |k: usize| -> f64 {
+        if input.sea[k] {
+            0.0
+        } else {
+            input.elevation[k].value().max(0.0)
+        }
+    };
+    for i in 0..nlat {
+        for j in 0..nlon {
+            let k = i * nlon + j;
+            let pet = input.potential_evaporation[k].value();
+            source[k] = if input.sea[k] { pet } else { beta * pet };
+            area[k] = lx[i] * ly;
+            let kappa = if input.sea[k] {
+                0.0
+            } else {
+                let (je, jw) = ((j + 1) % nlon, (j + nlon - 1) % nlon);
+                let dhdx = (height(i * nlon + je) - height(i * nlon + jw)) / (2.0 * lx[i]);
+                let (in_n, in_s) = (i + 1 < nlat, i > 0);
+                let hn = if in_n {
+                    height((i + 1) * nlon + j)
+                } else {
+                    height(k)
+                };
+                let hs = if in_s {
+                    height((i - 1) * nlon + j)
+                } else {
+                    height(k)
+                };
+                let dhdy = (hn - hs) / (2.0 * ly);
+                let vc = 0.5 * (v_faces[i].value() + v_faces[i + 1].value());
+                let g = input.wind[i].value() * dhdx + vc * dhdy;
+                g.max(0.0) / h_scale
+            };
+            sink[k] = 1.0 / tau + kappa;
+        }
+    }
+
+    // Symmetric Gauss–Seidel: forward then backward sweeps, the diagonal and the upwind terms of
+    // each cell as derived in the doc comment.
+    let mut w: Vec<f64> = source.iter().map(|&s| s * tau).collect();
+    let mut change = f64::INFINITY;
+    let mut sweeps = 0;
+    let update = |w: &mut Vec<f64>, i: usize, j: usize, worst: &mut f64| {
+        let k = i * nlon + j;
+        let (je, jw) = ((j + 1) % nlon, (j + nlon - 1) % nlon);
+        let a = zonal_coef[i];
+        let mut diag = area[k] * sink[k] + a.abs();
+        let mut rhs = area[k] * source[k];
+        if a < 0.0 {
+            rhs += -a * w[i * nlon + je];
+        } else {
+            rhs += a * w[i * nlon + jw];
+        }
+        let cn = north_coef[i];
+        let cs = south_coef[i];
+        diag += cn.max(0.0) + (-cs).max(0.0);
+        if cn < 0.0 && i + 1 < nlat {
+            rhs += -cn * w[(i + 1) * nlon + j];
+        }
+        if cs > 0.0 && i > 0 {
+            rhs += cs * w[(i - 1) * nlon + j];
+        }
+        let new = rhs / diag;
+        let old = w[k];
+        let scale = new.abs().max(f64::MIN_POSITIVE);
+        *worst = worst.max((new - old).abs() / scale);
+        w[k] = new;
+    };
+    while sweeps < control.max_sweeps {
+        let mut worst = 0.0f64;
+        for i in 0..nlat {
+            for j in 0..nlon {
+                update(&mut w, i, j, &mut worst);
+            }
+        }
+        for i in (0..nlat).rev() {
+            for j in (0..nlon).rev() {
+                update(&mut w, i, j, &mut worst);
+            }
+        }
+        sweeps += 1;
+        change = worst;
+        if change < control.tolerance {
+            break;
+        }
+    }
+
+    let precipitation: Vec<MassFlux> = (0..cells).map(|k| MassFlux::new(w[k] * sink[k])).collect();
+    let (mut evap_total, mut precip_total) = (0.0, 0.0);
+    for k in 0..cells {
+        evap_total += source[k] * area[k];
+        precip_total += precipitation[k].value() * area[k];
+    }
+    Ok(MoistureField {
+        nlat,
+        nlon,
+        precipitation,
+        column: w.iter().map(|&x| ColumnMass::new(x)).collect(),
+        evaporation_total: MassRate::new(evap_total),
+        precipitation_total: MassRate::new(precip_total),
+        sweeps,
+        relative_change: change,
     })
 }
 
