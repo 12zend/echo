@@ -22,7 +22,7 @@
 //!
 //! Terms: PH-07-023, PH-07-032, PH-07-033, PH-07-038, PH-07-067
 
-use echo_core::units::{Energy, Length, Time};
+use echo_core::units::{Energy, Frequency, Length, Time};
 
 use super::WaveError;
 use crate::plasma::constants::{EPSILON_0, MU_0, SPEED_OF_LIGHT};
@@ -127,6 +127,18 @@ pub struct Grid {
     psi_py: Vec<f64>,
     /// Primary field at the previous integer time, used by the conserved energy.
     p_prev: Vec<f64>,
+    /// Drude plasma frequency squared per cell, s^-2 (zero when absent). TM only.
+    drude_wp2: Vec<f64>,
+    /// Drude collision rate per cell, s^-1.
+    drude_gamma: Vec<f64>,
+    /// Drude current `J^{n-1/2}` per cell, A m^-2.
+    drude_j: Vec<f64>,
+    /// Debye susceptibility amplitude `delta_eps` per cell (zero when absent). TM only.
+    debye_de: Vec<f64>,
+    /// Debye relaxation time per cell, s.
+    debye_tau: Vec<f64>,
+    /// Debye polarization `P^n` per cell, C m^-2.
+    debye_p: Vec<f64>,
     // Absorbing-layer coefficients: `(b, a)` pairs for each axis, at integer and half positions.
     x_b_e: Vec<f64>,
     x_a_e: Vec<f64>,
@@ -203,6 +215,12 @@ impl Grid {
             psi_px: vec![0.0; n],
             psi_py: vec![0.0; n],
             p_prev: vec![0.0; n],
+            drude_wp2: vec![0.0; n],
+            drude_gamma: vec![0.0; n],
+            drude_j: vec![0.0; n],
+            debye_de: vec![0.0; n],
+            debye_tau: vec![0.0; n],
+            debye_p: vec![0.0; n],
             x_b_e: vec![1.0; config.nx],
             x_a_e: vec![0.0; config.nx],
             x_b_h: vec![1.0; config.nx],
@@ -283,6 +301,83 @@ impl Grid {
     }
 
     /// Sets the material of all cells with `i` in `i_range`, for every `j`.
+    /// Makes the cells with `i` in `i_range` a Drude medium: `eps(w) = eps_inf (1 - wp^2 /
+    /// (w (w + i gamma)))`. `plasma` is the plasma angular frequency `wp` and `collision` the
+    /// rate `gamma`, both in rad s^-1 and carried as [`Frequency`] values (as in
+    /// `plasma::waves`). The Drude current is advanced by the auxiliary equation
+    /// `dJ/dt + gamma J = eps0 wp^2 E` (Taflove and Hagness, 3rd ed., section 9.4; to be confirmed).
+    ///
+    /// # Errors
+    /// Returns [`WaveError::InvalidConfig`] for TE grids (dispersion is implemented for TM only),
+    /// negative parameters, or a range outside the grid.
+    ///
+    /// Terms: PH-07-065, PH-07-023
+    pub fn set_drude(
+        &mut self,
+        i_range: std::ops::Range<usize>,
+        plasma: Frequency,
+        collision: Frequency,
+    ) -> Result<(), WaveError> {
+        self.check_dispersion(&i_range)?;
+        if plasma.value() < 0.0 || collision.value() < 0.0 {
+            return Err(WaveError::InvalidConfig(
+                "plasma and collision rates must be non-negative",
+            ));
+        }
+        for i in i_range {
+            for j in 0..self.ny {
+                let k = self.idx(i, j);
+                self.drude_wp2[k] = plasma.value() * plasma.value();
+                self.drude_gamma[k] = collision.value();
+            }
+        }
+        Ok(())
+    }
+
+    /// Makes the cells with `i` in `i_range` a Debye medium:
+    /// `eps(w) = eps_inf + delta_eps / (1 + i w tau)`, with the polarization advanced by
+    /// `tau dP/dt + P = eps0 delta_eps E` (Debye, *Polar Molecules*, 1929; to be confirmed).
+    ///
+    /// # Errors
+    /// Returns [`WaveError::InvalidConfig`] for TE grids, a non-positive `tau`, a negative
+    /// `delta_eps`, or a range outside the grid.
+    ///
+    /// Terms: PH-07-065, PH-07-023
+    pub fn set_debye(
+        &mut self,
+        i_range: std::ops::Range<usize>,
+        delta_eps: f64,
+        tau: Time,
+    ) -> Result<(), WaveError> {
+        self.check_dispersion(&i_range)?;
+        if tau.value() <= 0.0 || delta_eps < 0.0 {
+            return Err(WaveError::InvalidConfig(
+                "tau must be positive and delta_eps non-negative",
+            ));
+        }
+        for i in i_range {
+            for j in 0..self.ny {
+                let k = self.idx(i, j);
+                self.debye_de[k] = delta_eps;
+                self.debye_tau[k] = tau.value();
+            }
+        }
+        Ok(())
+    }
+
+    fn check_dispersion(&self, i_range: &std::ops::Range<usize>) -> Result<(), WaveError> {
+        if self.pol != Polarization::Tm {
+            return Err(WaveError::InvalidConfig(
+                "dispersive media are implemented for TM only",
+            ));
+        }
+        if i_range.end > self.nx || i_range.start >= i_range.end {
+            return Err(WaveError::InvalidConfig("cell range outside the grid"));
+        }
+        Ok(())
+    }
+
+    /// Replaces the material of the cells with `i` in `i_range` by `m` (see [`Grid::set_cell`]).
     pub fn set_columns(&mut self, i_range: std::ops::Range<usize>, m: CellMaterial) {
         for i in i_range {
             for j in 0..self.ny {
@@ -399,7 +494,30 @@ impl Grid {
                 let half = 0.5 * g * dt;
                 let old = self.p[k];
                 self.p_prev[k] = old;
-                self.p[k] = (old * (1.0 - half) + dt * kp * curl) / (1.0 + half);
+                if self.drude_wp2[k] != 0.0 || self.debye_de[k] != 0.0 {
+                    // Dispersive cell: E^{n+1} = E^n + dt (curl - J^{n+1/2}) / (eps0 eps_inf),
+                    // with the polarization current from the auxiliary equations of Drude and Debye.
+                    let mut j_now = 0.0;
+                    if self.drude_wp2[k] != 0.0 {
+                        let gh = 0.5 * self.drude_gamma[k] * dt;
+                        let kappa = (1.0 - gh) / (1.0 + gh);
+                        let beta = EPSILON_0 * self.drude_wp2[k] * dt / (1.0 + gh);
+                        let jn = kappa * self.drude_j[k] + beta * old;
+                        self.drude_j[k] = jn;
+                        j_now += jn;
+                    }
+                    if self.debye_de[k] != 0.0 {
+                        let a = (-dt / self.debye_tau[k]).exp();
+                        let pn =
+                            a * self.debye_p[k] + (1.0 - a) * EPSILON_0 * self.debye_de[k] * old;
+                        j_now += (pn - self.debye_p[k]) / dt;
+                        self.debye_p[k] = pn;
+                    }
+                    // kp * curl is the curl term of the non-dispersive update.
+                    self.p[k] = old + dt * (kp * curl - j_now / self.mat_p[k]);
+                } else {
+                    self.p[k] = (old * (1.0 - half) + dt * kp * curl) / (1.0 + half);
+                }
             }
         }
         self.enforce_walls();
