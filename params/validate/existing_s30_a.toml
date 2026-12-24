@@ -1,1 +1,9 @@
 # T-0451: echo-validate の実験室 existing_s30_a のパラメータ。既定値は現実の値（出典付き）。
+
+[validate.existing_s30_a]
+moving_eye = { label = "動く観測者の速さ（光速に対する比）", unit = "1", default = 0.6, source = "特殊相対論の例", range = [0.05, 0.95], propagation = ["direct"], terms = ["PH-01-001", "PH-01-002"] }
+ellipse = { label = "軌道の離心率", unit = "1", default = 0.5, source = "楕円軌道の例", range = [0.0, 0.85], propagation = ["direct"], terms = ["PH-01-003", "PH-01-006", "PH-01-011", "PH-01-013", "PH-01-021"] }
+phase_time = { label = "位相空間の雲を流す時間（小さな振れの周期に対する比）", unit = "1", default = 2.0, source = "計算の例", range = [0.1, 6.0], propagation = ["direct"], terms = ["PH-01-033", "PH-01-007"] }
+pull = { label = "棒を引く応力", unit = "Pa", default = 100000000.0, source = "鋼の降伏の半分の程度", range = [1000000.0, 400000000.0], propagation = ["direct"], terms = ["PH-01-019", "PH-01-020"] }
+body_length = { label = "動物の体の長さ", unit = "m", default = 1.0, source = "大きさをくらべる例", range = [1e-06, 30.0], propagation = ["direct"], terms = ["PH-01-040", "PH-01-047"] }
+step = { label = "計算の刻み", unit = "1", default = 0.05, source = "収束を見る例", range = [0.005, 0.2], propagation = ["direct"], terms = ["PH-30-015", "PH-30-036"] }
