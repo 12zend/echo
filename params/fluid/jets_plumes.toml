@@ -1,1 +1,333 @@
 # T-0344: echo-fluid の実験室 jets_plumes のパラメータ。既定値は現実の値（出典付き）。
+
+# --- PH-05-007 渦輪 ---
+[fluid.jets_plumes.ring_radius]
+label       = "渦輪の半径 R"
+unit        = "m"
+default     = 0.05
+source      = "PH-05-007 カードの検算例（Saffman 1992 の薄い輪の式、原典未照合）"
+range       = [0.02, 0.1]
+propagation = ["direct"]
+terms       = ["PH-05-007"]
+
+[fluid.jets_plumes.ring_core_radius]
+label       = "渦輪の核の半径 a"
+unit        = "m"
+default     = 0.005
+source      = "PH-05-007 カードの検算例（a/R = 0.1、原典未照合）"
+range       = [0.002, 0.008]
+propagation = ["direct"]
+terms       = ["PH-05-007"]
+
+[fluid.jets_plumes.ring_circulation]
+label       = "渦輪の循環 Γ"
+unit        = "m^2 s^-1"
+default     = 0.01
+source      = "PH-05-007 カードの検算例（原典未照合）"
+range       = [0.005, 0.02]
+propagation = ["direct"]
+terms       = ["PH-05-007"]
+
+[fluid.jets_plumes.ring_density]
+label       = "渦輪の周囲の流体密度 ρ"
+unit        = "kg m^-3"
+default     = 1.204
+source      = "乾燥空気 20 °C・101.325 kPa の理想気体値（PH-05-001 カード、原典未照合）"
+range       = [0.8, 1.6]
+propagation = ["direct"]
+terms       = ["PH-05-007"]
+
+[fluid.jets_plumes.ring_time]
+label       = "渦輪を観測する時間"
+unit        = "s"
+default     = 0.02
+source      = "実験室の観測時間（0.01–0.1 s、物理定数ではない）"
+range       = [0.01, 0.1]
+propagation = ["direct"]
+terms       = ["PH-05-007"]
+
+[fluid.jets_plumes.viscosity_scale]
+label       = "空気の動粘性係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は空気 20 °C の動粘性係数 1.5e-5 m^2 s^-1（PH-05-005 カード、未照合）"
+range       = [0.2, 3.0]
+propagation = ["local"]
+terms       = ["PH-05-007"]
+
+# --- PH-05-053/054/055 噴流・プルーム・エントレインメント ---
+[fluid.jets_plumes.entrainment_coefficient]
+label       = "エントレインメント係数 α"
+unit        = "1"
+default     = 0.083
+source      = "Morton–Taylor–Turner 型のプルームの代表値（0.083 は文献の代表値として使われるが原典未照合）"
+range       = [0.04, 0.12]
+propagation = ["direct"]
+terms       = ["PH-05-053", "PH-05-054", "PH-05-055"]
+
+[fluid.jets_plumes.jet_exit_velocity]
+label       = "ノズル出口の一様流速 U0"
+unit        = "m s^-1"
+default     = 10.0
+source      = "実験室の噴流条件（10 m/s、シーン入力であり物理定数ではない）"
+range       = [5.0, 20.0]
+propagation = ["direct"]
+terms       = ["PH-05-053"]
+
+[fluid.jets_plumes.jet_diameter]
+label       = "ノズル直径 D"
+unit        = "m"
+default     = 0.02
+source      = "実験室の噴流条件（20 mm、シーン入力）"
+range       = [0.01, 0.04]
+propagation = ["direct"]
+terms       = ["PH-05-053"]
+
+[fluid.jets_plumes.jet_density]
+label       = "噴流の流体密度 ρ"
+unit        = "kg m^-3"
+default     = 1.204
+source      = "乾燥空気 20 °C・101.325 kPa の理想気体値（PH-05-001 カード、原典未照合）"
+range       = [0.8, 1.6]
+propagation = ["direct"]
+terms       = ["PH-05-053"]
+
+[fluid.jets_plumes.plume_buoyancy_flux]
+label       = "浮力フラックス B"
+unit        = "m^4 s^-3"
+default     = 0.001
+source      = "小規模な熱源の実験室条件（B = 1e-3 m^4/s^3、シーン入力）"
+range       = [0.0005, 0.002]
+propagation = ["direct"]
+terms       = ["PH-05-054"]
+
+# --- PH-05-052 コアンダ効果 ---
+[fluid.jets_plumes.coanda_jet_speed]
+label       = "壁に沿う噴流の速さ U"
+unit        = "m s^-1"
+default     = 10.0
+source      = "実験室の噴流条件（10 m/s、シーン入力）"
+range       = [5.0, 20.0]
+propagation = ["direct"]
+terms       = ["PH-05-052"]
+
+[fluid.jets_plumes.coanda_jet_width]
+label       = "噴流の幅 b"
+unit        = "m"
+default     = 0.008
+source      = "実験室の噴流条件（8 mm、シーン入力）"
+range       = [0.004, 0.015]
+propagation = ["direct"]
+terms       = ["PH-05-052"]
+
+[fluid.jets_plumes.coanda_gap]
+label       = "噴流と壁の初期のすき間 h"
+unit        = "m"
+default     = 0.004
+source      = "実験室の噴流条件（4 mm、シーン入力）"
+range       = [0.002, 0.008]
+propagation = ["direct"]
+terms       = ["PH-05-052"]
+
+[fluid.jets_plumes.coanda_entrainment]
+label       = "コアンダ効果のエントレインメント係数 α"
+unit        = "1"
+default     = 0.08
+source      = "壁面噴流の巻き込み係数の代表値（0.08、原典未照合）"
+range       = [0.04, 0.12]
+propagation = ["direct"]
+terms       = ["PH-05-052"]
+
+# --- PH-05-032 混合 ---
+[fluid.jets_plumes.mixing_diffusivity]
+label       = "染料の分子拡散係数 D"
+unit        = "m^2 s^-1"
+default     = 1.0e-9
+source      = "水中の小分子色素の目安 1e-9 m^2/s（PH-05-032 カード、原典未照合）"
+range       = [5.0e-10, 2.0e-9]
+propagation = ["direct"]
+terms       = ["PH-05-032"]
+
+[fluid.jets_plumes.mixing_velocity]
+label       = "一様流の速さ U"
+unit        = "m s^-1"
+default     = 1.0e-4
+source      = "実験室の一様流（0.1 mm/s、シーン入力）"
+range       = [0.0, 5.0e-4]
+propagation = ["direct"]
+terms       = ["PH-05-032"]
+
+[fluid.jets_plumes.mixing_initial_sigma]
+label       = "初期の色素のガウス分布の標準偏差 σ0"
+unit        = "m"
+default     = 4.0e-5
+source      = "実験室の初期色素スポット（40 µm、シーン入力）"
+range       = [2.0e-5, 6.0e-5]
+propagation = ["direct"]
+terms       = ["PH-05-032"]
+
+# --- PH-05-081 気液二相流 ---
+[fluid.jets_plumes.twophase_jg]
+label       = "気相の見かけの速度 j_g"
+unit        = "m s^-1"
+default     = 0.1
+source      = "PH-05-081 カードの数値例（原典未照合）"
+range       = [0.05, 0.3]
+propagation = ["direct"]
+terms       = ["PH-05-081"]
+
+[fluid.jets_plumes.twophase_j]
+label       = "混合物の見かけの速度 j"
+unit        = "m s^-1"
+default     = 1.0
+source      = "PH-05-081 カードの数値例（原典未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-05-081"]
+
+[fluid.jets_plumes.twophase_c0]
+label       = "分布係数 C0"
+unit        = "1"
+default     = 1.2
+source      = "Zuber–Findlay（1965）の泡流の代表値 1.2（PH-05-081 カード、原典未照合）"
+range       = [1.0, 1.5]
+propagation = ["direct"]
+terms       = ["PH-05-081"]
+
+[fluid.jets_plumes.twophase_drift_velocity]
+label       = "気相のドリフト速度 V_gj"
+unit        = "m s^-1"
+default     = 0.25
+source      = "PH-05-081 カードの数値例（原典未照合）"
+range       = [0.1, 0.5]
+propagation = ["direct"]
+terms       = ["PH-05-081"]
+
+# --- PH-05-087 希薄気体流れ ---
+[fluid.jets_plumes.rarefied_pressure]
+label       = "気体の圧力 p"
+unit        = "Pa"
+default     = 101325.0
+source      = "標準大気圧 101325 Pa（SI の定義値）"
+range       = [1000.0, 200000.0]
+propagation = ["direct"]
+terms       = ["PH-05-087"]
+
+[fluid.jets_plumes.rarefied_temperature]
+label       = "気体の温度 T"
+unit        = "K"
+default     = 293.15
+source      = "20 °C = 293.15 K（実験室条件）"
+range       = [200.0, 400.0]
+propagation = ["direct"]
+terms       = ["PH-05-087"]
+
+[fluid.jets_plumes.rarefied_length]
+label       = "流れの代表長さ L"
+unit        = "m"
+default     = 1.0e-3
+source      = "1 mm の流路（実験室条件）"
+range       = [1.0e-4, 1.0e-2]
+propagation = ["direct"]
+terms       = ["PH-05-087"]
+
+[fluid.jets_plumes.rarefied_particle_radius]
+label       = "エアロゾル粒子の半径 a"
+unit        = "m"
+default     = 1.0e-6
+source      = "1 µm の粒子（PH-05-087 カードの検算例）"
+range       = [1.0e-7, 5.0e-6]
+propagation = ["direct"]
+terms       = ["PH-05-087"]
+
+[fluid.jets_plumes.rarefied_slip_scale]
+label       = "Maxwell 滑り係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は σ_v = 1 の完全拡散反射（PH-05-087 カード、原典未照合）"
+range       = [0.5, 2.0]
+propagation = ["local"]
+terms       = ["PH-05-087"]
+
+[fluid.jets_plumes.rarefied_drag_scale]
+label       = "粒子の抗力の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は Cunningham 補正・Epstein 抗力の既定（PH-05-087 カード、原典未照合）"
+range       = [0.5, 2.0]
+propagation = ["local"]
+terms       = ["PH-05-087"]
+
+# --- PH-05-031 強制対流 ---
+[fluid.jets_plumes.convection_velocity]
+label       = "管内の代表流速 U"
+unit        = "m s^-1"
+default     = 10.0
+source      = "実験室の強制対流条件（10 m/s、シーン入力）"
+range       = [5.0, 20.0]
+propagation = ["direct"]
+terms       = ["PH-05-031"]
+
+[fluid.jets_plumes.convection_diameter]
+label       = "管内径 D"
+unit        = "m"
+default     = 0.05
+source      = "実験室の強制対流条件（50 mm、シーン入力）"
+range       = [0.02, 0.1]
+propagation = ["direct"]
+terms       = ["PH-05-031"]
+
+[fluid.jets_plumes.convection_delta_t]
+label       = "壁と流体の温度差 T_s - T_inf"
+unit        = "K"
+default     = 20.0
+source      = "実験室の温度差（20 K、シーン入力）"
+range       = [5.0, 40.0]
+propagation = ["direct"]
+terms       = ["PH-05-031"]
+
+[fluid.jets_plumes.convection_h_scale]
+label       = "熱伝達係数 h の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は Dittus–Boelter 相関と空気の物性から求まる h（倍率は反事実のみ）"
+range       = [0.5, 2.0]
+propagation = ["local"]
+terms       = ["PH-05-031"]
+
+# --- PH-05-088 ジェット音・渦音 ---
+[fluid.jets_plumes.aeroacoustic_velocity]
+label       = "噴流の代表速度 U"
+unit        = "m s^-1"
+default     = 10.0
+source      = "PH-05-088 カードの数値例（D = 10 mm、U = 10 m/s）"
+range       = [5.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-05-088"]
+
+[fluid.jets_plumes.aeroacoustic_diameter]
+label       = "代表長さ D"
+unit        = "m"
+default     = 0.01
+source      = "PH-05-088 カードの数値例（D = 10 mm）"
+range       = [0.005, 0.02]
+propagation = ["direct"]
+terms       = ["PH-05-088"]
+
+[fluid.jets_plumes.aeroacoustic_strouhal]
+label       = "ストローハル数 St"
+unit        = "1"
+default     = 0.2
+source      = "Roshko（1954）の円柱の目安 0.2（PH-05-088 カード、原典未照合）"
+range       = [0.1, 0.3]
+propagation = ["direct"]
+terms       = ["PH-05-088"]
+
+[fluid.jets_plumes.aeroacoustic_power_scale]
+label       = "音響パワーの倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は K = 1 の未校正の基準（Lighthill の K は未確定、原典未照合）"
+range       = [0.2, 5.0]
+propagation = ["local"]
+terms       = ["PH-05-088"]
