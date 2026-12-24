@@ -4,5 +4,6 @@
 
 pub mod aurora;
 pub mod magnetism;
+pub mod circuits;
 pub mod plasma;
 pub mod waves;
