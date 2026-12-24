@@ -1,1 +1,73 @@
 # T-0368: echo-chem の実験室 electro_surface のパラメータ。既定値は現実の値（出典付き）。
+
+[chem.electro_surface.kinetics_scale]
+label       = "交換電流密度 i0 の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 i0 = 10 A m^-2 は実験室の模型値、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-11-027", "PH-11-052"]
+
+[chem.electro_surface.gas_yield_scale]
+label       = "気体発生の電流効率の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（水素発生の電流効率 1 は PH-11-052 カードの検算条件、未照合）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+terms       = ["PH-11-052"]
+
+[chem.electro_surface.plating_efficiency]
+label       = "銅電析の電流効率 η_c"
+unit        = "1"
+default     = 1.0
+source      = "1.0（PH-11-053 カードの数値例は 100 % 条件; 実際の浴では 1 未満、未照合）"
+range       = [0.5, 1.0]
+propagation = ["direct"]
+terms       = ["PH-11-053"]
+
+[chem.electro_surface.electrode_width_fraction]
+label       = "電極幅 / セル幅"
+unit        = "1"
+default     = 0.5
+source      = "0.5（実験室の電極形状、模型値）"
+range       = [0.2, 1.0]
+propagation = ["direct"]
+terms       = ["PH-11-053"]
+
+[chem.electro_surface.thermochromic_transition_shift]
+label       = "サーモクロミック転移温度のずれ"
+unit        = "K"
+default     = 0.0
+source      = "0 K（基準 ΔH = 20 kJ mol^-1、ΔS = 58.8 J mol^-1 K^-1、転移点 340.1 K は模型値、未照合）"
+range       = [-30.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-11-056"]
+
+[chem.electro_surface.thermochromic_enthalpy_scale]
+label       = "サーモクロミック転移のエンタルピー倍率（変化の鋭さ）"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（模型値、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-11-056"]
+
+[chem.electro_surface.radiolysis_g_value_scale]
+label       = "放射線分解の G 値の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（G(H2) = 0.45 分子 / 100 eV、ICRU Report 14 など、版未照合）"
+range       = [0.3, 3.0]
+propagation = ["direct"]
+terms       = ["PH-11-059"]
+
+[chem.electro_surface.radiolysis_dose]
+label       = "吸収線量"
+unit        = "J kg^-1"
+default     = 1000.0
+source      = "1000 Gy（PH-11-059 カードの数値例）"
+range       = [10.0, 20000.0]
+propagation = ["direct"]
+terms       = ["PH-11-059"]
