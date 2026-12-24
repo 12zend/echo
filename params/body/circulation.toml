@@ -1,1 +1,10 @@
 # T-0383: echo-body の実験室 circulation のパラメータ。既定値は現実の値（出典付き）。
+
+[body.circulation]
+viscosity = { label = "血液の粘度", unit = "Pa s", default = 3.5e-3, source = "ヘマトクリット 45 %、大血管の代表値（未照合）", range = [1.5e-3, 1.0e-2], propagation = ["direct"], terms = ["PH-15-010"] }
+artery_modulus = { label = "大動脈壁のヤング率", unit = "Pa", default = 5.0e5, source = "若年成人の大動脈の代表値（未照合）", range = [1.0e5, 3.0e6], propagation = ["direct"], terms = ["PH-15-011"] }
+heart_rate = { label = "心拍数", unit = "s^-1", default = 1.1667, source = "安静時 70 拍/分の代表値", range = [0.6, 3.0], propagation = ["direct"], terms = ["PH-15-012", "PH-15-045"] }
+lung_compliance = { label = "呼吸器系のコンプライアンス", unit = "m^3 Pa^-1", default = 1.0e-6, source = "0.1 L/cmH2O の代表値（未照合）", range = [2.0e-7, 3.0e-6], propagation = ["direct"], terms = ["PH-15-013"] }
+barometric_pressure = { label = "吸う空気の気圧", unit = "Pa", default = 101325.0, source = "標準大気圧", range = [3.5e4, 1.2e5], propagation = ["direct"], terms = ["PH-15-014"] }
+skin_perfusion = { label = "皮膚の血流量", unit = "s^-1", default = 5.0e-4, source = "涼しい部屋で安静時の皮膚の灌流（mL 血液/mL 組織/s）の代表値（未照合）", range = [1.0e-4, 2.0e-2], propagation = ["direct"], terms = ["PH-15-017"] }
+peripheral_resistance = { label = "末梢血管抵抗", unit = "Pa s m^-3", default = 1.33e8, source = "平均血圧 93 mmHg と心拍出量 5.6 L/分から（代表値）", range = [5.0e7, 4.0e8], propagation = ["direct"], terms = ["PH-15-044"] }
