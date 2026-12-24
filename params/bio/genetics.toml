@@ -1,1 +1,10 @@
 # T-0378: echo-bio の実験室 genetics のパラメータ。既定値は現実の値（出典付き）。
+
+[bio.genetics]
+hill_coefficient = { label = "シグナルの協同性（ヒル係数）", unit = "1", default = 4.0, source = "実験室の設定（MAPK 経路の桁）", range = [1.0, 10.0], propagation = ["direct"], terms = ["PH-14-013"] }
+mrna_lifetime = { label = "mRNA の寿命", unit = "s", default = 300.0, source = "大腸菌の代表値 約 5 分（未照合）", range = [60.0, 3000.0], propagation = ["direct"], terms = ["PH-14-014", "PH-14-015"] }
+burst_size = { label = "mRNA 1 分子から作られるタンパク質の数", unit = "1", default = 20.0, source = "大腸菌の代表値（未照合）", range = [1.0, 200.0], propagation = ["direct"], terms = ["PH-14-014", "PH-14-016"] }
+fork_speed = { label = "複製フォークの速さ（塩基/秒）", unit = "s^-1", default = 1000.0, source = "大腸菌 37 ℃ の代表値（未照合）", range = [50.0, 2000.0], propagation = ["direct"], terms = ["PH-14-017"] }
+damage_rate = { label = "1 細胞 1 秒あたりの DNA の損傷", unit = "s^-1", default = 0.12, source = "哺乳類の細胞で 1 日 1 万か所の桁（Lindahl 1993、未照合）", range = [0.01, 1.0], propagation = ["direct"], terms = ["PH-14-018"] }
+folding_enthalpy = { label = "ほどけるときのエンタルピー", unit = "J mol^-1", default = 300000.0, source = "小さな球状タンパク質の代表値（未照合）", range = [100000.0, 600000.0], propagation = ["direct"], terms = ["PH-14-021"] }
+maintenance = { label = "DNA メチル化の維持の確率", unit = "1", default = 0.96, source = "維持メチル化の忠実度の代表値（未照合）", range = [0.5, 0.999], propagation = ["direct"], terms = ["PH-14-049"] }

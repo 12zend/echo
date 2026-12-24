@@ -1,1 +1,13 @@
 # T-0379: echo-bio の実験室 cells のパラメータ。既定値は現実の値（出典付き）。
+
+[bio.cells]
+dissociation_constant = { label = "受容体とリガンドの解離定数", unit = "mol m^-3", default = 1e-06, source = "実験室の設定（1 nM）", range = [1e-08, 0.001], propagation = ["direct"], terms = ["PH-14-023"] }
+doubling_time = { label = "細胞の倍加時間", unit = "s", default = 86400.0, source = "ヒトの培養細胞の代表値 24 時間", range = [7200.0, 400000.0], propagation = ["direct"], terms = ["PH-14-024"] }
+oxygen_use = { label = "組織の酸素の消費速度", unit = "mol m^-3 s^-1", default = 0.02, source = "腫瘍の組織の代表値（未照合）", range = [0.002, 0.1], propagation = ["direct"], terms = ["PH-14-025", "PH-14-026"] }
+crawl_speed = { label = "這う細胞の速さ", unit = "m s^-1", default = 8e-09, source = "線維芽細胞の代表値 30 µm/時（未照合）", range = [1e-09, 2e-07], propagation = ["direct"], terms = ["PH-14-027"] }
+bond_length = { label = "結合の遷移状態までの距離", unit = "m", default = 5e-10, source = "接着分子の代表値（未照合）", range = [1e-10, 2e-09], propagation = ["direct"], terms = ["PH-14-028"] }
+matrix_turnover = { label = "コラーゲンの入れ替わりの速さ", unit = "s^-1", default = 1e-07, source = "傷の治る時期の代表値（未照合）", range = [1e-09, 1e-06], propagation = ["direct"], terms = ["PH-14-029"] }
+catastrophe_rate = { label = "微小管のカタストロフの頻度", unit = "s^-1", default = 0.005, source = "間期の細胞の代表値（未照合）", range = [0.003, 0.05], propagation = ["direct"], terms = ["PH-14-041"] }
+motor_step = { label = "キネシンの 1 歩の長さ", unit = "m", default = 8e-09, source = "8 nm（Svoboda 1993）", range = [4e-09, 3.6e-08], propagation = ["direct"], terms = ["PH-14-042"] }
+beat_frequency = { label = "鞭毛の打つ振動数", unit = "Hz", default = 20.0, source = "精子の代表値（未照合）", range = [5.0, 100.0], propagation = ["direct"], terms = ["PH-14-046"] }
+switch_strength = { label = "分化のスイッチの合成の強さ", unit = "1", default = 4.0, source = "実験室の設定（2 より大きいと二安定）", range = [0.5, 10.0], propagation = ["direct"], terms = ["PH-14-047"] }

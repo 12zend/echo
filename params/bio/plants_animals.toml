@@ -1,1 +1,16 @@
 # T-0381: echo-bio の実験室 plants_animals のパラメータ。既定値は現実の値（出典付き）。
+
+[bio.plants_animals]
+glow_wavelength = { label = "ホタルの発光の中心波長", unit = "m", default = 5.62e-07, source = "北米のホタルの代表値（未照合）", range = [4.6e-07, 6.3e-07], propagation = ["direct"], terms = ["PH-14-037"] }
+clock_period = { label = "体内時計の固有の周期", unit = "s", default = 87120.0, source = "ヒトの平均 24.2 時間（Czeisler 1999）", range = [72000.0, 100800.0], propagation = ["direct"], terms = ["PH-14-038"] }
+stem_sensitivity = { label = "茎の重力への感度と自己直立性の比（曲がりの長さ）", unit = "m", default = 0.05, source = "シロイヌナズナの花茎の桁（Bastien 2013、未照合）", range = [0.01, 0.3], propagation = ["direct"], terms = ["PH-14-059"] }
+humidity = { label = "葉の周りの空気の相対湿度", unit = "1", default = 0.5, source = "実験室の設定", range = [0.05, 0.98], propagation = ["direct"], terms = ["PH-14-060", "PH-14-061"] }
+vessel_radius = { label = "道管の半径", unit = "m", default = 2e-05, source = "広葉樹の代表値（未照合）", range = [5e-06, 0.00015], propagation = ["direct"], terms = ["PH-14-063"] }
+base_temperature = { label = "発芽の限界の温度", unit = "K", default = 277.15, source = "コムギなどの代表値 4 ℃（未照合）", range = [273.15, 288.15], propagation = ["direct"], terms = ["PH-14-064"] }
+chlorophyll_loss = { label = "秋の葉緑素の分解の速さ", unit = "s^-1", default = 1.5e-06, source = "実験室の設定（約 1 週間で 1/e）", range = [2e-07, 1e-05], propagation = ["direct"], terms = ["PH-14-065"] }
+branching_rate = { label = "菌糸の先端が枝分かれする頻度", unit = "s^-1", default = 0.0001, source = "カビの代表値（未照合）", range = [1e-05, 0.001], propagation = ["direct"], terms = ["PH-14-066"] }
+hibernation_temperature = { label = "冬眠中の体温", unit = "K", default = 278.15, source = "ジリスの代表値 5 ℃（未照合）", range = [273.15, 310.15], propagation = ["direct"], terms = ["PH-14-067"] }
+chromatophore_stretch = { label = "色素胞が広がったときの半径の倍率", unit = "1", default = 5.0, source = "イカの代表値（未照合）", range = [1.0, 10.0], propagation = ["direct"], terms = ["PH-14-068"] }
+compass_moment = { label = "磁気を感じる細胞の磁気モーメント", unit = "A m^2", default = 1e-15, source = "走磁性細菌の代表値（未照合）", range = [1e-17, 1e-14], propagation = ["direct"], terms = ["PH-14-070"] }
+mutualism = { label = "共生の相手から受ける利益の強さ", unit = "1", default = 0.5, source = "実験室の設定（1 未満で安定）", range = [0.0, 0.95], propagation = ["direct"], terms = ["PH-14-071"] }
+parasitoid_clumping = { label = "寄生の集中の度合い k", unit = "1", default = 0.5, source = "実験室の設定（1 未満で安定）", range = [0.1, 5.0], propagation = ["direct"], terms = ["PH-14-072"] }
