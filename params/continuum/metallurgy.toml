@@ -1,1 +1,146 @@
 # T-0338: echo-continuum の実験室 metallurgy のパラメータ。既定値は現実の値（出典付き）。
+# 倍率パラメータの既定 1 は「現実の値そのもの」を表す定義値。ずれ 0 のパラメータも同様。
+
+[continuum.metallurgy.dislocation_mobility_scale]
+label       = "転位の移動度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義値（倍率 1 ＝ 現実の移動度 v_0）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-04-032"]
+
+[continuum.metallurgy.dislocation_temperature]
+label       = "転位運動の温度"
+unit        = "K"
+default     = 293.15
+source      = "20 °C = 293.15 K（実験室の標準的な室温、定義値）"
+range       = [200.0, 800.0]
+propagation = ["direct"]
+terms       = ["PH-04-032"]
+
+[continuum.metallurgy.twinning_critical_shear_scale]
+label       = "双晶発生の臨界せん断応力の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義値（倍率 1 ＝ 現実の τ_c）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-04-033"]
+
+[continuum.metallurgy.recrystallization_rate_scale]
+label       = "再結晶の速度定数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義値（倍率 1 ＝ 現実の速度定数 k）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-04-034"]
+
+[continuum.metallurgy.recrystallization_temperature]
+label       = "再結晶焼なましの温度"
+unit        = "K"
+default     = 573.15
+source      = "300 °C = 573.15 K（Al 合金の再結晶焼なまし温度の目安、未照合）"
+range       = [423.15, 823.15]
+propagation = ["direct"]
+terms       = ["PH-04-034"]
+
+[continuum.metallurgy.grain_growth_mobility_scale]
+label       = "粒界移動度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義値（倍率 1 ＝ 現実の粒界移動度 M_gb）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-04-035"]
+
+[continuum.metallurgy.quench_heat_transfer_scale]
+label       = "焼入れの熱伝達係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義値（倍率 1 ＝ 現実の熱伝達係数 h）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-04-036"]
+
+[continuum.metallurgy.quench_bath_temperature]
+label       = "焼入れ浴の温度"
+unit        = "K"
+default     = 293.15
+source      = "20 °C = 293.15 K（水焼入れ浴の室温、未照合）"
+range       = [273.15, 373.15]
+propagation = ["direct"]
+terms       = ["PH-04-036"]
+
+[continuum.metallurgy.anneal_relaxation_time_scale]
+label       = "焼なましの緩和時間の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義値（倍率 1 ＝ 現実の緩和時間 τ_r）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-04-037"]
+
+[continuum.metallurgy.anneal_temperature]
+label       = "焼なまし温度"
+unit        = "K"
+default     = 873.15
+source      = "600 °C = 873.15 K（鋼の応力除去焼なまし温度の目安、未照合）"
+range       = [673.15, 1073.15]
+propagation = ["direct"]
+terms       = ["PH-04-037"]
+
+[continuum.metallurgy.age_hardening_kinetics_scale]
+label       = "時効硬化の析出・粗大化の速さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義値（倍率 1 ＝ 現実の析出・粗大化の速度）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-04-038"]
+
+[continuum.metallurgy.age_hardening_strength_scale]
+label       = "時効硬化の強度増分の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義値（倍率 1 ＝ 現実の Orowan 強化 Δσ）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-04-038"]
+
+[continuum.metallurgy.martensite_ms_shift]
+label       = "マルテンサイト開始温度 M_s のずれ"
+unit        = "K"
+default     = 0.0
+source      = "定義値（0 K ＝ 現実の M_s からのずれなし）"
+range       = [-100.0, 100.0]
+propagation = ["direct"]
+terms       = ["PH-04-039"]
+
+[continuum.metallurgy.shape_memory_transition_shift]
+label       = "形状記憶の逆変態温度 A_s・A_f のずれ"
+unit        = "K"
+default     = 0.0
+source      = "定義値（0 K ＝ 現実の A_s・A_f からのずれなし）"
+range       = [-100.0, 100.0]
+propagation = ["direct"]
+terms       = ["PH-04-040"]
+
+[continuum.metallurgy.shape_memory_recovery_strain_scale]
+label       = "形状記憶の回復ひずみの倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義値（倍率 1 ＝ 現実の変態ひずみ ε_tr）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-040"]
+
+[continuum.metallurgy.hyperelastic_stiffness_scale]
+label       = "超弾性ゴムのせん断弾性率の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義値（倍率 1 ＝ 現実のせん断弾性率 μ）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-041"]
