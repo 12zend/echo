@@ -12,6 +12,7 @@
 use core::fmt;
 
 pub mod flame1d;
+pub mod gequation;
 pub mod ignition;
 pub mod mixture;
 pub mod reaction;
