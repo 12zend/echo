@@ -1,1 +1,407 @@
 # T-0352: echo-em の実験室 magnetic_media のパラメータ。既定値は現実の値（出典付き）。
+# 出典に（未照合）とある値は、文献本文を開いて確かめていない代表値である。
+
+[em.superconductor.temperature]
+label       = "超伝導体の温度"
+unit        = "K"
+default     = 4.2
+source      = "液体ヘリウム温度 4.2 K（Nb の T_c = 9.2 K 未満、未照合）"
+range       = [1.5, 8.0]
+propagation = ["direct"]
+terms       = ["PH-07-010", "PH-07-061"]
+
+[em.superconductor.superfluid_density_scale]
+label       = "超流動電子密度 n_s の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定は n_s = 1.0e28 m^-3 の例示値そのまま、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-07-010", "PH-07-061"]
+
+[em.superconductor.penetration_scale]
+label       = "侵入深さ lambda の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定は二流体の lambda(T) そのまま）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-07-010", "PH-07-061"]
+
+[em.superconductor.tc_scale]
+label       = "臨界温度 T_c の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定は Nb の T_c = 9.2 K そのまま、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-07-061"]
+
+[em.josephson.critical_current_scale]
+label       = "臨界電流 I_c の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定は接合の I_c そのまま）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-07-062"]
+
+[em.josephson.capacitance_scale]
+label       = "接合容量 C の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定は接合の C そのまま）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-07-062"]
+
+[em.josephson.frequency]
+label       = "マイクロ波の周波数 f"
+unit        = "Hz"
+default     = 1.0e10
+source      = "カードの数値例（10 GHz で Shapiro ステップ V1 = 20.68 uV）"
+range       = [1.0e9, 1.0e11]
+propagation = ["direct"]
+terms       = ["PH-07-062"]
+
+[em.radiation.acceleration]
+label       = "荷電粒子の加速度 a"
+unit        = "m s^-2"
+default     = 1.0e15
+source      = "カードの数値例（電子で a = 1.0e15 m s^-2）"
+range       = [1.0e13, 1.0e17]
+propagation = ["direct"]
+terms       = ["PH-07-024"]
+
+[em.shielding.conductivity]
+label       = "導体の導電率 sigma"
+unit        = "S m^-1"
+default     = 5.80e7
+source      = "焼きなまし銅（IACS 基準、IEC 60028 の値、未照合）"
+range       = [1.0e7, 1.0e8]
+propagation = ["direct"]
+terms       = ["PH-07-027"]
+
+[em.shielding.thickness]
+label       = "導体板の厚さ t"
+unit        = "m"
+default     = 1.0e-3
+source      = "カードの数値例（1 mm の銅板）"
+range       = [1.0e-4, 1.0e-2]
+propagation = ["direct"]
+terms       = ["PH-07-027"]
+
+[em.shielding.frequency]
+label       = "電磁波の周波数 f"
+unit        = "Hz"
+default     = 1.0e6
+source      = "カードの数値例（1 MHz）"
+range       = [1.0e5, 1.0e7]
+propagation = ["direct"]
+terms       = ["PH-07-027"]
+
+[em.shielding.relative_permeability]
+label       = "導体の比透磁率 mu_r"
+unit        = "1"
+default     = 1.0
+source      = "銅は非磁性（mu_r = 1、カードの値、未照合）"
+range       = [1.0, 100.0]
+propagation = ["direct"]
+terms       = ["PH-07-027"]
+
+[em.magnetic_loss.delta_mu]
+label       = "Debye 緩和強度 Delta mu"
+unit        = "1"
+default     = 200.0
+source      = "カードの数値例（1 MHz・omega tau = 1 で mu'' = 100 を与える例示値、未照合）"
+range       = [20.0, 1000.0]
+propagation = ["direct"]
+terms       = ["PH-07-029"]
+
+[em.magnetic_loss.relaxation_time]
+label       = "磁気緩和時間 tau"
+unit        = "s"
+default     = 1.5915494309189534e-7
+source      = "1 MHz で omega tau = 1 となる例示値（1/(2 pi 1 MHz)、未照合）"
+range       = [3.0e-8, 1.0e-6]
+propagation = ["direct"]
+terms       = ["PH-07-029"]
+
+[em.magnetic_loss.field_amplitude]
+label       = "磁場振幅 H"
+unit        = "A m^-1"
+default     = 1.0
+source      = "カードの数値例（H = 1 A m^-1 の振幅）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-07-029"]
+
+[em.wave_absorption.permittivity_real]
+label       = "比誘電率の実部 eps'"
+unit        = "1"
+default     = 77.2
+source      = "水の 2.45 GHz の値（カードの PH-07-028 と共通、Kaatze 1989 未照合）"
+range       = [20.0, 100.0]
+propagation = ["direct"]
+terms       = ["PH-07-030"]
+
+[em.wave_absorption.permittivity_imag]
+label       = "比誘電率の虚部 eps''"
+unit        = "1"
+default     = 9.20
+source      = "水の 2.45 GHz の値（カードの PH-07-028 と共通、Kaatze 1989 未照合）"
+range       = [1.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-07-030"]
+
+[em.wave_absorption.frequency]
+label       = "電磁波の周波数 f"
+unit        = "Hz"
+default     = 2.45e9
+source      = "電子レンジ帯の代表値 2.45 GHz（カードの数値例）"
+range       = [1.0e8, 1.0e10]
+propagation = ["direct"]
+terms       = ["PH-07-030"]
+
+[em.wave_absorption.thickness]
+label       = "水の平板の厚さ t"
+unit        = "m"
+default     = 0.05
+source      = "侵入深さ 1.86e-2 m の数倍の例示値（未照合）"
+range       = [0.005, 0.2]
+propagation = ["direct"]
+terms       = ["PH-07-030"]
+
+[em.magnet.exchange_stiffness]
+label       = "交換スティフネス A"
+unit        = "J m^-1"
+default     = 1.0e-11
+source      = "カードの数値例（A = 1.0e-11 J m^-1、鉄の材料値ではなく例示、未照合）"
+range       = [1.0e-12, 1.0e-10]
+propagation = ["direct"]
+terms       = ["PH-07-059"]
+
+[em.magnet.anisotropy]
+label       = "一軸異方性定数 K"
+unit        = "J m^-3"
+default     = 1.0e4
+source      = "カードの数値例（K = 1.0e4 J m^-3、例示、未照合）"
+range       = [1.0e3, 1.0e5]
+propagation = ["direct"]
+terms       = ["PH-07-059"]
+
+[em.magnet.exchange_scale]
+label       = "交換スティフネス A の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定は材料の A そのまま）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-07-059"]
+
+[em.magnet.anisotropy_scale]
+label       = "異方性定数 K の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定は材料の K そのまま）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-07-059"]
+
+[em.magnet.pinning_density_scale]
+label       = "ピン留め密度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定は材料の欠陥密度そのまま）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-07-060"]
+
+[em.magnetism.exchange_stiffness]
+label       = "交換剛性 A（YIG）"
+unit        = "J m^-1"
+default     = 3.6e-12
+source      = "YIG の文献値（カードの値、版未確認・未照合）"
+range       = [1.0e-12, 1.0e-11]
+propagation = ["direct"]
+terms       = ["PH-07-064"]
+
+[em.magnetism.saturation_magnetization]
+label       = "飽和磁化 M_s（YIG）"
+unit        = "A m^-1"
+default     = 1.4e5
+source      = "YIG 室温の文献値（カードの値、未照合）"
+range       = [5.0e4, 3.0e5]
+propagation = ["direct"]
+terms       = ["PH-07-064"]
+
+[em.magnetism.damping]
+label       = "Gilbert 減衰定数 alpha（YIG）"
+unit        = "1"
+default     = 1.0e-5
+source      = "YIG の 10^-5 台の文献値（カードの値、未照合）"
+range       = [1.0e-6, 1.0e-3]
+propagation = ["direct"]
+terms       = ["PH-07-064"]
+
+[em.magnetism.damping_scale]
+label       = "減衰定数 alpha の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定は材料の alpha そのまま）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-07-064"]
+
+[em.magnetism.exchange_stiffness_scale]
+label       = "交換剛性 A の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定は材料の A そのまま）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-07-064"]
+
+[em.magnetism.bias_field]
+label       = "外部磁束密度 B_0 = mu_0 H_0"
+unit        = "T"
+default     = 0.1
+source      = "カードの数値例（B_0 = 0.1 T で 2.8 GHz）"
+range       = [0.02, 0.5]
+propagation = ["direct"]
+terms       = ["PH-07-064"]
+
+[em.electrorheological.yield_scale]
+label       = "ER 降伏応力の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定はモデルの降伏応力そのまま）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-07-070"]
+
+[em.electrorheological.volume_fraction]
+label       = "粒子の体積分率 phi"
+unit        = "1"
+default     = 0.2
+source      = "懸濁液の代表的な体積分率（未照合）"
+range       = [0.05, 0.5]
+propagation = ["direct"]
+terms       = ["PH-07-070"]
+
+[em.electrorheological.field]
+label       = "電場 E"
+unit        = "V m^-1"
+default     = 1.0e6
+source      = "電極間隔 mm 程度の代表的な電場（未照合）"
+range       = [1.0e5, 5.0e6]
+propagation = ["direct"]
+terms       = ["PH-07-070"]
+
+[em.electrorheological.particle_permittivity]
+label       = "粒子の比誘電率 eps_p"
+unit        = "1"
+default     = 1000.0
+source      = "チタン酸バリウム粒子の代表値（カードでは要確認、未照合）"
+range       = [10.0, 5000.0]
+propagation = ["direct"]
+terms       = ["PH-07-070"]
+
+[em.electrorheological.fluid_permittivity]
+label       = "基油の比誘電率 eps_f"
+unit        = "1"
+default     = 2.5
+source      = "カードの例（基油の比誘電率 2.5、未照合）"
+range       = [1.5, 5.0]
+propagation = ["direct"]
+terms       = ["PH-07-070"]
+
+[em.electrorheological.coefficient]
+label       = "ER の比例係数 C"
+unit        = "1"
+default     = 1.0
+source      = "Winslow (1949) の比例係数は未確認（未照合の基準値 1）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-07-070"]
+
+[em.magnetorheological.yield_scale]
+label       = "MR 降伏応力の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定はモデルの降伏応力そのまま）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-07-070"]
+
+[em.magnetorheological.volume_fraction]
+label       = "粒子の体積分率 phi"
+unit        = "1"
+default     = 0.2
+source      = "懸濁液の代表的な体積分率（未照合）"
+range       = [0.05, 0.5]
+propagation = ["direct"]
+terms       = ["PH-07-070"]
+
+[em.magnetorheological.field]
+label       = "磁場 H"
+unit        = "A m^-1"
+default     = 1.0e5
+source      = "磁気粘性流体の代表的な磁場（未照合）"
+range       = [1.0e4, 1.0e6]
+propagation = ["direct"]
+terms       = ["PH-07-070"]
+
+[em.magnetorheological.particle_permeability]
+label       = "粒子の比透磁率 mu_p"
+unit        = "1"
+default     = 100.0
+source      = "軟磁性鉄粒子の代表値（未照合）"
+range       = [2.0, 1000.0]
+propagation = ["direct"]
+terms       = ["PH-07-070"]
+
+[em.magnetorheological.fluid_permeability]
+label       = "基油の比透磁率 mu_f"
+unit        = "1"
+default     = 1.0
+source      = "基油は非磁性（mu_f = 1、未照合）"
+range       = [1.0, 1.5]
+propagation = ["direct"]
+terms       = ["PH-07-070"]
+
+[em.magnetorheological.coefficient]
+label       = "MR の比例係数 C"
+unit        = "1"
+default     = 1.0
+source      = "低磁場の比例係数は未確認（未照合の基準値 1）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-07-070"]
+
+[em.rheology.half_gap]
+label       = "電極間の半分のすきま h"
+unit        = "m"
+default     = 5.0e-4
+source      = "電極間隔 1 mm の例示値（カードでは mm のオーダー、未照合）"
+range       = [1.0e-4, 5.0e-3]
+propagation = ["direct"]
+terms       = ["PH-07-070"]
+
+[em.rheology.base_viscosity]
+label       = "塑性粘度 eta"
+unit        = "Pa s"
+default     = 0.1
+source      = "基油の代表的な粘度（未照合）"
+range       = [0.01, 10.0]
+propagation = ["direct"]
+terms       = ["PH-07-070"]
+
+[em.rheology.wall_stress]
+label       = "壁面の剪断応力 tau_w"
+unit        = "Pa"
+default     = 500.0
+source      = "降伏応力より大きい流れの例示値（未照合）"
+range       = [50.0, 5000.0]
+propagation = ["direct"]
+terms       = ["PH-07-070"]
