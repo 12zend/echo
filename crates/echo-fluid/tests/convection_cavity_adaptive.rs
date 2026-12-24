@@ -73,7 +73,11 @@ fn adaptive_run(n: usize, ra: f64, t_end: f64, window: f64) -> Run {
     let mut blew_up_at = None;
     while t < t_end {
         let umax = max_speed(&m, n);
-        let advective = if umax > 0.0 { 0.3 * h / umax } else { f64::INFINITY };
+        let advective = if umax > 0.0 {
+            0.3 * h / umax
+        } else {
+            f64::INFINITY
+        };
         let dt = diffusive.min(advective).min(t_end - t);
         if t + window >= t_end && nu_before.is_nan() {
             nu_before = m.wall_nusselt(0, 0, 1.0, 1.0, 1.0);
@@ -110,7 +114,12 @@ fn nusselt_ra_1e5_adaptive_matches_de_vahl_davis() {
     let coarse = adaptive_run(32, 1e5, t_end, window);
     eprintln!(
         "Ra 1e5 n=32: Nu {:.4}, change over last {window} {:.2e}, steps {}, max speed {:.3e}, max CFL {:.3}, blow-up {:?}",
-        coarse.nu_wall, coarse.nu_change, coarse.steps, coarse.max_speed, coarse.max_cfl, coarse.blew_up_at
+        coarse.nu_wall,
+        coarse.nu_change,
+        coarse.steps,
+        coarse.max_speed,
+        coarse.max_cfl,
+        coarse.blew_up_at
     );
     let fine = adaptive_run(48, 1e5, t_end, window);
     eprintln!(
