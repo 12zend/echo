@@ -1,1 +1,281 @@
 # T-0340: echo-continuum の実験室 granular_flow のパラメータ。既定値は現実の値（出典付き）。
+# 本文を開いて確かめていない値は source に「（未照合）」と記す。
+
+[continuum.granular_flow.wear_coefficient]
+label       = "Archard 摩耗係数"
+unit        = "1"
+default     = 1.0e-4
+source      = "鋼対鋼の乾式滑り摩耗の Archard 係数の代表値（未照合）"
+range       = [1.0e-5, 1.0e-3]
+propagation = ["direct"]
+terms       = ["PH-04-014"]
+
+[continuum.granular_flow.wear_hardness]
+label       = "表面の硬さ"
+unit        = "Pa"
+default     = 2.0e9
+source      = "焼なまし鋼の硬さ 約 2 GPa の代表値（未照合）"
+range       = [2.0e8, 2.0e10]
+propagation = ["direct"]
+terms       = ["PH-04-014"]
+
+[continuum.granular_flow.wear_load]
+label       = "垂直荷重"
+unit        = "N"
+default     = 100.0
+source      = "実験室の設定（100 N の押し付け）"
+range       = [10.0, 1000.0]
+propagation = ["direct"]
+terms       = ["PH-04-014"]
+
+[continuum.granular_flow.erosion_coefficient]
+label       = "粒子侵食係数 K_e（速度指数 n=2）"
+unit        = "s^2 m^-2"
+default     = 4.0e-9
+source      = "v=50 m/s、f≈1 で E≈1e-5 となる実験室の係数（未照合）"
+range       = [4.0e-10, 4.0e-8]
+propagation = ["direct"]
+terms       = ["PH-04-015"]
+
+[continuum.granular_flow.erosion_velocity]
+label       = "粒子の衝突速度"
+unit        = "m s^-1"
+default     = 50.0
+source      = "実験室の設定（50 m/s の粒子流）"
+range       = [20.0, 100.0]
+propagation = ["direct"]
+terms       = ["PH-04-015"]
+
+[continuum.granular_flow.erosion_shear_stress]
+label       = "掃流応力"
+unit        = "Pa"
+default     = 3.0
+source      = "実験室の設定（3 Pa の流れの掃流応力）"
+range       = [0.3, 10.0]
+propagation = ["direct"]
+terms       = ["PH-04-015"]
+
+[continuum.granular_flow.erosion_critical_stress]
+label       = "限界掃流応力"
+unit        = "Pa"
+default     = 1.0
+source      = "細砂の限界掃流応力の代表値（未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-04-015"]
+
+[continuum.granular_flow.adhesion_work]
+label       = "付着仕事 W_ad"
+unit        = "J m^-2"
+default     = 0.05
+source      = "清浄なガラス表面の付着仕事の代表値（未照合）"
+range       = [0.005, 0.5]
+propagation = ["direct"]
+terms       = ["PH-04-017"]
+
+[continuum.granular_flow.adhesion_work_scale]
+label       = "付着仕事の倍率"
+unit        = "1"
+default     = 1.0
+source      = "既定 1 = 現実の値（反事実パラメータ）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-04-017"]
+
+[continuum.granular_flow.adhesion_radius]
+label       = "有効半径 R"
+unit        = "m"
+default     = 5.0e-4
+source      = "実験室の設定（半径 0.5 mm の球）"
+range       = [5.0e-5, 5.0e-3]
+propagation = ["direct"]
+terms       = ["PH-04-017"]
+
+[continuum.granular_flow.adhesion_modulus]
+label       = "有効弾性率 E*"
+unit        = "Pa"
+default     = 7.0e10
+source      = "ソーダ石灰ガラスのヤング率 70 GPa の代表値（未照合）"
+range       = [1.0e10, 2.0e11]
+propagation = ["direct"]
+terms       = ["PH-04-017"]
+
+[continuum.granular_flow.segregation_diffusivity]
+label       = "粒子拡散係数 D"
+unit        = "m^2 s^-1"
+default     = 1.0e-5
+source      = "粒子層の拡散係数の実験室の代表値（未照合）"
+range       = [1.0e-6, 1.0e-4]
+propagation = ["direct"]
+terms       = ["PH-04-024"]
+
+[continuum.granular_flow.segregation_velocity]
+label       = "偏析速度 U"
+unit        = "m s^-1"
+default     = 4.0e-4
+source      = "運動論的ふるい分けの交換速度の実験室の代表値（カードでは閉じた式が未確定、未照合）"
+range       = [4.0e-5, 4.0e-3]
+propagation = ["direct"]
+terms       = ["PH-04-024"]
+
+[continuum.granular_flow.segregation_initial_fraction]
+label       = "大粒子の初期体積分率"
+unit        = "1"
+default     = 0.5
+source      = "実験室の初期混合（体積分率 0.5）"
+range       = [0.2, 0.8]
+propagation = ["direct"]
+terms       = ["PH-04-024"]
+
+[continuum.granular_flow.avalanche_static_friction]
+label       = "静止摩擦係数 μ_s"
+unit        = "1"
+default     = 0.60
+source      = "乾いた砂の静止摩擦係数の代表値 tan(31 deg)（未照合）"
+range       = [0.3, 0.9]
+propagation = ["direct"]
+terms       = ["PH-04-026"]
+
+[continuum.granular_flow.avalanche_kinetic_friction]
+label       = "動摩擦係数 μ_k"
+unit        = "1"
+default     = 0.45
+source      = "乾いた砂の動摩擦係数の代表値（未照合）"
+range       = [0.2, 0.7]
+propagation = ["direct"]
+terms       = ["PH-04-026"]
+
+[continuum.granular_flow.avalanche_slope_angle]
+label       = "斜面の傾き"
+unit        = "rad"
+default     = 0.55
+source      = "実験室の斜面（31.5 deg）"
+range       = [0.4, 0.8]
+propagation = ["direct"]
+terms       = ["PH-04-026"]
+
+[continuum.granular_flow.avalanche_gravity]
+label       = "重力加速度"
+unit        = "m s^-2"
+default     = 9.80665
+source      = "標準重力 g_n（CGPM 1901）"
+range       = [1.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-04-026"]
+
+[continuum.granular_flow.dust_friction_velocity]
+label       = "摩擦速度 u*"
+unit        = "m s^-1"
+default     = 0.35
+source      = "実験室の風（砂嵐の代表値 0.35 m/s、未照合）"
+range       = [0.05, 0.8]
+propagation = ["direct"]
+terms       = ["PH-04-027"]
+
+[continuum.granular_flow.dust_grain_diameter]
+label       = "砂粒の粒径 d"
+unit        = "m"
+default     = 2.5e-4
+source      = "中砂の粒径 250 µm の代表値（未照合）"
+range       = [1.0e-4, 1.0e-3]
+propagation = ["direct"]
+terms       = ["PH-04-027"]
+
+[continuum.granular_flow.dust_threshold_coefficient]
+label       = "Bagnold の係数 A"
+unit        = "1"
+default     = 0.1
+source      = "Bagnold (1941) の A ≈ 0.1（未照合）"
+range       = [0.05, 0.2]
+propagation = ["direct"]
+terms       = ["PH-04-027"]
+
+[continuum.granular_flow.dust_particle_density]
+label       = "砂粒の密度 ρ_p"
+unit        = "kg m^-3"
+default     = 2650.0
+source      = "石英砂の密度 2650 kg m^-3（未照合）"
+range       = [2000.0, 3000.0]
+propagation = ["direct"]
+terms       = ["PH-04-027"]
+
+[continuum.granular_flow.dilatancy_angle]
+label       = "膨張角 ψ"
+unit        = "rad"
+default     = 0.17453292519943295
+source      = "密な砂の膨張角 10 deg の代表値（未照合）"
+range       = [0.05, 0.30]
+propagation = ["direct"]
+terms       = ["PH-04-056"]
+
+[continuum.granular_flow.dilatancy_shear_strain]
+label       = "全せん断ひずみ γ"
+unit        = "1"
+default     = 0.10
+source      = "実験室のせん断（工学ひずみ 0.10）"
+range       = [0.02, 0.25]
+propagation = ["direct"]
+terms       = ["PH-04-056"]
+
+[continuum.granular_flow.dilatancy_initial_void_ratio]
+label       = "初期間隙比 e_0"
+unit        = "1"
+default     = 0.55
+source      = "密な砂の初期間隙比 0.55 の代表値（未照合）"
+range       = [0.45, 0.70]
+propagation = ["direct"]
+terms       = ["PH-04-056"]
+
+[continuum.granular_flow.caking_surface_tension]
+label       = "水の表面張力 γ"
+unit        = "N m^-1"
+default     = 0.0728
+source      = "水の表面張力 20 °C 付近 72.8 mN m^-1（IAPWS、版 未照合）"
+range       = [0.05, 0.09]
+propagation = ["direct"]
+terms       = ["PH-04-061"]
+
+[continuum.granular_flow.caking_surface_tension_scale]
+label       = "表面張力の倍率"
+unit        = "1"
+default     = 1.0
+source      = "既定 1 = 現実の値（反事実パラメータ）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-061"]
+
+[continuum.granular_flow.caking_contact_angle]
+label       = "接触角 θ"
+unit        = "rad"
+default     = 0.35
+source      = "ガラス上の水の接触角 20 deg の代表値（未照合）"
+range       = [0.02, 1.2]
+propagation = ["direct"]
+terms       = ["PH-04-061"]
+
+[continuum.granular_flow.caking_particle_radius]
+label       = "粒子半径 R"
+unit        = "m"
+default     = 5.0e-5
+source      = "実験室の設定（半径 50 µm の粉体）"
+range       = [1.0e-5, 5.0e-4]
+propagation = ["direct"]
+terms       = ["PH-04-061"]
+
+[continuum.granular_flow.brazil_nut_amplitude_scale]
+label       = "振動振幅の倍率"
+unit        = "1"
+default     = 1.0
+source      = "既定 1 = 現実の振幅（容器の振動入力、未照合）"
+range       = [0.4, 1.6]
+propagation = ["direct"]
+terms       = ["PH-04-059"]
+
+[continuum.granular_flow.brazil_nut_frequency]
+label       = "容器の振動数 f"
+unit        = "Hz"
+default     = 18.0
+source      = "実験室の振動数（18 Hz、未照合）"
+range       = [8.0, 35.0]
+propagation = ["direct"]
+terms       = ["PH-04-059"]
