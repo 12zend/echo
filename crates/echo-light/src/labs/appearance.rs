@@ -126,13 +126,14 @@ fn wave_optics(p: &ParamSet) -> Result<LabOutput, LabError> {
         .map(|v| v[1])
         .fold(0.0_f64, f64::max)
         .max(1e-30);
-    let film_image = LabImage::from_xyz(
+    let film_image = LabImage::from_xyz_lit(
         "soap_film_colours",
         "thin-film reflectance under equal-energy white light; white = peak luminance of the frame",
         w_film,
         h_film,
         &xyz_film,
         white_film,
+        echo_lab::color::equal_energy(),
     )?;
 
     // White-light diffraction pattern of a 6-slit grating with slit width pitch / 4.
@@ -287,13 +288,14 @@ fn subsurface(p: &ParamSet) -> Result<LabOutput, LabError> {
         }
     }
     let white_y = max_y.max(1e-30);
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "subsurface_halo",
         "dipole diffuse halo on a grey semi-infinite medium under a unit point beam; white = peak luminance (frame half-width 8 mm)",
         w_img,
         h_img,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
 
     // Radial series: dipole profile and MC annulus fractions.
@@ -738,13 +740,14 @@ fn crepuscular_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz[y * w_img + x] = [scaled * xyz_sun[0], scaled, scaled * xyz_sun[2]];
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "crepuscular_rays",
         "single-scattered sunlight in a 360 m haze slab with cloud-gap shadows; camera at 0 looking +z, white = 0.15 radiance unit (exposure fixed)",
         w_img,
         h_img,
         &xyz,
         1.0,
+        echo_lab::color::sunlight(),
     )?;
 
     // Check 1: vertical ray through a slab matches the analytic single-scattering integral.
@@ -889,21 +892,23 @@ fn earthshine_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     // exposure 3e-6 (about 6700x longer) so the earthlit side is visible.
     let white_bright = 0.02_f64;
     let white_dim = 3e-6_f64;
-    let bright_image = LabImage::from_xyz(
+    let bright_image = LabImage::from_xyz_lit(
         "moon_crescent",
         "Moon at phase angle 120 deg, direct sunlight + earthshine; white = 0.02 radiance unit (bright exposure)",
         w_img,
         h_img,
         &xyz_bright,
         white_bright,
+        echo_lab::color::sunlight(),
     )?;
-    let dim_image = LabImage::from_xyz(
+    let dim_image = LabImage::from_xyz_lit(
         "moon_earthshine",
         "same scene, long exposure showing the earthlit night side; white = 3e-6 radiance unit (about 6700x the bright exposure)",
         w_img,
         h_img,
         &xyz_dim,
         white_dim,
+        echo_lab::color::sunlight(),
     )?;
 
     let phase_curve: Vec<(f64, f64)> = (0..=11)

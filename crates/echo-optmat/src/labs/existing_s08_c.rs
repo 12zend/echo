@@ -294,7 +294,15 @@ fn camera_from_anchors(
         "linear sRGB (CIE 1931) of angular scattering radiance; anchors 450/550/650 nm interpolated to 1 nm; relative exposure white_y = {:.2e} SI",
         white_y
     );
-    LabImage::from_xyz("angular_camera", caption, width, height, &xyz, white_y)
+    LabImage::from_xyz_lit(
+        "angular_camera",
+        caption,
+        width,
+        height,
+        &xyz,
+        white_y,
+        echo_lab::color::sunlight(),
+    )
 }
 
 fn run_halo(p: &ParamSet) -> Result<LabOutput, LabError> {
@@ -686,7 +694,7 @@ fn run_fresnel(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz[row * W + col] = row_colors[if col < W / 2 { 0 } else { 1 }];
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "fresnel_reflection_angle",
         format!(
             "linear sRGB (CIE 1931) of white-light Fresnel reflectance of BK7 (n scale {:.2}); left s-polarized, right p-polarized; incidence 0..89 deg top to bottom; exposure white_y = {:.2e}",
@@ -696,6 +704,7 @@ fn run_fresnel(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz,
         max_y.max(1e-300),
+        echo_lab::color::sunlight(),
     )?;
 
     // Evanescent diagnostic: depth vs angle above critical angle 50 deg.
@@ -1038,7 +1047,7 @@ fn run_structural(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz[row * W + col] = col_colors[col][if row < H / 2 { 0 } else { 1 }];
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "structural_colour_angle",
         format!(
             "linear sRGB (CIE 1931) of sunlight reflected by a {}-pair TiO2/SiO2 quarter-wave stack (design {:.0} nm); x = incidence angle 0..65 deg, top s, bottom p; exposure white_y = {:.2e}",
@@ -1050,6 +1059,7 @@ fn run_structural(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz,
         max_y.max(1e-300),
+        echo_lab::color::sunlight(),
     )?;
 
     let normal = |lambda_nm: f64| -> f64 {
@@ -1241,7 +1251,7 @@ fn run_microfacet(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz[row * W + col] = c;
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "anisotropic_highlight",
         format!(
             "linear sRGB (CIE 1931) of sunlight reflected from a brushed surface, anisotropic GGX alpha_x={:.2}, alpha_y={:.2}; finite point light; relative exposure",
@@ -1251,6 +1261,7 @@ fn run_microfacet(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz,
         1.0,
+        echo_lab::color::sunlight(),
     )?;
 
     // Normalization of anisotropic D: integral D(m) m.z dOmega = 1.
@@ -1459,7 +1470,7 @@ fn run_radiosity(p: &ParamSet) -> Result<LabOutput, LabError> {
         }
     }
     let white_y = floor_xyz[1].max(wall_xyz[1]).max(ref_xyz[1]).max(1e-30);
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "colour_bleeding",
         format!(
             "linear sRGB (CIE 1931) of two-surface radiosity under sunlight; left floor (F_wf={:.2}), middle red wall, right white floor without interreflection; exposure white_y = {:.2e}",
@@ -1469,6 +1480,7 @@ fn run_radiosity(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz,
         white_y,
+        echo_lab::color::sunlight(),
     )?;
 
     // Read back mean RGB in floor and reference panels.
@@ -1505,7 +1517,9 @@ fn run_radiosity(p: &ParamSet) -> Result<LabOutput, LabError> {
     };
     // Convert XYZ to linear sRGB with the public helper (same colour pipeline,
     // but analytic radiosity spectrum and independent closed form).
-    let srgb = |c: [f64; 3]| echo_lab::color::xyz_to_linear_srgb(c.map(|v| v / white_y));
+    let srgb = |c: [f64; 3]| {
+        echo_lab::color::lit_to_linear_srgb(c.map(|v| v / white_y), echo_lab::color::sunlight())
+    };
     let expected_boost = luma(srgb(analytic_xyz)) / luma(srgb(dir_floor_xyz));
     let floor_br = pf[0] / pf[2].max(1e-12);
     let ref_br = pr[0] / pr[2].max(1e-12);
@@ -1595,7 +1609,7 @@ fn run_shadow(p: &ParamSet) -> Result<LabOutput, LabError> {
         }
     }
     let white_y = xyz_of(|nm| sample_1nm(&solar, nm))[1].max(1e-30);
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "penumbra_shadow",
         format!(
             "linear sRGB (CIE 1931) of sunlight on a screen behind a straight occluder edge; sun angular diameter = {:.3} deg, occluder-screen distance = {:.2} m; exposure white_y = {:.2e}",
@@ -1607,6 +1621,7 @@ fn run_shadow(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz,
         white_y,
+        echo_lab::color::sunlight(),
     )?;
 
     // Read back the 10%-90% transition width from rendered pixels.
@@ -1737,7 +1752,7 @@ fn run_wet(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz[row * W + col] = if col < W / 2 { dry_xyz } else { wet_xyz };
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "dry_wet_sand",
         format!(
             "linear sRGB (CIE 1931) of dry sand (left) and wet sand at water-fill fraction {:.2} (right) under sunlight; USGS splib07a sand_del2 spectra; exposure white_y = {:.2e}",
@@ -1747,6 +1762,7 @@ fn run_wet(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz,
         max_y,
+        echo_lab::color::sunlight(),
     )?;
 
     // Independent 10 nm-node trapezoid estimate of the wet/dry luminance ratio.
@@ -1913,7 +1929,7 @@ fn run_whiteness(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz[row * W + col] = cols[idx];
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "multiple_scattering_white",
         format!(
             "linear sRGB (CIE 1931) under equal-energy illuminant E of semi-infinite scattering media; single-scattering albedo left {:.3}, middle {:.3}, right {:.3}; exposure white_y = {:.2e}",
@@ -1923,6 +1939,7 @@ fn run_whiteness(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
 
     let mean_panel = |c0: usize, c1: usize| -> [f64; 3] {
@@ -1947,7 +1964,8 @@ fn run_whiteness(p: &ParamSet) -> Result<LabOutput, LabError> {
     let saturation = (p_right.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
         - p_right.iter().cloned().fold(f64::INFINITY, f64::min))
         / mean.max(1e-30);
-    let white_rgb = echo_lab::color::xyz_to_linear_srgb([1.0, 1.0, 1.0]);
+    let white_rgb =
+        echo_lab::color::lit_to_linear_srgb([1.0, 1.0, 1.0], echo_lab::color::equal_energy());
     let white_mean = (white_rgb[0] + white_rgb[1] + white_rgb[2]) / 3.0;
     let white_saturation = (white_rgb.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
         - white_rgb.iter().cloned().fold(f64::INFINITY, f64::min))
@@ -1983,7 +2001,7 @@ fn run_whiteness(p: &ParamSet) -> Result<LabOutput, LabError> {
                 TERMS,
                 (
                     Evidence::Invariant,
-                    "non-selective scattering is wavelength-neutral: equal-energy illumination gives the CIE E white chromaticity in linear sRGB",
+                    "non-selective scattering is wavelength-neutral: a white object stays white after the white balance",
                 ),
                 saturation,
                 white_saturation,

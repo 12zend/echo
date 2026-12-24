@@ -199,6 +199,22 @@ impl LabImage {
         Self::from_xyz(name, caption, width, height, &balanced, 1.0)
     }
 
+    /// Like [`LabImage::from_xyz_balanced`] for models that work with a relative illuminant: `lamp`
+    /// is the XYZ of the illuminant on any scale, and the luminance `white_y` becomes display
+    /// white. A perfect white under that light is shown without a colour cast.
+    pub fn from_xyz_lit(
+        name: impl Into<String>,
+        caption: impl Into<String>,
+        width: usize,
+        height: usize,
+        xyz: &[[f64; 3]],
+        white_y: f64,
+        lamp: [f64; 3],
+    ) -> Result<Self, LabError> {
+        let white = lamp.map(|v| v * white_y / lamp[1]);
+        Self::from_xyz_balanced(name, caption, width, height, xyz, white)
+    }
+
     /// A false-colour diagnostic of a scalar field; values are mapped linearly from `lo..=hi`.
     pub fn false_color(
         name: impl Into<String>,

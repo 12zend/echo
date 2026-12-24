@@ -142,7 +142,15 @@ fn camera_image(
         .iter()
         .map(|&i| palette[i.min(palette.len() - 1)])
         .collect();
-    LabImage::from_xyz(name, caption, width, height, &xyz, white_y())
+    LabImage::from_xyz_lit(
+        name,
+        caption,
+        width,
+        height,
+        &xyz,
+        white_y(),
+        echo_lab::color::equal_energy(),
+    )
 }
 
 fn palette_index(palette: &[[f64; 3]], t: f64) -> usize {

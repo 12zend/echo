@@ -5,7 +5,7 @@
 
 use echo_core::spectral::cie1931_2deg;
 use echo_core::units::{Area, Density, ElectricCharge, Mass, Temperature, Time};
-use echo_lab::color::{xyz_of, xyz_to_linear_srgb};
+use echo_lab::color::xyz_of;
 use echo_lab::{Check, Evidence, Lab, LabError, LabImage, LabOutput, Series, lab_err};
 use echo_params::ParamSet;
 
@@ -165,13 +165,14 @@ fn electrochem_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     for _y in 0..height {
         xyz.extend(cols.iter().copied());
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "electrolysis_solution",
         "電解による Cu2+ 溶液の退色（相対輝度 0..1）; 横は電解の進行 0..1、光路 1 cm",
         width,
         height,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
     let read_x = 96usize;
     let progress_read = read_x as f64 / (width - 1) as f64;
@@ -180,7 +181,10 @@ fn electrochem_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         let eps = eps_si * (-0.5 * ((nm - 650.0) / 70.0).powi(2)).exp();
         10.0_f64.powf(-eps * c_read * path)
     });
-    let expected_rgb = xyz_to_linear_srgb(coarse.map(|v| v / white_y));
+    let expected_rgb = echo_lab::color::lit_to_linear_srgb(
+        coarse.map(|v| v / white_y),
+        echo_lab::color::equal_energy(),
+    );
     let px = image.pixels[(height / 2) * width + read_x];
 
     Ok(LabOutput {
@@ -372,19 +376,23 @@ fn color_radiolysis_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     for _y in 0..height {
         xyz.extend(cols.iter().copied());
     }
-    let thermo_image = LabImage::from_xyz(
+    let thermo_image = LabImage::from_xyz_lit(
         "thermochromic_strip",
         "サーモクロミック帯の反射色（相対輝度 0..1）; 横は温度 280..400 K",
         width,
         height,
         &xyz,
         max_y * 1.05,
+        echo_lab::color::equal_energy(),
     )?;
     let px_col = 108usize;
     let t_px = 280.0 + 120.0 * (px_col as f64 + 0.5) / width as f64;
     let f_px = 1.0 / (1.0 + (dh.value() / (r * t_px) - ds_eff / r).exp());
     let coarse = coarse_xyz(|nm| (1.0 - f_px) * r_a(nm) + f_px * r_b(nm));
-    let expected_rgb = xyz_to_linear_srgb(coarse.map(|v| v / (max_y * 1.05)));
+    let expected_rgb = echo_lab::color::lit_to_linear_srgb(
+        coarse.map(|v| v / (max_y * 1.05)),
+        echo_lab::color::equal_energy(),
+    );
     let px_thermo = thermo_image.pixels[(height / 2) * width + px_col];
 
     // Radiolysis series and card checks.
@@ -428,13 +436,14 @@ fn color_radiolysis_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     for _y in 0..height {
         xyz_r.extend(cols_r.iter().copied());
     }
-    let rad_image = LabImage::from_xyz(
+    let rad_image = LabImage::from_xyz_lit(
         "irradiated_crystal",
         "照射された食塩結晶の色（相対輝度 0..1）; 横は吸収線量 0..2 dose、色中心 460 nm 帯",
         width,
         height,
         &xyz_r,
         white_y_r,
+        echo_lab::color::equal_energy(),
     )?;
     let px_rcol = 64usize;
     let dose_px = 2.0 * dose * px_rcol as f64 / (width - 1) as f64;
@@ -444,7 +453,10 @@ fn color_radiolysis_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         let band = (-0.5 * ((nm - 460.0) / 80.0).powi(2)).exp();
         10.0_f64.powf(-tau_px * band)
     });
-    let expected_rgb_r = xyz_to_linear_srgb(coarse_r.map(|v| v / white_y_r));
+    let expected_rgb_r = echo_lab::color::lit_to_linear_srgb(
+        coarse_r.map(|v| v / white_y_r),
+        echo_lab::color::equal_energy(),
+    );
     let px_rad = rad_image.pixels[(height / 2) * width + px_rcol];
 
     Ok(LabOutput {

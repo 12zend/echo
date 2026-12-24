@@ -157,7 +157,15 @@ fn camera_image(
             xyz.push(xyz_at(x, y));
         }
     }
-    LabImage::from_xyz(name, caption, width, height, &xyz, white_y)
+    LabImage::from_xyz_lit(
+        name,
+        caption,
+        width,
+        height,
+        &xyz,
+        white_y,
+        echo_lab::color::equal_energy(),
+    )
 }
 
 fn luma(p: [f32; 3]) -> f64 {

@@ -69,6 +69,22 @@ pub fn xyz_of(spectral_density: impl Fn(f64) -> f64) -> [f64; 3] {
     xyz
 }
 
+/// Linear sRGB of a surface colour under `lamp` (XYZ on any scale) after white balance; `xyz` is
+/// relative to a white of luminance 1. The same transform as [`crate::LabImage::from_xyz_lit`].
+pub fn lit_to_linear_srgb(xyz: [f64; 3], lamp: [f64; 3]) -> [f64; 3] {
+    xyz_to_linear_srgb(white_balance(xyz, lamp.map(|v| v / lamp[1])))
+}
+
+/// XYZ of a light with the same power at every wavelength (illuminant E).
+pub fn equal_energy() -> [f64; 3] {
+    xyz_of(|_| 1.0)
+}
+
+/// XYZ of sunlight without an atmosphere, as a black body of 5772 K.
+pub fn sunlight() -> [f64; 3] {
+    xyz_of(|nm| planck(nm, 5772.0))
+}
+
 /// Dark-blue → green → yellow map with monotonic lightness, linear RGB. `t` is clipped to 0..=1;
 /// NaN is drawn magenta so that it cannot pass as data.
 pub fn false_color(t: f64) -> [f32; 3] {

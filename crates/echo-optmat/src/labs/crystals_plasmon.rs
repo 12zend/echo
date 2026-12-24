@@ -8,7 +8,7 @@ use std::f64::consts::{FRAC_PI_4, PI};
 
 use echo_core::math::complex::Complex64;
 use echo_core::units::{Length, Velocity};
-use echo_lab::color::{xyz_of, xyz_to_linear_srgb};
+use echo_lab::color::xyz_of;
 use echo_lab::{Check, Evidence, Lab, LabError, LabImage, LabOutput, Series, lab_err};
 use echo_params::ParamSet;
 
@@ -150,7 +150,7 @@ fn run_birefringence(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz.push(*c);
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "birefringent_wedge",
         format!(
             "white-light transmission of a calcite wedge (0..{:.1} um) between crossed polarizers at {:.0} deg, linear sRGB; white = flat spectrum Y",
@@ -161,6 +161,7 @@ fn run_birefringence(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
     let row = H / 2;
     let lum: Vec<f64> = (0..W)
@@ -303,7 +304,7 @@ fn run_rotation(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz.push(*c);
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "sugar_rotation_wedge",
         format!(
             "white light through a sucrose solution (0..{:.2} m) between crossed polarizers, linear sRGB; concentration {:.2} g/mL",
@@ -314,6 +315,7 @@ fn run_rotation(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
     let row = H / 2;
     let lum: Vec<f64> = (0..W)
@@ -670,7 +672,7 @@ fn run_spr(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz.push(*col);
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "spr_angle_scan",
         format!(
             "white-light p-polarized Kretschmann reflectance vs incidence angle 25..75 deg, linear sRGB; gold film {:.0} nm, prism n {:.2}",
@@ -681,6 +683,7 @@ fn run_spr(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
     let row = H / 2;
     let lum: Vec<f64> = (0..W)
@@ -815,7 +818,7 @@ fn run_lspr(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz.push(if col < W / 2 { xyz_au } else { xyz_ag });
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "colloid_colours",
         format!(
             "white light through Au (left) and Ag (right) nanoparticle colloids, linear sRGB; radius {:.0} nm, density {:.1e} m^-3, path 0.1 mm",
@@ -826,6 +829,7 @@ fn run_lspr(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
     let mut sums = [[0.0_f64; 3]; 2];
     for row in 0..H {
@@ -837,8 +841,8 @@ fn run_lspr(p: &ParamSet) -> Result<LabOutput, LabError> {
         }
     }
     let frac = |sums: [f64; 3]| sums.map(|v| v / (sums[0] + sums[1] + sums[2]));
-    let au_rgb = xyz_to_linear_srgb(xyz_au);
-    let ag_rgb = xyz_to_linear_srgb(xyz_ag);
+    let au_rgb = echo_lab::color::lit_to_linear_srgb(xyz_au, echo_lab::color::equal_energy());
+    let ag_rgb = echo_lab::color::lit_to_linear_srgb(xyz_ag, echo_lab::color::equal_energy());
     let expected_au = au_rgb.map(|v| v / (au_rgb[0] + au_rgb[1] + au_rgb[2]));
     let expected_ag = ag_rgb.map(|v| v / (ag_rgb[0] + ag_rgb[1] + ag_rgb[2]));
     let measured_au = frac(sums[0]);

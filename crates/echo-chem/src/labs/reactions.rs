@@ -138,13 +138,14 @@ fn catalysis_redox_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
             }));
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "copper_solution",
         "Cu2+ 水溶液の透過色（相対輝度 0..1）; 横は残存 Cu2+ 分率 1→0、光路 1 cm",
         width,
         height,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
     let read_col = 8usize;
     let fraction_read = 1.0 - read_col as f64 / (width - 1) as f64;
@@ -154,11 +155,14 @@ fn catalysis_redox_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         10.0_f64.powf(-eps * c_read * path)
     });
     let coarse_white = coarse_xyz(|_| 1.0);
-    let expected_rgb = xyz_to_linear_srgb([
-        coarse[0] / coarse_white[1],
-        coarse[1] / coarse_white[1],
-        coarse[2] / coarse_white[1],
-    ]);
+    let expected_rgb = echo_lab::color::lit_to_linear_srgb(
+        [
+            coarse[0] / coarse_white[1],
+            coarse[1] / coarse_white[1],
+            coarse[2] / coarse_white[1],
+        ],
+        echo_lab::color::equal_energy(),
+    );
     let px = image.pixels[height / 2 * width + read_col];
 
     Ok(LabOutput {
@@ -715,21 +719,23 @@ fn thermal_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     for _y in 0..height_p {
         xyz_p.extend(cols.iter().copied());
     }
-    let photo_image = LabImage::from_xyz(
+    let photo_image = LabImage::from_xyz_lit(
         "dye_fading",
         "色素の透過色（相対輝度 0..1）; 横は照射時間 0..4 s、光路 5 cm",
         width_p,
         height_p,
         &xyz_p,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
     let px_photo = photo_image.pixels[height_p / 2 * width_p];
-    let photo_expected = xyz_to_linear_srgb(
+    let photo_expected = echo_lab::color::lit_to_linear_srgb(
         coarse_xyz(|nm| {
             let eps = epsilon * (-0.5 * ((nm - 520.0) / 60.0).powi(2)).exp();
             10.0_f64.powf(-eps * c_photo * img_path)
         })
         .map(|v| v / white_y),
+        echo_lab::color::equal_energy(),
     );
 
     // Autocatalysis.
@@ -777,13 +783,14 @@ fn thermal_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
             ]);
         }
     }
-    let clock_image = LabImage::from_xyz(
+    let clock_image = LabImage::from_xyz_lit(
         "clock_reaction",
         "時計反応の色（相対輝度 0..1）; 無色→濃青色、横は時間 0..12 s",
         width_c,
         height_c,
         &xyz_c,
         xyz_clear[1],
+        echo_lab::color::equal_energy(),
     )?;
     let lum0 = luminance(clock_image.pixels[height_c / 2 * width_c]);
     let lum_end = luminance(clock_image.pixels[height_c / 2 * width_c + width_c - 1]);

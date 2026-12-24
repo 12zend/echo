@@ -108,7 +108,15 @@ fn camera_from_scalar(
         .map(|&v| [v * white[0], v * white[1], v * white[2]])
         .collect();
     let white_y = max_v * white[1] / 0.9;
-    LabImage::from_xyz(name, caption, width, height, &xyz, white_y)
+    LabImage::from_xyz_lit(
+        name,
+        caption,
+        width,
+        height,
+        &xyz,
+        white_y,
+        echo_lab::color::equal_energy(),
+    )
 }
 
 fn luminance(pixel: [f32; 3]) -> f64 {
@@ -697,7 +705,7 @@ fn imbibition_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         }
     }
     let white_y = dry[1] / 0.9;
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "imbibition_front",
         format!(
             "紙の濡れ前線（x=0..30 mm、L={:.2} mm、乾いた紙は白、濡れた紙は青吸収で暗い）",
@@ -707,6 +715,7 @@ fn imbibition_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         N,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
     let mid_row = (N / 2) * N;
     let lum_dry = luminance(image.pixels[mid_row + N - 1]);
@@ -1051,7 +1060,7 @@ fn coffee_ring_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         }
     }
     let white_y = white[1] / 0.9;
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "coffee_ring",
         format!(
             "乾いたコーヒー滴の堆積（半径 {:.1} mm、中性吸収の光学厚さ 0..3、ピン留め={pinning:.2}）",
@@ -1061,6 +1070,7 @@ fn coffee_ring_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         N,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
     // Read optical depth from pixels, integrate it, and locate the darkest ring.
     let mut tau_from_pixels = 0.0;

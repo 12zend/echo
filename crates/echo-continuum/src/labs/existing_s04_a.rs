@@ -751,13 +751,14 @@ fn fracture_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz.push([c[0] / white, c[1] / white, c[2] / white]);
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "cracked_plate",
         "中央亀裂の入った鋼板（亀裂は黒、地は灰色の反射スペクトル）",
         img_w,
         img_h,
         &xyz,
         1.0,
+        echo_lab::color::equal_energy(),
     )?;
     let center_row = img_h / 2;
     let bright = luminance(image.pixels[center_row * img_w + 1]);
@@ -1014,13 +1015,14 @@ fn buckling_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz.push([s[0] / white, s[1] / white, s[2] / white]);
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "buckled_column",
         "両端ピンの座屈後の梁（灰色 = 梁、暗い背景）",
         img_w,
         img_h,
         &xyz,
         1.0,
+        echo_lab::color::equal_energy(),
     )?;
     let mid_col = ((shape[30].0.value() + 0.5 * px) / px)
         .round()
@@ -1221,13 +1223,14 @@ fn corrosion_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz.push([c[0] / white, c[1] / white, c[2] / white]);
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "corroded_section",
         "腐食した鋼板の断面（上側の褐色層 = さび、下側の灰色 = 残った鋼、板厚 2 mm）",
         img_w,
         img_h,
         &xyz,
         1.0,
+        echo_lab::color::equal_energy(),
     )?;
     let center_col = img_w / 2;
     let mut rust_pixels = 0usize;
@@ -1513,13 +1516,14 @@ fn capillary_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz.push([c[0] / white, c[1] / white, c[2] / white]);
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "capillary_tube",
         "細管を昇る水（青 = 水、灰色 = 管、明るい灰 = 空気、表示高さ 0〜0.30 m）",
         img_w,
         img_h,
         &xyz,
         1.0,
+        echo_lab::color::equal_energy(),
     )?;
     // Read water column top from the center column pixels.
     let center_col = img_w / 2;

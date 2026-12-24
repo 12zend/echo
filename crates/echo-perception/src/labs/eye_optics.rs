@@ -429,13 +429,14 @@ fn refraction_image(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
     let y_max = xyz.iter().map(|c| c[1]).fold(0.0_f64, f64::max);
     let white_y = if y_max > 0.0 { y_max / 0.9 } else { 1.0 };
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "retinal_image",
         "等エネルギー白色点光源の網膜像（網膜面 0.10 mm 四方、最大輝度 = 0.9 の露出）",
         N,
         N,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
 
     // Independent checks.
@@ -890,13 +891,14 @@ fn intraocular_scatter(p: &ParamSet) -> Result<LabOutput, LabError> {
         .iter()
         .map(|&v| [v * white_xyz[0], v * white_xyz[1], v * white_xyz[2]])
         .collect();
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "scatter_glare",
         "等エネルギー白色の明るい小領域と眼内散乱のハロー（露出: 最大輝度の 12.5 倍を白に写像）",
         N,
         N,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
 
     let mut radial = Vec::new();
@@ -1095,13 +1097,14 @@ fn floaters(p: &ParamSet) -> Result<LabOutput, LabError> {
     let mid = (N - 1) / 2;
     let central_dimming = 1.0 - xyz[mid * N + mid][1] / (white_xyz[1] * edge_y(mid));
     let white_y = white_xyz[1].max(1e-12);
-    let view = LabImage::from_xyz(
+    let view = LabImage::from_xyz_lit(
         "floaters_view",
         "観測者の視野（等エネルギー白色の空、視野 ±4°、白 = 空の最大輝度、網膜の前 0.2–3 mm の浮遊物の影）",
         N,
         N,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
 
     // Checks.

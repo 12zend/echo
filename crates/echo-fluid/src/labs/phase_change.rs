@@ -69,7 +69,15 @@ fn make_camera(
 ) -> Result<LabImage, LabError> {
     let max_y = xyz.iter().map(|c| c[1]).fold(0.0_f64, f64::max);
     let white_y = if max_y > 0.0 { max_y * 1.05 } else { 1.0 };
-    LabImage::from_xyz(name, caption, width, height, &xyz, white_y)
+    LabImage::from_xyz_lit(
+        name,
+        caption,
+        width,
+        height,
+        &xyz,
+        white_y,
+        echo_lab::color::equal_energy(),
+    )
 }
 
 fn gaussian(nm: f64, center: f64, width: f64) -> f64 {

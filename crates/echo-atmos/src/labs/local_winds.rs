@@ -169,8 +169,9 @@ fn gravity(p: &ParamSet) -> Result<f64, LabError> {
 }
 
 fn solar_spectrum(nm: f64) -> f64 {
-    let x = 1.438_776_877e7 / (nm * 5800.0);
-    1.0 / (nm.powi(5) * (x.exp() - 1.0))
+    // Relative to the value at 550 nm.
+    let shape = |nm: f64| 1.0 / (nm.powi(5) * ((1.438_776_877e7 / (nm * 5800.0)).exp() - 1.0));
+    shape(nm) / shape(550.0)
 }
 
 fn make_camera(
@@ -185,7 +186,15 @@ fn make_camera(
         .map(|c| c[1])
         .fold(0.0_f64, f64::max)
         .max(1.0e-12);
-    LabImage::from_xyz(name, caption, width, height, xyz, max_y * 1.05)
+    LabImage::from_xyz_lit(
+        name,
+        caption,
+        width,
+        height,
+        xyz,
+        max_y * 1.05,
+        echo_lab::color::sunlight(),
+    )
 }
 
 fn mix_xyz(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
@@ -197,7 +206,7 @@ fn mix_xyz(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
 }
 
 fn sky_xyz() -> [f64; 3] {
-    xyz_of(|nm| solar_spectrum(nm) / nm.powi(4))
+    xyz_of(|nm| solar_spectrum(nm) * (550.0 / nm).powi(4))
 }
 
 fn white_xyz() -> [f64; 3] {
@@ -1671,7 +1680,7 @@ fn fog_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Camera image of a landscape seen through fog.
-    let sky = xyz_of(|nm| solar_spectrum(nm) / nm.powi(4));
+    let sky = xyz_of(|nm| solar_spectrum(nm) * (550.0 / nm).powi(4));
     let ground = leaf_xyz();
     let fog_color = white_xyz();
     let w = 120usize;
@@ -2118,7 +2127,7 @@ fn dust_devil_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Camera image of the dust column.
-    let sky = xyz_of(|nm| solar_spectrum(nm) / nm.powi(4));
+    let sky = xyz_of(|nm| solar_spectrum(nm) * (550.0 / nm).powi(4));
     let dirt = dust_xyz();
     let ground = mix_xyz(leaf_xyz(), dirt, 0.5);
     let w = 120usize;

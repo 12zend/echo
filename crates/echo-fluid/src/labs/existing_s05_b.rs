@@ -106,7 +106,15 @@ fn camera_image(
         .iter()
         .map(|&s| [base[0] * s, base[1] * s, base[2] * s])
         .collect();
-    LabImage::from_xyz(name, caption, width, height, &xyz, white_y)
+    LabImage::from_xyz_lit(
+        name,
+        caption,
+        width,
+        height,
+        &xyz,
+        white_y,
+        echo_lab::color::equal_energy(),
+    )
 }
 
 /// Distance on a periodic interval `[0, l)`.
@@ -221,13 +229,14 @@ fn diffusion_advection(p: &ParamSet) -> Result<LabOutput, LabError> {
     for _ in 0..IH {
         xyz.extend_from_slice(&column_xyz);
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "dye_profile",
         "染料の透過光（等エネルギー白色光、幅 4 cm、256 列、吸光度 αc 0–1.2、白 = 濃度 0）",
         NX,
         IH,
         &xyz,
         white[1],
+        echo_lab::color::equal_energy(),
     )?;
     // Read the dye centre back from the red channel of the rendered pixels.
     let row = IH / 2;

@@ -395,13 +395,14 @@ impl Camera2D {
                 }
             }
         }
-        LabImage::from_xyz(
+        LabImage::from_xyz_lit(
             name,
             caption,
             self.width,
             self.height,
             &xyz,
             palette.white_y,
+            echo_lab::color::equal_energy(),
         )
     }
 }

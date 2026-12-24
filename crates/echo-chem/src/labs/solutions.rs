@@ -10,7 +10,7 @@ use echo_core::spectral::cie1931_2deg;
 use echo_core::units::{
     AmountOfSubstance, Area, Length, Mass, Pressure, Temperature, Time, Volume,
 };
-use echo_lab::color::{xyz_of, xyz_to_linear_srgb};
+use echo_lab::color::xyz_of;
 use echo_lab::{Check, Evidence, Lab, LabError, LabImage, LabOutput, Series, lab_err};
 use echo_params::ParamSet;
 
@@ -319,13 +319,14 @@ fn precipitate_complex_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz_precip.push(white_xyz.map(|v| v * b));
         }
     }
-    let precip_image = LabImage::from_xyz(
+    let precip_image = LabImage::from_xyz_lit(
         "agcl_suspension",
         "AgCl 懸濁の散乱光（白色・相対輝度 0..1）; 横は Cl^- = 0..2 mol m^-3",
         width_p,
         height_p,
         &xyz_precip,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
     let read_col = 96usize;
     let px_precip = precip_image.pixels[8 * width_p + read_col];
@@ -379,13 +380,14 @@ fn precipitate_complex_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz_complex.push(xyz_of(|nm| 10.0_f64.powf(-absorption(nm, c))));
         }
     }
-    let complex_image = LabImage::from_xyz(
+    let complex_image = LabImage::from_xyz_lit(
         "complex_colour",
         "Cu–NH3 錯体の透過色（平坦スペクトル、光路 1 cm、ε_peak 600 nm）; 横は配位子 0..8 mol m^-3",
         width,
         height,
         &xyz_complex,
         white_xyz[1],
+        echo_lab::color::equal_energy(),
     )?;
     let col_read = 96usize;
     let ligand_read = ligand_max * col_read as f64 / (width - 1) as f64;
@@ -397,11 +399,14 @@ fn precipitate_complex_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     let c_closed = 0.5 * (bcoef - (bcoef * bcoef - 4.0 * m0 * l0).sqrt());
     let coarse_trans = coarse_xyz(|nm| 10.0_f64.powf(-absorption(nm, c_closed)));
     let coarse_white = coarse_xyz(|_| 1.0);
-    let expected_rgb = xyz_to_linear_srgb([
-        coarse_trans[0] / coarse_white[1],
-        coarse_trans[1] / coarse_white[1],
-        coarse_trans[2] / coarse_white[1],
-    ]);
+    let expected_rgb = echo_lab::color::lit_to_linear_srgb(
+        [
+            coarse_trans[0] / coarse_white[1],
+            coarse_trans[1] / coarse_white[1],
+            coarse_trans[2] / coarse_white[1],
+        ],
+        echo_lab::color::equal_energy(),
+    );
     let px_complex = complex_image.pixels[height / 2 * width + col_read];
 
     Ok(LabOutput {
@@ -583,13 +588,14 @@ fn salting_humidity_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz.push(white_xyz.map(|v| v * reflect));
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "salt_humidity",
         "塩の表面反射率（無次元、0.30 溶液 / 0.55 結晶 / 0.85 粉化）; 横は RH = 0..100 %",
         width,
         height,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
     let mut boundaries = Vec::new();
     for x in 1..width {
@@ -782,13 +788,14 @@ fn phase_henry_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
             ]);
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "critical_opalescence",
         "臨界乳光の相対輝度（無次元、0.15..1.0）; 横は温度 280..360 K",
         width,
         height,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
     let mut peak_col = 0usize;
     let mut peak_lum = -1.0_f64;

@@ -107,7 +107,15 @@ fn camera_from_scalar(
         .map(|&v| [v * white[0], v * white[1], v * white[2]])
         .collect();
     let white_y = max_v * white[1] / 0.9;
-    LabImage::from_xyz(name, caption, width, height, &xyz, white_y)
+    LabImage::from_xyz_lit(
+        name,
+        caption,
+        width,
+        height,
+        &xyz,
+        white_y,
+        echo_lab::color::equal_energy(),
+    )
 }
 
 fn luminance(pixel: [f32; 3]) -> f64 {
@@ -862,7 +870,7 @@ fn mixing_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         }
     }
     let white_y = white[1] / 0.9;
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "dye_mixing",
         format!(
             "一様流中の染料の移流拡散（x=0..{L:.4} m、t={t_end:.1} s、中性色素の透過率 exp(-tau)、tau=0..2.5）"
@@ -871,6 +879,7 @@ fn mixing_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         IM,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
 
     // Read back optical depth from the image's middle row and compute its variance.
@@ -1024,7 +1033,7 @@ fn two_phase_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         }
     }
     let white_y = white[1] / 0.9;
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "bubbly_flow",
         format!(
             "泡流の見た目（128x128、ボイド率 α={alpha:.3}、白色の泡が暗い液体の中を流れる、等エネルギー白色光の散乱）"
@@ -1033,6 +1042,7 @@ fn two_phase_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         N,
         &xyz,
         white_y,
+        echo_lab::color::equal_energy(),
     )?;
     let max_lum = image
         .pixels

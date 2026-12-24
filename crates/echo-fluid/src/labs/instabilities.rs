@@ -119,7 +119,15 @@ fn dye_camera(
     if max_y.is_nan() || max_y <= 0.0 {
         return Err(LabError(format!("{name}: no light in the dye image")));
     }
-    LabImage::from_xyz(name, caption, width, height, &xyz, max_y * 1.05)
+    LabImage::from_xyz_lit(
+        name,
+        caption,
+        width,
+        height,
+        &xyz,
+        max_y * 1.05,
+        echo_lab::color::equal_energy(),
+    )
 }
 
 fn max_abs(values: &[f64]) -> f64 {

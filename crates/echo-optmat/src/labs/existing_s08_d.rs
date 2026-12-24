@@ -215,7 +215,7 @@ fn run_absorption_lines(p: &ParamSet) -> Result<LabOutput, LabError> {
         }
     }
     let max_y2 = white_xyz[1].max(trans_xyz[1]).max(1e-30);
-    let cell_img = LabImage::from_xyz(
+    let cell_img = LabImage::from_xyz_lit(
         "beer_lambert_cell",
         format!(
             "linear sRGB (CIE 1931) of white sunlight (left) and light transmitted through an absorbing dye cell (right): c = {:.3} mol m^-3, l = {:.1} mm, peak molar absorptivity {:.0} m^2 mol^-1 at 520 nm; exposure white_y = {:.2e}",
@@ -228,6 +228,7 @@ fn run_absorption_lines(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz2,
         max_y2,
+        echo_lab::color::sunlight(),
     )?;
 
     // Independent numerical integration (RK4) of dI/dl = -alpha I at 520 nm.
@@ -267,8 +268,14 @@ fn run_absorption_lines(p: &ParamSet) -> Result<LabOutput, LabError> {
     // Expected linear sRGB per-panel means from an independent 1 nm integration on the
     // CIE grid using the RK4-attenuated spectrum (single step exponent at 520 + Beer law).
     let xyz_trans_expected = xyz_of(|nm| sample_1nm(&solar, nm) * transmittance(nm));
-    let srgb_white = echo_lab::color::xyz_to_linear_srgb(white_xyz.map(|v| v / max_y2));
-    let srgb_trans = echo_lab::color::xyz_to_linear_srgb(xyz_trans_expected.map(|v| v / max_y2));
+    let srgb_white = echo_lab::color::lit_to_linear_srgb(
+        white_xyz.map(|v| v / max_y2),
+        echo_lab::color::sunlight(),
+    );
+    let srgb_trans = echo_lab::color::lit_to_linear_srgb(
+        xyz_trans_expected.map(|v| v / max_y2),
+        echo_lab::color::sunlight(),
+    );
     // Compare the green channel ratios (white excludes exposure scale).
     let obs_g = p_trans[1] / p_white[1];
     let exp_g = srgb_trans[1] / srgb_white[1];
@@ -459,7 +466,7 @@ fn run_wave_patterns(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz_m[row * W + col] = white.map(|v| v * t / max_m);
         }
     }
-    let moire_img = LabImage::from_xyz(
+    let moire_img = LabImage::from_xyz_lit(
         "moire_beat",
         format!(
             "linear sRGB (CIE 1931) of white light through two parallel gratings p1 = {:.2} mm, p2 = {:.2} mm; x = 0..{:.0} mm; exposure white_y = {:.2e}",
@@ -472,6 +479,7 @@ fn run_wave_patterns(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz_m,
         white[1].max(1e-30),
+        echo_lab::color::sunlight(),
     )?;
     // Read row samples back from image green channel (linear in transmittance).
     let row_samples: Vec<f64> = (0..W)
@@ -751,7 +759,7 @@ fn run_iridescence(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz[row * W + col] = col_colors[col][if row < H / 2 { 0 } else { 1 }];
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "thin_film_iridescence",
         format!(
             "linear sRGB (CIE 1931) of sunlight reflected by a free-standing soap film (n = {:.3}, d = {:.0} nm); x = incidence 0..70 deg, top s, bottom p; exposure white_y = {:.2e}",
@@ -763,6 +771,7 @@ fn run_iridescence(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz,
         max_y.max(1e-30),
+        echo_lab::color::sunlight(),
     )?;
 
     // Independent Airy formula check across wavelengths and angles.
@@ -1091,7 +1100,7 @@ fn run_mirage(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz[row * W + col] = c;
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "hot_road_mirage",
         format!(
             "linear sRGB (CIE 1931) of a hot road seen from 1.6 m: ground {:.0} K, air {:.0} K; sky/ground classification by stratified Snell ray tracing; elevation -0.8..+0.5 deg top to bottom; exposure white_y = {:.2e}",
@@ -1101,6 +1110,7 @@ fn run_mirage(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz,
         max_y,
+        echo_lab::color::sunlight(),
     )?;
 
     // Read back the lowest (most negative) elevation where sky appears.
@@ -1339,7 +1349,7 @@ fn run_shimmer(p: &ParamSet) -> Result<LabOutput, LabError> {
             })
             .sum::<f64>()
     };
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "shimmer_bar",
         format!(
             "sunlit vertical bar 200 m away seen through 200 m of turbulent air (C_n^2 = {:.1e} m^-2/3), telephoto field 0.8 mrad, frozen instant; relative exposure",
@@ -1349,6 +1359,7 @@ fn run_shimmer(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz,
         1.0,
+        echo_lab::color::sunlight(),
     )?;
 
     Ok(LabOutput {
@@ -1627,7 +1638,7 @@ fn run_cloud_corona(p: &ParamSet) -> Result<LabOutput, LabError> {
             xyz[row * W + col] = c;
         }
     }
-    let image = LabImage::from_xyz(
+    let image = LabImage::from_xyz_lit(
         "cloud_corona",
         format!(
             "linear sRGB (CIE 1931) of a thin-cloud droplet corona around a masked moon/sun disk; drop radius = {:.1} um, lognormal spread = {:.2}; field +/-{:.1} deg, 430/510/590/670 nm anchors; exposure white_y = {:.2e}",
@@ -1640,6 +1651,7 @@ fn run_cloud_corona(p: &ParamSet) -> Result<LabOutput, LabError> {
         H,
         &xyz,
         max_y.max(1e-30),
+        echo_lab::color::sunlight(),
     )?;
 
     // Read back R/B peak radius (blue 430 nm dark ring) as in corona 055.
@@ -1845,7 +1857,15 @@ fn halo_camera(
         }
     }
     let full_caption = format!("{}; exposure white_y = {:.2e}", caption, max_y);
-    LabImage::from_xyz(name, full_caption, W, H, &xyz, max_y.max(1e-30))
+    LabImage::from_xyz_lit(
+        name,
+        full_caption,
+        W,
+        H,
+        &xyz,
+        max_y.max(1e-30),
+        echo_lab::color::sunlight(),
+    )
 }
 
 fn numeric_min_dev(n: f64, apex: f64) -> f64 {
