@@ -1,1 +1,163 @@
 # T-0398: echo-cosmos の実験室 cosmology のパラメータ。既定値は現実の値（出典付き）。
+
+[cosmos.cosmology.cmb_temperature]
+label       = "CMB の現在の温度"
+unit        = "K"
+default     = 2.72548
+source      = "COBE/FIRAS の CMB 温度 2.72548 ± 0.00057 K（Fixsen 2009, ApJ 707, 916、未照合）"
+range       = [2.6, 2.85]
+propagation = ["direct"]
+terms       = ["PH-18-013"]
+
+[cosmos.cosmology.cmb_dipole_beta]
+label       = "観測者の太陽系重心に対する速度 β = v/c"
+unit        = "1"
+default     = 1.2335e-3
+source      = "CMB 双極子から求めた太陽系の速度 369.82 km/s の β（Planck 2018、カード PH-18-013 の値、未照合）"
+range       = [0.0, 0.005]
+propagation = ["direct"]
+terms       = ["PH-18-013"]
+
+[cosmos.cosmology.h0]
+label       = "ハッブル定数 H0"
+unit        = "s^-1"
+default     = 2.18427e-18
+source      = "Planck 2018 の H0 = 67.4 km s^-1 Mpc^-1（未照合）"
+range       = [1.6e-18, 2.9e-18]
+propagation = ["direct"]
+terms       = ["PH-18-024", "PH-18-025", "PH-18-026", "PH-18-051"]
+
+[cosmos.cosmology.omega_m]
+label       = "物質の密度パラメータ Ω_m"
+unit        = "1"
+default     = 0.315
+source      = "Planck 2018 の Ω_m = 0.315（未照合）"
+range       = [0.1, 0.6]
+propagation = ["direct"]
+terms       = ["PH-18-024", "PH-18-025", "PH-18-026", "PH-18-051"]
+
+[cosmos.cosmology.sigma8]
+label       = "8 h^-1 Mpc の球内の rms 密度ゆらぎ σ8"
+unit        = "1"
+default     = 0.811
+source      = "Planck 2018 の σ8 = 0.811（未照合）"
+range       = [0.5, 1.1]
+propagation = ["direct"]
+terms       = ["PH-18-024", "PH-18-051"]
+
+[cosmos.cosmology.n_s]
+label       = "スカラーゆらぎのスペクトル指数 n_s"
+unit        = "1"
+default     = 0.965
+source      = "Planck 2018 の n_s = 0.965（未照合）"
+range       = [0.8, 1.1]
+propagation = ["direct"]
+terms       = ["PH-18-024", "PH-18-051"]
+
+[cosmos.cosmology.w0]
+label       = "暗黒エネルギーの状態方程式 w0（CPL）"
+unit        = "1"
+default     = -1.0
+source      = "宇宙定数 w = -1（Planck の ΛCDM、未照合）"
+range       = [-1.5, -0.5]
+propagation = ["direct"]
+terms       = ["PH-18-026"]
+
+[cosmos.cosmology.wa]
+label       = "暗黒エネルギーの時間変化 wa（CPL）"
+unit        = "1"
+default     = 0.0
+source      = "宇宙定数 wa = 0（ΛCDM、未照合）"
+range       = [-1.0, 1.0]
+propagation = ["direct"]
+terms       = ["PH-18-026"]
+
+[cosmos.cosmology.dm_halo_mass]
+label       = "暗黒物質ハローの質量"
+unit        = "kg"
+default     = 1.98841e42
+source      = "1e12 M☉ の銀河ハロー（代表値、未照合）"
+range       = [1.98841e41, 3.97682e42]
+propagation = ["direct"]
+terms       = ["PH-18-025"]
+
+[cosmos.cosmology.dm_concentration]
+label       = "NFW ハローの濃度 c_200"
+unit        = "1"
+default     = 10.0
+source      = "1e12 M☉ ハローの代表的な濃度 c_200 ≈ 10（未照合）"
+range       = [4.0, 20.0]
+propagation = ["direct"]
+terms       = ["PH-18-025"]
+
+[cosmos.cosmology.collision_mass1]
+label       = "銀河衝突の主銀河の質量"
+unit        = "kg"
+default     = 1.98841e41
+source      = "1e11 M☉ の渦巻銀河（代表値、未照合）"
+range       = [1.98841e40, 1.98841e42]
+propagation = ["direct"]
+terms       = ["PH-18-050"]
+
+[cosmos.cosmology.collision_mass_ratio]
+label       = "銀河衝突の質量比 m2 / m1"
+unit        = "1"
+default     = 0.3
+source      = "非対称衝突の代表例 1:3（カード PH-18-050 の検証要件は 1:10 など、実験室の設定）"
+range       = [0.1, 1.0]
+propagation = ["direct"]
+terms       = ["PH-18-050"]
+
+[cosmos.cosmology.collision_separation]
+label       = "衝突する二銀河の中心間距離"
+unit        = "m"
+default     = 9.257033e20
+source      = "30 kpc（1 pc = 3.085677581491367e16 m の定義から導出）"
+range       = [3.08568e20, 3.08568e21]
+propagation = ["direct"]
+terms       = ["PH-18-050"]
+
+[cosmos.cosmology.collision_disk_radius]
+label       = "試験粒子円盤の半径（銀河間距離に対する比）"
+unit        = "1"
+default     = 0.35
+source      = "実験室の設定（潮汐で変形しやすい大きさ、反事実）"
+range       = [0.15, 0.5]
+propagation = ["direct"]
+terms       = ["PH-18-050"]
+
+[cosmos.cosmology.collision_initial_phase]
+label       = "円盤と伴銀河の初期相対方位"
+unit        = "rad"
+default     = 0.0
+source      = "実験室の設定（0 は伴銀河が円盤の x 軸上、反事実）"
+range       = [0.0, 1.5]
+propagation = ["direct"]
+terms       = ["PH-18-050"]
+
+[cosmos.cosmology.zeldovich_amplitude]
+label       = "Zeldovich 近似の変位振幅"
+unit        = "m"
+default     = 1.54283879e23
+source      = "5 Mpc（1 pc = 3.085677581491367e16 m から導出、実験室の設定）"
+range       = [3.085677581491367e22, 3.085677581491367e24]
+propagation = ["direct"]
+terms       = ["PH-18-051"]
+
+[cosmos.cosmology.zeldovich_scale]
+label       = "Zeldovich 近似の線形成長因子 D"
+unit        = "1"
+default     = 1.0
+source      = "現在の宇宙での成長因子 D = 1（実験室の設定。0 では一様分布）"
+range       = [0.1, 2.0]
+propagation = ["direct"]
+terms       = ["PH-18-051"]
+
+[cosmos.cosmology.zeldovich_box]
+label       = "Zeldovich 近似の周期箱の一辺"
+unit        = "m"
+default     = 3.085677581491367e24
+source      = "100 Mpc（1 pc の定義から導出、実験室の設定）"
+range       = [1.5428387907456835e24, 6.171355162982735e24]
+propagation = ["direct"]
+terms       = ["PH-18-051"]
