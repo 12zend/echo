@@ -2,7 +2,6 @@
 //!
 //! 担当分野: §16 感覚・知覚（`docs/01_architecture.md` §11）。
 
-pub mod body_senses;
 pub mod depth_attention;
 pub mod eye_optics;
 pub mod hearing;

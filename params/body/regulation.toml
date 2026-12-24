@@ -1,1 +1,13 @@
 # T-0385: echo-body の実験室 regulation のパラメータ。既定値は現実の値（出典付き）。
+
+[body.regulation]
+air_temperature = { label = "周囲の気温", unit = "K", default = 303.15, source = "実験室の設定（30 ℃）", range = [253.15, 328.15], propagation = ["direct"], terms = ["PH-15-015", "PH-15-016", "PH-15-037"] }
+slow_wave = { label = "胃腸の電気的な波の振動数", unit = "Hz", default = 0.05, source = "胃の 3 回/分の代表値", range = [0.02, 0.25], propagation = ["direct"], terms = ["PH-15-018", "PH-15-019"] }
+arterial_pressure = { label = "腎臓に入る動脈の圧", unit = "Pa", default = 12400.0, source = "平均血圧 93 mmHg", range = [7000.0, 25000.0], propagation = ["direct"], terms = ["PH-15-020"] }
+insulin_sensitivity = { label = "インスリンの効きの倍率", unit = "1", default = 1.0, source = "倍率 1 は健康な成人の模型値", range = [0.2, 3.0], propagation = ["direct"], terms = ["PH-15-021"] }
+salt_load = { label = "急に取り込んだ塩の量", unit = "mol", default = 0.1, source = "実験室の設定（食塩 約 6 g）", range = [0.0, 0.5], propagation = ["direct"], terms = ["PH-15-022"] }
+wake_time = { label = "起きていた時間", unit = "s", default = 57600.0, source = "16 時間", range = [3600.0, 259200.0], propagation = ["direct"], terms = ["PH-15-046"] }
+elimination_half_life = { label = "薬の消失半減期", unit = "s", default = 18000.0, source = "カフェインの代表値 約 5 時間（未照合）", range = [1800.0, 200000.0], propagation = ["direct"], terms = ["PH-15-047"] }
+allergen = { label = "体に入ったアレルゲンの濃度（解離定数の倍数）", unit = "1", default = 1.0, source = "実験室の設定", range = [0.01, 100.0], propagation = ["direct"], terms = ["PH-15-048"] }
+motion_acceleration = { label = "上下の揺れの加速度（実効値）", unit = "m s^-2", default = 1.0, source = "荒れた海の船の桁", range = [0.1, 5.0], propagation = ["direct"], terms = ["PH-15-049"] }
+learning_rate = { label = "1 回の試行で直す誤差の割合", unit = "1", default = 0.2, source = "到達運動の適応の代表値（未照合）", range = [0.02, 0.9], propagation = ["direct"], terms = ["PH-15-050"] }

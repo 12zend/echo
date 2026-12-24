@@ -1,1 +1,12 @@
 # T-0393: echo-perception の実験室 body_senses のパラメータ。既定値は現実の値（出典付き）。
+
+[perception.body_senses]
+indentation = { label = "皮膚を押し込む深さ", unit = "m", default = 0.0005, source = "実験室の設定", range = [5e-05, 0.002], propagation = ["direct"], terms = ["PH-16-039"] }
+burn_temperature = { label = "皮膚に触れる物の温度", unit = "K", default = 325.15, source = "実験室の設定（52 ℃）", range = [303.15, 343.15], propagation = ["direct"], terms = ["PH-16-040", "PH-16-055"] }
+head_turn = { label = "頭を回す角速度", unit = "rad s^-1", default = 1.0, source = "実験室の設定", range = [0.1, 6.0], propagation = ["direct"], terms = ["PH-16-041"] }
+odor_concentration = { label = "においの濃度（しきい値の倍数）", unit = "1", default = 10.0, source = "実験室の設定", range = [0.1, 10000.0], propagation = ["direct"], terms = ["PH-16-042"] }
+synapse_time = { label = "興奮性シナプス後電流の減衰時間", unit = "s", default = 0.005, source = "AMPA 受容体の代表値（未照合）", range = [0.001, 0.05], propagation = ["direct"], terms = ["PH-16-043"] }
+pairing_delay = { label = "シナプス前後のスパイクの時間差", unit = "s", default = 0.01, source = "実験室の設定", range = [-0.08, 0.08], propagation = ["direct"], terms = ["PH-16-044", "PH-16-045"] }
+receptive_field = { label = "触覚の受容野の半径", unit = "m", default = 0.001, source = "指先の SA1 線維の代表値（未照合）", range = [0.0003, 0.02], propagation = ["direct"], terms = ["PH-16-054"] }
+drift = { label = "目を閉じたときの手の位置の見積もりのずれ方", unit = "m^2 s^-1", default = 1.6e-5, source = "到達課題の代表値（未照合）", range = [2.5e-7, 4.0e-4], propagation = ["direct"], terms = ["PH-16-056"] }
+heartbeat_noise = { label = "心拍の感覚の雑音", unit = "s", default = 0.12, source = "心拍検出課題の桁（未照合）", range = [0.02, 0.5], propagation = ["direct"], terms = ["PH-16-057", "PH-16-075"] }

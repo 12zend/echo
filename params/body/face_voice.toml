@@ -1,1 +1,9 @@
 # T-0386: echo-body の実験室 face_voice のパラメータ。既定値は現実の値（出典付き）。
+
+[body.face_voice]
+bite_force = { label = "奥歯でかむ力", unit = "N", default = 300.0, source = "成人の最大に近い咀嚼力の代表値（未照合）", range = [50.0, 900.0], propagation = ["direct"], terms = ["PH-15-023"] }
+bolus_viscosity = { label = "飲み込む食塊の粘度", unit = "Pa s", default = 0.3, source = "とろみを付けた飲み物の代表値（未照合）", range = [0.001, 10.0], propagation = ["direct"], terms = ["PH-15-024"] }
+voice_pitch = { label = "声帯の振動数", unit = "Hz", default = 120.0, source = "成人男性の会話の代表値", range = [70.0, 400.0], propagation = ["direct"], terms = ["PH-15-025"] }
+tract_length = { label = "声道の長さ", unit = "m", default = 0.17, source = "成人男性の代表値 17 cm", range = [0.1, 0.2], propagation = ["direct"], terms = ["PH-15-025"] }
+cough_speed = { label = "せきの気流の速さ", unit = "m s^-1", default = 10.0, source = "測定の代表値（PIV、未照合）", range = [2.0, 30.0], propagation = ["direct"], terms = ["PH-15-026"] }
+blink_interval = { label = "まばたきの間隔", unit = "s", default = 4.0, source = "会話中の代表値（未照合）", range = [1.0, 30.0], propagation = ["direct"], terms = ["PH-15-027", "PH-15-028"] }
