@@ -8,7 +8,10 @@
 //!
 //! Terms: PH-10-019, PH-10-028, PH-10-029, PH-10-030, PH-10-031
 
+pub mod infiltration;
 pub mod kinematic;
+pub mod meander;
+pub mod sediment;
 pub mod uniform;
 
 /// Errors from the river and catchment relations.
