@@ -299,6 +299,10 @@ dependencies = [
 [[package]]
 name = "echo-complex"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "typenum",
+]
 
 [[package]]
 name = "echo-continuum"
