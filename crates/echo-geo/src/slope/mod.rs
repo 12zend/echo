@@ -22,6 +22,7 @@ use typenum::consts::{N1, N2, P1, P2, Z0};
 
 pub mod bingham;
 pub mod bishop;
+pub mod consolidation;
 pub mod infinite;
 pub mod newmark;
 
