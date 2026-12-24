@@ -215,5 +215,5 @@ fn floater_geometry_matches_card_example() {
     assert_eq!(same.value(), d.value());
     assert!(eye::floater_apparent_angle(d, Length::new(0.017), l).is_err());
     let blur = eye::floater_blur_diameter(Length::new(3e-3), z, l).unwrap();
-    assert!(blur.value() > 0.0);
+    assert!((blur.value() - 3e-3 * 3.0 / 14.0).abs() < 1e-12); // similar triangles, z = 3 mm
 }

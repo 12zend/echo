@@ -1037,25 +1037,29 @@ fn floaters(p: &ParamSet) -> Result<LabOutput, LabError> {
     )?;
 
     // Observed visual field: sky with a luminance gradient and the floaters.
-    const N: usize = 48;
+    // Only debris close to the retina is noticed: with a pupil of 3 mm the penumbra of a body
+    // 3 mm in front of the retina is wider than its shadow and dims the field by a few percent.
+    const N: usize = 193;
     let half_angle = 4.0 * PI / 180.0;
     let white_xyz = echo_lab::color::xyz_of(|_| 1.0);
+    // (x, y) in units of the half field, size relative to the parameter, distance to the retina (m).
     let positions = [
-        (0.20, 0.15, 1.0),
-        (-0.40, 0.30, 0.7),
-        (0.45, -0.35, 0.85),
-        (-0.25, -0.45, 0.6),
-        (0.10, 0.55, 0.75),
-        (-0.60, -0.10, 0.9),
-        (0.65, 0.40, 0.5),
-        (-0.10, -0.65, 0.8),
+        (0.0, 0.0, 1.0, 0.8e-3),
+        (-0.40, 0.30, 0.7, 0.3e-3),
+        (0.45, -0.35, 0.85, 0.5e-3),
+        (-0.25, -0.45, 0.6, 0.2e-3),
+        (0.10, 0.55, 0.75, 0.2e-3),
+        (-0.60, -0.10, 0.9, 1.2e-3),
+        (0.65, 0.40, 0.5, 0.3e-3),
+        (-0.10, -0.65, 0.8, 3.0e-3),
     ];
     let n_floaters = count.round().max(0.0) as usize;
     let mut floaters: Vec<(f64, f64, f64, f64)> = Vec::new();
-    for &(fx, fy, size_factor) in positions.iter().take(n_floaters) {
+    for &(fx, fy, size_factor, depth) in positions.iter().take(n_floaters) {
         let d = Length::new(d_base * size_factor);
-        let angle = eye::floater_apparent_angle(d, z_ref, l_node).map_err(|e| LabError(e.0))?;
-        let blur = eye::floater_blur_diameter(pupil, z_ref, l_node)
+        let angle = eye::floater_apparent_angle(d, Length::new(depth), l_node)
+            .map_err(|e| LabError(e.0))?;
+        let blur = eye::floater_blur_diameter(pupil, Length::new(depth), l_node)
             .map_err(|e| LabError(e.0))?
             .value()
             / L_NODE;
@@ -1087,10 +1091,13 @@ fn floaters(p: &ParamSet) -> Result<LabOutput, LabError> {
             ];
         }
     }
+    let edge_y = |i: usize| 1.0 - 0.25 * (i as f64 / (N - 1) as f64);
+    let mid = (N - 1) / 2;
+    let central_dimming = 1.0 - xyz[mid * N + mid][1] / (white_xyz[1] * edge_y(mid));
     let white_y = white_xyz[1].max(1e-12);
     let view = LabImage::from_xyz(
         "floaters_view",
-        "観測者の視野（等エネルギー白色の空、視野 ±4°、白 = 空の最大輝度、浮遊物の影を重ねる）",
+        "観測者の視野（等エネルギー白色の空、視野 ±4°、白 = 空の最大輝度、網膜の前 0.2–3 mm の浮遊物の影）",
         N,
         N,
         &xyz,
@@ -1103,7 +1110,6 @@ fn floaters(p: &ParamSet) -> Result<LabOutput, LabError> {
     let exact_rad = 2.0 * (d_base / (2.0 * (L_NODE - z_ref.value()))).atan();
     let s_zero = eye::floater_shadow_diameter(Length::new(d_base), Length::new(0.0), l_node)
         .map_err(|e| LabError(e.0))?;
-    let consistency = s_ref.value() / L_NODE - app_rad;
 
     Ok(LabOutput {
         images: vec![view, diag],
@@ -1145,19 +1151,23 @@ fn floaters(p: &ParamSet) -> Result<LabOutput, LabError> {
                 1e-12,
             ),
             Check::absolute(
-                "shadow angle consistency s/L_node - theta (rad)",
+                "dimming read from the image behind the central floater (z = 0.8 mm)",
                 &["PH-16-073"],
                 (
-                    Evidence::Invariant,
-                    "geometric identity s/L_node = theta = d/(L_node - z)",
+                    Evidence::Analytic,
+                    "solid angle of the floater over that of the pupil seen from the retina, (d L / (z p))^2",
                 ),
-                consistency,
-                0.0,
-                1e-12,
+                central_dimming,
+                if n_floaters == 0 {
+                    0.0
+                } else {
+                    (d_base * L_NODE / (0.8e-3 * pupil.value())).powi(2).min(1.0)
+                },
+                1e-9,
             ),
         ],
         warnings: vec![
-            "浮遊物の既定の数は 0（PH-16-073 カード通り）。L_node = 17 mm、瞳孔径 3 mm は模型眼の代表値（未照合）。".into(),
+            "浮遊物の数と深さは個人差が大きく、既定は例示の配置。L_node = 17 mm、瞳孔径 3 mm は模型眼の代表値（未照合）。".into(),
         ],
         ..LabOutput::default()
     })

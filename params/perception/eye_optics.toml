@@ -136,10 +136,10 @@ terms       = ["PH-16-031", "PH-16-032"]
 
 # --- PH-16-073 飛蚊症 ---
 [percept.vitreous.floater.count]
-label       = "硝子体の浮遊物の数（既定 0 = 浮遊物なし）"
+label       = "硝子体の浮遊物の数"
 unit        = "1"
-default     = 0.0
-source      = "既定は「浮遊物なし」（PH-16-073 カード。個人差の反事実であり代表値ではない）"
+default     = 8.0
+source      = "例示の配置（個人差が大きく代表値の出典は無い。未照合）"
 range       = [0.0, 8.0]
 propagation = ["direct"]
 terms       = ["PH-16-073"]

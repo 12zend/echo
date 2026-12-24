@@ -646,7 +646,8 @@ pub fn floater_shadow_diameter(
 }
 
 /// Penumbra (blur) diameter of a floater shadow cast through a pupil of
-/// diameter `pupil_diameter`: `b = pupil * z / L_node`.
+/// diameter `pupil_diameter`: `b = pupil * z / (L_node - z)`, by similar triangles from a point of
+/// the floater to the edges of the pupil, taken at the nodal distance.
 ///
 /// Terms: PH-16-073
 pub fn floater_blur_diameter(
@@ -662,5 +663,5 @@ pub fn floater_blur_diameter(
             "floater distance z must be smaller than L_node, got z={z}, L_node={l}"
         )));
     }
-    Ok(Length::new(p * z / l))
+    Ok(Length::new(p * z / (l - z)))
 }
