@@ -51,8 +51,9 @@ use echo_geo::surface_climate::classes::{
 };
 use echo_geo::surface_climate::ebm::{Ebm, EbmParams, ZonalClimate, annual_climatology};
 use echo_geo::surface_climate::moisture::{
-    MassFlux, MoistureInput, MoistureParams, mass_flux_from_mm_per_yr, mm_per_yr_from_mass_flux,
-    provisional_zonal_wind, solve_steady_budget,
+    MassFlux, MoistureInput, MoistureParams, SolveControl, mass_flux_from_mm_per_yr,
+    mm_per_yr_from_mass_flux, provisional_meridional_wind, provisional_zonal_wind,
+    solve_steady_budget_2d,
 };
 use echo_geo::surface_climate::orbit::Orbit;
 use echo_geo::terrain::{TerrainModel, TerrainParams};
@@ -1341,8 +1342,21 @@ fn build_climate_land(
             .map(|i| provisional_zonal_wind(fine_row_lat(i)))
             .collect(),
     };
-    let moisture = solve_steady_budget(&moisture_input, &MoistureParams::provisional(), radius)
-        .map_err(clim)?;
+    // Lower-layer winds: zonal from the provisional pattern, meridional at the cell edges.
+    let moisture_v: Vec<echo_core::units::Velocity> = (0..=MOISTURE_NLAT)
+        .map(|k| provisional_meridional_wind(-0.5 * PI + k as f64 * PI / MOISTURE_NLAT as f64))
+        .collect();
+    let moisture = solve_steady_budget_2d(
+        &moisture_input,
+        &moisture_v,
+        &MoistureParams::provisional(),
+        radius,
+        SolveControl {
+            max_sweeps: 20_000,
+            tolerance: 1e-10,
+        },
+    )
+    .map_err(clim)?;
     let moisture_budget_error =
         (moisture.precipitation_total.value() / moisture.evaporation_total.value() - 1.0).abs();
 
@@ -1464,13 +1478,14 @@ fn build_climate_land(
         "lapse_rate_k_per_m": LAPSE_RATE_K_PER_M,
         "lapse_rate_source": "ICAO standard atmosphere, unverified text",
         "precipitation": {
-            "model": "moisture budget (T-0297): zonal transport of the vapour on each latitude row, sea and land sources, residence time, upslope lift; the latitude-band precipitation is the convergence of each row",
+            "model": "two-dimensional steady moisture budget on the sphere (T-0297): ∇·(W V) = S − W/τ − upslope lift, upwind finite volumes, sea and land sources, residence time; the latitude-band precipitation is the convergence of the lower-layer flow",
+            "solver": {"sweeps": moisture.sweeps, "last_relative_change": moisture.relative_change, "tolerance": 1e-10},
             "grid": [MOISTURE_NLAT, MOISTURE_NLON],
             "grid_cell_deg": 180.0 / MOISTURE_NLAT as f64,
             "residence_time_days": MoistureParams::provisional().residence_time.value() / 86_400.0,
             "vapour_scale_height_m": MoistureParams::provisional().vapour_scale_height.value(),
             "land_reevaporation": MoistureParams::provisional().land_reevaporation,
-            "wind": "−7 m s⁻¹ · sin 6φ (provisional, unverified; easterly trades, westerlies, polar easterlies)",
+            "wind": "zonal −7 m s⁻¹ · sin 6φ; meridional −1 m s⁻¹ · sin 6φ (provisional, unverified; the Hadley and Ferrel cells as seen at the surface)",
             "mean_evaporation_mm_yr": mm_per_yr_from_mass_flux(MassFlux::new(
                 moisture.evaporation_total.value() / (4.0 * PI * radius.value().powi(2)),
             )),
@@ -1512,7 +1527,6 @@ fn build_climate_land(
         },
         "not_modelled_climate": [
             "precipitation seasonality and monsoons",
-            "meridional transport of the vapour between the latitude rows",
             "altitude of the snow line beyond the lapse rate",
             "rock and bare soil classes other than the listed mixes; basalt and limestone are not used",
             "the one-dimensional latitude model: zonal climate only, the terrain changes the classes through the elevation",
