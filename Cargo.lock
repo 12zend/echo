@@ -340,6 +340,10 @@ dependencies = [
 [[package]]
 name = "echo-everyday"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "typenum",
+]
 
 [[package]]
 name = "echo-fluid"
