@@ -1,1 +1,363 @@
 # T-0354: echo-optmat の実験室 luminescence のパラメータ。既定値は現実の値（出典付き）。
+# 値はすべて SI 単位。出典を本文で確認していないものは「（未照合）」と明記する。
+
+# --- 自然放出・発光 (PH-08-057, PH-08-095) ---
+[optmat.luminescence.emitter_quantum_yield]
+label       = "発光体の量子収率"
+unit        = "1"
+default     = 0.9
+source      = "蛍光色素の代表的な量子収率（未照合）"
+range       = [0.1, 1.0]
+propagation = ["direct"]
+terms       = ["PH-08-057", "PH-08-095"]
+
+[optmat.luminescence.emitter_lifetime]
+label       = "発光体の励起寿命"
+unit        = "s"
+default     = 4.0e-9
+source      = "ナノ秒蛍光色素の代表値（フルオレセイン約 4 ns 程度、未照合）"
+range       = [5.0e-10, 2.0e-8]
+propagation = ["direct"]
+terms       = ["PH-08-057", "PH-08-095"]
+
+# --- 白熱 (PH-08-060) ---
+[optmat.luminescence.filament_temperature]
+label       = "白熱フィラメントの温度"
+unit        = "K"
+default     = 2700.0
+source      = "白熱電球のフィラメント温度 2500〜3300 K の範囲の代表値（未照合）"
+range       = [1800.0, 3300.0]
+propagation = ["direct"]
+terms       = ["PH-08-060"]
+
+[optmat.luminescence.tungsten_emissivity]
+label       = "タングステンの可視域の分光放射率"
+unit        = "1"
+default     = 0.45
+source      = "タングステンの可視域の分光放射率 約 0.4〜0.5 の代表値（未照合）"
+range       = [0.25, 0.7]
+propagation = ["direct"]
+terms       = ["PH-08-060"]
+
+# --- 蛍光・燐光 (PH-08-061, PH-08-062) ---
+[optmat.luminescence.fluorescence_quantum_yield]
+label       = "蛍光量子収率"
+unit        = "1"
+default     = 0.9
+source      = "蛍光色素の代表的な量子収率（未照合）"
+range       = [0.1, 1.0]
+propagation = ["direct"]
+terms       = ["PH-08-061"]
+
+[optmat.luminescence.fluorescence_lifetime]
+label       = "蛍光寿命"
+unit        = "s"
+default     = 4.0e-9
+source      = "蛍光色素のナノ秒寿命の代表値（未照合）"
+range       = [5.0e-10, 2.0e-8]
+propagation = ["direct"]
+terms       = ["PH-08-061"]
+
+[optmat.luminescence.phosphorescence_isc_yield]
+label       = "項間交差の収率"
+unit        = "1"
+default     = 0.5
+source      = "三重項生成（項間交差）の代表的な収率（未照合）"
+range       = [0.05, 0.95]
+propagation = ["direct"]
+terms       = ["PH-08-062"]
+
+[optmat.luminescence.phosphorescence_triplet_yield]
+label       = "三重項の放射量子収率"
+unit        = "1"
+default     = 0.4
+source      = "三重項からの放射収率 k_P/(k_P+k_nr,T) の代表値（未照合）"
+range       = [0.05, 0.9]
+propagation = ["direct"]
+terms       = ["PH-08-062"]
+
+[optmat.luminescence.phosphorescence_lifetime]
+label       = "燐光寿命"
+unit        = "s"
+default     = 0.02
+source      = "分子性燐光の寿命 ms〜s の代表値 20 ms（未照合）"
+range       = [0.001, 1.0]
+propagation = ["direct"]
+terms       = ["PH-08-062"]
+
+# --- 化学発光 (PH-08-063) ---
+[optmat.luminescence.chem_rate_constant]
+label       = "化学発光反応の速度定数"
+unit        = "m^3 mol^-1 s^-1"
+default     = 0.01
+source      = "溶液中の二分子反応の代表的な速度定数（未照合）"
+range       = [0.001, 0.1]
+propagation = ["direct"]
+terms       = ["PH-08-063"]
+
+[optmat.luminescence.chem_initial_concentration]
+label       = "化学発光反応物の初期濃度"
+unit        = "mol m^-3"
+default     = 10.0
+source      = "10 mM 相当の反応物濃度（実験室の条件、未照合）"
+range       = [1.0, 50.0]
+propagation = ["direct"]
+terms       = ["PH-08-063"]
+
+[optmat.luminescence.chem_quantum_yield]
+label       = "化学発光量子収率"
+unit        = "1"
+default     = 0.05
+source      = "化学発光の代表的な量子収率（未照合）"
+range       = [0.005, 0.5]
+propagation = ["direct"]
+terms       = ["PH-08-063"]
+
+# --- 生物発光 (PH-08-064) ---
+[optmat.luminescence.bio_vmax]
+label       = "生物発光酵素の最大反応速度"
+unit        = "mol m^-3 s^-1"
+default     = 1.0e-5
+source      = "生体内酵素反応の代表的な最大速度（未照合）"
+range       = [1.0e-6, 1.0e-4]
+propagation = ["direct"]
+terms       = ["PH-08-064"]
+
+[optmat.luminescence.bio_km]
+label       = "生物発光酵素のミカエリス定数"
+unit        = "mol m^-3"
+default     = 0.5
+source      = "ルシフェラーゼ反応の代表的な Km（未照合）"
+range       = [0.05, 5.0]
+propagation = ["direct"]
+terms       = ["PH-08-064"]
+
+[optmat.luminescence.bio_quantum_yield]
+label       = "生物発光の量子収率"
+unit        = "1"
+default     = 0.4
+source      = "ホタル発光の量子収率 約 0.4 の代表値（未照合）"
+range       = [0.05, 0.9]
+propagation = ["direct"]
+terms       = ["PH-08-064"]
+
+[optmat.luminescence.bio_initial_substrate]
+label       = "生物発光の初期基質濃度"
+unit        = "mol m^-3"
+default     = 5.0
+source      = "発光器官内の基質濃度の代表値（未照合）"
+range       = [0.5, 20.0]
+propagation = ["direct"]
+terms       = ["PH-08-064"]
+
+# --- 電界発光 (PH-08-065) ---
+[optmat.luminescence.led_internal_qe]
+label       = "LED の内部量子効率"
+unit        = "1"
+default     = 0.8
+source      = "高効率 LED の内部量子効率の代表値（未照合）"
+range       = [0.1, 0.99]
+propagation = ["direct"]
+terms       = ["PH-08-065"]
+
+[optmat.luminescence.led_extraction_efficiency]
+label       = "LED の光取り出し効率"
+unit        = "1"
+default     = 0.5
+source      = "パッケージ済み LED の取り出し効率の代表値（未照合）"
+range       = [0.05, 0.9]
+propagation = ["direct"]
+terms       = ["PH-08-065"]
+
+[optmat.luminescence.led_current]
+label       = "LED の駆動電流"
+unit        = "A"
+default     = 0.02
+source      = "小型 LED の代表的な順方向電流 20 mA（未照合）"
+range       = [0.002, 0.1]
+propagation = ["direct"]
+terms       = ["PH-08-065"]
+
+[optmat.luminescence.led_peak_wavelength]
+label       = "LED の発光ピーク波長"
+unit        = "m"
+default     = 4.5e-7
+source      = "青色 LED の代表的なピーク波長 450 nm（未照合）"
+range       = [4.0e-7, 6.5e-7]
+propagation = ["direct"]
+terms       = ["PH-08-065"]
+
+[optmat.luminescence.led_carrier_lifetime]
+label       = "LED 活性層のキャリア寿命"
+unit        = "s"
+default     = 2.0e-9
+source      = "LED 活性層のキャリア寿命 ns オーダーの代表値（未照合）"
+range       = [2.0e-10, 2.0e-8]
+propagation = ["direct"]
+terms       = ["PH-08-065"]
+
+# --- 光退色・フォトクロミズム (PH-08-097, PH-08-098) ---
+[optmat.luminescence.bleach_cross_section]
+label       = "色素の吸収断面積"
+unit        = "m^2"
+default     = 1.0e-20
+source      = "有機色素の吸収断面積の代表値 10^-16 cm^2 程度（未照合）"
+range       = [1.0e-21, 1.0e-19]
+propagation = ["direct"]
+terms       = ["PH-08-097"]
+
+[optmat.luminescence.bleach_fluence_rate]
+label       = "照射光子流束"
+unit        = "m^-2 s^-1"
+default     = 1.0e22
+source      = "強い照明下の光子流束の代表値（未照合）"
+range       = [1.0e21, 1.0e23]
+propagation = ["direct"]
+terms       = ["PH-08-097"]
+
+[optmat.luminescence.bleach_quantum_yield]
+label       = "光退色の量子収率"
+unit        = "1"
+default     = 1.0e-4
+source      = "蛍光色素の光退色量子収率 10^-5〜10^-4 程度の代表値（未照合）"
+range       = [1.0e-5, 1.0e-3]
+propagation = ["direct"]
+terms       = ["PH-08-097"]
+
+[optmat.luminescence.photochromic_forward_rate]
+label       = "フォトクロミック順反応の速度係数"
+unit        = "m^2 J^-1"
+default     = 1.0e-3
+source      = "フォトクロミック色素の光反応係数の代表値（未照合）"
+range       = [1.0e-4, 1.0e-2]
+propagation = ["direct"]
+terms       = ["PH-08-098"]
+
+[optmat.luminescence.photochromic_prefactor]
+label       = "フォトクロミック熱逆反応の前指数因子"
+unit        = "s^-1"
+default     = 1.0e13
+source      = "分子の熱活性化反応の前指数因子の代表値 10^13 s^-1（未照合）"
+range       = [1.0e12, 1.0e14]
+propagation = ["direct"]
+terms       = ["PH-08-098"]
+
+[optmat.luminescence.photochromic_activation_energy]
+label       = "フォトクロミック熱逆反応の活性化エネルギー"
+unit        = "J"
+default     = 1.4419589706e-19
+source      = "0.9 eV 相当（未照合）"
+range       = [8.01088317e-20, 2.403264951e-19]
+propagation = ["direct"]
+terms       = ["PH-08-098"]
+
+[optmat.luminescence.photochromic_intensity]
+label       = "フォトクロミック照射の放射照度"
+unit        = "W m^-2"
+default     = 10.0
+source      = "紫外照射の代表的な放射照度（未照合）"
+range       = [1.0, 100.0]
+propagation = ["direct"]
+terms       = ["PH-08-098"]
+
+[optmat.luminescence.photochromic_temperature]
+label       = "フォトクロミック材料の温度"
+unit        = "K"
+default     = 298.15
+source      = "室温 25 °C"
+range       = [273.15, 323.15]
+propagation = ["direct"]
+terms       = ["PH-08-098"]
+
+# --- 量子ドット (PH-08-102) ---
+[optmat.luminescence.qd_radius]
+label       = "量子ドットの半径"
+unit        = "m"
+default     = 3.0e-9
+source      = "CdSe 量子ドットの代表的な半径 3 nm（未照合）"
+range       = [1.0e-9, 1.0e-8]
+propagation = ["direct"]
+terms       = ["PH-08-102"]
+
+[optmat.luminescence.qd_size_dispersion]
+label       = "量子ドットの粒径分布の相対標準偏差"
+unit        = "1"
+default     = 0.05
+source      = "合成量子ドットの粒径分布の代表値 5 %（未照合）"
+range       = [0.005, 0.2]
+propagation = ["direct"]
+terms       = ["PH-08-102"]
+
+[optmat.luminescence.qd_bandgap]
+label       = "量子ドット材料のバルクバンドギャップ"
+unit        = "J"
+default     = 2.78778734316e-19
+source      = "CdSe のバルクバンドギャップ 約 1.74 eV（未照合）"
+range       = [1.9226119608e-19, 4.005441585e-19]
+propagation = ["direct"]
+terms       = ["PH-08-102"]
+
+# --- シンチレーション (PH-08-109) ---
+[optmat.luminescence.turbulence_cn2_scale]
+label       = "大気乱流 C_n^2 の倍率"
+unit        = "1"
+default     = 1.0
+source      = "基準値 C_n^2 = 4e-17 m^-2/3 に対する倍率（未照合）"
+range       = [0.01, 10.0]
+propagation = ["direct"]
+terms       = ["PH-08-109"]
+
+[optmat.luminescence.turbulence_path_length]
+label       = "大気の乱流経路長"
+unit        = "m"
+default     = 20000.0
+source      = "対流圏上端までの代表的な経路長 20 km（未照合）"
+range       = [2000.0, 40000.0]
+propagation = ["direct"]
+terms       = ["PH-08-109"]
+
+[optmat.luminescence.turbulence_wavelength]
+label       = "星の光の波長"
+unit        = "m"
+default     = 550.0e-9
+source      = "可視光の代表波長 550 nm"
+range       = [400.0e-9, 700.0e-9]
+propagation = ["direct"]
+terms       = ["PH-08-109"]
+
+[optmat.luminescence.turbulence_aperture]
+label       = "望遠鏡の開口径"
+unit        = "m"
+default     = 0.1
+source      = "小型望遠鏡の開口径 10 cm（未照合）"
+range       = [0.02, 1.0]
+propagation = ["direct"]
+terms       = ["PH-08-109"]
+
+# --- 蛍光増白 (PH-08-117) ---
+[optmat.luminescence.brightener_absorbance_peak]
+label       = "蛍光増白剤のピーク吸光度"
+unit        = "1"
+default     = 0.5
+source      = "紙や布に含まれる蛍光増白剤の吸光度の代表値（未照合）"
+range       = [0.05, 2.0]
+propagation = ["direct"]
+terms       = ["PH-08-117"]
+
+[optmat.luminescence.brightener_quantum_yield]
+label       = "蛍光増白剤の量子収率"
+unit        = "1"
+default     = 0.85
+source      = "蛍光増白剤の代表的な量子収率（未照合）"
+range       = [0.1, 1.0]
+propagation = ["direct"]
+terms       = ["PH-08-117"]
+
+[optmat.luminescence.brightener_emission_peak]
+label       = "蛍光増白剤の再放射ピーク波長"
+unit        = "m"
+default     = 440.0e-9
+source      = "青〜紫の再放射ピーク 420〜470 nm の代表値（未照合）"
+range       = [415.0e-9, 480.0e-9]
+propagation = ["direct"]
+terms       = ["PH-08-117"]
