@@ -932,6 +932,7 @@ name = "echo-continuum"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-fluid",
  "echo-lab",
  "echo-params",
  "rayon",
