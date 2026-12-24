@@ -38,12 +38,18 @@ pub mod upwelling;
 use core::fmt;
 
 use echo_core::units::{Dim, Frequency, Quantity};
-use typenum::{N1, N2, P2, Z0};
+use typenum::{N1, N2, P2, P3, Z0};
 
 /// Kinematic viscosity or diffusivity, in `m^2 s^-1`.
 ///
 /// Terms: PH-10-002
 pub type KinematicViscosity<T = f64> = Quantity<Dim<P2, Z0, N1, Z0, Z0, Z0, Z0>, T>;
+
+/// Volume transport streamfunction `psi`, in `m^3 s^-1`. Its x-gradient is the
+/// per-unit-width meridional transport.
+///
+/// Terms: PH-10-002
+pub type VolumeFlux<T = f64> = Quantity<Dim<P3, Z0, N1, Z0, Z0, Z0, Z0>, T>;
 
 /// Curl of a wind stress, in `Pa m^-1`, that is `kg m^-2 s^-2`.
 ///
