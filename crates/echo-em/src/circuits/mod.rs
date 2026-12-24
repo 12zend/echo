@@ -16,9 +16,13 @@ use typenum::consts::{N1, N2, N3, P1, P2, P3, P4, Z0};
 
 pub mod bessel;
 pub mod complex;
+pub mod dielectric;
 pub mod eddy;
+pub mod electrostatic;
+pub mod joule;
 pub mod linalg;
 pub mod network;
+pub mod noise;
 pub mod rlc;
 
 /// Electric potential, `L² M T⁻³ I⁻¹` (V).
@@ -80,6 +84,36 @@ pub type SurfacePowerDensity<T = f64> = Quantity<Dim<Z0, P1, N3, Z0, Z0, Z0, Z0>
 ///
 /// Terms: PH-07-036
 pub type PowerPerLength<T = f64> = Quantity<Dim<P1, P1, N3, Z0, Z0, Z0, Z0>, T>;
+
+/// Electric field strength, `L M T⁻³ I⁻¹` (V m⁻¹).
+///
+/// Terms: PH-07-035
+pub type ElectricField<T = f64> = Quantity<Dim<P1, P1, N3, N1, Z0, Z0, Z0>, T>;
+
+/// Electrical resistivity, `L³ M T⁻³ I⁻²` (Ω m).
+///
+/// Terms: PH-07-007
+pub type Resistivity<T = f64> = Quantity<Dim<P3, P1, N3, N2, Z0, Z0, Z0>, T>;
+
+/// Number density, `L⁻³` (m⁻³).
+///
+/// Terms: PH-07-008
+pub type NumberDensity<T = f64> = Quantity<Dim<N3, Z0, Z0, Z0, Z0, Z0, Z0>, T>;
+
+/// Temperature coefficient of resistivity, `Θ⁻¹` (K⁻¹).
+///
+/// Terms: PH-07-007
+pub type InverseTemperature<T = f64> = Quantity<Dim<Z0, Z0, Z0, Z0, N1, Z0, Z0>, T>;
+
+/// Rate of change of temperature, `Θ T⁻¹` (K s⁻¹).
+///
+/// Terms: PH-07-035
+pub type TemperatureRate<T = f64> = Quantity<Dim<Z0, Z0, N1, Z0, P1, Z0, Z0>, T>;
+
+/// Surface charge density, `L⁻² T I` (C m⁻²).
+///
+/// Terms: PH-07-004
+pub type SurfaceChargeDensity<T = f64> = Quantity<Dim<N2, Z0, P1, P1, Z0, Z0, Z0>, T>;
 
 /// Errors from the circuit and field solvers.
 #[derive(Debug, Clone, PartialEq, Eq)]
