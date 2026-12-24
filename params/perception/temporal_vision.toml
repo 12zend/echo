@@ -1,1 +1,159 @@
 # T-0390: echo-perception の実験室 temporal_vision のパラメータ。既定値は現実の値（出典付き）。
+
+# --- PH-16-006 眼球運動 / PH-16-007 サッカード / PH-16-008 滑動性追従 ---
+[percept.saccade.duration_offset]
+label       = "サッカード持続時間の切片"
+unit        = "s"
+default     = 0.021
+source      = "Baloh et al. (1975) の回帰式の切片 21 ms（PH-16-007 カード、版未照合）"
+range       = [0.010, 0.035]
+propagation = ["direct"]
+terms       = ["PH-16-007"]
+
+[percept.saccade.duration_slope]
+label       = "サッカード持続時間の振幅勾配"
+unit        = "s"
+default     = 0.0022
+source      = "Baloh et al. (1975) の回帰式の傾き 2.2 ms/deg = 0.0022 s/deg（PH-16-007 カード、版未照合）"
+range       = [0.0010, 0.0040]
+propagation = ["direct"]
+terms       = ["PH-16-007"]
+
+[percept.pursuit.latency]
+label       = "滑動性追従の潜時"
+unit        = "s"
+default     = 0.100
+source      = "約 100 ms の文献値の目安（PH-16-008 カード、原典未照合）"
+range       = [0.050, 0.200]
+propagation = ["direct"]
+terms       = ["PH-16-008"]
+
+[percept.pursuit.gain_scale]
+label       = "滑動性追従の最大ゲイン"
+unit        = "1"
+default     = 1.0
+source      = "低速の追従ゲインの上限 1.0（PH-16-008 カード、原典未照合）"
+range       = [0.5, 1.2]
+propagation = ["direct"]
+terms       = ["PH-16-008"]
+
+[percept.pursuit.break_speed]
+label       = "追従ゲインが半分になる目標速度"
+unit        = "s^-1"
+default     = 50.0
+source      = "数十 deg/s で追従が破綻する目安（PH-16-008 カード、原典未照合）"
+range       = [15.0, 200.0]
+propagation = ["direct"]
+terms       = ["PH-16-008"]
+
+# --- PH-16-065 サッカード抑制 ---
+[percept.suppression.depth]
+label       = "サッカード中の視覚感度の低下の深さ d"
+unit        = "1"
+default     = 0.5
+source      = "Burr et al. (1994) の感度低下の目安（PH-16-065 カード、原典未照合）"
+range       = [0.1, 0.9]
+propagation = ["direct"]
+terms       = ["PH-16-065"]
+
+[percept.suppression.omega_ref]
+label       = "抑制が飽和する視線の角速度 ω_ref"
+unit        = "s^-1"
+default     = 300.0
+source      = "サッカードの最大速度の目安（PH-16-065 カード、原典未照合）"
+range       = [100.0, 600.0]
+propagation = ["direct"]
+terms       = ["PH-16-065"]
+
+# --- PH-16-022 残像 / PH-16-023 フリッカー融合 / PH-16-024 視覚時間積分 ---
+[percept.afterimage.tau]
+label       = "陽性残像の時定数 τ"
+unit        = "s"
+default     = 0.1
+source      = "数十〜100 ms の範囲の目安（PH-16-022 カード、原典未確認）"
+range       = [0.03, 0.3]
+propagation = ["direct"]
+terms       = ["PH-16-022"]
+
+[percept.flicker.a]
+label       = "Ferry-Porter の傾き a"
+unit        = "Hz"
+default     = 10.0
+source      = "Ferry (1892), Porter (1902) の傾きの代表値（PH-16-023 カード、原典未照合）"
+range       = [5.0, 20.0]
+propagation = ["direct"]
+terms       = ["PH-16-023"]
+
+[percept.flicker.b]
+label       = "Ferry-Porter の切片 b"
+unit        = "Hz"
+default     = 30.0
+source      = "Ferry (1892), Porter (1902) の切片の代表値（PH-16-023 カード、原典未照合）"
+range       = [15.0, 50.0]
+propagation = ["direct"]
+terms       = ["PH-16-023"]
+
+[percept.integration.tau]
+label       = "視覚時間積分の時定数 τ"
+unit        = "s"
+default     = 0.05
+source      = "数十 ms の目安（PH-16-024 カード、原典未照合）"
+range       = [0.01, 0.15]
+propagation = ["direct"]
+terms       = ["PH-16-024"]
+
+# --- PH-16-060 ベクション / PH-16-061 仮現運動 / PH-16-062 ストロボ効果 ---
+[percept.vection.gain]
+label       = "ベクションの知覚の利得 g_v"
+unit        = "1"
+default     = 1.0
+source      = "定義上の既定 1（PH-16-060 カード）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-16-060"]
+
+[percept.motion.blob_size_deg]
+label       = "仮現運動の刺激の大きさ"
+unit        = "1"
+default     = 0.5
+source      = "視標の大きさの例（PH-16-061 カード、測定値ではない）"
+range       = [0.1, 2.0]
+propagation = ["direct"]
+terms       = ["PH-16-061"]
+
+[percept.strobe.n_spokes]
+label       = "ストロボ効果の模様の対称数 N"
+unit        = "1"
+default     = 8.0
+source      = "例示用の値 N = 8（PH-16-062 カード、例示）"
+range       = [3.0, 12.0]
+propagation = ["direct"]
+terms       = ["PH-16-062"]
+
+[percept.strobe.sample_rate]
+label       = "標本化の周波数 f_s"
+unit        = "Hz"
+default     = 24.0
+source      = "映画のフレーム周波数 24 Hz（PH-16-062 カード、例示）"
+range       = [12.0, 60.0]
+propagation = ["direct"]
+terms       = ["PH-16-062"]
+
+[percept.strobe.exposure]
+label       = "露光時間 T_e"
+unit        = "s"
+default     = 0.005
+source      = "露光時間の例示値 5 ms（PH-16-062 カード、測定値ではない）"
+range       = [0.001, 0.020]
+propagation = ["direct"]
+terms       = ["PH-16-062"]
+
+# --- PH-16-074 時間知覚 ---
+[percept.time.cv]
+label       = "時間弁別の変動係数 c"
+unit        = "1"
+default     = 0.1
+source      = "Gibbon (1977) のスカラー性の代表値 c ≈ 0.1（PH-16-074 カード、原典未照合）"
+range       = [0.02, 0.3]
+propagation = ["direct"]
+terms       = ["PH-16-074"]
