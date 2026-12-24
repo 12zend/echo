@@ -22,6 +22,7 @@ pub mod legendre;
 pub mod pchip;
 pub mod quadrature;
 pub mod seismic;
+pub mod slope;
 pub mod surface_climate;
 pub mod terrain;
 pub mod volcanic;
