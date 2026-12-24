@@ -1,1 +1,245 @@
 # T-0402: echo-em の実験室 mhd のパラメータ。既定値は現実の値（出典付き）。
+# 出典に（未照合）とある値は、文献本文を開いて確かめていない代表値である。
+
+[em.mhd.magnetic_field]
+label       = "背景磁束密度 B_x"
+unit        = "T"
+default     = 0.1
+source      = "実験室プラズマの例示値（未照合）"
+range       = [0.01, 1.0]
+propagation = ["direct"]
+terms       = ["PH-21-007"]
+
+[em.plasma.magnetic_field.scale]
+label       = "磁束密度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定は B そのまま）"
+range       = [0.1, 10.0]
+propagation = ["consistent"]
+terms       = ["PH-21-007", "PH-21-012"]
+
+[em.mhd.conductivity]
+label       = "電気伝導度 sigma"
+unit        = "S m^-1"
+default     = 1.0e5
+source      = "カードの数値例（sigma = 1e5 S m^-1、金属液体程度の仮の値、未照合）"
+range       = [1.0e4, 1.0e6]
+propagation = ["direct"]
+terms       = ["PH-21-007"]
+
+[em.plasma.conductivity.scale]
+label       = "電気伝導度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定は sigma そのまま）"
+range       = [0.1, 10.0]
+propagation = ["local"]
+terms       = ["PH-21-007"]
+
+[em.mhd.density]
+label       = "質量密度 rho"
+unit        = "kg m^-3"
+default     = 1.0e-3
+source      = "実験室プラズマの例示値（未照合）"
+range       = [1.0e-5, 1.0]
+propagation = ["direct"]
+terms       = ["PH-21-007"]
+
+[em.plasma.reconnection.resistivity_scale]
+label       = "再結合の電気抵抗率の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定は抵抗率 eta そのまま）"
+range       = [0.1, 10.0]
+propagation = ["local"]
+terms       = ["PH-21-009"]
+
+[em.plasma.reconnection.length]
+label       = "電流シートの半分の長さ L"
+unit        = "m"
+default     = 0.2
+source      = "再結合の室内実験の電流シートの半長の桁（Ji ら 1998 Phys. Rev. Lett. 80, 3256 の MRX。値は未照合）"
+range       = [0.05, 1.0]
+propagation = ["direct"]
+terms       = ["PH-21-009"]
+
+[em.plasma.reconnection.alfven_speed]
+label       = "Alfvén 速度 v_A"
+unit        = "m s^-1"
+default     = 3.0e4
+source      = "同上（MRX の桁、未照合）"
+range       = [5.0e3, 1.0e5]
+propagation = ["direct"]
+terms       = ["PH-21-009"]
+
+[em.plasma.reconnection.magnetic_diffusivity]
+label       = "磁気拡散率 eta_m"
+unit        = "m^2 s^-1"
+default     = 12.0
+source      = "電子温度 10 eV 程度のスピッツァー抵抗の桁（未照合）"
+range       = [2.0, 60.0]
+propagation = ["direct"]
+terms       = ["PH-21-009"]
+
+[em.pinch.current]
+label       = "ピンチ電流 I"
+unit        = "A"
+default     = 1.0e4
+source      = "カードの数値例（I = 10 kA）"
+range       = [1.0e3, 1.0e5]
+propagation = ["direct"]
+terms       = ["PH-21-010"]
+
+[em.pinch.radius]
+label       = "電流路の半径 a"
+unit        = "m"
+default     = 0.01
+source      = "カードの数値例（a = 1 cm）"
+range       = [1.0e-3, 0.1]
+propagation = ["direct"]
+terms       = ["PH-21-010"]
+
+[em.instability.density_upper]
+label       = "上の流体の密度 rho_2"
+unit        = "kg m^-3"
+default     = 1.5
+source      = "Atwood 数 A = 0.5 を与える例示値（未照合）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-21-011"]
+
+[em.instability.density_lower]
+label       = "下の流体の密度 rho_1"
+unit        = "kg m^-3"
+default     = 0.5
+source      = "Atwood 数 A = 0.5 を与える例示値（未照合）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-21-011"]
+
+[em.instability.gravity]
+label       = "有効重力加速度 g"
+unit        = "m s^-2"
+default     = 9.80665
+source      = "標準重力 g_n（CGPM 1901）"
+range       = [1.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-21-011"]
+
+[em.instability.wavenumber]
+label       = "界面の波数 k"
+unit        = "m^-1"
+default     = 62.8
+source      = "カードの数値例（波長 0.1 m で k = 62.8 m^-1）"
+range       = [1.0, 1000.0]
+propagation = ["direct"]
+terms       = ["PH-21-011"]
+
+[em.instability.magnetic_field]
+label       = "磁束密度 B"
+unit        = "T"
+default     = 2.0e-4
+source      = "実験室の設定（k0 が磁気張力で安定になる波数の約 0.4 倍になる弱い磁場）"
+range       = [1.0e-5, 1.0e-3]
+propagation = ["direct"]
+terms       = ["PH-21-011"]
+
+[em.instability.angle]
+label       = "波数と磁場のなす角 theta"
+unit        = "rad"
+default     = 0.0
+source      = "既定は k ∥ B（磁気張力が最も効く向き）"
+range       = [0.0, 1.5707963267948966]
+propagation = ["direct"]
+terms       = ["PH-21-011"]
+
+[em.plasma.instability.magnetic_tension.scale]
+label       = "磁気張力の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定は磁気張力そのまま）"
+range       = [0.1, 10.0]
+propagation = ["local"]
+terms       = ["PH-21-011"]
+
+[em.confinement.magnetic_field]
+label       = "磁束密度 B"
+unit        = "T"
+default     = 0.01
+source      = "カードの数値例（B = 0.01 T）"
+range       = [0.001, 0.1]
+propagation = ["direct"]
+terms       = ["PH-21-012"]
+
+[em.confinement.electron_energy]
+label       = "電子のエネルギー"
+unit        = "J"
+default     = 1.602176634e-19
+source      = "1 eV（カードの数値例、SI 定義値の換算）"
+range       = [1.602176634e-20, 1.602176634e-18]
+propagation = ["direct"]
+terms       = ["PH-21-012"]
+
+[em.confinement.electric_field]
+label       = "電場 E"
+unit        = "V m^-1"
+default     = 1000.0
+source      = "E×B ドリフトの検査用の例示値（未照合）"
+range       = [100.0, 1.0e5]
+propagation = ["direct"]
+terms       = ["PH-21-012"]
+
+[em.cold_plasma.electron_temperature]
+label       = "電子温度 T_e（K）"
+unit        = "K"
+default     = 23209.036
+source      = "2 eV 相当（e/k_B の換算、低温プラズマの代表値、未照合）"
+range       = [5802.259, 116045.18]
+propagation = ["direct"]
+terms       = ["PH-21-014"]
+
+[em.cold_plasma.gas_temperature]
+label       = "ガスの温度 T_g"
+unit        = "K"
+default     = 300.0
+source      = "室温 300 K（低温プラズマの非平衡の例）"
+range       = [200.0, 600.0]
+propagation = ["direct"]
+terms       = ["PH-21-014"]
+
+[em.cold_plasma.neutral_density]
+label       = "中性粒子の数密度 n_g"
+unit        = "m^-3"
+default     = 1.0e22
+source      = "低圧放電の例示値（未照合）"
+range       = [1.0e20, 1.0e24]
+propagation = ["direct"]
+terms       = ["PH-21-014"]
+
+[em.cold_plasma.ionization_energy]
+label       = "電離エネルギー E_i"
+unit        = "J"
+default     = 2.525030375e-18
+source      = "アルゴンの第一電離エネルギー 15.76 eV（文献値、未照合）"
+range       = [1.602176634e-18, 4.005441585e-18]
+propagation = ["direct"]
+terms       = ["PH-21-014"]
+
+[em.cold_plasma.ionization_rate]
+label       = "電子衝突電離の速度係数 k_iz"
+unit        = "m^3 s^-1"
+default     = 1.0e-15
+source      = "代表的な電子衝突電離の速度係数（未照合）"
+range       = [1.0e-17, 1.0e-12]
+propagation = ["direct"]
+terms       = ["PH-21-014"]
+
+[em.plasma.ionization.rate.scale]
+label       = "電離速度係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カードの候補パラメータ（既定は k_iz そのまま）"
+range       = [0.1, 10.0]
+propagation = ["local"]
+terms       = ["PH-21-014"]
