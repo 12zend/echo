@@ -1,1 +1,13 @@
 # T-0375: echo-geo の実験室 surface_processes のパラメータ。既定値は現実の値（出典付き）。
+
+[geo.surface_processes]
+activation_energy = { label = "ケイ酸塩の風化の活性化エネルギー", unit = "J mol^-1", default = 60000.0, source = "斜長石の溶解の程度（White and Brantley 1995、未照合）", range = [30000.0, 90000.0], propagation = ["direct"], terms = ["PH-13-012"] }
+shaking = { label = "地震の揺れの最大加速度（重力に対する比）", unit = "1", default = 0.3, source = "震度6弱の程度（未照合）", range = [0.03, 0.8], propagation = ["direct"], terms = ["PH-13-018"] }
+water_table = { label = "地下水面の深さ", unit = "m", default = 1.0, source = "沿岸の埋立地の程度", range = [0.0, 6.0], propagation = ["direct"], terms = ["PH-13-018"] }
+conductivity = { label = "地層の透水係数", unit = "m s^-1", default = 0.0001, source = "砂の程度", range = [1e-06, 0.01], propagation = ["direct"], terms = ["PH-13-019"] }
+soil_co2 = { label = "土の中の二酸化炭素の分圧", unit = "Pa", default = 2000.0, source = "土の空気の程度（大気 40 Pa の 50 倍）", range = [10.0, 10000.0], propagation = ["direct"], terms = ["PH-13-020"] }
+grain = { label = "砂粒の直径", unit = "m", default = 0.0003, source = "鳴き砂の砂丘の程度", range = [0.0001, 0.001], propagation = ["direct"], terms = ["PH-13-033"] }
+burial_rate = { label = "地温の上がり方（深さあたり）", unit = "K m^-1", default = 0.025, source = "大陸の平均的な地温勾配", range = [0.01, 0.06], propagation = ["direct"], terms = ["PH-13-035", "PH-13-036"] }
+erosion = { label = "土が削られる速さ", unit = "m s^-1", default = 1e-12, source = "約 0.03 mm/年", range = [1e-13, 3e-12], propagation = ["direct"], terms = ["PH-13-037"] }
+hard_parts = { label = "骨や殻が土の中で溶ける速さ", unit = "s^-1", default = 1e-11, source = "約3千年で消える例（未照合）", range = [1e-13, 1e-09], propagation = ["direct"], terms = ["PH-13-038"] }
+mainshock = { label = "本震のマグニチュード", unit = "1", default = 7.0, source = "例", range = [5.0, 8.5], propagation = ["direct"], terms = ["PH-13-039"] }

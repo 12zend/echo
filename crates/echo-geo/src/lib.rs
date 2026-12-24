@@ -15,9 +15,7 @@
 //! Terms: (planet terrain, card pending)
 
 pub mod labs;
-pub mod surface_processes;
 pub mod tectonics;
-pub mod volcanism;
 
 pub mod aeolian;
 pub mod field;

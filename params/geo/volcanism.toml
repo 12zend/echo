@@ -1,1 +1,10 @@
 # T-0374: echo-geo の実験室 volcanism のパラメータ。既定値は現実の値（出典付き）。
+
+[geo.volcanism]
+water_content = { label = "マグマに溶けた水の質量分率", unit = "1", default = 0.04, source = "流紋岩・デイサイト質マグマの程度（未照合）", range = [0.005, 0.07], propagation = ["direct"], terms = ["PH-13-008", "PH-13-009"] }
+eruption_rate = { label = "噴火で出る質量の速さ", unit = "kg s^-1", default = 100000000.0, source = "大きなプリニー式噴火の程度", range = [100000.0, 1000000000.0], propagation = ["direct"], terms = ["PH-13-009"] }
+lava_age = { label = "溶岩の表面が割れてからの時間の幅", unit = "s", default = 600.0, source = "観察の例", range = [20.0, 7200.0], propagation = ["direct"], terms = ["PH-13-007"] }
+flow_volume = { label = "火砕流の幅1mあたりの体積", unit = "m^2", default = 100000.0, source = "中規模の火砕流の程度（未照合）", range = [10000.0, 1000000.0], propagation = ["direct"], terms = ["PH-13-010"] }
+conduit_depth = { label = "間欠泉の管の深さ", unit = "m", default = 20.0, source = "イエローストーンのオールドフェイスフルの程度（約 20 m）", range = [5.0, 60.0], propagation = ["direct"], terms = ["PH-13-026"] }
+rayleigh = { label = "熱水の層のレイリー数（ダルシー流）", unit = "1", default = 150.0, source = "対流が起きる 39.5 を超えた例", range = [20.0, 250.0], propagation = ["direct"], terms = ["PH-13-027"] }
+cooling_front = { label = "冷えて固まる面の進む速さ", unit = "m s^-1", default = 1e-07, source = "厚い溶岩の冷却の程度（未照合）", range = [2e-08, 1e-06], propagation = ["direct"], terms = ["PH-13-030"] }
