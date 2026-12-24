@@ -1,1 +1,128 @@
 # T-0347: echo-thermo の実験室 equilibrium のパラメータ。既定値は現実の値（出典付き）。
+# 本文を照合していない値には「（未照合）」を付ける。
+
+[thermo.equilibrium.expansion_gamma_scale]
+label       = "格子振動モードの Grüneisen 定数に掛ける倍率"
+unit        = "1"
+default     = 1.0
+source      = "材料データのモード Grüneisen 定数に対する倍率（既定 1 は現実の値、未照合）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+terms       = ["PH-06-006", "PH-06-007", "PH-06-055"]
+
+[thermo.equilibrium.expansion_temperature_change]
+label       = "熱膨張の温度変化 ΔT"
+unit        = "K"
+default     = 100.0
+source      = "実験室の設定（既定 100 K の温度変化、未照合）"
+range       = [-200.0, 400.0]
+propagation = ["direct"]
+terms       = ["PH-06-006", "PH-06-007"]
+
+[thermo.equilibrium.exchange_conductance_scale]
+label       = "二物体間の熱コンダクタンスに掛ける倍率"
+unit        = "1"
+default     = 1.0
+source      = "実験室の熱接触コンダクタンスに対する倍率（既定 1 は現実の値、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-06-010", "PH-06-011", "PH-06-013"]
+
+[thermo.equilibrium.reversible_gamma]
+label       = "単原子理想気体の比熱比 γ"
+unit        = "1"
+default     = 1.6666666666666667
+source      = "単原子理想気体の分子運動論 γ = 5/3（Maxwell 1860; 教科書の標準値、未照合）"
+range       = [1.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-06-014"]
+
+[thermo.equilibrium.free_energy_temperature]
+label       = "自由エネルギーを評価する温度"
+unit        = "K"
+default     = 300.0
+source      = "実験室の設定（室温 300 K）"
+range       = [150.0, 900.0]
+propagation = ["direct"]
+terms       = ["PH-06-012"]
+
+[thermo.equilibrium.critical_a_scale]
+label       = "van der Waals の凝集パラメータ a に掛ける倍率"
+unit        = "1"
+default     = 1.0
+source      = "教科書値 a = 0.5537 Pa m^6 mol^-2（水、未照合）に対する倍率"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+terms       = ["PH-06-021"]
+
+[thermo.equilibrium.triple_temperature_scale]
+label       = "三重点温度に掛ける倍率"
+unit        = "1"
+default     = 1.0
+source      = "水の三重点温度 273.16 K（IAPWS、未照合）に対する倍率"
+range       = [0.8, 1.2]
+propagation = ["direct"]
+terms       = ["PH-06-022"]
+
+[thermo.equilibrium.triple_pressure_scale]
+label       = "三重点圧力に掛ける倍率"
+unit        = "1"
+default     = 1.0
+source      = "水の三重点圧力 611.657 Pa（IAPWS、未照合）に対する倍率"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-06-022"]
+
+[thermo.equilibrium.thermophoresis_kt]
+label       = "熱泳動係数 K_T（連続体極限）"
+unit        = "1"
+default     = 0.55
+source      = "Talbot et al. 1980, J. Fluid Mech. 101, 737 の連続体極限値（未照合）"
+range       = [0.1, 1.5]
+propagation = ["direct"]
+terms       = ["PH-06-057"]
+
+[thermo.equilibrium.soret_coefficient]
+label       = "ソレー係数 S_T"
+unit        = "K^-1"
+default     = 0.005
+source      = "塩水の Soret 係数の代表値（符号・値とも未照合）"
+range       = [-0.02, 0.02]
+propagation = ["direct"]
+terms       = ["PH-06-058"]
+
+[thermo.equilibrium.thermoacoustic_drive_scale]
+label       = "熱音響結合の倍率"
+unit        = "1"
+default     = 1.0
+source      = "現実の熱音響結合に対する倍率（既定 1、未照合）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-06-059"]
+
+[thermo.equilibrium.runaway_heat_scale]
+label       = "発熱量に掛ける倍率"
+unit        = "1"
+default     = 1.0
+source      = "Frank-Kamenetskii のδに掛ける発熱の倍率（既定 1 は現実の値、未照合）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+terms       = ["PH-06-060"]
+
+[thermo.equilibrium.tempering_growth_scale]
+label       = "酸化の放物線則係数 k_p に掛ける倍率"
+unit        = "1"
+default     = 1.0
+source      = "鋼の酸化速度定数に対する倍率（既定 1 は現実の値、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-06-062"]
+
+[thermo.equilibrium.oxide_temperature]
+label       = "焼き戻し（酸化）の表面温度"
+unit        = "K"
+default     = 573.15
+source      = "実験室の設定（300 ℃ = 573.15 K、テンパーカラーが出る温度域、未照合）"
+range       = [450.0, 700.0]
+propagation = ["direct"]
+terms       = ["PH-06-062"]

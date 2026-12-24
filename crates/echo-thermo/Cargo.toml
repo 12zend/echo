@@ -11,6 +11,7 @@ publish = false
 echo-params.workspace = true
 echo-lab.workspace = true
 echo-core.workspace = true
+echo-optmat.workspace = true
 typenum.workspace = true
 
 [lints]
