@@ -188,3 +188,17 @@ fn rk4_shows_fourth_order_convergence() {
         );
     }
 }
+
+#[test]
+fn uniform_state_rotates_at_the_lagged_rate() {
+    // With all phases equal every term of the sum is sin(-alpha), so the common rate is
+    // omega - (2R + 1)/(2R) sin(alpha). The chimera statistics are symmetric under
+    // alpha -> -alpha; this rate is not, and fixes the sign of the lag.
+    let (n, r, alpha, dt) = (32usize, 5usize, 0.7_f64, 0.05_f64);
+    let mut c = Chimera::new(params(n, r, alpha, dt), vec![0.3; n]).expect("state");
+    c.integrate(40).expect("integrate");
+    let expected = 0.3 + (1.0 - 11.0 / 10.0 * alpha.sin()) * 2.0;
+    for &phi in c.phases() {
+        assert!((phi - expected).abs() < 1e-12, "{phi} vs {expected}");
+    }
+}

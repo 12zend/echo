@@ -39,7 +39,7 @@ pub fn henry_function(kappa_a: f64) -> ColloidResult<f64> {
     Ok(f)
 }
 
-/// Smoluchowski mobility `μ = ε ζ / η` (thick double layer limit `κa ≫ 1`).
+/// Smoluchowski mobility `μ = ε ζ / η` (thin double layer limit `κa ≫ 1`).
 ///
 /// Smoluchowski (1903); source text not checked (unverified).
 ///
@@ -55,7 +55,7 @@ pub fn smoluchowski_mobility(
     Ok(Mobility::new(eps_r * VACUUM_PERMITTIVITY * zeta / eta))
 }
 
-/// Hückel mobility `μ = 2 ε ζ / (3 η)` (thin double layer limit `κa ≪ 1`).
+/// Hückel mobility `μ = 2 ε ζ / (3 η)` (thick double layer limit `κa ≪ 1`).
 ///
 /// Hückel (1924); source text not checked (unverified).
 ///

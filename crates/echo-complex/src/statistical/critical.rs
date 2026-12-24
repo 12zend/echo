@@ -160,7 +160,8 @@ pub struct IsingObservables {
 /// lattice and averages `|m|` and energy per site over `sweeps` measurement
 /// sweeps after `warmup` discarded sweeps.
 ///
-/// One sweep flips Wolff clusters until at least `l²` spins have been flipped
+/// A warm-up sweep flips clusters until at least `l²` spins have been flipped; a measurement
+/// sweep flips the fixed mean number of clusters found in the warm-up
 /// (Wolff 1989, *Phys. Rev. Lett.* 62, 361; unverified). The cluster addition
 /// probability is `p_add = 1 − exp(−2βJ)`.
 ///
@@ -196,11 +197,26 @@ pub fn wolff_ising_2d(
     let mut sum_e = 0.0_f64;
     let mut sum_e2 = 0.0_f64;
 
+    // Measuring right after "flip until l^2 spins have flipped" stops preferentially after a
+    // large cluster and biases |m| upwards. The adaptive rule is therefore used only during the
+    // warm-up, where it also fixes the number of clusters per measurement sweep.
+    let mut warmup_clusters = 0_usize;
+    let mut clusters_per_sweep = 1_usize;
+
     for sweep in 0..(warmup + sweeps) {
+        if sweep == warmup && warmup > 0 {
+            clusters_per_sweep = warmup_clusters.div_ceil(warmup).max(1);
+        }
+        let mut clusters = 0_usize;
         let pixel = sweep as u32;
         let mut draw = 0_u32;
         let mut flipped = 0_usize;
-        while flipped < n {
+        while if sweep < warmup {
+            flipped < n
+        } else {
+            clusters < clusters_per_sweep
+        } {
+            clusters += 1;
             let u = rng.uniform_f64(pixel, draw, 0);
             draw += 1;
             let seed_site = ((u * n as f64) as usize).min(n - 1);
@@ -232,6 +248,9 @@ pub fn wolff_ising_2d(
                 }
             }
             flipped += cluster_size;
+        }
+        if sweep < warmup {
+            warmup_clusters += clusters;
         }
 
         if sweep >= warmup {

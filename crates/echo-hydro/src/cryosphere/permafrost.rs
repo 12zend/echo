@@ -17,8 +17,9 @@ pub const ZERO_CELSIUS_K: f64 = 273.15;
 
 /// Volumetric latent heat `L_v = ρ_w L θ_i` in J m^-3.
 ///
-/// `ice_volume_fraction` is the volume fraction of ice (m^3 m^-3) in the frozen
-/// ground, not a mass fraction.
+/// `ice_volume_fraction` is the volume of the frozen water per volume of ground expressed as
+/// liquid water (m^3 m^-3, hence the factor `ρ_w`); the ice itself occupies `ρ_w/ρ_i` times more.
+/// It is not a mass fraction.
 ///
 /// Terms: PH-10-018
 pub fn volumetric_latent_heat(

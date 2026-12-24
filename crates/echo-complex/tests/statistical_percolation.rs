@@ -73,22 +73,13 @@ fn site_clusters_are_consistent() {
         if lab > 0 {
             let y = i / l;
             let x = i % l;
-            // Label must match a neighbour if present (4-neighbour connectivity).
-            let mut ok = true;
-            for (nx, ny) in [
-                (x.wrapping_sub(1), y),
-                (x + 1, y),
-                (x, y.wrapping_sub(1)),
-                (x, y + 1),
-            ] {
+            // Occupied 4-neighbours belong to the same cluster.
+            for (nx, ny) in [(x + 1, y), (x, y + 1)] {
                 if nx < l && ny < l {
                     let nl = clusters.labels[ny * l + nx];
-                    if nl == lab {
-                        ok = true;
-                    }
+                    assert!(nl == 0 || nl == lab, "({x},{y}) {lab} touches {nl}");
                 }
             }
-            assert!(ok);
         }
     }
 }

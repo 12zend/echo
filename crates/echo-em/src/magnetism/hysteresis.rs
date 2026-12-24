@@ -6,7 +6,7 @@
 //! `M_an(H_e) = M_s L(H_e / a)`, `H_e = H + alpha M`, with Langevin `L`.
 //! The irreversible part obeys
 //! `dM_irr/dH = (M_an - M_irr) / (k delta - alpha (M_an - M_irr))`,
-//! where `delta = sign(dH)` and the total magnetization is
+//! where `delta = sign(dH)`, with `dM_irr/dH = 0` while `delta (M_an - M_irr) < 0`, and the total magnetization is
 //! `M = (1 - c) M_irr + c M_an`.
 //! Eliminating the implicit `M` dependence gives
 //! `dM/dH = [(1-c) A + c f] / (1 - c alpha f)`, `f = (M_s/a) L'(H_e/a)`.
@@ -104,7 +104,14 @@ impl JilesAtherton {
         if denom.abs() < 1.0e-14 * ms.max(1.0) {
             return Err(MagnetismError::NoConvergence);
         }
-        let irreversible = numerator / denom;
+        // Pinned walls do not move against the driving field: just after a reversal, while
+        // (M_an - M_irr) and dH have opposite signs, the irreversible part stays constant.
+        // Without this the equation gives an unphysical negative susceptibility.
+        let irreversible = if numerator * delta > 0.0 {
+            numerator / denom
+        } else {
+            0.0
+        };
         let dm = ((1.0 - self.c) * irreversible + self.c * f) / (1.0 - self.c * self.alpha * f);
         Ok((dm, irreversible))
     }
