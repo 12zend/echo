@@ -1,1 +1,227 @@
 # T-0351: echo-em の実験室 semiconductors のパラメータ。既定値は現実の値（出典付き）。
+# 出典に（未照合）とある値は、文献本文を開いて確かめていない代表値である。
+
+[em.semiconductor.temperature]
+label       = "半導体の温度"
+unit        = "K"
+default     = 300.0
+source      = "室温 300 K（標準的な参照温度）"
+range       = [200.0, 450.0]
+propagation = ["direct"]
+terms       = ["PH-07-009"]
+
+[em.semiconductor.donor_density]
+label       = "供与体密度 N_D"
+unit        = "m^-3"
+default     = 1.0e22
+source      = "カードの数値例（10^16 cm^-3 の n 型シリコン）（未照合）"
+range       = [1.0e20, 1.0e24]
+propagation = ["direct"]
+terms       = ["PH-07-009"]
+
+[em.semiconductor.acceptor_density]
+label       = "受容体密度 N_A"
+unit        = "m^-3"
+default     = 0.0
+source      = "n 型の既定値（受容体なし）"
+range       = [0.0, 1.0e24]
+propagation = ["direct"]
+terms       = ["PH-07-009"]
+
+[em.semiconductor.bandgap_scale]
+label       = "バンドギャップの倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実の倍率（既定はシリコンの E_g = 1.12 eV そのまま、Sze（版未確認・未照合））"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+terms       = ["PH-07-009"]
+
+[em.semiconductor.mobility_scale]
+label       = "移動度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実の倍率（既定は低ドーピングシリコンの μ_n = 0.14、μ_p = 0.045 m^2 V^-1 s^-1 そのまま、Sze（版未確認・未照合））"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-07-009"]
+
+[em.quantum_hall.sheet_density]
+label       = "二次元電子密度 n_s"
+unit        = "m^-2"
+default     = 5.0e15
+source      = "GaAs 二次元電子系の代表値（未照合）"
+range       = [1.0e15, 2.0e16]
+propagation = ["direct"]
+terms       = ["PH-07-040"]
+
+[em.quantum_hall.filling_offset]
+label       = "充填率のずれ"
+unit        = "1"
+default     = 0.0
+source      = "カードの候補パラメータ（既定 0 は整数のプラトー）"
+range       = [-0.2, 0.2]
+propagation = ["direct"]
+terms       = ["PH-07-040"]
+
+[em.quantum_hall.effective_mass_ratio]
+label       = "有効質量比 m*/m_e"
+unit        = "1"
+default     = 0.067
+source      = "GaAs 伝導電子の有効質量（カードの値、未照合）"
+range       = [0.02, 0.2]
+propagation = ["direct"]
+terms       = ["PH-07-040"]
+
+[em.quantum_hall.field]
+label       = "磁束密度 B"
+unit        = "T"
+default     = 10.0
+source      = "カードの数値例（10 T、未照合）"
+range       = [2.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-07-040"]
+
+[em.magnetoresistance.resistivity_perp]
+label       = "垂直抵抗率 rho_perp"
+unit        = "ohm m"
+default     = 2.00e-7
+source      = "カードの数値例（2.00e-7 ohm m、材料の出典は未確認・未照合）"
+range       = [0.5e-7, 10.0e-7]
+propagation = ["direct"]
+terms       = ["PH-07-041"]
+
+[em.magnetoresistance.amr_ratio]
+label       = "AMR 比 (rho_parallel - rho_perp)/rho_perp"
+unit        = "1"
+default     = 0.03
+source      = "カードの数値例（rho_parallel = 2.06e-7、rho_perp = 2.00e-7 ohm m、未照合）"
+range       = [0.0, 0.2]
+propagation = ["direct"]
+terms       = ["PH-07-041"]
+
+[em.magnetoresistance.electron_density]
+label       = "電子密度 n"
+unit        = "m^-3"
+default     = 1.0e16
+source      = "シリコンの真性キャリア密度 1.0e16 m^-3（カード、未照合）"
+range       = [1.0e15, 1.0e18]
+propagation = ["direct"]
+terms       = ["PH-07-041"]
+
+[em.magnetoresistance.hole_density]
+label       = "正孔密度 p"
+unit        = "m^-3"
+default     = 1.0e16
+source      = "シリコンの真性キャリア密度 1.0e16 m^-3（カード、未照合）"
+range       = [1.0e15, 1.0e18]
+propagation = ["direct"]
+terms       = ["PH-07-041"]
+
+[em.magnetoresistance.electron_mobility]
+label       = "電子移動度 mu_n"
+unit        = "m^2 V^-1 s^-1"
+default     = 0.14
+source      = "低ドーピングシリコン 300 K（Sze、版未確認・未照合）"
+range       = [0.01, 0.5]
+propagation = ["direct"]
+terms       = ["PH-07-041"]
+
+[em.magnetoresistance.hole_mobility]
+label       = "正孔移動度 mu_p"
+unit        = "m^2 V^-1 s^-1"
+default     = 0.045
+source      = "低ドーピングシリコン 300 K（Sze、版未確認・未照合）"
+range       = [0.005, 0.2]
+propagation = ["direct"]
+terms       = ["PH-07-041"]
+
+[em.tmr.polarization_1]
+label       = "第 1 強磁性層のスピン偏極率 P1"
+unit        = "1"
+default     = 0.5
+source      = "強磁性電極の代表値 0.5（材料と測定法で変わる、未照合）"
+range       = [-0.9, 0.9]
+propagation = ["direct"]
+terms       = ["PH-07-042"]
+
+[em.tmr.polarization_2]
+label       = "第 2 強磁性層のスピン偏極率 P2"
+unit        = "1"
+default     = 0.5
+source      = "強磁性電極の代表値 0.5（材料と測定法で変わる、未照合）"
+range       = [-0.9, 0.9]
+propagation = ["direct"]
+terms       = ["PH-07-042"]
+
+[em.junction.temperature]
+label       = "接合の温度"
+unit        = "K"
+default     = 300.0
+source      = "室温 300 K（標準的な参照温度）"
+range       = [200.0, 400.0]
+propagation = ["direct"]
+terms       = ["PH-07-056", "PH-07-057", "PH-07-058"]
+
+[em.junction.ideality]
+label       = "理想係数 n"
+unit        = "1"
+default     = 1.0
+source      = "理想ダイオードの n = 1（Shockley 1949、版未確認・未照合）"
+range       = [1.0, 2.5]
+propagation = ["direct"]
+terms       = ["PH-07-056", "PH-07-057"]
+
+[em.junction.saturation_current_density]
+label       = "逆方向飽和電流密度 J_s"
+unit        = "A m^-2"
+default     = 1.0e-8
+source      = "シリコンダイオードの代表値（1 cm^2 で 1 pA 相当、未照合）"
+range       = [1.0e-12, 1.0e-4]
+propagation = ["direct"]
+terms       = ["PH-07-056", "PH-07-057"]
+
+[em.junction.bandgap]
+label       = "バンドギャップ E_g"
+unit        = "J"
+default     = 1.79443783008e-19
+source      = "シリコン E_g = 1.12 eV（1.12 × 1.602176634e-19 J、Sze、版未確認・未照合）"
+range       = [1.0e-19, 3.0e-19]
+propagation = ["direct"]
+terms       = ["PH-07-057"]
+
+[em.junction.irradiance]
+label       = "入射光の放射照度 P"
+unit        = "W m^-2"
+default     = 1000.0
+source      = "基準の太陽光スペクトル AM1.5G の全放射 1000 W m^-2（ASTM G173、版未確認・未照合）"
+range       = [100.0, 10000.0]
+propagation = ["direct"]
+terms       = ["PH-07-057"]
+
+[em.junction.wavelength]
+label       = "単色光の波長 lambda"
+unit        = "m"
+default     = 532.0e-9
+source      = "カードの数値例（532 nm の単色光）"
+range       = [400.0e-9, 1050.0e-9]
+propagation = ["direct"]
+terms       = ["PH-07-057"]
+
+[em.junction.avalanche_exponent]
+label       = "増倍の指数 n"
+unit        = "1"
+default     = 4.0
+source      = "シリコンの Miller 指数（Si で 4 程度、カードの値、未照合）"
+range       = [2.0, 8.0]
+propagation = ["direct"]
+terms       = ["PH-07-058"]
+
+[em.junction.breakdown_voltage]
+label       = "降伏電圧 V_B"
+unit        = "V"
+default     = 100.0
+source      = "シリコン pn 接合の降伏電圧の代表例（構造に依存、未照合）"
+range       = [5.0, 1000.0]
+propagation = ["direct"]
+terms       = ["PH-07-058"]
