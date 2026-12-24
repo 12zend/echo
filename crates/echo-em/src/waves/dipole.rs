@@ -92,11 +92,12 @@ pub fn fields(
         pm * s * (et.0 + eg.0) / (four_pi * EPSILON_0),
         pm * s * (et.1 + eg.1) / (four_pi * EPSILON_0),
     );
-    // H_phi = (c k^2 / 4 pi) p sin(theta) e^{ikr} (1 - 1/(ikr)) / r
-    // (1 - 1/(ikr)) = 1 + i / (kr)
+    // H = (c k^2 / 4 pi) e^{ikr} (n x p)(1 - 1/(ikr)) / r, with n x p = -p sin(theta) phi_hat
+    // (for p along z). So H_phi = -(c k^2 p sin(theta) / 4 pi r) e^{ikr} (1 + i/(kr)).
+    // The sign matches E_theta above: the radial Poynting flux is then positive.
     let shape = (1.0, 1.0 / kr);
     let hm = mul(phase, shape);
-    let h_pref = SPEED_OF_LIGHT * k * k * pm * s / (four_pi * rr);
+    let h_pref = -SPEED_OF_LIGHT * k * k * pm * s / (four_pi * rr);
     let h_phi = (h_pref * hm.0, h_pref * hm.1);
     Ok(DipoleFields {
         e_r: Phasor {
