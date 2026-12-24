@@ -1,1 +1,9 @@
 # T-0357: echo-observer の実験室 aberrations のパラメータ。既定値は現実の値（出典付き）。
+
+[observer.aberrations]
+pupil_radius = { label = "絞りの半径", unit = "m", default = 0.01, source = "焦点距離 100 mm の F5 の単レンズ", range = [0.002, 0.016], propagation = ["direct"], terms = ["PH-08-043", "PH-08-044"] }
+field_angle = { label = "像の中心からの画角", unit = "rad", default = 0.1, source = "約 6 度", range = [0.01, 0.3], propagation = ["direct"], terms = ["PH-08-043", "PH-08-044", "PH-08-045"] }
+shape_factor = { label = "レンズの曲げ具合 q（0 が両凸、1 が平凸）", unit = "1", default = 0.0, source = "両凸レンズ", range = [-1.5, 1.5], propagation = ["direct"], terms = ["PH-08-043"] }
+stop_distance = { label = "レンズの手前にある絞りまでの距離", unit = "m", default = 0.02, source = "単レンズのカメラの程度", range = [0.0, 0.05], propagation = ["direct"], terms = ["PH-08-046"] }
+tube_current = { label = "ネオン管の電流（基準に対する比）", unit = "1", default = 1.0, source = "ネオン管の通常の動作", range = [0.1, 5.0], propagation = ["direct"], terms = ["PH-08-056"] }
+mains_frequency = { label = "電源の周波数", unit = "Hz", default = 50.0, source = "東日本の商用電源", range = [40.0, 70.0], propagation = ["direct"], terms = ["PH-08-056"] }

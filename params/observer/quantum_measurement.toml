@@ -1,1 +1,11 @@
 # T-0401: echo-observer の実験室 quantum_measurement のパラメータ。既定値は現実の値（出典付き）。
+
+[observer.quantum_measurement]
+probe_irradiance = { label = "観測に使う光の強さ", unit = "W m^-2", default = 1361.0, source = "地球の位置での太陽光（太陽定数、Kopp and Lean 2011）", range = [100.0, 10000.0], propagation = ["direct"], terms = ["PH-20-001"] }
+probe_heat_capacity = { label = "温度計の熱容量", unit = "J K^-1", default = 2.0, source = "小さな温度計の程度（未照合）", range = [0.1, 40.0], propagation = ["direct"], terms = ["PH-20-022"] }
+state_angle = { label = "量子ビットの傾きの角 θ", unit = "rad", default = 1.0472, source = "状態の例（60°）", range = [0.2, 2.9], propagation = ["direct"], terms = ["PH-20-005"] }
+drive_angle = { label = "観測の間に加える回転の合計", unit = "rad", default = 3.14159265358979, source = "π パルス", range = [0.5, 3.2], propagation = ["direct"], terms = ["PH-20-019", "PH-20-018"] }
+photon_number = { label = "1回の測定に使う光子の数", unit = "1", default = 1000.0, source = "干渉計の例", range = [20.0, 20000.0], propagation = ["direct"], terms = ["PH-20-017"] }
+bell_fidelity = { label = "共有するもつれ対の忠実度", unit = "1", default = 1.0, source = "理想のもつれ対", range = [0.3, 1.0], propagation = ["direct"], terms = ["PH-20-020"] }
+resistance = { label = "放電する抵抗", unit = "ohm", default = 1000.0, source = "回路の例", range = [100.0, 100000.0], propagation = ["direct"], terms = ["PH-20-009"] }
+erasure_time = { label = "1ビットを消す時間（緩和時間に対する比）", unit = "1", default = 100.0, source = "模型の量", range = [2.0, 1000.0], propagation = ["direct"], terms = ["PH-20-010"] }
