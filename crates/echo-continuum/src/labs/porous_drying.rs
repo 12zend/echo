@@ -94,8 +94,8 @@ fn sintering_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     let series = Series::new("neck_growth", "time (s)", "neck radius (m)", points);
 
     // Diagnostic cross-section of two touching spheres and the neck at t_end.
-    let width = 161usize;
-    let height = 120usize;
+    let width = 322usize;
+    let height = 240usize;
     let x_range = 2.0 * a;
     let y_range = 1.5 * a;
     let dx = 2.0 * x_range / width as f64;
@@ -450,8 +450,8 @@ fn drying_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     );
 
     // Camera image: brown mud with dark cracks.
-    let width = 160usize;
-    let height = 120usize;
+    let width = 320usize;
+    let height = 240usize;
     let mut crack = vec![false; width * height];
     for j in 0..=12 {
         for i in 0..16 {
@@ -850,8 +850,8 @@ fn hydration_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     let heat_expected = h_inf * w_c * alpha_model;
 
     // Camera time strip: wet dark surface -> dry light grey as alpha rises.
-    let width = 160usize;
-    let height = 120usize;
+    let width = 320usize;
+    let height = 240usize;
     let white = white_y();
     let wet_r = 0.22_f64;
     let dry_r = 0.65_f64;
@@ -1045,8 +1045,8 @@ fn gel_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     );
 
     // Camera image of the gel slab in water.
-    let img_w = 160usize;
-    let img_h = 120usize;
+    let img_w = 320usize;
+    let img_h = 240usize;
     let white = white_y();
     let water_xyz = xyz_of(|nm| 0.06 + 0.35 * (-((nm - 460.0) / 80.0).powi(2)).exp());
     let gel_xyz = xyz_of(|nm| 0.45 * (1.0 + 0.7 * (nm - 550.0) / 300.0));

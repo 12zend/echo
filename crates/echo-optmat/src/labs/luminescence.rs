@@ -231,7 +231,7 @@ fn incandescence_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
             .unwrap_or(0.0)
     });
     // Filament bar: glowing horizontal strip with a vertical glow profile.
-    let (w, h) = (64usize, 48usize);
+    let (w, h) = (192usize, 144usize);
     let mut pixels = Vec::with_capacity(w * h);
     for y in 0..h {
         let cy = (h as f64 - 1.0) / 2.0;
@@ -342,7 +342,7 @@ fn fluorescence_phosphorescence_lab(p: &ParamSet) -> Result<LabOutput, LabError>
 
     let fl_xyz = xyz_of(|nm| qy_f * gaussian_band_nm(nm, 520.0, 22.0));
     let ph_xyz = xyz_of(|nm| isc * qy_p * gaussian_band_nm(nm, 600.0, 32.0));
-    let (w, h) = (64usize, 48usize);
+    let (w, h) = (192usize, 144usize);
     let mut pixels = Vec::with_capacity(w * h);
     for y in 0..h {
         for x in 0..w {
@@ -485,7 +485,7 @@ fn chem_bio_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     let bio_xyz = xyz_of(|nm| gaussian_band_nm(nm, 550.0, 25.0));
     let chem_bright = chem_photons.max(0.0);
     let bio_bright = bio_photons.max(0.0);
-    let (w, h) = (64usize, 48usize);
+    let (w, h) = (192usize, 144usize);
     let mut pixels = Vec::with_capacity(w * h);
     for y in 0..h {
         for x in 0..w {
@@ -697,7 +697,7 @@ fn dye_photochemistry_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     let white_y = white[1].max(1.0e-30);
     let dye_alpha = |nm: f64, x: f64| 2.2 * x * (-0.5 * ((nm - 550.0) / 42.0).powi(2)).exp();
     let bleach_t_max = 300.0_f64;
-    let (w, h) = (64usize, 48usize);
+    let (w, h) = (192usize, 144usize);
     let mut pixels = Vec::with_capacity(w * h);
     for y in 0..h {
         for x in 0..w {
@@ -807,7 +807,7 @@ fn quantum_dot_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         .map_err(lab_err)?;
 
     // Image: columns across a size gradient, each with its narrow emission colour.
-    let (w, h) = (64usize, 48usize);
+    let (w, h) = (192usize, 144usize);
     let mut pixels = Vec::with_capacity(w * h);
     let cols: Vec<[f64; 3]> = (0..w)
         .map(|x| {
@@ -1089,7 +1089,7 @@ fn brightener_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         }
     })[1]
         .max(1.0e-30);
-    let (w, h) = (64usize, 48usize);
+    let (w, h) = (192usize, 144usize);
     let background = [0.02, 0.02, 0.02];
     let mut pixels = vec![background; w * h];
     for y in 10..38 {

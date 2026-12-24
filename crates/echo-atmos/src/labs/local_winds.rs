@@ -518,8 +518,8 @@ fn terrain_flow(p: &ParamSet) -> Result<LabOutput, LabError> {
     let sky = sky_xyz();
     let cloud_white = white_xyz();
     let mirror_sky = mix_xyz(sky, [0.0, 0.0, 0.0], 0.25);
-    let img_w = 128usize;
-    let img_h = 80usize;
+    let img_w = 256usize;
+    let img_h = 160usize;
     let mut camera_pixels = Vec::with_capacity(img_w * img_h);
     for row in 0..img_h {
         let z_frac = 1.0 - row as f64 / (img_h - 1) as f64;
@@ -1683,8 +1683,8 @@ fn fog_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     let sky = xyz_of(|nm| solar_spectrum(nm) * (550.0 / nm).powi(4));
     let ground = leaf_xyz();
     let fog_color = white_xyz();
-    let w = 120usize;
-    let h = 80usize;
+    let w = 240usize;
+    let h = 160usize;
     let beta_val = beta.value();
     let mut pixels = Vec::with_capacity(w * h);
     let near = 10.0_f64;
@@ -1906,8 +1906,8 @@ fn dew_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     // Camera image of dew on a leaf.
     let leaf = leaf_xyz();
     let droplet = white_xyz();
-    let w = 96usize;
-    let h_img = 64usize;
+    let w = 192usize;
+    let h_img = 128usize;
     let coverage = 1.0 - (-last.dew_mass.value() / 0.05).exp();
     let mut pixels = Vec::with_capacity(w * h_img);
     for row in 0..h_img {
@@ -2130,8 +2130,8 @@ fn dust_devil_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     let sky = xyz_of(|nm| solar_spectrum(nm) * (550.0 / nm).powi(4));
     let dirt = dust_xyz();
     let ground = mix_xyz(leaf_xyz(), dirt, 0.5);
-    let w = 120usize;
-    let h = 90usize;
+    let w = 240usize;
+    let h = 180usize;
     let base_c = 0.002_f64;
     let mut pixels = Vec::with_capacity(w * h);
     for row in 0..h {
@@ -2427,8 +2427,8 @@ fn urban_heat_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         .collect();
 
     // Diagnostic image of the UHI diurnal cycle (time x rows of urban/rural).
-    let w = 96usize;
-    let h = 64usize;
+    let w = 192usize;
+    let h = 128usize;
     let mut field = Vec::with_capacity(w * h);
     let uhi_min = uhi_points.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
     let uhi_max = uhi_points

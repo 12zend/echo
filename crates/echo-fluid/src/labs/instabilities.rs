@@ -357,7 +357,7 @@ fn interface_instabilities(p: &ParamSet) -> Result<LabOutput, LabError> {
         0.0
     };
     // Two dye pictures: RT (water above air) and KH (water below air).
-    let (nx, ny) = (128usize, 96usize);
+    let (nx, ny) = (256usize, 192usize);
     let lx = 2.0 * std::f64::consts::TAU / k;
     let height = 0.8 / k;
     let width_d = (0.015 / k).max(height / 80.0);
@@ -527,7 +527,7 @@ fn rayleigh_benard(p: &ParamSet) -> Result<LabOutput, LabError> {
         1e-12,
     );
 
-    let (nx, ny) = (112usize, 80usize);
+    let (nx, ny) = (224usize, 160usize);
     let field = run.temperature_field(nx, ny).map_err(lab_err)?;
     let frac = normalized_fraction(&field, 0.42);
     let image = dye_camera(
@@ -614,7 +614,7 @@ fn saffman_taylor(p: &ParamSet) -> Result<LabOutput, LabError> {
     .value();
 
     // Interface in a Hele-Shaw cell: x = η(y), y across the cell.
-    let (nx, ny) = (128usize, 96usize);
+    let (nx, ny) = (256usize, 192usize);
     let ly = 2.0 * std::f64::consts::TAU / k;
     let width_x = 1.2 / k;
     let amp = 0.18 / k * (sigma_num * 8.0).tanh();
@@ -679,7 +679,7 @@ fn transition_orr_sommerfeld(p: &ParamSet) -> Result<LabOutput, LabError> {
     );
     let mode = orr_sommerfeld_eigenvalue(re, alpha, degree).map_err(lab_err)?;
 
-    let (nx, ny) = (128usize, 96usize);
+    let (nx, ny) = (256usize, 192usize);
     let lx = 2.0 * std::f64::consts::TAU / alpha;
     let mut raw = Vec::with_capacity(nx * ny);
     for j in 0..ny {
@@ -843,7 +843,7 @@ fn vortex_breakdown(p: &ParamSet) -> Result<LabOutput, LabError> {
     );
 
     // Diagnostic picture of the azimuthal velocity u_theta(z, r).
-    let (w, h) = (96usize, 96usize);
+    let (w, h) = (192usize, 192usize);
     let mut field_img = Vec::with_capacity(w * h);
     let z_max = run.axial_length.max(1e-12);
     let r_max = run.outer_radius.max(1e-12);

@@ -306,8 +306,8 @@ fn precipitate_complex_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     // White suspension image (Camera): scattering optical depth proportional to precipitated AgCl.
     let white_xyz = xyz_of(|_| 1.0);
     let white_y = white_xyz[1];
-    let width_p = 128usize;
-    let height_p = 16usize;
+    let width_p = 1024usize;
+    let height_p = 128usize;
     let mut xyz_precip = Vec::with_capacity(width_p * height_p);
     for _y in 0..height_p {
         for x in 0..width_p {
@@ -363,8 +363,8 @@ fn precipitate_complex_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         let eps = eps_peak * (-0.5 * ((nm - 600.0) / 55.0).powi(2)).exp();
         eps * c * path_len
     };
-    let width = 128usize;
-    let height = 64usize;
+    let width = 256usize;
+    let height = 128usize;
     let mut xyz_complex = Vec::with_capacity(width * height);
     let ligand_max = 8.0_f64;
     for _y in 0..height {
@@ -572,8 +572,8 @@ fn salting_humidity_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     // deliquesced solution (above DRH).
     let white_xyz = xyz_of(|_| 1.0);
     let white_y = white_xyz[1];
-    let width = 128usize;
-    let height = 16usize;
+    let width = 1024usize;
+    let height = 128usize;
     let mut xyz = Vec::with_capacity(width * height);
     for _y in 0..height {
         for x in 0..width {
@@ -771,8 +771,8 @@ fn phase_henry_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     // Opalescence tube image over T = 280..360 K.
     let white_xyz = xyz_of(|_| 1.0);
     let white_y = white_xyz[1];
-    let width = 128usize;
-    let height = 32usize;
+    let width = 512usize;
+    let height = 128usize;
     let tc = eos.critical_temperature.value();
     let mut xyz = Vec::with_capacity(width * height);
     for _y in 0..height {

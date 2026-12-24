@@ -175,8 +175,8 @@ fn superconductivity_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Diagnostic image of the screening profile over temperature and depth.
-    const W: usize = 48;
-    const H: usize = 48;
+    const W: usize = 144;
+    const H: usize = 144;
     let tc = tc_base * tc_scale;
     let mut field_map = vec![0.0; W * H];
     for iy in 0..H {
@@ -442,8 +442,8 @@ fn radiation_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         pattern.push((theta, y));
     }
 
-    const W: usize = 48;
-    const H: usize = 48;
+    const W: usize = 144;
+    const H: usize = 144;
     let mut field_map = vec![0.0; W * H];
     for iy in 0..H {
         let phi = 2.0 * core::f64::consts::PI * iy as f64 / H as f64;
@@ -635,8 +635,8 @@ fn propagation_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Diagnostic map: exact slab shielding SE over frequency and thickness.
-    const W: usize = 48;
-    const H: usize = 48;
+    const W: usize = 144;
+    const H: usize = 144;
     let mut field_map = vec![0.0; W * H];
     for iy in 0..H {
         let t = thick.value() * (0.1 + 1.9 * iy as f64 / (H - 1) as f64);
@@ -1037,8 +1037,8 @@ fn domains_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     pulses.push((duration, 0.0));
 
     // Diagnostic image: wall angle across a fixed 400 nm window.
-    const W: usize = 48;
-    const H: usize = 48;
+    const W: usize = 144;
+    const H: usize = 144;
     let mut field_map = vec![0.0; W * H];
     for iy in 0..H {
         for ix in 0..W {
@@ -1274,8 +1274,8 @@ fn spin_wave_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         dispersion.push((k, omega.value() / (2.0 * core::f64::consts::PI * 1e9)));
     }
 
-    const W: usize = 48;
-    const H: usize = 48;
+    const W: usize = 144;
+    const H: usize = 144;
     let mut field_map = vec![0.0; W * H];
     for iy in 0..H {
         let b_scale = 0.5 + 1.0 * iy as f64 / (H - 1) as f64;
@@ -1531,8 +1531,8 @@ fn rheology_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         flow_curve.push((pos.value() * 1e3, vel.value()));
     }
 
-    const W: usize = 48;
-    const H: usize = 48;
+    const W: usize = 144;
+    const H: usize = 144;
     let mut field_map = vec![0.0; W * H];
     for iy in 0..H {
         let phi = 0.05 + 0.45 * iy as f64 / (H - 1) as f64;

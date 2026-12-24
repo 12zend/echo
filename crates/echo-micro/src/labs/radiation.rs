@@ -257,8 +257,8 @@ fn rk4_decay(n0: f64, lambda: f64, t: f64, steps: usize) -> f64 {
 }
 
 fn decay_scintillation_image(half_life: Time, t_obs: Time) -> Result<LabImage, LabError> {
-    let width = 192usize;
-    let height = 96usize;
+    let width = 384usize;
+    let height = 192usize;
     let panels = 4usize;
     let panel_w = width / panels;
     let lambda = decay::decay_constant(half_life);
@@ -721,8 +721,8 @@ fn neutrino_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         series.push(Series::new(name, "baseline (km)", "probability", pts));
     }
 
-    let width = 128usize;
-    let height = 96usize;
+    let width = 256usize;
+    let height = 192usize;
     let mut field = vec![0.0; width * height];
     for py in 0..height {
         let l_km = 1300.0 * py as f64 / (height - 1) as f64;
@@ -1516,8 +1516,8 @@ fn stopping_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
 
     // Camera image of plastic-scintillator light along the track.
     let color_xyz = normalized_xyz(color::xyz_of(|nm| gauss(nm, 420.0, 40.0)));
-    let width = 192usize;
-    let height = 48usize;
+    let width = 576usize;
+    let height = 144usize;
     let max_dose = scan_max(&depth_points);
     let mut xyz = vec![[0.0_f64; 3]; width * height];
     for px in 0..width {

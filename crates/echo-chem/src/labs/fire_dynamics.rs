@@ -282,8 +282,8 @@ fn smolder_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     let ash_scale = p.si_value("chem.fire.ash_fraction_scale")?;
 
     // Incandescent charcoal rod: Planck spectrum along the temperature profile.
-    let width = 128usize;
-    let height = 64usize;
+    let width = 256usize;
+    let height = 128usize;
     let epsilon = 0.9 * emissivity_scale;
     let white_y = xyz_of(|nm| planck(nm, 1000.0))[1];
     let mut xyz = Vec::with_capacity(width * height);

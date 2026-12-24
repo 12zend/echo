@@ -191,7 +191,7 @@ fn paschen_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         .collect();
 
     // Glow tube images for neon and argon.
-    let (gw, gh) = (128usize, 64usize);
+    let (gw, gh) = (256usize, 128usize);
     let mut glow_intensity = vec![0.0_f64; gw * gh];
     let radius_f = |x: f64| -> f64 {
         // Smooth axial structure: cathode dark space, negative glow, positive column.
@@ -239,7 +239,7 @@ fn paschen_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     )?;
 
     // Stochastic spark branching image.
-    let (sw, sh) = (96usize, 64usize);
+    let (sw, sh) = (192usize, 128usize);
     let branches = spark_branches(0x5a17_0350, 4, 75);
     let spark_field = rasterise_branches(&branches, sw, sh, 1.15);
     let spark = camera_image(
@@ -456,7 +456,7 @@ fn corona_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         .collect();
 
     // Camera image of the corona glow around a thin wire cross-section.
-    let (w, h) = (96usize, 96usize);
+    let (w, h) = (192usize, 192usize);
     let mut intensity = vec![0.0_f64; w * h];
     let half_view = 3.0 * radius;
     for jy in 0..h {
@@ -602,7 +602,7 @@ fn arc_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     let balance = (integral + flux_boundary) / (q * core::f64::consts::PI * radius * radius);
 
     // Camera image of a horizontal arc column.
-    let (w, h_px) = (96usize, 64usize);
+    let (w, h_px) = (192usize, 128usize);
     let max_delta = (temp[0] - tw).max(1.0);
     let mut intensity = vec![0.0_f64; w * h_px];
     for j in 0..h_px {
@@ -755,7 +755,7 @@ fn emission_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Filament thermal glow image.
-    let (w, h) = (96usize, 48usize);
+    let (w, h) = (288usize, 144usize);
     let mut intensity = vec![0.0_f64; w * h];
     for j in 0..h {
         let y = (j as f64 + 0.5) / h as f64 - 0.5;

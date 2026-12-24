@@ -205,7 +205,7 @@ fn run_boiling_leidenfrost(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Camera scene: a Leidenfrost droplet hovering on its vapour film above a hot plate.
-    let (w, h) = (48usize, 48usize);
+    let (w, h) = (144usize, 144usize);
     let t_obs = threshold.value() + 250.0;
     let mut xyz = Vec::with_capacity(w * h);
     for y in 0..h {
@@ -461,7 +461,7 @@ fn run_evaporation_condensation(p: &ParamSet) -> Result<LabOutput, LabError> {
 
     // Camera scene: a cold pane with condensation droplets (left) and a warm water
     // surface with evaporation haze (right).
-    let (w, h) = (48usize, 48usize);
+    let (w, h) = (144usize, 144usize);
     let p_cold_sat = boiling::saturation_pressure(Temperature::new((t_surface - 10.0).max(274.0)))
         .map_err(lab_err)?
         .value();
@@ -728,7 +728,7 @@ fn run_melting_solidification(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Camera scene: liquid fraction cross-sections from the actual enthalpy runs.
-    let (w, h) = (48usize, 48usize);
+    let (w, h) = (144usize, 144usize);
     let mut xyz = Vec::with_capacity(w * h);
     for y in 0..h {
         let top = y < h / 2;
@@ -905,7 +905,7 @@ fn run_sublimation_frost(p: &ParamSet) -> Result<LabOutput, LabError> {
 
     let thickness_proxy = (j_dep.value().max(0.0) * 600.0 / 200.0).max(0.0);
     let growth_norm = (thickness_proxy / 1.0e-5).min(1.0);
-    let (w, h) = (48usize, 48usize);
+    let (w, h) = (144usize, 144usize);
     let mut xyz = Vec::with_capacity(w * h);
     for y in 0..h {
         let v = (y as f64 + 0.5) / h as f64;
@@ -1102,7 +1102,7 @@ fn run_bubble_foam(p: &ParamSet) -> Result<LabOutput, LabError> {
 
     // Thin-film interference camera picture of the foam film at the initial
     // thickness; the thickness decreases from bottom to top.
-    let (w, h) = (48usize, 48usize);
+    let (w, h) = (144usize, 144usize);
     let circle = 0.18 + 0.55 * ((bubble_radius - 2.0e-4) / 4.8e-3).clamp(0.0, 1.0);
     let mut xyz = Vec::with_capacity(w * h);
     for y in 0..h {

@@ -282,8 +282,8 @@ fn ductile_shear(p: &ParamSet) -> Result<LabOutput, LabError> {
 
     // Image: minimum normalised determinant across softening factor (rows) and
     // stress magnitude ratio (columns).
-    let width = 32usize;
-    let height = 32usize;
+    let width = 128usize;
+    let height = 128usize;
     let mut field = vec![0.0_f64; width * height];
     for row in 0..height {
         let factor = 0.2 + 1.6 * row as f64 / (height - 1) as f64;
@@ -1160,8 +1160,8 @@ fn cleavage_fragmentation(p: &ParamSet) -> Result<LabOutput, LabError> {
     );
 
     // Diagnostic map of cubic cleavage surface energy over normal angles.
-    let width = 96usize;
-    let height = 48usize;
+    let width = 288usize;
+    let height = 144usize;
     let mut field = vec![0.0_f64; width * height];
     for row in 0..height {
         let theta = std::f64::consts::FRAC_PI_2 * (row as f64 + 0.5) / height as f64;

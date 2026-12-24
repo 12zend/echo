@@ -165,8 +165,8 @@ fn ocean_currents(p: &ParamSet) -> Result<LabOutput, LabError> {
     )
     .map_err(|e| LabError(e.to_string()))?;
     // Diagnostic streamfunction image.
-    let w = 64usize;
-    let h = 48usize;
+    let w = 192usize;
+    let h = 144usize;
     let mut field = vec![0.0; w * h];
     let psi_scale = gyre_len * gyre_len * gyre_f0 / (beta.value().max(1e-30) * gyre_len).max(1e-30);
     let mut max_abs = 1e-30_f64;
@@ -682,8 +682,8 @@ fn tides(p: &ParamSet) -> Result<LabOutput, LabError> {
         })
         .collect();
     // Diagnostic image of the basin oscillation along x at several times.
-    let w = 64usize;
-    let h = 48usize;
+    let w = 192usize;
+    let h = 144usize;
     let mut field = vec![0.0; w * h];
     for j in 0..h {
         for i in 0..w {
@@ -861,8 +861,8 @@ fn sea_ice_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         profile.push((frac * (hi + hs), temp - ZERO_CELSIUS_K));
     }
     // Diagnostic image: ice thickness across a grid of temperature difference and salinity.
-    let w = 64usize;
-    let hgt = 48usize;
+    let w = 192usize;
+    let hgt = 144usize;
     let mut field = vec![0.0; w * hgt];
     for j in 0..hgt {
         let s = 0.0 + 40.0 * j as f64 / (hgt - 1) as f64;
@@ -1028,8 +1028,8 @@ fn ice_pressure(p: &ParamSet) -> Result<LabOutput, LabError> {
         })
         .collect();
     // Diagnostic image: Hibler strength over concentration and thickness.
-    let w = 64usize;
-    let hgt = 48usize;
+    let w = 192usize;
+    let hgt = 144usize;
     let mut field = vec![0.0; w * hgt];
     for j in 0..hgt {
         let hh = 0.2 + 3.0 * j as f64 / (hgt - 1) as f64;
@@ -1207,8 +1207,8 @@ fn glacier_flow(p: &ParamSet) -> Result<LabOutput, LabError> {
     .map_err(|e| LabError(e.to_string()))?
     .value();
     // Diagnostic image: velocity field over a synthetic glacier (depth vs distance).
-    let w = 64usize;
-    let hgt = 48usize;
+    let w = 192usize;
+    let hgt = 144usize;
     let mut field = vec![0.0; w * hgt];
     for j in 0..hgt {
         let frac_depth = 1.0 - j as f64 / (hgt - 1) as f64;
@@ -1399,8 +1399,8 @@ fn glacier_melt(p: &ParamSet) -> Result<LabOutput, LabError> {
             (swv, f.net_heat().value())
         })
         .collect();
-    let w = 64usize;
-    let hgt = 48usize;
+    let w = 192usize;
+    let hgt = 144usize;
     let mut field = vec![0.0; w * hgt];
     for j in 0..hgt {
         let tv = temp - 5.0 + 10.0 * j as f64 / (hgt - 1) as f64;
@@ -1571,8 +1571,8 @@ fn glacier_calving(p: &ParamSet) -> Result<LabOutput, LabError> {
         series_depth.push((h, dd - ww));
     }
     // Diagnostic image: ratio of crevasse depth to waterline over thickness and stress.
-    let w = 64usize;
-    let hgt = 48usize;
+    let w = 192usize;
+    let hgt = 144usize;
     let mut field = vec![0.0; w * hgt];
     for j in 0..hgt {
         let hv = 5.0 + 295.0 * j as f64 / (hgt - 1) as f64;
@@ -1749,8 +1749,8 @@ fn permafrost(p: &ParamSet) -> Result<LabOutput, LabError> {
         temp_profile.push((depth, column.temperature[i] - 273.15));
     }
     // Diagnostic image: thaw depth over temperature and time.
-    let w = 64usize;
-    let hgt = 48usize;
+    let w = 192usize;
+    let hgt = 144usize;
     let mut field = vec![0.0; w * hgt];
     for j in 0..hgt {
         let tv = temp * (0.3 + 1.7 * j as f64 / (hgt - 1) as f64);

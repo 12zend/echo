@@ -259,8 +259,8 @@ fn dislocation_twinning(p: &ParamSet) -> Result<LabOutput, LabError> {
         .collect::<Result<Vec<_>, LabError>>()?;
 
     // Camera image: slip steps on a polished surface at the evaluated strain.
-    const W: usize = 96;
-    const H: usize = 96;
+    const W: usize = 192;
+    const H: usize = 192;
     let metal = metal_palette();
     let gamma_eval = rate.value() * 0.01;
     let slip_amp = 1.0 - (-gamma_eval).exp();
@@ -529,8 +529,8 @@ fn recrystallization_growth(p: &ParamSet) -> Result<LabOutput, LabError> {
         })
         .collect::<Result<Vec<_>, LabError>>()?;
 
-    const W: usize = 96;
-    const H: usize = 96;
+    const W: usize = 192;
+    const H: usize = 192;
     const Q_GRAIN: usize = 24;
     let grain_colors = grain_palette(Q_GRAIN);
     let rng = Rng::new(0x51A7_0338, 0);
@@ -858,8 +858,8 @@ fn quench_anneal(p: &ParamSet) -> Result<LabOutput, LabError> {
         .collect::<Result<Vec<_>, LabError>>()?;
 
     // Diagnostic field: local cooling due to a non-uniform heat-transfer coefficient.
-    const W: usize = 96;
-    const H: usize = 96;
+    const W: usize = 192;
+    const H: usize = 192;
     let t_view = 40.0;
     let mut field = vec![0.0_f64; W * H];
     for y in 0..H {
@@ -1162,8 +1162,8 @@ fn age_hardening_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         .collect::<Result<Vec<_>, LabError>>()?;
 
     // Diagnostic field of local strength with a smooth and random microstructural variation.
-    const W: usize = 96;
-    const H: usize = 96;
+    const W: usize = 192;
+    const H: usize = 192;
     let rng = Rng::new(0x0A6E_0338, 3);
     let t_view = 2.0e4;
     let mut field = vec![0.0_f64; W * H];
@@ -1383,8 +1383,8 @@ fn martensite_memory(p: &ParamSet) -> Result<LabOutput, LabError> {
         .collect::<Result<Vec<_>, LabError>>()?;
 
     // Microstructure camera image: martensite needle bands in polycrystal grains.
-    const W: usize = 96;
-    const H: usize = 96;
+    const W: usize = 192;
+    const H: usize = 192;
     let metal = metal_palette();
     let f_room = m(martensite::koistinen_marburger_fraction(
         Temperature::new(293.15),

@@ -744,8 +744,8 @@ fn dust_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
     let operating = vec![(0.0, 0.0), (u, q.value())];
     // Diagnostic map over (u*, d).
-    let width = 96usize;
-    let height = 64usize;
+    let width = 192usize;
+    let height = 128usize;
     let mut field = vec![0.0_f64; width * height];
     let mut max_q = 0.0_f64;
     for row in 0..height {
@@ -1181,8 +1181,8 @@ fn caking_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
             .map_err(echo_lab::lab_err)?;
         curve.push((th, f.value() * 1e6));
     }
-    let side_w = 96usize;
-    let side_h = 64usize;
+    let side_w = 192usize;
+    let side_h = 128usize;
     let mut field = vec![0.0_f64; side_w * side_h];
     let mut max_force = 0.0_f64;
     for row in 0..side_h {

@@ -493,8 +493,8 @@ fn drift(p: &ParamSet) -> Result<LabOutput, LabError> {
     let angle_expected = (f / r).atan();
 
     // Track image (diagnostic): floe path on a grid.
-    let w = 64usize;
-    let h = 48usize;
+    let w = 192usize;
+    let h = 144usize;
     let mut field = vec![0.0; w * h];
     for &(_, u, v) in &path {
         let x = (w as f64 * 0.5 + u * 2.5e6).clamp(0.0, (w - 1) as f64) as usize;
@@ -1099,8 +1099,8 @@ fn eddy(p: &ParamSet) -> Result<LabOutput, LabError> {
     let v_analytic = crate::coastal::eddy::lamb_oseen_velocity(gamma, nu, r_check, duration);
     let f_shed = shedding_frequency(st, speed, length);
     // 2D diagnostic image of vorticity.
-    let w = 64usize;
-    let h = 48usize;
+    let w = 192usize;
+    let h = 144usize;
     let mut field = vec![0.0; w * h];
     let extent = r_max;
     for j in 0..h {
@@ -1501,8 +1501,8 @@ fn acidification(p: &ParamSet) -> Result<LabOutput, LabError> {
     let ta_residual = (ta_check - ta).abs() / ta;
 
     // pH diagnostic map: a surface DIC gradient across a gyre (pixel readback).
-    let w = 64usize;
-    let himg = 48usize;
+    let w = 192usize;
+    let himg = 144usize;
     let mut field = vec![0.0; w * himg];
     for j in 0..himg {
         for i in 0..w {
@@ -1658,8 +1658,8 @@ fn ice_jam(p: &ParamSet) -> Result<LabOutput, LabError> {
     let remaining_total: f64 = mass.iter().sum();
     let mass_balance = (remaining_total + deposited_total - mass0).abs() / mass0;
     // Diagnostic map of the jam depth along the channel (water depth + ice thickness).
-    let w = 96usize;
-    let hgt = 48usize;
+    let w = 288usize;
+    let hgt = 144usize;
     let mut field = vec![0.0; w * hgt];
     for j in 0..hgt {
         for i in 0..w {

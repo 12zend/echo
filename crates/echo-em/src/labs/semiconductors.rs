@@ -95,8 +95,8 @@ fn conduction_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Diagnostic map: log10 conductivity over temperature and donor density.
-    const W: usize = 48;
-    const H: usize = 48;
+    const W: usize = 144;
+    const H: usize = 144;
     let mut field = vec![0.0; W * H];
     for iy in 0..H {
         let log_nd = 20.0 + 4.0 * iy as f64 / (H - 1) as f64;
@@ -295,8 +295,8 @@ fn quantum_hall_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Diagnostic map of plateau resistance over field and sheet density.
-    const W: usize = 48;
-    const H: usize = 48;
+    const W: usize = 144;
+    const H: usize = 144;
     let mut field_map = vec![0.0; W * H];
     for iy in 0..H {
         let sheet_scale = 0.5 + 1.5 * iy as f64 / (H - 1) as f64;
@@ -451,8 +451,8 @@ fn magnetoresistance_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Diagnostic map of combined resistivity over angle and field.
-    const W: usize = 48;
-    const H: usize = 48;
+    const W: usize = 144;
+    const H: usize = 144;
     let mut field_map = vec![0.0; W * H];
     for iy in 0..H {
         let b = 0.5 * iy as f64 / (H - 1) as f64;
@@ -629,8 +629,8 @@ fn tmr_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         curve.push((theta, g));
     }
 
-    const W: usize = 48;
-    const H: usize = 48;
+    const W: usize = 144;
+    const H: usize = 144;
     let mut field_map = vec![0.0; W * H];
     for iy in 0..H {
         let pv = -0.9 + 1.8 * iy as f64 / (H - 1) as f64;
@@ -778,8 +778,8 @@ fn junction_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         .1;
 
     // Diagnostic map: log10 |J| of the illuminated junction vs V and irradiance.
-    const W: usize = 48;
-    const H: usize = 48;
+    const W: usize = 144;
+    const H: usize = 144;
     let mut field_map = vec![0.0; W * H];
     for iy in 0..H {
         let irr = irradiance * (0.2 + 1.8 * iy as f64 / (H - 1) as f64);

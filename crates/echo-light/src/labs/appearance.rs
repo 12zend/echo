@@ -99,7 +99,7 @@ fn wave_optics(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Soap film wedge: thickness varies from 0.5 to 1.5 times the parameter across the frame.
-    let (w_film, h_film) = (40usize, 20usize);
+    let (w_film, h_film) = (280usize, 140usize);
     let mut xyz_film = vec![[0.0; 3]; w_film * h_film];
     for y in 0..h_film {
         for x in 0..w_film {
@@ -137,7 +137,7 @@ fn wave_optics(p: &ParamSet) -> Result<LabOutput, LabError> {
     )?;
 
     // White-light diffraction pattern of a 6-slit grating with slit width pitch / 4.
-    let (w_grat, h_grat) = (96usize, 12usize);
+    let (w_grat, h_grat) = (1056usize, 132usize);
     let theta_max = 0.55_f64;
     let xyz_white = normalized_equal_energy_xyz();
     let mut xyz_grat = vec![[0.0; 3]; w_grat * h_grat];
@@ -271,7 +271,7 @@ fn subsurface(p: &ParamSet) -> Result<LabOutput, LabError> {
     .map_err(echo_lab::lab_err)?;
 
     // Camera image of the halo: a plane seen from above around the incident spot.
-    let (w_img, h_img) = (48usize, 48usize);
+    let (w_img, h_img) = (144usize, 144usize);
     let half_extent = 0.008_f64;
     let white = normalized_equal_energy_xyz();
     let mut xyz = vec![[0.0; 3]; w_img * h_img];
@@ -434,7 +434,7 @@ fn retroreflection(p: &ParamSet) -> Result<LabOutput, LabError> {
             .map_err(echo_lab::lab_err)?;
 
     // Night scene seen by a camera at the origin: plane z=5, two panels, lamp 3 cm to the side.
-    let (w_img, h_img) = (64usize, 48usize);
+    let (w_img, h_img) = (192usize, 144usize);
     let eye = Vec3::new(0.0, 0.0, 5.0);
     let lamp = Vec3::new(0.03, 0.0, 4.9);
     let vfov = 2.0 * (0.5_f64 / 5.0).atan();
@@ -591,7 +591,7 @@ fn ambient_occlusion_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     let occluded =
         |point: Vec3<f64>, dir: Vec3<f64>| sphere.intersect(&Ray::new(point, dir)).is_some();
 
-    let (w_img, h_img) = (48usize, 48usize);
+    let (w_img, h_img) = (144usize, 144usize);
     let span = 1.6_f64;
     let mut field = vec![0.0; w_img * h_img];
     for y in 0..h_img {
@@ -715,7 +715,7 @@ fn crepuscular_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         if blocked { 0.0 } else { 1.0 }
     };
 
-    let (w_img, h_img) = (48usize, 32usize);
+    let (w_img, h_img) = (192usize, 128usize);
     let eye = Vec3::new(0.0, 0.0, 0.0);
     let target = Vec3::new(0.0, 0.0, 1.0);
     let camera = crate::integrator::Camera::look_at(eye, target, Vec3::new(0.0, 1.0, 0.0), 0.75);
@@ -860,7 +860,7 @@ fn earthshine_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     let observer_dir = Vec3::new(0.0, 0.0, 1.0);
     let xyz_sun = normalized_blackbody_xyz(&constants, 5778.0)?;
 
-    let (w_img, h_img) = (56usize, 56usize);
+    let (w_img, h_img) = (168usize, 168usize);
     let disk_radius = 0.85_f64;
     let mut xyz_bright = vec![[0.0; 3]; w_img * h_img];
     let mut xyz_dim = vec![[0.0; 3]; w_img * h_img];

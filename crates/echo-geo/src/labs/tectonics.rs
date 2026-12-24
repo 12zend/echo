@@ -209,7 +209,7 @@ fn plate_motion(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Diagnostic map: speed in plate interiors, boundary kind along boundaries.
-    let (w, h) = (72usize, 36usize);
+    let (w, h) = (288usize, 144usize);
     let mut field = vec![0.0_f64; w * h];
     let max_speed = 4.0e-9_f64;
     for iy in 0..h {
@@ -378,7 +378,7 @@ fn subduction_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         .map_err(lab_err)?
         .value();
     let vertical_thickness = thickness / dip.cos();
-    let (w, h) = (64usize, 48usize);
+    let (w, h) = (192usize, 144usize);
     let depth_range = 250.0e3_f64;
     let x_range = 400.0e3_f64;
     let mut field = vec![mantle.value(); w * h];
@@ -525,7 +525,7 @@ fn lithosphere_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         .collect();
 
     // Diagnostic map of crustal thickness under a smooth mountain belt.
-    let (w, h) = (64usize, 48usize);
+    let (w, h) = (192usize, 144usize);
     let sigma_x = 70.0e3_f64;
     let sigma_y = 45.0e3_f64;
     let mut field = vec![0.0_f64; w * h];
@@ -765,7 +765,7 @@ fn geomagnetism_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         .collect();
 
     // Diagnostic surface field map (microtesla).
-    let (w, h) = (64usize, 32usize);
+    let (w, h) = (256usize, 128usize);
     let mut field = vec![0.0_f64; w * h];
     for iy in 0..h {
         let lat = (0.5 - (iy as f64 + 0.5) / h as f64) * std::f64::consts::PI;
@@ -1040,7 +1040,7 @@ fn thermal_interior_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     // Diagnostic convection mode map scaled by Nusselt number.
     let nu = convection::nusselt_number(ra);
     let amp = 0.20 * nu / (1.0 + nu);
-    let (w, h) = (64usize, 48usize);
+    let (w, h) = (192usize, 144usize);
     let k_c = std::f64::consts::PI / 2.0_f64.sqrt();
     let width = 2.0 * std::f64::consts::PI / k_c;
     let mut field = vec![0.0_f64; w * h];

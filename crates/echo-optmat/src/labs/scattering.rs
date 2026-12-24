@@ -462,8 +462,8 @@ fn render_sky(
     name: &'static str,
     white_y: f64,
 ) -> Result<LabImage, LabError> {
-    const WIDTH: usize = 64;
-    const HEIGHT: usize = 48;
+    const WIDTH: usize = 192;
+    const HEIGHT: usize = 144;
     let mu_s = sun_zenith.cos();
     if !(mu_s.is_finite() && mu_s > 0.0) {
         return Err(LabError("the Sun is below the horizon".into()));
@@ -836,8 +836,8 @@ fn run_dispersion(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     let solar = sun_radiance_1nm(p)?;
-    const WIDTH: usize = 64;
-    const HEIGHT: usize = 48;
+    const WIDTH: usize = 192;
+    const HEIGHT: usize = 144;
     let mut xyz = Vec::with_capacity(WIDTH * HEIGHT);
     for row in 0..HEIGHT {
         let y = 1.0 - row as f64 / (HEIGHT - 1) as f64;

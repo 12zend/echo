@@ -1298,8 +1298,8 @@ fn tempering_lab(p: &ParamSet) -> LabResult {
         max_airy_error = max_airy_error.max((r_airy - r_tmm).abs() / r_tmm.abs());
     }
 
-    let width = 64usize;
-    let height = 32usize;
+    let width = 256usize;
+    let height = 128usize;
     let white_y = xyz_of(|_| 1.0)[1];
     let mut xyz = Vec::with_capacity(width * height);
     for row in 0..height {

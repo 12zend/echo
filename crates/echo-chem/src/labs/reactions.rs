@@ -122,8 +122,8 @@ fn catalysis_redox_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     // Camera image: Cu2+ blue solution fading as copper is deposited.
     let white_xyz = xyz_of(|_| 1.0);
     let white_y = white_xyz[1];
-    let width = 128usize;
-    let height = 64usize;
+    let width = 256usize;
+    let height = 128usize;
     let eps_si = 1.0_f64; // m^2 mol^-1 (10 L mol^-1 cm^-1)
     let path = 0.01_f64;
     let c_peak = 100.0_f64; // mol m^-3
@@ -702,8 +702,8 @@ fn thermal_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     // Camera image: dye colour fading with irradiation time.
     let white_xyz = xyz_of(|_| 1.0);
     let white_y = white_xyz[1];
-    let width_p = 128usize;
-    let height_p = 64usize;
+    let width_p = 256usize;
+    let height_p = 128usize;
     let img_path = 0.05_f64;
     let mut cols = Vec::with_capacity(width_p);
     for x in 0..width_p {
@@ -768,8 +768,8 @@ fn thermal_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     // Camera image of the clock reaction turning blue.
     let xyz_clear = xyz_of(|_| 0.9);
     let xyz_blue = xyz_of(|nm| 0.9 * (-0.5 * ((nm - 600.0) / 80.0).powi(2)).exp());
-    let width_c = 128usize;
-    let height_c = 32usize;
+    let width_c = 512usize;
+    let height_c = 128usize;
     let mut xyz_c = Vec::with_capacity(width_c * height_c);
     for _y in 0..height_c {
         for x in 0..width_c {

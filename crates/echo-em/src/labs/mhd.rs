@@ -296,7 +296,7 @@ fn mhd_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     let mass_final: f64 = bw.iter().map(|c| c.rho * dx_bw).sum();
     let mass_drift = (mass_final - mass_initial) / mass_initial;
 
-    const IMG: usize = 48;
+    const IMG: usize = 144;
     let mut field_map = vec![0.0; IMG * IMG];
     for iy in 0..IMG {
         let sidx = iy * (snapshots.len() - 1) / (IMG - 1);
@@ -444,7 +444,7 @@ fn reconnection_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         rate_l.push((l, m));
     }
 
-    const IMG: usize = 48;
+    const IMG: usize = 144;
     let mut field_map = vec![0.0; IMG * IMG];
     for iy in 0..IMG {
         let va_here = va.value() * (0.5 + 1.0 * iy as f64 / (IMG - 1) as f64);
@@ -588,7 +588,7 @@ fn pinch_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         pressure_curve.push((r, pr.value()));
     }
 
-    const IMG: usize = 48;
+    const IMG: usize = 144;
     let mut field_map = vec![0.0; IMG * IMG];
     for iy in 0..IMG {
         let i_here = current.value() * (0.2 + 1.8 * iy as f64 / (IMG - 1) as f64);
@@ -771,7 +771,7 @@ fn instability_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         growth_curve.push((k, gamma));
     }
 
-    const IMG: usize = 48;
+    const IMG: usize = 144;
     let mut field_map = vec![0.0; IMG * IMG];
     for iy in 0..IMG {
         let ang = core::f64::consts::FRAC_PI_2 * iy as f64 / (IMG - 1) as f64;
@@ -1023,7 +1023,7 @@ fn confinement_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         orbit.push((state.position[0].value(), state.position[1].value()));
     }
 
-    const IMG: usize = 48;
+    const IMG: usize = 144;
     let mut field_map = vec![0.0; IMG * IMG];
     for iy in 0..IMG {
         let en = energy.value() * (0.1 + 1.9 * iy as f64 / (IMG - 1) as f64);
@@ -1234,7 +1234,7 @@ fn cold_plasma_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         evo_curve.push((t.value() * 1e9, n.value().max(1.0).log10()));
     }
 
-    const IMG: usize = 48;
+    const IMG: usize = 144;
     let mut field_map = vec![0.0; IMG * IMG];
     let log_n_center = total.value().max(1.0).log10();
     for iy in 0..IMG {

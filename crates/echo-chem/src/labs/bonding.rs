@@ -345,7 +345,7 @@ fn molecular_orbitals(p: &ParamSet) -> Result<LabOutput, LabError> {
         .collect();
 
     // Diagnostic image of the H2+ bonding orbital density in the x–z plane.
-    let (w, h) = (96_usize, 96_usize);
+    let (w, h) = (192_usize, 192_usize);
     let half = 2.5 * r.value();
     let mut field_nm3 = Vec::with_capacity(w * h);
     let mut max_nm3 = 0.0_f64;
@@ -526,7 +526,7 @@ fn covalent_bond(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Diagnostic image: 2D radial potential around the pair separation.
-    let (w, h) = (96_usize, 96_usize);
+    let (w, h) = (192_usize, 192_usize);
     let half = 2.2 * equilibrium;
     let mut field = Vec::with_capacity(w * h);
     let mut max_kj = 0.0_f64;
@@ -684,7 +684,7 @@ fn ionic_lattice(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Diagnostic image: electrostatic potential of a point-charge NaCl cube in a plane.
-    let (w, h) = (96_usize, 96_usize);
+    let (w, h) = (192_usize, 192_usize);
     let ke = 1.0 / (4.0 * PI * VACUUM_PERMITTIVITY);
     let mut field = Vec::with_capacity(w * h);
     for j in 0..h {
@@ -807,7 +807,7 @@ fn metallic_bond(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Diagnostic image: cohesive energy over lattice constant and the potential r0.
-    let (w, h) = (64_usize, 64_usize);
+    let (w, h) = (128_usize, 128_usize);
     let mut field = Vec::with_capacity(w * h);
     for j in 0..h {
         let row_r0 = r0 * (0.9 + 0.2 * j as f64 / (h - 1) as f64);
@@ -912,7 +912,7 @@ fn vdw_pair(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Diagnostic image: LJ potential on a 2D plane around one argon atom.
-    let (w, h) = (96_usize, 96_usize);
+    let (w, h) = (192_usize, 192_usize);
     let half = 2.6 * sigma;
     let mut field = Vec::with_capacity(w * h);
     for j in 0..h {
@@ -1060,7 +1060,7 @@ fn hydrogen_bond(p: &ParamSet) -> Result<LabOutput, LabError> {
         curve.push((r * 1e9, molecular_to_kj_per_mol(u)));
     }
 
-    let (w, h) = (96_usize, 64_usize);
+    let (w, h) = (192_usize, 128_usize);
     let mut field = Vec::with_capacity(w * h);
     for j in 0..h {
         let angle_deg = -90.0 + 180.0 * j as f64 / (h - 1) as f64;
@@ -1251,7 +1251,7 @@ fn solvation(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Diagnostic image: solvation energy over radius and relative permittivity.
-    let (w, h) = (64_usize, 64_usize);
+    let (w, h) = (128_usize, 128_usize);
     let mut field = Vec::with_capacity(w * h);
     for j in 0..h {
         let e = 10.0 + 110.0 * j as f64 / (h - 1) as f64;
@@ -1387,7 +1387,7 @@ fn polymorphism(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Camera image: birefringent polymorphs between crossed polarisers.
-    let (w, h) = (120_usize, 80_usize);
+    let (w, h) = (240_usize, 160_usize);
     let mut xyz = vec![[0.0_f64; 3]; w * h];
     let thickness_max = 30.0e-6;
     for i in 0..w {
@@ -1629,7 +1629,7 @@ fn isotope_effect(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Diagnostic image: C-H / C-D absorption sticks (top/bottom halves).
-    let (w, h) = (128_usize, 64_usize);
+    let (w, h) = (256_usize, 128_usize);
     let mut field = Vec::with_capacity(w * h);
     let width_cm = 60.0; // Lorentzian HWHM in cm^-1
     let nu_h_cm = nu_h / 100.0;
@@ -1814,7 +1814,7 @@ fn chirality(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Camera image: polariscope wedge between crossed polarisers.
-    let (w, h) = (128_usize, 80_usize);
+    let (w, h) = (256_usize, 160_usize);
     let mut xyz = vec![[0.0_f64; 3]; w * h];
     for i in 0..w {
         let frac = i as f64 / (w - 1) as f64;

@@ -113,8 +113,8 @@ fn sediment(p: &ParamSet) -> Result<LabOutput, LabError> {
         let _ = before;
         records.push(bed.iter().map(|z| z.value()).collect());
     }
-    let w = 64usize;
-    let h = 48usize;
+    let w = 192usize;
+    let h = 144usize;
     let mut field = vec![0.0; w * h];
     for j in 0..h {
         let row = &records[(j * records.len() / h).min(records.len() - 1)];
@@ -488,8 +488,8 @@ fn brine(p: &ParamSet) -> Result<LabOutput, LabError> {
         })
         .collect();
     // Diagnostic map of brine salinity over initial salinity and frozen fraction.
-    let w = 64usize;
-    let h = 48usize;
+    let w = 192usize;
+    let h = 144usize;
     let mut field = vec![0.0; w * h];
     for j in 0..h {
         let fv = f * (0.2 + 1.6 * j as f64 / (h - 1) as f64);
@@ -666,8 +666,8 @@ fn meander(p: &ParamSet) -> Result<LabOutput, LabError> {
         .unwrap_or(false);
 
     // Diagnostic image: before and after centerline on a grid.
-    let w = 64usize;
-    let h = 48usize;
+    let w = 192usize;
+    let h = 144usize;
     let mut field = vec![0.0; w * h];
     let scale = 2.4 * lambda;
     let draw = |field: &mut [f64], cl: &Centerline, value: f64| {
@@ -869,8 +869,8 @@ fn hydrology(p: &ParamSet) -> Result<LabOutput, LabError> {
         })
         .collect();
     // Diagnostic image: steady water depth on the plane over rain intensity.
-    let w = 64usize;
-    let h = 48usize;
+    let w = 192usize;
+    let h = 144usize;
     let alpha = slope.sqrt() / n;
     let mut field = vec![0.0; w * h];
     for j in 0..h {
@@ -1154,8 +1154,8 @@ fn snow(p: &ParamSet) -> Result<LabOutput, LabError> {
         })
         .collect();
     // Diagnostic image: remaining snow water equivalent after one day over T and DDF.
-    let w = 64usize;
-    let hgt = 48usize;
+    let w = 192usize;
+    let hgt = 144usize;
     let mut field = vec![0.0; w * hgt];
     for j in 0..hgt {
         let tv = air_temp - 5.0 + 15.0 * j as f64 / (hgt - 1) as f64;
@@ -1400,8 +1400,8 @@ fn frost(p: &ParamSet) -> Result<LabOutput, LabError> {
         })
         .collect();
     // Diagnostic image: heave over porosity and saturation.
-    let w = 64usize;
-    let hgt = 48usize;
+    let w = 192usize;
+    let hgt = 144usize;
     let mut field = vec![0.0; w * hgt];
     for j in 0..hgt {
         let sv = saturation * (0.2 + 0.8 * j as f64 / (hgt - 1) as f64);
@@ -1579,8 +1579,8 @@ fn shelf_calving(p: &ParamSet) -> Result<LabOutput, LabError> {
         })
         .collect();
     // Diagnostic image: combined calving index over edge height and thickness.
-    let w = 64usize;
-    let hgt = 48usize;
+    let w = 192usize;
+    let hgt = 144usize;
     let mut field = vec![0.0; w * hgt];
     for j in 0..hgt {
         let hv = thickness * (0.2 + 1.8 * j as f64 / (hgt - 1) as f64);
@@ -1771,8 +1771,8 @@ fn iceberg(p: &ParamSet) -> Result<LabOutput, LabError> {
             (b / height, g)
         })
         .collect();
-    let w = 64usize;
-    let hgt = 48usize;
+    let w = 192usize;
+    let hgt = 144usize;
     let mut field = vec![0.0; w * hgt];
     for j in 0..hgt {
         let hv = height * (0.4 + 1.2 * j as f64 / (hgt - 1) as f64);

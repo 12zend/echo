@@ -154,8 +154,8 @@ fn field_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         .collect();
 
     // Diagnostic map of log10 |E| around the point charge.
-    let w = 96usize;
-    let h = 96usize;
+    let w = 192usize;
+    let h = 192usize;
     let mut map = Vec::with_capacity(w * h);
     let lo = -0.5_f64;
     let hi = 2.5_f64;
@@ -352,8 +352,8 @@ fn dielectric_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Diagnostic profile of the potential across the slab gap.
-    let width = 96usize;
-    let height = 64usize;
+    let width = 192usize;
+    let height = 128usize;
     let mut profile = Vec::with_capacity(width * height);
     let v_gap = slab.e_in.value() * GAP;
     for _y in 0..height {

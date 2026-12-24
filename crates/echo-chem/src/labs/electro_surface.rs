@@ -147,8 +147,8 @@ fn electrochem_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     // Camera image: Cu2+ solution fading as copper is plated out.
     let white_xyz = xyz_of(|_| 1.0);
     let white_y = white_xyz[1];
-    let width = 128usize;
-    let height = 48usize;
+    let width = 384usize;
+    let height = 144usize;
     let eps_si = 1.0_f64;
     let path = 0.01_f64;
     let c0 = 100.0_f64;
@@ -361,8 +361,8 @@ fn color_radiolysis_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
 
     // Camera image: thermochromic strip along T = 280..400 K.
     let white_xyz = xyz_of(|_| 1.0);
-    let width = 128usize;
-    let height = 64usize;
+    let width = 256usize;
+    let height = 128usize;
     let r_a = |nm: f64| 0.15 + 0.65 * (-0.5 * ((nm - 640.0) / 55.0).powi(2)).exp();
     let r_b = |nm: f64| 0.15 + 0.65 * (-0.5 * ((nm - 530.0) / 55.0).powi(2)).exp();
     let mut cols = Vec::with_capacity(width);

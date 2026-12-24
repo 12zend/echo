@@ -306,8 +306,8 @@ fn extraction_exchange_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     // Camera image: organic upper layer and aqueous lower layer.
     let white_xyz = xyz_of(|_| 1.0);
     let white_y = white_xyz[1];
-    let width = 128usize;
-    let height = 64usize;
+    let width = 256usize;
+    let height = 128usize;
     let eps_si = 100.0_f64;
     let path = 0.02_f64;
     let st = extraction_state(1.0, 1.0, 1.0, dist_coef, stages).map_err(lab_err)?;

@@ -153,8 +153,8 @@ fn quantum_box(p: &ParamSet) -> Result<LabOutput, LabError> {
             .map(|line| (-0.5 * ((nm - line) / line_sigma_nm).powi(2)).exp())
             .sum()
     };
-    let img_w = 96usize;
-    let img_h = 8usize;
+    let img_w = 1536usize;
+    let img_h = 128usize;
     let lam_min = 380.0_f64;
     let lam_max = 700.0_f64;
     let band = (lam_max - lam_min) / img_w as f64;
