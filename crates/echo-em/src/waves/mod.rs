@@ -19,6 +19,8 @@ use typenum::consts::{N1, P1, Z0};
 
 pub mod dipole;
 pub mod fdtd;
+pub mod mie2d;
+pub mod nfft2d;
 pub mod skin;
 pub mod waveguide;
 
