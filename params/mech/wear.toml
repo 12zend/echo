@@ -12,39 +12,12 @@ range       = [0.1e-6, 2.0e-6]
 propagation = ["direct"]
 terms       = ["PH-25-005"]
 
-[mech.wear.rq2]
-label       = "面 2 の rms 粗さ Rq2（実験室の設定）"
-unit        = "m"
-default     = 0.5e-6
-source      = "実験室の設定（研削仕上げ鋼の rms 粗さ 0.5 um の目安、材料データ未整備・未照合）"
-range       = [0.1e-6, 2.0e-6]
-propagation = ["direct"]
-terms       = ["PH-25-005"]
-
 [mech.wear.min_film]
 label       = "最小膜厚 h_min（実験室の設定）"
 unit        = "m"
 default     = 0.4e-6
 source      = "実験室の設定（数十 nm の境界膜〜亜ミクロン膜、カード PH-25-005 §4 は既定値を定めない）"
 range       = [0.05e-6, 1.5e-6]
-propagation = ["direct"]
-terms       = ["PH-25-005"]
-
-[mech.wear.boundary_friction]
-label       = "境界膜の摩擦係数 mu_b（実験室の設定）"
-unit        = "1"
-default     = 0.12
-source      = "実験室の設定（吸着膜・境界潤滑の代表的オーダー、材料データ未整備・未照合）"
-range       = [0.02, 0.4]
-propagation = ["direct"]
-terms       = ["PH-25-005"]
-
-[mech.wear.fluid_friction]
-label       = "流体膜の摩擦係数 mu_f（実験室の設定）"
-unit        = "1"
-default     = 0.01
-source      = "実験室の設定（流体潤滑の低摩擦側のオーダー、未照合）"
-range       = [0.002, 0.05]
 propagation = ["direct"]
 terms       = ["PH-25-005"]
 
@@ -76,69 +49,6 @@ range       = [0.002, 0.05]
 propagation = ["direct"]
 terms       = ["PH-25-006"]
 
-[mech.wear.contact_radius]
-label       = "接触半径 a（実験室の設定）"
-unit        = "m"
-default     = 0.19e-3
-source      = "カード PH-25-006 §10 の数値例 a = 0.19 mm"
-range       = [0.05e-3, 0.5e-3]
-propagation = ["direct"]
-terms       = ["PH-25-006", "PH-25-007"]
-
-[mech.wear.conductivity_1]
-label       = "物体 1 の熱伝導率 k1（実験室の設定）"
-unit        = "W m^-1 K^-1"
-default     = 50.0
-source      = "カード PH-25-006 §10 の数値例 k1+k2 = 100 W m^-1 K^-1（鋼の代表値としては未照合）"
-range       = [10.0, 200.0]
-propagation = ["direct"]
-terms       = ["PH-25-006"]
-
-[mech.wear.conductivity_2]
-label       = "物体 2 の熱伝導率 k2（実験室の設定）"
-unit        = "W m^-1 K^-1"
-default     = 50.0
-source      = "カード PH-25-006 §10 の数値例 k1+k2 = 100 W m^-1 K^-1（鋼の代表値としては未照合）"
-range       = [10.0, 200.0]
-propagation = ["direct"]
-terms       = ["PH-25-006"]
-
-[mech.wear.thermal_diffusivity_1]
-label       = "物体 1 の熱拡散率 kappa1（実験室の設定）"
-unit        = "m^2 s^-1"
-default     = 1.2e-5
-source      = "カード PH-25-006 §2 の鋼の目安 kappa 約 1.2e-5 m^2/s（要確認）"
-range       = [0.5e-5, 3.0e-5]
-propagation = ["direct"]
-terms       = ["PH-25-006"]
-
-[mech.wear.thermal_diffusivity_2]
-label       = "物体 2 の熱拡散率 kappa2（実験室の設定）"
-unit        = "m^2 s^-1"
-default     = 1.2e-5
-source      = "カード PH-25-006 §2 の鋼の目安 kappa 約 1.2e-5 m^2/s（要確認）"
-range       = [0.5e-5, 3.0e-5]
-propagation = ["direct"]
-terms       = ["PH-25-006"]
-
-[mech.wear.bulk_temperature]
-label       = "母材の温度 T_b（実験室の設定）"
-unit        = "K"
-default     = 300.0
-source      = "実験室の設定（室温 300 K）"
-range       = [273.0, 373.0]
-propagation = ["direct"]
-terms       = ["PH-25-006"]
-
-[mech.wear.limit_temperature]
-label       = "材料対の限界温度 T_s（実験室の設定）"
-unit        = "K"
-default     = 350.0
-source      = "実験室の設定（限界温度 350 K、材料データ未整備・未照合）"
-range       = [300.0, 600.0]
-propagation = ["direct"]
-terms       = ["PH-25-006"]
-
 # --- PH-25-007 フレッチング ---
 [mech.wear.fretting_friction]
 label       = "フレッチングの摩擦係数 mu（実験室の設定）"
@@ -146,24 +56,6 @@ unit        = "1"
 default     = 0.5
 source      = "カード PH-25-007 §10 の数値例 mu = 0.5"
 range       = [0.1, 0.9]
-propagation = ["direct"]
-terms       = ["PH-25-007"]
-
-[mech.wear.fretting_load]
-label       = "フレッチングの垂直荷重 P（実験室の設定）"
-unit        = "N"
-default     = 100.0
-source      = "カード PH-25-007 §10 の数値例 P = 100 N"
-range       = [10.0, 1000.0]
-propagation = ["direct"]
-terms       = ["PH-25-007"]
-
-[mech.wear.fretting_stiffness]
-label       = "接線剛性 k_t（実験室の設定）"
-unit        = "N m^-1"
-default     = 1.0e6
-source      = "カード PH-25-007 §10 の数値例 k_t = 1e6 N/m"
-range       = [1.0e5, 1.0e7]
 propagation = ["direct"]
 terms       = ["PH-25-007"]
 
@@ -185,42 +77,6 @@ range       = [1.0e-5, 1.0e-2]
 propagation = ["direct"]
 terms       = ["PH-25-007"]
 
-[mech.wear.hardness]
-label       = "表面の硬さ H（実験室の設定）"
-unit        = "Pa"
-default     = 2.0e9
-source      = "実験室の設定（硬さ 2 GPa、材料データ未整備・未照合）"
-range       = [5.0e8, 8.0e9]
-propagation = ["direct"]
-terms       = ["PH-25-007"]
-
-[mech.wear.energy_wear_coefficient]
-label       = "エネルギー摩耗係数 alpha_E（実験室の設定）"
-unit        = "m^3 J^-1"
-default     = 1.0e-13
-source      = "実験室の設定（エネルギー摩耗係数 1e-13 m^3/J、Fouvry 系の報告は未照合）"
-range       = [1.0e-15, 1.0e-11]
-propagation = ["direct"]
-terms       = ["PH-25-007"]
-
-[mech.wear.shear_modulus]
-label       = "せん断弾性率 G（実験室の設定）"
-unit        = "Pa"
-default     = 80.0e9
-source      = "実験室の設定（鋼のせん断弾性率 80 GPa の目安、未照合）"
-range       = [20.0e9, 150.0e9]
-propagation = ["direct"]
-terms       = ["PH-25-007"]
-
-[mech.wear.poisson_ratio]
-label       = "ポアソン比 nu（実験室の設定）"
-unit        = "1"
-default     = 0.3
-source      = "カード PH-25-008 §2 の例 nu = 0.3（鋼の代表値、未照合）"
-range       = [0.2, 0.4]
-propagation = ["direct"]
-terms       = ["PH-25-007", "PH-25-008"]
-
 # --- PH-25-008 転がり接触疲労 ---
 [mech.wear.fatigue_load]
 label       = "転がり接触の垂直荷重 F（実験室の設定）"
@@ -240,33 +96,6 @@ range       = [0.005, 0.03]
 propagation = ["direct"]
 terms       = ["PH-25-008"]
 
-[mech.wear.youngs_modulus]
-label       = "ヤング率 E（実験室の設定）"
-unit        = "Pa"
-default     = 210.0e9
-source      = "カード PH-25-008 §2 の数値例 E = 210 GPa（鋼の例、材料データ未照合）"
-range       = [100.0e9, 300.0e9]
-propagation = ["direct"]
-terms       = ["PH-25-008"]
-
-[mech.wear.dynamic_rating]
-label       = "動定格荷重 C（実験室の設定）"
-unit        = "N"
-default     = 5000.0
-source      = "実験室の設定（ISO 281 の C の例、材料・軸受データ未照合）"
-range       = [1000.0, 20000.0]
-propagation = ["direct"]
-terms       = ["PH-25-008"]
-
-[mech.wear.life_exponent]
-label       = "寿命の指数 p（玉軸受 3、ころ軸受 10/3）"
-unit        = "1"
-default     = 3.0
-source      = "カード PH-25-008 §2 ISO 281 の玉軸受 p = 3（版未照合）"
-range       = [2.5, 4.0]
-propagation = ["direct"]
-terms       = ["PH-25-008"]
-
 # --- PH-25-010 ブレーキ鳴き ---
 [mech.wear.brake_friction]
 label       = "ブレーキの摩擦係数 mu（実験室の設定）"
@@ -274,42 +103,6 @@ unit        = "1"
 default     = 0.6
 source      = "実験室の設定（パッドの摩擦係数 0.6 の目安、材料データ未照合）"
 range       = [0.2, 0.9]
-propagation = ["direct"]
-terms       = ["PH-25-010"]
-
-[mech.wear.brake_damping]
-label       = "構造の減衰係数 c（実験室の設定）"
-unit        = "N s m^-1"
-default     = 10.0
-source      = "カード PH-25-010 §2 の数値例 c = 10 N s/m"
-range       = [2.0, 30.0]
-propagation = ["direct"]
-terms       = ["PH-25-010"]
-
-[mech.wear.brake_velocity_slope]
-label       = "摩擦係数の速度勾配 dmu/dv（実験室の設定）"
-unit        = "s m^-1"
-default     = -0.02
-source      = "カード PH-25-010 §2 の数値例 dmu/dv = -0.02 s/m"
-range       = [-0.06, 0.01]
-propagation = ["direct"]
-terms       = ["PH-25-010"]
-
-[mech.wear.brake_load]
-label       = "ブレーキの垂直荷重 N（実験室の設定）"
-unit        = "N"
-default     = 1000.0
-source      = "カード PH-25-010 §2 の数値例 N = 1000 N"
-range       = [100.0, 5000.0]
-propagation = ["direct"]
-terms       = ["PH-25-010"]
-
-[mech.wear.brake_mass]
-label       = "スライダー／パッドの質量 m（実験室の設定）"
-unit        = "kg"
-default     = 1.0
-source      = "実験室の設定（1 kg の振動子、カードは質量を材料データとしない）"
-range       = [0.1, 5.0]
 propagation = ["direct"]
 terms       = ["PH-25-010"]
 
