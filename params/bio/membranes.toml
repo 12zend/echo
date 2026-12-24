@@ -1,1 +1,145 @@
 # T-0377: echo-bio の実験室 membranes のパラメータ。既定値は現実の値（出典付き）。
+
+[bio.membrane.permeability.scale]
+label       = "膜の透過係数 P の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 P = 2.0e-3 m s^-1 は PH-14-006 カードの数値例、D と K は仮定値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-006"]
+
+[bio.membrane.facilitated.transporter_density.scale]
+label       = "促進拡散の輸送体密度（J_max）の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 J_max = 1.0e-6 mol m^-2 s^-1 は実験室の模型値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-007"]
+
+[bio.membrane.facilitated.km.scale]
+label       = "促進拡散の結合定数 K_m の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 K_m = 1.5 mM は Mueckler et al. 1985 ほか、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-007"]
+
+[bio.membrane.active.pump_density.scale]
+label       = "Na+/K+-ATPase のポンプ密度（V_max）の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 V_max = 1.0e-6 mol m^-2 s^-1 は実験室の模型値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-008"]
+
+[bio.membrane.potential.k_na_ratio]
+label       = "静止時の透過性比 P_Na / P_K"
+unit        = "1"
+default     = 0.04
+source      = "0.04 は Hodgkin & Katz 1949 の値の桁（Hille 2001、未照合）"
+range       = [0.01, 0.2]
+propagation = ["direct"]
+terms       = ["PH-14-010"]
+
+[bio.channel.gate_charge.scale]
+label       = "電位依存チャネルの見かけのゲート電荷 z の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 z = 2 は PH-14-012 カードの計算例、要確認）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-14-012"]
+
+[bio.membrane.capacitance.scale]
+label       = "膜の比電気容量 C_m の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 C_m = 1 uF cm^-2、Hille 2001、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-14-010", "PH-14-011"]
+
+[bio.osmosis.permeability.scale]
+label       = "水の透過係数 L_p の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 L_p = 1.0e-11 m s^-1 Pa^-1 は実験室の模型値、未照合）"
+range       = [0.2, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-009"]
+
+[bio.osmosis.reflection_sigma]
+label       = "膜の反射係数 σ"
+unit        = "1"
+default     = 1.0
+source      = "1（溶質が膜を透過しない半透膜、PH-14-009 カード、未照合）"
+range       = [0.5, 1.0]
+propagation = ["direct"]
+terms       = ["PH-14-009"]
+
+[bio.turgor.yield_threshold.scale]
+label       = "細胞壁の降伏圧 Y の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 Y = 0.3 MPa は植物細胞の模型値、要確認）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-14-062"]
+
+[bio.turgor.extensibility.scale]
+label       = "細胞壁の伸展性 φ の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 φ = 5.6e-11 Pa^-1 s^-1 = 0.2 MPa^-1 h^-1、伸長中の植物細胞の桁、未照合）"
+range       = [0.3, 3.0]
+propagation = ["direct"]
+terms       = ["PH-14-062"]
+
+[bio.transport.active_speed.scale]
+label       = "小胞の能動輸送の速さ v の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 v = 0.8 um s^-1 は PH-14-043 カードの計算例、要確認）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-043"]
+
+[bio.endocytosis.bending_rigidity.scale]
+label       = "膜の曲げ剛性 κ の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 κ = 20 k_B T は PH-14-044 カードの代表値、要確認）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-044"]
+
+[bio.endocytosis.tension.scale]
+label       = "細胞膜の張力 σ の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 σ = 1.0e-5 N m^-1 は Morris & Homann 2001、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-044"]
+
+[bio.exocytosis.half_saturation.scale]
+label       = "Ca2+ による放出の半飽和濃度 K の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 K = 10 uM は Dodge & Rahamimoff 1967、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-14-045"]
+
+[bio.electric.pulse_rate.scale]
+label       = "電気魚のパルス頻度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準頻度 2 Hz は実験室の模型値、種ごとに要確認）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-069"]

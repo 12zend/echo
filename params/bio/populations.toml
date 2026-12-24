@@ -1,1 +1,175 @@
 # T-0380: echo-bio の実験室 populations のパラメータ。既定値は現実の値（出典付き）。
+#
+# 倍率パラメータの既定は 1。基準の模型値は crates/echo-bio/src/labs/populations.rs と
+# crates/echo-bio/src/populations/mod.rs に、出典（未照合を含む）付きで置く。
+
+[bio.populations.immune_proliferation_scale]
+label       = "免疫作用細胞の増殖速度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の増殖速度 r は実験室の模型値、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-14-030"]
+
+[bio.populations.immune_clearance_scale]
+label       = "免疫作用細胞の除去速度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の除去速度 d は実験室の模型値、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-14-030"]
+
+[bio.populations.immune_memory_scale]
+label       = "免疫記憶細胞の形成率の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の記憶形成率 m は実験室の模型値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-030"]
+
+[bio.populations.inflammation_permeability_scale]
+label       = "血管壁の濾過係数 K_f の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の K_f = 1.0e-11 m s^-1 Pa^-1 は毛細血管の代表値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-031"]
+
+[bio.populations.inflammation_vasodilation_scale]
+label       = "血管拡張による毛細血管圧の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の P_c = 2500 Pa は毛細血管の代表値、未照合）"
+range       = [0.8, 1.5]
+propagation = ["direct"]
+terms       = ["PH-14-031"]
+
+[bio.populations.coagulation_rate_scale]
+label       = "トロンビン生成・除去の速度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の k1, k2 は実験室の模型値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-032"]
+
+[bio.populations.coagulation_adhesion_scale]
+label       = "血小板の付着・活性化によるフィブリン生成の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の k3 は実験室の模型値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-032"]
+
+[bio.populations.evolution_mutation_rate_scale]
+label       = "突然変異率の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の μ = 0.02 は実験室の模型値、未照合）"
+range       = [0.0, 5.0]
+propagation = ["direct"]
+terms       = ["PH-14-039"]
+
+[bio.populations.evolution_selection_scale]
+label       = "選択係数 s の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の s = 0.05 は実験室の模型値、未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-14-039", "PH-14-040"]
+
+[bio.populations.turing_diffusion_ratio_scale]
+label       = "拡散係数比 D_v / D_u の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の D_u = 0.05、D_v = 1 は PH-14-048 の計算例、未照合）"
+range       = [0.6, 1.6]
+propagation = ["direct"]
+terms       = ["PH-14-048"]
+
+[bio.populations.aging_gompertz_b]
+label       = "Gompertz 死亡率の増加率 b"
+unit        = "s^-1"
+default     = 2.6935e-9
+source      = "ヒト成人期の目安 0.085 yr^-1（Gompertz 1825、数値は未照合）"
+range       = [9.5e-10, 6.34e-9]
+propagation = ["direct"]
+terms       = ["PH-14-050"]
+
+[bio.populations.cancer_capacity_scale]
+label       = "収容力 K の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の K は実験室の模型値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-051"]
+
+[bio.populations.virus_spread_scale]
+label       = "感染細胞の正味増殖率 (beta - delta) の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の beta - delta = 0.4 h^-1 は実験室の模型値、未照合）"
+range       = [0.25, 2.5]
+propagation = ["direct"]
+terms       = ["PH-14-052"]
+
+[bio.populations.bacteria_doubling_time_scale]
+label       = "細菌の倍加時間の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の t_d = 20 min は大腸菌・富栄養・37 C、Neidhardt 1990、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-14-053"]
+
+[bio.populations.biofilm_roughness_scale]
+label       = "バイオフィルム表面の粗さ（散乱）の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の粗さは実験室の模型値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-054"]
+
+[bio.populations.quorum_threshold_scale]
+label       = "クオラムセンシングの半飽和濃度 K の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の K は実験室の模型値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-055"]
+
+[bio.populations.hgt_rate_scale]
+label       = "水平遺伝子伝播の速さ gamma の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の gamma = 0.2 d^-1 は実験室の模型値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-056"]
+
+[bio.populations.resistance_selection_scale]
+label       = "耐性形質の増殖の差 s の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の s = 0.3 d^-1 は実験室の模型値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-057"]
+
+[bio.populations.regeneration_rate_scale]
+label       = "組織の再生速度 k の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の k = 0.1 d^-1 は実験室の模型値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-058"]
