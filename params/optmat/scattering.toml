@@ -1,1 +1,109 @@
 # T-0353: echo-optmat の実験室 scattering のパラメータ。既定値は現実の値（出典付き）。
+
+# Henyey–Greenstein の非対称パラメータ。雲粒の代表値（出典は代表値として記載。本文未照合）。
+[optmat.scattering.phase_asymmetry_g]
+label       = "散乱の非対称パラメータ g（雲粒の代表値）"
+unit        = "1"
+default     = 0.85
+source      = "Henyey–Greenstein の雲粒代表値 g≈0.85（Bohren & Huffman 1983 系の代表値、未照合）"
+range       = [-0.9, 0.95]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-012", "PH-08-019", "PH-08-020"]
+
+# 水の O–H 伸縮振動によるラマンシフト。カード PH-08-015 の代表値 3400 cm^-1。
+[optmat.scattering.raman_shift_wavenumber]
+label       = "ラマンシフト（水の O–H 伸縮の代表値）"
+unit        = "m^-1"
+default     = 340000.0
+source      = "カード PH-08-015 の代表値 3400 cm^-1 = 3.4e5 m^-1（Long 2002, The Raman Effect 由来、未照合）"
+range       = [200000.0, 500000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-015", "PH-08-018"]
+
+# 水中の音速（20°C の代表値）。
+[optmat.scattering.brillouin_sound_speed]
+label       = "媒質中の音速（水 20°C の代表値）"
+unit        = "m s^-1"
+default     = 1482.0
+source      = "水中の音速 20°C の代表値 1482 m/s（音響の標準データ、未照合）"
+range       = [1000.0, 2000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-016", "PH-08-018"]
+
+# 散乱媒質の温度（室温 20°C）。
+[optmat.scattering.temperature]
+label       = "散乱媒質の温度"
+unit        = "K"
+default     = 293.15
+source      = "室温 20°C = 293.15 K（実験室の設定）"
+range       = [250.0, 350.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-015"]
+
+# エアロゾルの光学的厚さ（550 nm）。晴天大陸エアロゾルの代表値。
+[optmat.scattering.aerosol_optical_depth]
+label       = "エアロゾルの光学的厚さ（550 nm）"
+unit        = "1"
+default     = 0.1
+source      = "晴天大陸エアロゾルの 550 nm AOD の代表値 0.1 程度（観測の代表値、未照合）"
+range       = [0.0, 0.5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-023", "PH-08-025"]
+
+# 昼の空の太陽天頂角（30°）。
+[optmat.scattering.sky_sun_zenith]
+label       = "昼の空の太陽天頂角"
+unit        = "rad"
+default     = 0.5235987755982988
+source      = "実験室の設定（昼の空、天頂角 30°）"
+range       = [0.0, 1.3]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-023"]
+
+# 夕焼けの太陽天頂角（高度 5° = 天頂角 85°）。
+[optmat.scattering.sunset_sun_zenith]
+label       = "夕焼けの太陽天頂角"
+unit        = "rad"
+default     = 1.4835298641951802
+source      = "実験室の設定（夕方の太陽、高度 5° の夕焼け）"
+range       = [1.3962634015954636, 1.53588974175501]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-025"]
+
+# 濃い霧の消散係数の代表値。
+[optmat.scattering.extinction_coefficient]
+label       = "消散係数（濃い霧の代表値）"
+unit        = "m^-1"
+default     = 0.05
+source      = "濃い霧の消散係数の代表値 0.05 m^-1（視程 約 80 m、未照合）"
+range       = [0.005, 0.5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-028"]
+
+# 干渉縞を見る楔形空気層の最大光路差。
+[optmat.scattering.wedge_opd_span]
+label       = "楔形空気層の最大光路差"
+unit        = "m"
+default     = 2.0e-6
+source      = "実験室の設定（干渉縞を見る楔形空気層の光路差 2 µm）"
+range       = [5.0e-7, 5.0e-6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-030"]
