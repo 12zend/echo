@@ -1,1 +1,681 @@
-//! T-0346 (not implemented yet).
+//! Bernoulli relation, Magnus lift, water hammer, free vortex, secondary flow,
+//! vortex-induced vibration, flutter and falling-plate terminal motion.
+//!
+//! Terms: PH-05-050, PH-05-051, PH-05-066, PH-05-070, PH-05-071,
+//! PH-05-079, PH-05-080, PH-05-089
+
+use std::f64::consts::PI;
+use std::fmt;
+
+/// Errors returned by this module.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FlowStructuresError {
+    /// A scalar input is non-physical or non-finite.
+    InvalidInput {
+        /// Name of the input.
+        quantity: &'static str,
+        /// Why it is rejected.
+        reason: &'static str,
+    },
+    /// An input lies outside the supported range.
+    OutOfRange {
+        /// Name of the relation or quantity.
+        quantity: &'static str,
+        /// Accepted range.
+        range: &'static str,
+    },
+    /// An iterative procedure did not converge.
+    NotConverged {
+        /// Name of the procedure.
+        procedure: &'static str,
+    },
+}
+
+impl fmt::Display for FlowStructuresError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidInput { quantity, reason } => {
+                write!(f, "invalid {quantity}: {reason}")
+            }
+            Self::OutOfRange { quantity, range } => {
+                write!(f, "{quantity} outside supported range: {range}")
+            }
+            Self::NotConverged { procedure } => {
+                write!(f, "{procedure} did not converge")
+            }
+        }
+    }
+}
+
+impl std::error::Error for FlowStructuresError {}
+
+fn pos(value: f64, name: &'static str) -> Result<f64, FlowStructuresError> {
+    if value.is_finite() && value > 0.0 {
+        Ok(value)
+    } else {
+        Err(FlowStructuresError::InvalidInput {
+            quantity: name,
+            reason: "must be finite and > 0",
+        })
+    }
+}
+
+fn nonneg(value: f64, name: &'static str) -> Result<f64, FlowStructuresError> {
+    if value.is_finite() && value >= 0.0 {
+        Ok(value)
+    } else {
+        Err(FlowStructuresError::InvalidInput {
+            quantity: name,
+            reason: "must be finite and >= 0",
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// PH-05-050 Bernoulli
+// ---------------------------------------------------------------------------
+
+/// Total pressure of steady incompressible inviscid flow:
+/// `p + 1/2 rho v^2 + rho g z` (Pa).
+///
+/// Terms: PH-05-050
+pub fn bernoulli_total_pressure(
+    pressure: f64,
+    density: f64,
+    speed: f64,
+    height: f64,
+    gravity: f64,
+) -> Result<f64, FlowStructuresError> {
+    let p = if pressure.is_finite() {
+        pressure
+    } else {
+        return Err(FlowStructuresError::InvalidInput {
+            quantity: "static pressure",
+            reason: "must be finite",
+        });
+    };
+    let rho = pos(density, "density")?;
+    let v = nonneg(speed, "speed")?;
+    let g = pos(gravity, "gravity")?;
+    if !height.is_finite() {
+        return Err(FlowStructuresError::InvalidInput {
+            quantity: "height",
+            reason: "must be finite",
+        });
+    }
+    Ok(p + 0.5 * rho * v * v + rho * g * height)
+}
+
+/// Torricelli discharge speed `v = sqrt(2 g h)` (m/s).
+///
+/// Terms: PH-05-050
+pub fn torricelli_speed(gravity: f64, head: f64) -> Result<f64, FlowStructuresError> {
+    Ok((2.0 * pos(gravity, "gravity")? * nonneg(head, "head")?).sqrt())
+}
+
+/// Incompressible continuity through a contraction: `v2 = v1 (A1/A2)`.
+///
+/// Terms: PH-05-050
+pub fn venturi_outlet_speed(inlet_speed: f64, area_ratio: f64) -> Result<f64, FlowStructuresError> {
+    Ok(nonneg(inlet_speed, "inlet speed")? * pos(area_ratio, "area ratio")?)
+}
+
+/// Bernoulli pressure drop between inlet and throat:
+/// `dp = 1/2 rho (v2^2 - v1^2)` (Pa).
+///
+/// Terms: PH-05-050
+pub fn venturi_pressure_drop(
+    density: f64,
+    inlet_speed: f64,
+    area_ratio: f64,
+) -> Result<f64, FlowStructuresError> {
+    let v2 = venturi_outlet_speed(inlet_speed, area_ratio)?;
+    Ok(0.5 * pos(density, "density")? * (v2 * v2 - inlet_speed * inlet_speed))
+}
+
+/// Isentropic stagnation pressure ratio `p0/p = (1 + (gamma-1)/2 M^2)^(gamma/(gamma-1))`.
+///
+/// Terms: PH-05-050
+pub fn compressible_stagnation_ratio(gamma: f64, mach: f64) -> Result<f64, FlowStructuresError> {
+    let g = pos(gamma, "specific heat ratio")?;
+    if g <= 1.0 {
+        return Err(FlowStructuresError::OutOfRange {
+            quantity: "specific heat ratio",
+            range: "gamma > 1",
+        });
+    }
+    let m = nonneg(mach, "Mach number")?;
+    Ok((1.0 + 0.5 * (g - 1.0) * m * m).powf(g / (g - 1.0)))
+}
+
+// ---------------------------------------------------------------------------
+// PH-05-051 Magnus effect
+// ---------------------------------------------------------------------------
+
+/// Circulation generated by a rotating cylinder: `Gamma = 2 pi R^2 omega`
+/// (m^2/s, counterclockwise positive).
+///
+/// Terms: PH-05-051
+pub fn magnus_circulation(radius: f64, angular_velocity: f64) -> Result<f64, FlowStructuresError> {
+    let r = pos(radius, "cylinder radius")?;
+    if !angular_velocity.is_finite() {
+        return Err(FlowStructuresError::InvalidInput {
+            quantity: "angular velocity",
+            reason: "must be finite",
+        });
+    }
+    Ok(2.0 * PI * r * r * angular_velocity)
+}
+
+/// Kutta--Joukowski lift per unit length for flow in +x and positive
+/// (counterclockwise) circulation: `F_y' = -rho U Gamma` (N/m).
+///
+/// Terms: PH-05-051
+pub fn kutta_joukowski_lift(
+    density: f64,
+    speed: f64,
+    circulation: f64,
+) -> Result<f64, FlowStructuresError> {
+    let rho = pos(density, "density")?;
+    let u = pos(speed, "speed")?;
+    if !circulation.is_finite() {
+        return Err(FlowStructuresError::InvalidInput {
+            quantity: "circulation",
+            reason: "must be finite",
+        });
+    }
+    Ok(-rho * u * circulation)
+}
+
+/// Pressure coefficient on the cylinder surface in potential flow with
+/// uniform +x flow and circulation:
+/// `u_theta = -2 U sin(theta) + Gamma/(2 pi R)`,
+/// `Cp = 1 - (u_theta/U)^2`.
+///
+/// Terms: PH-05-051
+pub fn cylinder_pressure_coefficient(
+    theta: f64,
+    speed: f64,
+    radius: f64,
+    circulation: f64,
+) -> Result<f64, FlowStructuresError> {
+    let u = pos(speed, "speed")?;
+    let r = pos(radius, "cylinder radius")?;
+    if !theta.is_finite() || !circulation.is_finite() {
+        return Err(FlowStructuresError::InvalidInput {
+            quantity: "angle or circulation",
+            reason: "must be finite",
+        });
+    }
+    let ut = -2.0 * u * theta.sin() + circulation / (2.0 * PI * r);
+    Ok(1.0 - (ut / u).powi(2))
+}
+
+/// Lift per unit length obtained by integrating the surface pressure
+/// `F_y' = -int_0^(2 pi) (1/2 rho U^2 Cp) sin(theta) R dtheta`.
+///
+/// The integration uses the elementary midpoint rule with many panels so that
+/// this is an independent numerical route to the Kutta--Joukowski value.
+///
+/// Terms: PH-05-051
+pub fn lift_from_surface_pressure(
+    density: f64,
+    speed: f64,
+    radius: f64,
+    circulation: f64,
+    panels: usize,
+) -> Result<f64, FlowStructuresError> {
+    let rho = pos(density, "density")?;
+    let u = pos(speed, "speed")?;
+    let r = pos(radius, "cylinder radius")?;
+    if panels == 0 {
+        return Err(FlowStructuresError::InvalidInput {
+            quantity: "panels",
+            reason: "must be >= 1",
+        });
+    }
+    let dtheta = 2.0 * PI / panels as f64;
+    let mut sum = 0.0;
+    for i in 0..panels {
+        let th = (i as f64 + 0.5) * dtheta;
+        let cp = cylinder_pressure_coefficient(th, u, r, circulation)?;
+        sum += cp * th.sin();
+    }
+    Ok(-0.5 * rho * u * u * r * sum * dtheta)
+}
+
+// ---------------------------------------------------------------------------
+// PH-05-066 water hammer
+// ---------------------------------------------------------------------------
+
+/// Elastic-pipe pressure-wave speed
+/// `c = sqrt((K/rho) / (1 + (K D)/(E e) c1))` in m/s.
+///
+/// Terms: PH-05-066
+pub fn pressure_wave_speed(
+    bulk_modulus: f64,
+    density: f64,
+    pipe_modulus: f64,
+    diameter: f64,
+    wall_thickness: f64,
+    fixity: f64,
+) -> Result<f64, FlowStructuresError> {
+    let k = pos(bulk_modulus, "liquid bulk modulus")?;
+    let rho = pos(density, "density")?;
+    let e = pos(pipe_modulus, "pipe elastic modulus")?;
+    let d = pos(diameter, "pipe diameter")?;
+    let t = pos(wall_thickness, "wall thickness")?;
+    let c1 = pos(fixity, "pipe constraint coefficient")?;
+    let denom = 1.0 + k * d / (e * t) * c1;
+    Ok(((k / rho) / denom).sqrt())
+}
+
+/// Joukowsky pressure rise `dp = rho c dv` in Pa.
+///
+/// Terms: PH-05-066
+pub fn joukowsky_pressure_rise(
+    density: f64,
+    wave_speed: f64,
+    velocity_change: f64,
+) -> Result<f64, FlowStructuresError> {
+    Ok(pos(density, "density")?
+        * pos(wave_speed, "wave speed")?
+        * nonneg(velocity_change, "velocity change")?)
+}
+
+/// Frictionless method-of-characteristics water hammer in a pipe of length
+/// `length` with a reservoir at the upstream end (`p = 0` gauge) and a valve
+/// closed instantaneously at the downstream end (`v = 0`).
+///
+/// `rho` is kg/m^3, `v0` the initial velocity (m/s), `cells` the spatial
+/// resolution and `steps` the number of time steps. Returns `(t, p_valve)` in
+/// seconds and Pa.
+///
+/// Terms: PH-05-066
+pub fn water_hammer_history(
+    length: f64,
+    wave_speed: f64,
+    density: f64,
+    initial_speed: f64,
+    cells: usize,
+    steps: usize,
+) -> Result<Vec<(f64, f64)>, FlowStructuresError> {
+    let l = pos(length, "pipe length")?;
+    let c = pos(wave_speed, "wave speed")?;
+    let rho = pos(density, "density")?;
+    let v0 = nonneg(initial_speed, "initial velocity")?;
+    if cells == 0 || steps == 0 {
+        return Err(FlowStructuresError::InvalidInput {
+            quantity: "grid or steps",
+            reason: "must be >= 1",
+        });
+    }
+    let dx = l / cells as f64;
+    let dt = dx / c;
+    // R = p + rho c v (C+ invariant), S = p - rho c v (C- invariant).
+    let mut r_old = vec![rho * c * v0; cells + 1];
+    let mut s_old = vec![-rho * c * v0; cells + 1];
+    let mut r_new = r_old.clone();
+    let mut s_new = s_old.clone();
+    let mut out = Vec::with_capacity(steps);
+    for step in 0..steps {
+        r_new[1..cells].copy_from_slice(&r_old[..cells - 1]);
+        s_new[1..cells].copy_from_slice(&s_old[2..=cells]);
+        // Upstream reservoir p = 0: incoming C- from cell 1, then R = -S.
+        s_new[0] = s_old[1];
+        r_new[0] = -s_new[0];
+        // Downstream closed valve v = 0: incoming C+ from the last interior
+        // cell, then S = R and p = R.
+        r_new[cells] = r_old[cells - 1];
+        s_new[cells] = r_new[cells];
+        let p_valve = 0.5 * (r_new[cells] + s_new[cells]);
+        out.push(((step + 1) as f64 * dt, p_valve));
+        std::mem::swap(&mut r_old, &mut r_new);
+        std::mem::swap(&mut s_old, &mut s_new);
+        if r_old.iter().any(|v| !v.is_finite()) || s_old.iter().any(|v| !v.is_finite()) {
+            return Err(FlowStructuresError::InvalidInput {
+                quantity: "characteristic field",
+                reason: "became non-finite",
+            });
+        }
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------
+// PH-05-070 free vortex
+// ---------------------------------------------------------------------------
+
+/// Rankine combined-vortex tangential speed (m/s):
+/// `u_theta = Omega r` inside `r_core`, `Gamma/(2 pi r)` outside,
+/// with `Omega = Gamma/(2 pi r_core^2)`.
+///
+/// Terms: PH-05-070
+pub fn rankine_tangential_velocity(
+    circulation: f64,
+    core_radius: f64,
+    r: f64,
+) -> Result<f64, FlowStructuresError> {
+    let rc = pos(core_radius, "core radius")?;
+    let rr = pos(r, "radius")?;
+    if !circulation.is_finite() {
+        return Err(FlowStructuresError::InvalidInput {
+            quantity: "circulation",
+            reason: "must be finite",
+        });
+    }
+    if rr <= rc {
+        Ok(circulation * rr / (2.0 * PI * rc * rc))
+    } else {
+        Ok(circulation / (2.0 * PI * rr))
+    }
+}
+
+/// Free-surface funnel depth in the outer free-vortex region:
+/// `Delta = Gamma^2 / (8 pi^2 g r^2)` (m), measured below the far field.
+///
+/// Terms: PH-05-070
+pub fn free_surface_drop(
+    circulation: f64,
+    gravity: f64,
+    r: f64,
+) -> Result<f64, FlowStructuresError> {
+    let gamma = pos(circulation.abs(), "circulation magnitude")?;
+    let g = pos(gravity, "gravity")?;
+    let rr = pos(r, "radius")?;
+    Ok(gamma * gamma / (8.0 * PI * PI * g * rr * rr))
+}
+
+/// Free-surface height of a Rankine vortex relative to the far-field level:
+/// `zeta(r) = z_inf - Delta(r)` outside and the matching forced-vortex
+/// parabola inside, continuous at `r = r_core` (m).
+///
+/// Terms: PH-05-070
+pub fn rankine_surface_height(
+    far_height: f64,
+    circulation: f64,
+    gravity: f64,
+    core_radius: f64,
+    r: f64,
+) -> Result<f64, FlowStructuresError> {
+    let g = pos(gravity, "gravity")?;
+    let rc = pos(core_radius, "core radius")?;
+    let rr = nonneg(r, "radius")?;
+    let gamma = circulation.abs();
+    if rr >= rc {
+        Ok(far_height - gamma * gamma / (8.0 * PI * PI * g * rr * rr))
+    } else {
+        let drop_rc = gamma * gamma / (8.0 * PI * PI * g * rc * rc);
+        Ok(far_height - 2.0 * drop_rc + gamma * gamma * rr * rr / (8.0 * PI * PI * g * rc.powi(4)))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// PH-05-071 secondary flow
+// ---------------------------------------------------------------------------
+
+/// Dean number `De = Re sqrt(D/(2R))` (radius-based definition).
+///
+/// Terms: PH-05-071
+pub fn dean_number(
+    reynolds: f64,
+    diameter: f64,
+    bend_radius: f64,
+) -> Result<f64, FlowStructuresError> {
+    let re = pos(reynolds, "Reynolds number")?;
+    let d = pos(diameter, "pipe diameter")?;
+    let rb = pos(bend_radius, "bend radius")?;
+    Ok(re * (d / (2.0 * rb)).sqrt())
+}
+
+/// Kinematic secondary-flow streamfunction in the circular cross-section:
+/// `psi = scale U a (a/R) u^2 (1-u^2)^2 sin(theta)` with `u = r/a` (m^2/s).
+///
+/// This is an incompressible two-cell field satisfying no penetration and no
+/// slip at `r = a`, with amplitude proportional to curvature `a/R`; the
+/// detailed Dean perturbation coefficient is not used.
+///
+/// Terms: PH-05-071
+pub fn secondary_streamfunction(
+    mean_speed: f64,
+    diameter: f64,
+    bend_radius: f64,
+    r: f64,
+    theta: f64,
+    scale: f64,
+) -> Result<f64, FlowStructuresError> {
+    let u = pos(mean_speed, "mean speed")?;
+    let a = 0.5 * pos(diameter, "pipe diameter")?;
+    let rb = pos(bend_radius, "bend radius")?;
+    let rr = nonneg(r, "radius")?;
+    let sc = pos(scale, "secondary-flow scale")?;
+    if !theta.is_finite() {
+        return Err(FlowStructuresError::InvalidInput {
+            quantity: "theta",
+            reason: "must be finite",
+        });
+    }
+    let uu = (rr / a).min(1.0);
+    let f = uu * uu * (1.0 - uu * uu).powi(2);
+    Ok(sc * u * a * (a / rb) * f * theta.sin())
+}
+
+/// Secondary-flow velocity components `(u_r, u_theta)` in m/s, derived from
+/// [`secondary_streamfunction`].
+///
+/// Terms: PH-05-071
+pub fn secondary_velocity(
+    mean_speed: f64,
+    diameter: f64,
+    bend_radius: f64,
+    r: f64,
+    theta: f64,
+    scale: f64,
+) -> Result<(f64, f64), FlowStructuresError> {
+    let u = pos(mean_speed, "mean speed")?;
+    let a = 0.5 * pos(diameter, "pipe diameter")?;
+    let rb = pos(bend_radius, "bend radius")?;
+    let rr = nonneg(r, "radius")?;
+    let sc = pos(scale, "secondary-flow scale")?;
+    if !theta.is_finite() {
+        return Err(FlowStructuresError::InvalidInput {
+            quantity: "theta",
+            reason: "must be finite",
+        });
+    }
+    let uu = (rr / a).min(1.0);
+    let amp = sc * u * (a / rb);
+    // f(u) = u^2 (1-u^2)^2, f/u = u - 2u^3 + u^5,
+    // f'(u) = 2u - 8u^3 + 6u^5.
+    let f_over_u = uu - 2.0 * uu.powi(3) + uu.powi(5);
+    let f_prime = 2.0 * uu - 8.0 * uu.powi(3) + 6.0 * uu.powi(5);
+    let ur = amp * f_over_u * theta.cos();
+    let ut = -amp * f_prime * theta.sin();
+    Ok((ur, ut))
+}
+
+// ---------------------------------------------------------------------------
+// PH-05-079 vortex-induced vibration
+// ---------------------------------------------------------------------------
+
+/// Vortex shedding frequency `f_s = St U / D` in Hz.
+///
+/// Terms: PH-05-079
+pub fn vortex_shedding_frequency(
+    strouhal: f64,
+    speed: f64,
+    diameter: f64,
+) -> Result<f64, FlowStructuresError> {
+    Ok(pos(strouhal, "Strouhal number")? * pos(speed, "speed")? / pos(diameter, "diameter")?)
+}
+
+/// Reduced velocity `U_r = U / (f_n D)`.
+///
+/// Terms: PH-05-079
+pub fn reduced_velocity(
+    speed: f64,
+    natural_frequency: f64,
+    diameter: f64,
+) -> Result<f64, FlowStructuresError> {
+    Ok(pos(speed, "speed")?
+        / (pos(natural_frequency, "natural frequency")? * pos(diameter, "diameter")?))
+}
+
+/// Lift force amplitude `F0 = 1/2 rho U^2 D C_L` in N.
+///
+/// Terms: PH-05-079
+pub fn vortex_force_amplitude(
+    density: f64,
+    speed: f64,
+    diameter: f64,
+    lift_coefficient: f64,
+) -> Result<f64, FlowStructuresError> {
+    Ok(0.5
+        * pos(density, "density")?
+        * speed
+        * speed
+        * pos(diameter, "diameter")?
+        * nonneg(lift_coefficient, "lift coefficient")?)
+}
+
+/// Steady forced-oscillator amplitude
+/// `X = (F0/k) / sqrt((1-r^2)^2 + (2 zeta r)^2)` in m, where `r = f_s/f_n`.
+///
+/// Terms: PH-05-079
+pub fn forced_amplitude(
+    force_amplitude: f64,
+    stiffness: f64,
+    damping_ratio: f64,
+    frequency_ratio: f64,
+) -> Result<f64, FlowStructuresError> {
+    let f0 = nonneg(force_amplitude, "force amplitude")?;
+    let k = pos(stiffness, "stiffness")?;
+    let zeta = nonneg(damping_ratio, "damping ratio")?;
+    let r = nonneg(frequency_ratio, "frequency ratio")?;
+    let denom = ((1.0 - r * r).powi(2) + (2.0 * zeta * r).powi(2)).sqrt();
+    if denom <= 0.0 {
+        return Err(FlowStructuresError::OutOfRange {
+            quantity: "oscillator denominator",
+            range: "not at zero damping and resonance",
+        });
+    }
+    Ok(f0 / k / denom)
+}
+
+// ---------------------------------------------------------------------------
+// PH-05-080 flutter
+// ---------------------------------------------------------------------------
+
+/// Linear aerodynamic damping coefficient at speed `U` with flutter reference
+/// speed `U_ref`:
+/// `c_a(U) = -scale * c * (U / U_ref)` (N s/m).
+///
+/// `U_ref` is the speed at which `c_a = -c` (critical for `scale = 1`).
+///
+/// Terms: PH-05-080
+pub fn aero_dynamic_damping(
+    structural_damping: f64,
+    speed: f64,
+    reference_speed: f64,
+    scale: f64,
+) -> Result<f64, FlowStructuresError> {
+    let c = nonneg(structural_damping, "structural damping")?;
+    let u = nonneg(speed, "speed")?;
+    let ur = pos(reference_speed, "reference flutter speed")?;
+    let sc = nonneg(scale, "aeroelastic coupling scale")?;
+    Ok(-sc * c * u / ur)
+}
+
+/// Effective damping `c_eff = c + c_a` (N s/m).
+///
+/// Terms: PH-05-080
+pub fn effective_damping(
+    structural_damping: f64,
+    aero_damping: f64,
+) -> Result<f64, FlowStructuresError> {
+    Ok(nonneg(structural_damping, "structural damping")?
+        + if aero_damping.is_finite() {
+            aero_damping
+        } else {
+            return Err(FlowStructuresError::InvalidInput {
+                quantity: "aerodynamic damping",
+                reason: "must be finite",
+            });
+        })
+}
+
+/// Flutter growth rate `sigma = -c_eff / (2 m)` in 1/s.
+///
+/// Terms: PH-05-080
+pub fn flutter_growth_rate(mass: f64, effective_damping: f64) -> Result<f64, FlowStructuresError> {
+    Ok(-effective_damping / (2.0 * pos(mass, "mass")?))
+}
+
+/// Damping ratio `zeta = c_eff / (2 sqrt(k m))`.
+///
+/// Terms: PH-05-080
+pub fn damping_ratio(
+    effective_damping: f64,
+    stiffness: f64,
+    mass: f64,
+) -> Result<f64, FlowStructuresError> {
+    Ok(effective_damping / (2.0 * (pos(stiffness, "stiffness")? * pos(mass, "mass")?).sqrt()))
+}
+
+/// Critical speed `U_F / scale` where `c_a = -c` (m/s).
+///
+/// Terms: PH-05-080
+pub fn flutter_critical_speed(
+    reference_speed: f64,
+    scale: f64,
+) -> Result<f64, FlowStructuresError> {
+    Ok(
+        pos(reference_speed, "reference flutter speed")?
+            / pos(scale, "aeroelastic coupling scale")?,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// PH-05-089 falling plate / leaf
+// ---------------------------------------------------------------------------
+
+/// Terminal speed of a falling plate from drag balance:
+/// `U = sqrt(2 sigma_A g / (rho_f C_D))` (m/s).
+///
+/// Terms: PH-05-089
+pub fn leaf_terminal_velocity(
+    surface_density: f64,
+    gravity: f64,
+    fluid_density: f64,
+    drag_coefficient: f64,
+) -> Result<f64, FlowStructuresError> {
+    let sa = pos(surface_density, "areal density")?;
+    let g = pos(gravity, "gravity")?;
+    let rho = pos(fluid_density, "fluid density")?;
+    let cd = pos(drag_coefficient, "drag coefficient")?;
+    Ok((2.0 * sa * g / (rho * cd)).sqrt())
+}
+
+/// Mass ratio `m* = sigma_A / (rho_f b)`.
+///
+/// Terms: PH-05-089
+pub fn leaf_mass_ratio(
+    surface_density: f64,
+    fluid_density: f64,
+    width: f64,
+) -> Result<f64, FlowStructuresError> {
+    Ok(pos(surface_density, "areal density")?
+        / (pos(fluid_density, "fluid density")? * pos(width, "width")?))
+}
+
+/// Plate Reynolds number `Re = U b / nu`.
+///
+/// Terms: PH-05-089
+pub fn leaf_reynolds(
+    speed: f64,
+    width: f64,
+    kinematic_viscosity: f64,
+) -> Result<f64, FlowStructuresError> {
+    Ok(pos(speed, "speed")? * pos(width, "width")?
+        / pos(kinematic_viscosity, "kinematic viscosity")?)
+}

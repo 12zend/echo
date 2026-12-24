@@ -1,1 +1,109 @@
 # T-0394: echo-acoustics の実験室 nonlinear_sound のパラメータ。既定値は現実の値（出典付き）。
+
+[acoustics.nonlinear.room_length]
+label       = "低周波の室の長さ L_x"
+unit        = "m"
+default     = 5.0
+source      = "カード PH-17-019 の数値例の室寸法 5 m × 4 m × 2.5 m（未照合）"
+range       = [2.0, 10.0]
+propagation = ["direct"]
+terms       = ["PH-17-019"]
+
+[acoustics.nonlinear.room_width]
+label       = "低周波の室の幅 L_y"
+unit        = "m"
+default     = 4.0
+source      = "カード PH-17-019 の数値例の室寸法（未照合）"
+range       = [1.5, 8.0]
+propagation = ["direct"]
+terms       = ["PH-17-019"]
+
+[acoustics.nonlinear.room_height]
+label       = "低周波の室の高さ L_z"
+unit        = "m"
+default     = 2.5
+source      = "カード PH-17-019 の数値例の室寸法（未照合）"
+range       = [1.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-17-019"]
+
+[acoustics.nonlinear.beta_scale]
+label       = "非線形係数 β の倍率"
+unit        = "1"
+default     = 1.0
+source      = "空気の β = 1.2（B/A ≈ 0.4、Hamilton & Blackstock 1998、未照合）に対する倍率"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-17-020"]
+
+[acoustics.nonlinear.source_pressure_rms]
+label       = "平面波の音圧実効値"
+unit        = "Pa"
+default     = 1.0
+source      = "94 dB の校正音（1 Pa rms、IEC 60942 の校正器の例、未照合）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-17-021"]
+
+[acoustics.nonlinear.particle_radius]
+label       = "浮揚する小球の半径 a"
+unit        = "m"
+default     = 5.0e-5
+source      = "カード PH-17-046 の数値例 a = 50 µm（未照合）"
+range       = [1.0e-5, 1.0e-4]
+propagation = ["direct"]
+terms       = ["PH-17-046"]
+
+[acoustics.nonlinear.drive_pressure_amplitude]
+label       = "定在波の音圧振幅 p_a"
+unit        = "Pa"
+default     = 1.0e5
+source      = "カード PH-17-046 の数値例 p_a = 0.1 MPa（未照合）"
+range       = [2.0e4, 2.0e5]
+propagation = ["direct"]
+terms       = ["PH-17-046"]
+
+[acoustics.nonlinear.cavitation_radius]
+label       = "キャビテーション気泡の平衡半径 R₀"
+unit        = "m"
+default     = 3.0e-4
+source      = "気泡半径の代表値（未照合）"
+range       = [1.0e-4, 1.0e-3]
+propagation = ["direct"]
+terms       = ["PH-17-022"]
+
+[acoustics.nonlinear.sonoluminescence_radius]
+label       = "ソノルミネセンス気泡の最大半径 R_max"
+unit        = "m"
+default     = 5.0e-5
+source      = "カード PH-17-047 の数値例 R_max = 50 µm（未照合）"
+range       = [2.0e-5, 1.0e-4]
+propagation = ["direct"]
+terms       = ["PH-17-047"]
+
+[acoustics.nonlinear.gas_gamma]
+label       = "気泡内気体の断熱指数 γ"
+unit        = "1"
+default     = 1.4
+source      = "二原子分子の理想気体（空気）γ = 1.4（カード PH-17-047、未照合）"
+range       = [1.2, 1.67]
+propagation = ["direct"]
+terms       = ["PH-17-047"]
+
+[acoustics.nonlinear.streaming_velocity_amplitude]
+label       = "定在波の粒子速度振幅 U"
+unit        = "m s^-1"
+default     = 1.0
+source      = "音の強い定在波の粒子速度振幅の例（未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-17-045"]
+
+[acoustics.nonlinear.interface_layer_thickness]
+label       = "薄い層の厚さ d"
+unit        = "m"
+default     = 0.01
+source      = "薄い層の干渉を見るための例 1 cm（未照合）"
+range       = [0.002, 0.05]
+propagation = ["direct"]
+terms       = ["PH-17-028"]

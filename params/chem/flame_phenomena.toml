@@ -1,1 +1,208 @@
 # T-0370: echo-chem の実験室 flame_phenomena のパラメータ。既定値は現実の値（出典付き）。
+
+[chem.flame.turbulence_intensity]
+label       = "乱れの速さ u'"
+unit        = "m s^-1"
+default     = 1.0
+source      = "1.0 m s^-1（PH-12-006 カードの数値例、文献未照合）"
+range       = [0.2, 4.0]
+propagation = ["direct"]
+terms       = ["PH-12-006"]
+
+[chem.flame.integral_length]
+label       = "乱流の積分長さ L"
+unit        = "m"
+default     = 0.02
+source      = "0.02 m（PH-12-006 カードの数値例、文献未照合）"
+range       = [0.005, 0.05]
+propagation = ["direct"]
+terms       = ["PH-12-006"]
+
+[chem.flame.wrinkling_coefficient]
+label       = "皺の係数 Xi の相関式の係数 c"
+unit        = "1"
+default     = 0.5
+source      = "0.5（実験室の相関式、文献未照合）"
+range       = [0.1, 1.5]
+propagation = ["direct"]
+terms       = ["PH-12-006"]
+
+[chem.flame.flame_temperature]
+label       = "炎の温度"
+unit        = "K"
+default     = 2000.0
+source      = "2000 K（メタン-空気の炎の代表値、文献未照合）"
+range       = [1200.0, 2600.0]
+propagation = ["direct"]
+terms       = ["PH-12-018", "PH-12-035"]
+
+[chem.flame.line_strength_scale]
+label       = "炎色反応の線・帯の強さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の線の強さ、NIST ASD の値は未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-12-018"]
+
+[chem.flame.metal_vapor_scale]
+label       = "金属蒸気の線スペクトルの強さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の Mg 線の強さ、NIST ASD の値は未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-12-035"]
+
+[chem.flame.gravity_scale]
+label       = "重力加速度の倍率（1 = 標準重力 9.80665 m s^-2）"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（標準重力 9.80665 m s^-2, CGPM 1901）"
+range       = [0.001, 2.0]
+propagation = ["direct"]
+terms       = ["PH-12-019", "PH-12-020"]
+
+[chem.flame.buoyancy_scale]
+label       = "浮力速度 u_b の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（PH-12-019 カードの数値例 u_b = 1.05 m s^-1、未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-12-019", "PH-12-020"]
+
+[chem.flame.markstein_length]
+label       = "マークシュタイン長さ L"
+unit        = "m"
+default     = 0.0005
+source      = "0.5 mm（混合気ごとの文献値、未照合）"
+range       = [0.0001, 0.002]
+propagation = ["direct"]
+terms       = ["PH-12-019"]
+
+[chem.flame.ember_diameter]
+label       = "火の粉の直径 d"
+unit        = "m"
+default     = 0.003
+source      = "3 mm（PH-12-026 カードの範囲 1–10 mm）"
+range       = [0.001, 0.008]
+propagation = ["direct"]
+terms       = ["PH-12-026"]
+
+[chem.flame.ember_burn_rate]
+label       = "火の粉の質量減少速度 m_b"
+unit        = "kg s^-1"
+default     = 2.0e-7
+source      = "2e-7 kg s^-1（3 mm の炭化片が数十秒で燃える模型値、未照合）"
+range       = [5.0e-8, 1.0e-6]
+propagation = ["direct"]
+terms       = ["PH-12-026"]
+
+[chem.flame.ember_drag]
+label       = "火の粉の抗力係数 C_D"
+unit        = "1"
+default     = 0.5
+source      = "0.5（Re ~ 10^2–10^3 の球の代表値、未照合）"
+range       = [0.2, 1.0]
+propagation = ["direct"]
+terms       = ["PH-12-026"]
+
+[chem.flame.ember_wind]
+label       = "火の粉に働く風速"
+unit        = "m s^-1"
+default     = 1.0
+source      = "1.0 m s^-1（実験室の設定）"
+range       = [0.0, 3.0]
+propagation = ["direct"]
+terms       = ["PH-12-026"]
+
+[chem.flame.tube_length]
+label       = "燃焼室（管）の長さ L"
+unit        = "m"
+default     = 1.0
+source      = "1.0 m（PH-12-027 カードの数値例）"
+range       = [0.3, 3.0]
+propagation = ["direct"]
+terms       = ["PH-12-027"]
+
+[chem.flame.flame_delay]
+label       = "火炎伝達関数の遅れ時間 tau"
+unit        = "s"
+default     = 0.0004
+source      = "0.4 ms（実験室の設定、文献未照合）"
+range       = [0.0001, 0.002]
+propagation = ["direct"]
+terms       = ["PH-12-027"]
+
+[chem.flame.instability_scale]
+label       = "燃焼振動の感度（振幅）の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（実験室の設定）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-12-027"]
+
+[chem.flame.bore_diameter]
+label       = "シリンダーのボア（直径）"
+unit        = "m"
+default     = 0.086
+source      = "86 mm（乗用車の代表値、PH-12-031 カードの数値例）"
+range       = [0.06, 0.11]
+propagation = ["direct"]
+terms       = ["PH-12-031"]
+
+[chem.flame.gas_temperature]
+label       = "燃焼ガスの温度"
+unit        = "K"
+default     = 1500.0
+source      = "1500 K（PH-12-027 カードの音速の例、未照合）"
+range       = [1000.0, 2000.0]
+propagation = ["direct"]
+terms       = ["PH-12-027", "PH-12-031"]
+
+[chem.flame.knock_strength]
+label       = "ノッキングの圧力振幅の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（実験室の設定）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-12-031"]
+
+[chem.flame.equivalence_ratio]
+label       = "当量比 phi"
+unit        = "1"
+default     = 1.2
+source      = "1.2（燃料過多の例、実験室の設定）"
+range       = [0.8, 1.6]
+propagation = ["direct"]
+terms       = ["PH-12-028"]
+
+[chem.flame.residence_time]
+label       = "高温域の滞留時間"
+unit        = "s"
+default     = 0.01
+source      = "0.01 s（PH-12-029 カードの桁、未照合）"
+range       = [0.001, 0.1]
+propagation = ["direct"]
+terms       = ["PH-12-029"]
+
+[chem.flame.flame_pressure]
+label       = "燃焼ガスの圧力"
+unit        = "Pa"
+default     = 101325.0
+source      = "101325 Pa（大気圧、定義値）"
+range       = [50000.0, 500000.0]
+propagation = ["direct"]
+terms       = ["PH-12-029"]
+
+[chem.flame.nox_temperature]
+label       = "NO 生成を評価する温度"
+unit        = "K"
+default     = 2000.0
+source      = "2000 K（PH-12-029 カードの数値例）"
+range       = [1500.0, 2500.0]
+propagation = ["direct"]
+terms       = ["PH-12-029"]
