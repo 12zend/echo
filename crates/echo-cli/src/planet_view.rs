@@ -46,14 +46,10 @@ use echo_core::units::{Length, Power, Pressure, Radiance, Velocity};
 use echo_cosmos::earth::EarthModel;
 use echo_geo::surface_climate::Irradiance;
 use echo_geo::surface_climate::classes::{
-    ClassParams, LAPSE_RATE_K_PER_M, PlaceClimate, SECONDS_PER_YEAR, classify, dryness_index,
-    potential_evaporation_mm_per_yr,
+    ClassParams, LAPSE_RATE_K_PER_M, PlaceClimate, PrecipitationShape, SECONDS_PER_YEAR, classify,
+    dryness_index, potential_evaporation_mm_per_yr,
 };
 use echo_geo::surface_climate::ebm::{Ebm, EbmParams, ZonalClimate, annual_climatology};
-use echo_geo::surface_climate::moisture::{
-    MassFlux, MoistureInput, MoistureParams, mass_flux_from_mm_per_yr, mm_per_yr_from_mass_flux,
-    provisional_zonal_wind, solve_steady_budget,
-};
 use echo_geo::surface_climate::orbit::Orbit;
 use echo_geo::terrain::{TerrainModel, TerrainParams};
 use echo_light::atmosphere::space::{ViewPath, space_radiance, view_path};
@@ -1070,46 +1066,6 @@ pub const CLIMATE_EBM_CELLS: usize = 90;
 pub const CLIMATE_SPIN_UP_YEARS: u32 = 40;
 /// Time steps per year of the zonal model (the stiffest cell needs about 6000 per year).
 pub const CLIMATE_STEPS_PER_YEAR: usize = 8000;
-/// Latitude rows of the moisture grid (0.25° cells).
-pub const MOISTURE_NLAT: usize = 720;
-/// Longitude columns of the moisture grid (0.25° cells).
-pub const MOISTURE_NLON: usize = 1440;
-
-/// Latitude (rad) of the centre of row `i` of the fine moisture grid.
-fn fine_row_lat(i: usize) -> f64 {
-    -0.5 * PI + (i as f64 + 0.5) * PI / MOISTURE_NLAT as f64
-}
-
-/// Row of the fine moisture grid that contains the latitude `lat` (rad).
-fn fine_row_of(lat: f64) -> usize {
-    let i = ((lat + 0.5 * PI) / PI * MOISTURE_NLAT as f64).floor();
-    (i.max(0.0) as usize).min(MOISTURE_NLAT - 1)
-}
-
-/// Column of the fine moisture grid that contains the longitude `lon` (rad).
-fn fine_col_of(lon: f64) -> usize {
-    let j = ((lon + PI) / TAU * MOISTURE_NLON as f64).floor();
-    (j.max(0.0) as usize).min(MOISTURE_NLON - 1)
-}
-
-/// Sea flags (`elevation ≤ 0`) and elevations (m, clipped at 0 over the sea) of the terrain on a
-/// fine latitude–longitude grid, one pass over the cell centres.
-fn fine_terrain(terrain: &TerrainModel, nlat: usize, nlon: usize) -> (Vec<bool>, Vec<f64>) {
-    let values: Vec<(bool, f64)> = (0..nlat * nlon)
-        .into_par_iter()
-        .map(|k| {
-            let (i, j) = (k / nlon, k % nlon);
-            let lat = -0.5 * PI + (i as f64 + 0.5) * PI / nlat as f64;
-            let lon = -PI + (j as f64 + 0.5) * TAU / nlon as f64;
-            let h = terrain.elevation(from_lat_lon(lat, lon)).value();
-            (h <= 0.0, h)
-        })
-        .collect();
-    values
-        .into_iter()
-        .map(|(sea, h)| (sea, if sea { 0.0 } else { h }))
-        .unzip()
-}
 /// Desert class mixes this fraction of soil with dry sand (`砂漠は乾いた砂と土`, assumed 1:1).
 pub const DESERT_SOIL_FRACTION: f64 = 0.5;
 /// Tundra mixes this fraction of soil with grass (assumed 1:1).
@@ -1301,50 +1257,13 @@ fn build_climate_land(
         &vec![280.0; CLIMATE_EBM_CELLS],
     )
     .map_err(clim)?;
+    let shape = PrecipitationShape::provisional();
     let class_params = ClassParams::provisional();
     let zonal_index = |lat: f64| -> usize {
         let x = lat.sin();
         let i = ((x + 1.0) * 0.5 * CLIMATE_EBM_CELLS as f64).floor();
         (i.max(0.0) as usize).min(CLIMATE_EBM_CELLS - 1)
     };
-
-    // Moisture budget (T-0297) on a 0.25° grid of the sphere: the sea and the terrain are sampled
-    // at the fine cell centres, the potential evaporation comes from the zonal temperatures with
-    // the lapse rate, and the zonal wind sets the transport of the vapour.
-    let radius = params
-        .get::<Length>("env.planet.mean_radius")
-        .map_err(err)?;
-    let (fine_sea, fine_elevation) = fine_terrain(terrain, MOISTURE_NLAT, MOISTURE_NLON);
-    let fine_pet: Vec<f64> = (0..MOISTURE_NLAT * MOISTURE_NLON)
-        .into_par_iter()
-        .map(|k| {
-            let lat = fine_row_lat(k / MOISTURE_NLON);
-            let z = zonal_index(lat);
-            let lapse = if fine_sea[k] {
-                0.0
-            } else {
-                class_params.lapse_k_per_m * fine_elevation[k]
-            };
-            potential_evaporation_mm_per_yr(zonal.monthly_mean_c.iter().map(|m| m[z] - lapse))
-        })
-        .collect();
-    let moisture_input = MoistureInput {
-        nlat: MOISTURE_NLAT,
-        nlon: MOISTURE_NLON,
-        sea: fine_sea,
-        elevation: fine_elevation.iter().map(|&h| Length::new(h)).collect(),
-        potential_evaporation: fine_pet
-            .iter()
-            .map(|&p| mass_flux_from_mm_per_yr(p))
-            .collect(),
-        wind: (0..MOISTURE_NLAT)
-            .map(|i| provisional_zonal_wind(fine_row_lat(i)))
-            .collect(),
-    };
-    let moisture = solve_steady_budget(&moisture_input, &MoistureParams::provisional(), radius)
-        .map_err(clim)?;
-    let moisture_budget_error =
-        (moisture.precipitation_total.value() / moisture.evaporation_total.value() - 1.0).abs();
 
     // Spectra and the cells: parallel over the mask grid.
     let spectra = surface_spectra(nodes_nm)?;
@@ -1364,10 +1283,6 @@ fn build_climate_land(
             }
             let elevation = terrain.elevation(from_lat_lon(lat, lon)).value().max(0.0);
             let z = zonal_index(lat);
-            let fi = fine_row_of(lat);
-            let fj = fine_col_of(lon);
-            let precipitation_mm =
-                mm_per_yr_from_mass_flux(moisture.precipitation[fi * MOISTURE_NLON + fj]);
             let place = PlaceClimate {
                 warmest_month_c: zonal.warmest_month_c[z],
                 current_c: zonal.temperature_at(z, year_fraction),
@@ -1376,7 +1291,7 @@ fn build_climate_land(
                     let pet = potential_evaporation_mm_per_yr(
                         zonal.monthly_mean_c.iter().map(|m| m[z] - lapse),
                     );
-                    dryness_index(pet, precipitation_mm)
+                    dryness_index(pet, shape.at(lat))
                 },
                 elevation_m: elevation,
             };
@@ -1464,21 +1379,13 @@ fn build_climate_land(
         "lapse_rate_k_per_m": LAPSE_RATE_K_PER_M,
         "lapse_rate_source": "ICAO standard atmosphere, unverified text",
         "precipitation": {
-            "model": "moisture budget (T-0297): zonal transport of the vapour on each latitude row, sea and land sources, residence time, upslope lift; the latitude-band precipitation is the convergence of each row",
-            "grid": [MOISTURE_NLAT, MOISTURE_NLON],
-            "grid_cell_deg": 180.0 / MOISTURE_NLAT as f64,
-            "residence_time_days": MoistureParams::provisional().residence_time.value() / 86_400.0,
-            "vapour_scale_height_m": MoistureParams::provisional().vapour_scale_height.value(),
-            "land_reevaporation": MoistureParams::provisional().land_reevaporation,
-            "wind": "−7 m s⁻¹ · sin 6φ (provisional, unverified; easterly trades, westerlies, polar easterlies)",
-            "mean_evaporation_mm_yr": mm_per_yr_from_mass_flux(MassFlux::new(
-                moisture.evaporation_total.value() / (4.0 * PI * radius.value().powi(2)),
-            )),
-            "mean_precipitation_mm_yr": mm_per_yr_from_mass_flux(MassFlux::new(
-                moisture.precipitation_total.value() / (4.0 * PI * radius.value().powi(2)),
-            )),
-            "budget_relative_error": moisture_budget_error,
-            "coefficients": "all unverified: residence time, scale height and re-evaporation are provisional values, the wind is a provisional shape",
+            "shape": "provisional (暫定): equatorial convergence, subtropical dry band, mid-latitude maximum",
+            "baseline_mm_yr": shape.baseline_mm_per_yr,
+            "bands": shape.bands.iter().map(|b| json!({
+                "center_deg": b.center_rad.to_degrees(),
+                "width_deg": b.width_rad.to_degrees(),
+                "amplitude_mm_yr": b.amplitude_mm_per_yr,
+            })).collect::<Vec<_>>(),
         },
         "class_rules": {
             "ice": "warmest month below 0 °C (Köppen EF)",
@@ -1511,8 +1418,8 @@ fn build_climate_land(
             "snow_cover_mean": class_areas.snow_cover,
         },
         "not_modelled_climate": [
+            "distance from the sea (no continentality)",
             "precipitation seasonality and monsoons",
-            "meridional transport of the vapour between the latitude rows",
             "altitude of the snow line beyond the lapse rate",
             "rock and bare soil classes other than the listed mixes; basalt and limestone are not used",
             "the one-dimensional latitude model: zonal climate only, the terrain changes the classes through the elevation",
