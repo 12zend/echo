@@ -1,1 +1,241 @@
 # T-0426: echo-thermo の実験室 existing_s06_a のパラメータ。既定値は現実の値（出典付き）。
+
+# --- PH-06-001/015/016/017 熱運動・ブラウン運動・揺らぎ・ショットノイズ ---
+[thermo.kinetic.temperature]
+label       = "温度"
+unit        = "K"
+default     = 300.0
+source      = "室温の代表値（未照合）"
+range       = [200.0, 800.0]
+propagation = ["direct"]
+terms       = ["PH-06-001", "PH-06-015", "PH-06-016"]
+
+[thermo.kinetic.molar_mass]
+label       = "気体分子のモル質量"
+unit        = "kg mol^-1"
+default     = 0.028014
+source      = "窒素 N2 のモル質量（IUPAC 標準原子量、原典未照合）"
+range       = [0.02, 0.04]
+propagation = ["direct"]
+terms       = ["PH-06-001"]
+
+[thermo.kinetic.particle_radius]
+label       = "ブラウン粒子の半径 a"
+unit        = "m"
+default     = 0.5e-6
+source      = "微小粒子の代表的な半径（未照合）"
+range       = [0.1e-6, 2.0e-6]
+propagation = ["direct"]
+terms       = ["PH-06-015"]
+
+[thermo.kinetic.viscosity]
+label       = "流体の粘度 η"
+unit        = "Pa s"
+default     = 1.0e-3
+source      = "水の 20 ℃ 付近の粘度（原典未照合）"
+range       = [0.5e-3, 1.5e-3]
+propagation = ["direct"]
+terms       = ["PH-06-015"]
+
+[thermo.kinetic.current]
+label       = "電流 I"
+unit        = "A"
+default     = 1.0e-9
+source      = "微弱電流の例示値（未照合）"
+range       = [1.0e-10, 1.0e-8]
+propagation = ["direct"]
+terms       = ["PH-06-017"]
+
+# --- PH-06-002/005/008/009 熱伝導・熱拡散・比熱・潜熱 ---
+[thermo.heat.temperature]
+label       = "基準温度"
+unit        = "K"
+default     = 293.15
+source      = "室温 20 ℃（未照合）"
+range       = [280.0, 330.0]
+propagation = ["direct"]
+terms       = ["PH-06-002", "PH-06-008", "PH-06-009"]
+
+[thermo.heat.delta_t]
+label       = "境界温度差"
+unit        = "K"
+default     = 10.0
+source      = "実験室の設定（未照合）"
+range       = [5.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-06-002", "PH-06-005"]
+
+[thermo.heat.length]
+label       = "棒の長さ L"
+unit        = "m"
+default     = 0.2
+source      = "金属棒の例示的な長さ（未照合）"
+range       = [0.1, 0.4]
+propagation = ["direct"]
+terms       = ["PH-06-002", "PH-06-005"]
+
+# --- PH-06-003/004 対流熱伝達・熱放射 ---
+[thermo.transfer.velocity]
+label       = "流速 U"
+unit        = "m s^-1"
+default     = 10.0
+source      = "強制対流の例示速度（未照合）"
+range       = [1.0, 50.0]
+propagation = ["direct"]
+terms       = ["PH-06-003"]
+
+[thermo.transfer.diameter]
+label       = "代表長さ D"
+unit        = "m"
+default     = 0.05
+source      = "円管・平板の代表長さの例（未照合）"
+range       = [0.01, 0.2]
+propagation = ["direct"]
+terms       = ["PH-06-003"]
+
+[thermo.transfer.delta_t]
+label       = "壁と流体の温度差"
+unit        = "K"
+default     = 20.0
+source      = "実験室の設定（未照合）"
+range       = [5.0, 80.0]
+propagation = ["direct"]
+terms       = ["PH-06-003"]
+
+[thermo.radiation.temperature]
+label       = "放射体の温度"
+unit        = "K"
+default     = 1500.0
+source      = "白熱電球のフィラメント程度の温度（未照合）"
+range       = [800.0, 2500.0]
+propagation = ["direct"]
+terms       = ["PH-06-004"]
+
+# --- PH-06-018/019/020 相転移・融点・沸点 ---
+[thermo.water.temperature]
+label       = "水の基準温度"
+unit        = "K"
+default     = 373.15
+source      = "標準大気圧での水の沸点付近（IAPWS、原典未照合）"
+range       = [300.0, 500.0]
+propagation = ["direct"]
+terms       = ["PH-06-018", "PH-06-019", "PH-06-020"]
+
+[thermo.water.pressure]
+label       = "周囲の圧力"
+unit        = "Pa"
+default     = 101325.0
+source      = "標準大気圧（ISO 2533、未照合）"
+range       = [50000.0, 200000.0]
+propagation = ["direct"]
+terms       = ["PH-06-018", "PH-06-019", "PH-06-020"]
+
+# --- PH-06-023/024/025/026 過冷却・過熱・核生成・結晶成長 ---
+[thermo.freezing.undercooling]
+label       = "過冷却度 ΔT"
+unit        = "K"
+default     = 20.0
+source      = "水の均一核生成が進む過冷却の例（未照合）"
+range       = [5.0, 40.0]
+propagation = ["direct"]
+terms       = ["PH-06-023", "PH-06-025"]
+
+[thermo.freezing.interfacial_energy]
+label       = "氷–水の界面エネルギー γ"
+unit        = "J m^-2"
+default     = 0.029
+source      = "氷–水界面エネルギーの文献代表値（原典未照合）"
+range       = [0.015, 0.05]
+propagation = ["direct"]
+terms       = ["PH-06-025"]
+
+[thermo.freezing.prefactor]
+label       = "古典核生成の前因子 J0"
+unit        = "m^-3 s^-1"
+default     = 1.0e35
+source      = "均一核生成の前因子の桁の例（未照合）"
+range       = [1.0e30, 1.0e40]
+propagation = ["direct"]
+terms       = ["PH-06-023", "PH-06-025"]
+
+[thermo.freezing.volume]
+label       = "系の体積 V"
+unit        = "m^3"
+default     = 1.0e-12
+source      = "実験室の微小体積（未照合）"
+range       = [1.0e-13, 1.0e-11]
+propagation = ["direct"]
+terms       = ["PH-06-023"]
+
+[thermo.freezing.superheat]
+label       = "壁面の過熱度 ΔT_sat"
+unit        = "K"
+default     = 10.0
+source      = "核沸騰の例示過熱度（未照合）"
+range       = [2.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-06-024"]
+
+[thermo.growth.interface_width]
+label       = "純融液モデルの界面幅 W0"
+unit        = "1"
+default     = 4.0
+source      = "フェーズフィールドの格子単位の例（未照合）"
+range       = [2.0, 8.0]
+propagation = ["direct"]
+terms       = ["PH-06-026"]
+
+# --- PH-06-033/034 熱電効果・ゼーベック効果 ---
+[thermo.thermo.seebeck]
+label       = "Seebeck 係数 S"
+unit        = "V K^-1"
+default     = 2.0e-4
+source      = "熱電材料の代表的な Seebeck 係数（未照合）"
+range       = [1.0e-4, 4.0e-4]
+propagation = ["direct"]
+terms       = ["PH-06-033", "PH-06-034"]
+
+[thermo.thermo.sigma]
+label       = "電気伝導率 σ"
+unit        = "S m^-1"
+default     = 1.0e5
+source      = "熱電材料の代表値（未照合）"
+range       = [1.0e4, 1.0e6]
+propagation = ["direct"]
+terms       = ["PH-06-033"]
+
+[thermo.thermo.kappa]
+label       = "熱伝導率 κ"
+unit        = "W m^-1 K^-1"
+default     = 1.5
+source      = "熱電材料の代表値（未照合）"
+range       = [0.5, 3.0]
+propagation = ["direct"]
+terms       = ["PH-06-033"]
+
+[thermo.thermo.current]
+label       = "電流 I"
+unit        = "A"
+default     = 2.0
+source      = "素子の動作電流の例（未照合）"
+range       = [0.5, 5.0]
+propagation = ["direct"]
+terms       = ["PH-06-033"]
+
+[thermo.thermo.cold_temperature]
+label       = "低温端の温度"
+unit        = "K"
+default     = 300.0
+source      = "室温の低温端（未照合）"
+range       = [280.0, 340.0]
+propagation = ["direct"]
+terms       = ["PH-06-033", "PH-06-034"]
+
+[thermo.thermo.delta_t]
+label       = "素子の温度差"
+unit        = "K"
+default     = 100.0
+source      = "熱電対の温度差の例（未照合）"
+range       = [20.0, 300.0]
+propagation = ["direct"]
+terms       = ["PH-06-033", "PH-06-034"]
