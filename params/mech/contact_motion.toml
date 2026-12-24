@@ -1,1 +1,113 @@
 # T-0337: echo-mech の実験室 contact_motion のパラメータ。既定値は現実の値（出典付き）。
+#
+# 倍率パラメータ（既定 1）は「現実の基準値をそのまま使う」ことを表す。
+# 基準値（材料・形状）はモデルと実験室のシーン定数に置き、本文を開いて確認していない
+# 代表値には「（未照合）」を付ける（AGENTS.md §1-5、規則 7）。
+
+[mech.contact.stiffness.scale]
+label       = "接触剛性（Hertz の係数）の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義：既定 1 は実験室の想定した弾性接触の係数をそのまま使う倍率。基準の有効弾性率は代表的な想定値（未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-03-023"]
+
+[mech.friction.static.scale]
+label       = "静止摩擦係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義：既定 1 は実験室の μ_s = 0.60 をそのまま使う倍率。μ_s = 0.60 は乾燥した硬い面の代表値（未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-03-024", "PH-03-056"]
+
+[mech.friction.kinetic.scale]
+label       = "動摩擦係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義：既定 1 は実験室の μ_k = 0.30 をそのまま使う倍率。μ_k = 0.30 は乾燥した硬い面の代表値（未照合）"
+range       = [0.1, 3.0]
+propagation = ["direct"]
+terms       = ["PH-03-024", "PH-03-056", "PH-03-058"]
+
+[mech.rolling.resistance.scale]
+label       = "転がり抵抗の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義：既定 1 は実験室の転がり抵抗比 C_rr = δ/R = 0.002 をそのまま使う倍率。硬い平面上の硬い球の代表値（未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-03-027"]
+
+[mech.body.com_height_scale]
+label       = "物体の重心高さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義：既定 1 は一様な直方体の重心高さ h_c = h/2 をそのまま使う倍率"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+terms       = ["PH-03-053"]
+
+[mech.body.inertia.scale]
+label       = "物体の慣性モーメントの倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義：既定 1 は実験室の想定した質量分布の慣性モーメントをそのまま使う倍率。I1/I2 の比は変えない（基準は想定シーン、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-03-051"]
+
+[mech.external_torque.scale]
+label       = "外力モーメントの倍率"
+unit        = "1"
+default     = 0.0
+source      = "定義：既定 0 は外力モーメントのない自由系（角運動量保存）。0 以外では実験室の基準モーメントに乗じる（基準は想定シーン、未照合）"
+range       = [0.0, 2.0]
+propagation = ["direct"]
+terms       = ["PH-03-051"]
+
+[mech.leg.stiffness_scale]
+label       = "脚のばね定数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義：既定 1 は実験室の脚モデルの k = 1.5e4 N m^-1 をそのまま使う倍率。人体の代表的な桁の想定値（未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-03-054"]
+
+[mech.leg.damping_scale]
+label       = "脚の減衰係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義：既定 1 は実験室の脚モデルの c = 3.0e2 N s m^-1 をそのまま使う倍率。人体の代表的な桁の想定値（未照合）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-03-054"]
+
+[mech.contact.restitution.scale]
+label       = "反発係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義：既定 1 は実験室の反発係数 e = 0.50 をそのまま使う倍率。材料の組の代表値（未照合）。上限 2 で e = 1（弾性衝突）"
+range       = [0.1, 2.0]
+propagation = ["direct"]
+terms       = ["PH-03-058"]
+
+[mech.whip.taper_scale]
+label       = "鞭の先細りの倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義：既定 1 は実験室の先細り τ = 0.6（根元半径 5 mm、先端 2 mm）をそのまま使う倍率。シーンの想定形状（未照合）"
+range       = [0.3, 1.5]
+propagation = ["direct"]
+terms       = ["PH-03-059"]
+
+[mech.whip.stiffness_scale]
+label       = "鞭の剛性（曲げ EI・軸 EA）の倍率"
+unit        = "1"
+default     = 1.0
+source      = "定義：既定 1 は実験室の鞭材料のヤング率 E = 1.0e7 Pa をそのまま使う倍率。代表的な想定値（未照合）"
+range       = [0.3, 5.0]
+propagation = ["direct"]
+terms       = ["PH-03-059"]
