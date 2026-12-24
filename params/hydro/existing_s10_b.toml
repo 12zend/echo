@@ -1,1 +1,433 @@
 # T-0438: echo-hydro の実験室 existing_s10_b のパラメータ。既定値は現実の値（出典付き）。
+
+[hydro.s10b.sediment_depth]
+label       = "土砂輸送を評価する水深"
+unit        = "m"
+default     = 1.0
+source      = "カード PH-10-019 の数値例（h = 1 m）"
+range       = [0.2, 5.0]
+propagation = ["local"]
+terms       = ["PH-10-019"]
+
+[hydro.s10b.sediment_slope]
+label       = "河道の勾配"
+unit        = "1"
+default     = 0.001
+source      = "カード PH-10-019 の数値例（S = 0.001）"
+range       = [0.0002, 0.01]
+propagation = ["local"]
+terms       = ["PH-10-019"]
+
+[hydro.s10b.sediment_grain]
+label       = "砂粒子の直径 D"
+unit        = "m"
+default     = 0.001
+source      = "カード PH-10-019 の数値例（D = 1 mm、仮定値）"
+range       = [0.0002, 0.01]
+propagation = ["local"]
+terms       = ["PH-10-019"]
+
+[hydro.s10b.sediment_porosity]
+label       = "砂の空隙率"
+unit        = "1"
+default     = 0.4
+source      = "砂の典型値（約 0.4、未照合）"
+range       = [0.2, 0.6]
+propagation = ["local"]
+terms       = ["PH-10-019"]
+
+[hydro.s10b.sediment_flux_scale]
+label       = "上流から来る土砂供給の倍率（Exner の検査用）"
+unit        = "1"
+default     = 1.0
+source      = "実験室の設定（基準の輸送量に掛ける、未照合）"
+range       = [0.2, 3.0]
+propagation = ["local"]
+terms       = ["PH-10-019"]
+
+[hydro.s10b.seiche_length]
+label       = "静振を起こす海盆の長さ"
+unit        = "m"
+default     = 10000.0
+source      = "カード PH-10-022 の数値例（L = 10 km）"
+range       = [2000.0, 50000.0]
+propagation = ["local"]
+terms       = ["PH-10-022"]
+
+[hydro.s10b.seiche_depth]
+label       = "海盆の水深"
+unit        = "m"
+default     = 20.0
+source      = "カード PH-10-022 の数値例（h = 20 m）"
+range       = [5.0, 100.0]
+propagation = ["local"]
+terms       = ["PH-10-022"]
+
+[hydro.s10b.brine_initial_salinity]
+label       = "外洋の海水の塩分 S_0"
+unit        = "1"
+default     = 35.0
+source      = "カード PH-10-027 の数値例（S_0 = 35 g kg^-1）"
+range       = [20.0, 40.0]
+propagation = ["local"]
+terms       = ["PH-10-027"]
+
+[hydro.s10b.brine_ice_salinity]
+label       = "氷の塩分 S_i"
+unit        = "1"
+default     = 5.0
+source      = "カード PH-10-027 の数値例（S_i = 5 g kg^-1）"
+range       = [0.0, 15.0]
+propagation = ["local"]
+terms       = ["PH-10-027"]
+
+[hydro.s10b.brine_frozen_fraction]
+label       = "凍結した質量分率 f"
+unit        = "1"
+default     = 0.10
+source      = "カード PH-10-027 の数値例（f = 0.10）"
+range       = [0.02, 0.5]
+propagation = ["local"]
+terms       = ["PH-10-027"]
+
+[hydro.s10b.brine_freezing_slope]
+label       = "凍結点の線形近似の傾き"
+unit        = "1"
+default     = 0.054
+source      = "カード PH-10-027 の近似値（約 0.054 K (g kg^-1)^-1、未照合）"
+range       = [0.02, 0.1]
+propagation = ["local"]
+terms       = ["PH-10-027"]
+
+[hydro.s10b.meander_width]
+label       = "河道の幅 W"
+unit        = "m"
+default     = 50.0
+source      = "カード PH-10-028 の数値例（W = 50 m）"
+range       = [10.0, 200.0]
+propagation = ["local"]
+terms       = ["PH-10-028"]
+
+[hydro.s10b.meander_amplitude]
+label       = "蛇行の向きの振幅 theta_0"
+unit        = "rad"
+default     = 0.8
+source      = "蛇行した河道の振幅の代表値（未照合）"
+range       = [0.2, 1.4]
+propagation = ["local"]
+terms       = ["PH-10-028"]
+
+[hydro.s10b.meander_erodibility]
+label       = "河岸の侵食係数 E"
+unit        = "1"
+default     = 0.02
+source      = "実験室の設定（未照合）"
+range       = [0.005, 0.1]
+propagation = ["local"]
+terms       = ["PH-10-028"]
+
+[hydro.s10b.meander_velocity]
+label       = "河道の平均流速 U"
+unit        = "m s^-1"
+default     = 1.0
+source      = "河川の代表的な流速（未照合）"
+range       = [0.2, 3.0]
+propagation = ["local"]
+terms       = ["PH-10-028"]
+
+[hydro.s10b.meander_depth]
+label       = "河道の水深 h"
+unit        = "m"
+default     = 2.0
+source      = "河川の代表的な水深（未照合）"
+range       = [0.5, 5.0]
+propagation = ["local"]
+terms       = ["PH-10-028"]
+
+[hydro.s10b.meander_duration]
+label       = "河道の移動を積分する時間"
+unit        = "s"
+default     = 86400.0
+source      = "実験室の設定（1 日、未照合）"
+range       = [3600.0, 1.0e6]
+propagation = ["local"]
+terms       = ["PH-10-028"]
+
+[hydro.s10b.channel_width]
+label       = "洪水を流す河道の幅 B"
+unit        = "m"
+default     = 20.0
+source      = "カード PH-10-029 の数値例（B = 20 m）"
+range       = [5.0, 100.0]
+propagation = ["local"]
+terms       = ["PH-10-029"]
+
+[hydro.s10b.channel_depth]
+label       = "河道の水深 h"
+unit        = "m"
+default     = 2.0
+source      = "カード PH-10-029 の数値例（h = 2.0 m）"
+range       = [0.5, 5.0]
+propagation = ["local"]
+terms       = ["PH-10-029"]
+
+[hydro.s10b.channel_slope]
+label       = "河床勾配 S"
+unit        = "1"
+default     = 0.001
+source      = "カード PH-10-029 の数値例（S = 0.001）"
+range       = [0.0002, 0.01]
+propagation = ["local"]
+terms       = ["PH-10-029"]
+
+[hydro.s10b.channel_roughness]
+label       = "Manning 粗度係数 n（SI の s m^-1/3 の数値）"
+unit        = "1"
+default     = 0.03
+source      = "カード PH-10-029 の数値例（n = 0.03）"
+range       = [0.015, 0.08]
+propagation = ["local"]
+terms       = ["PH-10-029"]
+
+[hydro.s10b.plane_length]
+label       = "斜面の長さ L"
+unit        = "m"
+default     = 100.0
+source      = "実験室の設定（100 m の斜面、未照合）"
+range       = [20.0, 500.0]
+propagation = ["local"]
+terms       = ["PH-10-030"]
+
+[hydro.s10b.rain_rate]
+label       = "降雨強度 r"
+unit        = "m s^-1"
+default     = 5.0e-6
+source      = "18 mm h^-1 に相当する降雨（未照合）"
+range       = [1.0e-6, 2.0e-5]
+propagation = ["local"]
+terms       = ["PH-10-030", "PH-10-031"]
+
+[hydro.s10b.k_sat]
+label       = "飽和透水係数 K_s"
+unit        = "m s^-1"
+default     = 1.0e-5
+source      = "砂質土の代表値（未照合）"
+range       = [1.0e-6, 1.0e-4]
+propagation = ["local"]
+terms       = ["PH-10-031"]
+
+[hydro.s10b.suction_head]
+label       = "湿潤前線の吸引水頭 psi_f"
+unit        = "m"
+default     = 0.1
+source      = "土の代表値（未照合）"
+range       = [0.02, 0.5]
+propagation = ["local"]
+terms       = ["PH-10-031"]
+
+[hydro.s10b.moisture_deficit]
+label       = "含水率の不足分 dtheta"
+unit        = "1"
+default     = 0.2
+source      = "土の代表値（未照合）"
+range       = [0.05, 0.4]
+propagation = ["local"]
+terms       = ["PH-10-031"]
+
+[hydro.s10b.snow_air_temp]
+label       = "融雪の日平均気温"
+unit       = "K"
+default     = 278.15
+source      = "カード PH-10-033 の数値例（5.00 °C）"
+range       = [273.15, 293.15]
+propagation = ["local"]
+terms       = ["PH-10-033"]
+
+[hydro.s10b.snow_ddf]
+label       = "度日係数 DDF"
+unit       = "1"
+default     = 4.0
+source      = "カード PH-10-033 の数値例（4.00 mm K^-1 d^-1）"
+range       = [1.0, 10.0]
+propagation = ["local"]
+terms       = ["PH-10-033"]
+
+[hydro.s10b.snow_net_flux]
+label       = "雪面の正味熱流束"
+unit        = "W m^-2"
+default     = 77.3
+source      = "カード PH-10-033 の数値例（20 mm d^-1 に相当する 77.3 W m^-2）"
+range       = [20.0, 200.0]
+propagation = ["local"]
+terms       = ["PH-10-033"]
+
+[hydro.s10b.snow_swe]
+label       = "積雪の水当量 SWE"
+unit        = "m"
+default     = 0.05
+source      = "実験室の設定（5 cm の水当量、未照合）"
+range       = [0.005, 0.2]
+propagation = ["local"]
+terms       = ["PH-10-033"]
+
+[hydro.s10b.snow_grain_radius]
+label       = "雪粒の初期半径 r_0"
+unit       = "m"
+default     = 5.0e-4
+source      = "試験の値（0.5 mm、未照合）"
+range       = [1.0e-4, 2.0e-3]
+propagation = ["local"]
+terms       = ["PH-10-034"]
+
+[hydro.s10b.snow_grain_time]
+label       = "雪粒成長の時間"
+unit       = "s"
+default     = 86400.0
+source      = "実験室の設定（1 日）"
+range       = [3600.0, 1.0e6]
+propagation = ["local"]
+terms       = ["PH-10-034"]
+
+[hydro.s10b.snow_grain_exponent]
+label       = "雪粒成長の指数 n"
+unit        = "1"
+default     = 2.0
+source      = "試験の値（n = 2、文献値は未照合）"
+range       = [1.5, 4.0]
+propagation = ["local"]
+terms       = ["PH-10-034"]
+
+[hydro.s10b.snow_grain_rate]
+label       = "雪粒成長の速度定数 k"
+unit        = "1"
+default     = 1.0e-12
+source      = "試験の値（k = 1e-12、文献値は未照合）"
+range       = [1.0e-13, 1.0e-11]
+propagation = ["local"]
+terms       = ["PH-10-034"]
+
+[hydro.s10b.frost_porosity]
+label       = "土の空隙率 n"
+unit        = "1"
+default     = 0.4
+source      = "カード PH-10-036 の数値例（n = 0.400）"
+range       = [0.1, 0.7]
+propagation = ["local"]
+terms       = ["PH-10-036"]
+
+[hydro.s10b.frost_saturation]
+label       = "飽和度 S_r"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-10-036 の数値例（S_r = 1.00）"
+range       = [0.2, 1.0]
+propagation = ["local"]
+terms       = ["PH-10-036"]
+
+[hydro.s10b.frost_thickness]
+label       = "凍結した層の厚さ h"
+unit        = "m"
+default     = 1.0
+source      = "カード PH-10-036 の数値例（h = 1.00 m）"
+range       = [0.1, 2.0]
+propagation = ["local"]
+terms       = ["PH-10-035", "PH-10-036"]
+
+[hydro.s10b.frost_segregation]
+label       = "偏析ポテンシャル SP"
+unit        = "m^2 s^-1 K^-1"
+default     = 1.0e-9
+source      = "試験の値（未照合）"
+range       = [1.0e-10, 1.0e-8]
+propagation = ["local"]
+terms       = ["PH-10-036"]
+
+[hydro.s10b.frost_gradient]
+label       = "凍結前線の温度勾配"
+unit        = "K m^-1"
+default     = 1.0
+source      = "試験の値（1 K m^-1、未照合）"
+range       = [0.1, 10.0]
+propagation = ["local"]
+terms       = ["PH-10-036"]
+
+[hydro.s10b.frost_duration]
+label       = "氷レンズの成長時間"
+unit        = "s"
+default     = 86400.0
+source      = "実験室の設定（1 日）"
+range       = [3600.0, 1.0e6]
+propagation = ["local"]
+terms       = ["PH-10-036"]
+
+[hydro.s10b.shelf_edge_height]
+label       = "棚氷の水面からの高さ"
+unit        = "m"
+default     = 50.0
+source      = "実験室の設定（50 m、未照合）"
+range       = [5.0, 100.0]
+propagation = ["local"]
+terms       = ["PH-10-037"]
+
+[hydro.s10b.shelf_max_height]
+label       = "棚氷の崩落しきい値の高さ H_max"
+unit        = "m"
+default     = 40.0
+source      = "実験室の設定（40 m、未照合）"
+range       = [5.0, 100.0]
+propagation = ["local"]
+terms       = ["PH-10-037"]
+
+[hydro.s10b.shelf_thickness]
+label       = "棚氷の厚さ"
+unit        = "m"
+default     = 200.0
+source      = "棚氷の代表的な厚さ（未照合）"
+range       = [20.0, 600.0]
+propagation = ["local"]
+terms       = ["PH-10-037"]
+
+[hydro.s10b.shelf_stress]
+label       = "棚氷の引張応力 sigma_t"
+unit        = "Pa"
+default     = 2500000.0
+source      = "実験室の設定（T1 の裂け目が厚さに届く応力、未照合）"
+range       = [100000.0, 5000000.0]
+propagation = ["local"]
+terms       = ["PH-10-037"]
+
+[hydro.s10b.iceberg_beam]
+label       = "氷山の幅（ビーム）B"
+unit        = "m"
+default     = 100.0
+source      = "カード PH-10-038 の数値例（B = 100 m）"
+range       = [20.0, 300.0]
+propagation = ["local"]
+terms       = ["PH-10-038"]
+
+[hydro.s10b.iceberg_height]
+label       = "氷山の高さ H"
+unit        = "m"
+default     = 150.0
+source      = "カード PH-10-038 の数値例（H = 150 m）"
+range       = [20.0, 300.0]
+propagation = ["local"]
+terms       = ["PH-10-038"]
+
+[hydro.s10b.iceberg_ice_density]
+label       = "氷の密度 rho_i"
+unit        = "kg m^-3"
+default     = 917.0
+source      = "氷の密度（カード PH-10-038 の数値例、約 917 kg m^-3）"
+range       = [850.0, 950.0]
+propagation = ["local"]
+terms       = ["PH-10-038"]
+
+[hydro.s10b.iceberg_water_density]
+label       = "海水の密度 rho_w"
+unit       = "kg m^-3"
+default     = 1025.0
+source      = "海水の密度（カード PH-10-038 の数値例、1025 kg m^-3）"
+range       = [1000.0, 1060.0]
+propagation = ["local"]
+terms       = ["PH-10-038"]
