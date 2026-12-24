@@ -1,1 +1,75 @@
 # T-0406: echo-chem の実験室 battery_ageing のパラメータ。既定値は現実の値（出典付き）。
+# 倍率の既定は 1（現実の基準値に倍率を掛けない）。基準の材料値はカードの「要確認」に従い、
+# 実験室の模型値として出典（未照合）付きで置く。
+
+[chem.sei.growth.scale]
+label       = "SEI 副反応の速さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の副反応交換電流密度 i0 = 1e-5 A m^-2、活性化/移動係数は材料データ未確認の模型値、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-24-004"]
+
+[chem.sei.resistance.scale]
+label       = "SEI 被膜の抵抗の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の被膜導電率 sigma = 1e-6 S m^-1 は材料データ未確認の模型値、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-24-004"]
+
+[chem.plating.potential.shift]
+label       = "金属析出電位の変化分"
+unit        = "V"
+default     = 0.0
+source      = "0 V（析出電位は材料の標準電位のまま。反事実パラメータ PH-24-005 の提案値、未照合）"
+range       = [-0.2, 0.2]
+propagation = ["direct"]
+terms       = ["PH-24-005"]
+
+[chem.aging.cycle.scale]
+label       = "サイクル劣化係数 kappa_cyc の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 kappa_cyc = 1.0 C^(1/2) は加速試験の値未確認の模型値、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-24-006"]
+
+[chem.aging.calendar.scale]
+label       = "カレンダー劣化の速さ k_cal の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 k_ref = 1e-10 s^-1 は保管試験の値未確認の模型値、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-24-006"]
+
+[chem.aging.resistance.scale]
+label       = "抵抗増加係数 beta の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 beta = 2.0 は材料データ未確認の模型値、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-24-006"]
+
+[chem.thermal.reaction_heat.scale]
+label       = "副反応の反応熱 DeltaH_r の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 DeltaH_r = 5e5 J kg^-1 は加速熱量測定の値未確認の模型値、未照合）"
+range       = [0.3, 3.0]
+propagation = ["direct"]
+terms       = ["PH-24-007"]
+
+[chem.thermal.onset.shift]
+label       = "副反応の開始温度の変化分"
+unit        = "K"
+default     = 0.0
+source      = "0 K（開始温度は材料データのまま。反事実パラメータ PH-24-007 の提案値、未照合）"
+range       = [-40.0, 40.0]
+propagation = ["direct"]
+terms       = ["PH-24-007"]
