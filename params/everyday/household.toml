@@ -1,1 +1,12 @@
 # T-0411: echo-everyday の実験室 household のパラメータ。既定値は現実の値（出典付き）。
+
+[everyday.household]
+humidity_step = { label = "紙の片面だけが吸う湿度の差（相対湿度の割合）", unit = "1", default = 0.4, source = "片面が湿る場合の例", range = [0.02, 0.9], propagation = ["direct"], terms = ["PH-27-013"] }
+wick_time = { label = "布の下端を水につけてからの時間", unit = "s", default = 30.0, source = "観察の例", range = [2.0, 600.0], propagation = ["direct"], terms = ["PH-27-014"] }
+pore_radius = { label = "布の糸の間のすき間の有効半径", unit = "m", default = 5e-06, source = "綿布の程度（未照合）", range = [1e-06, 2e-05], propagation = ["direct"], terms = ["PH-27-014"] }
+detergent = { label = "洗剤（界面活性剤）の濃度", unit = "mol m^-3", default = 5.0, source = "洗濯の程度（未照合）", range = [0.0, 20.0], propagation = ["direct"], terms = ["PH-27-015"] }
+pinned_share = { label = "乾く間に水滴の縁が動かずにいる時間の割合", unit = "1", default = 0.95, source = "紙の上のコーヒーの程度（未照合）", range = [0.1, 0.999], propagation = ["direct"], terms = ["PH-27-016"] }
+dust_time = { label = "埃がたまる時間", unit = "s", default = 2592000.0, source = "30 日", range = [86400.0, 30000000.0], propagation = ["direct"], terms = ["PH-27-019"] }
+mold_time = { label = "カビが広がる時間", unit = "s", default = 604800.0, source = "7 日", range = [86400.0, 1728000.0], propagation = ["direct"], terms = ["PH-27-020"] }
+wall_temperature = { label = "カビのいる面の温度", unit = "K", default = 298.15, source = "室温", range = [281.0, 309.0], propagation = ["direct"], terms = ["PH-27-020"] }
+room_humidity = { label = "部屋の相対湿度", unit = "1", default = 0.6, source = "日本の夏の室内の程度", range = [0.1, 0.95], propagation = ["direct"], terms = ["PH-27-021"] }
