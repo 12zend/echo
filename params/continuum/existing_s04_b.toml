@@ -1,1 +1,163 @@
 # T-0422: echo-continuum の実験室 existing_s04_b のパラメータ。既定値は現実の値（出典付き）。
+
+[continuum.wetting.contact_angle]
+label       = "濡れた面の水の接触角"
+unit        = "rad"
+default     = 1.0472
+source      = "清浄でない平滑な面の代表値 60°（未照合）"
+range       = [0.3, 2.6]
+propagation = ["direct"]
+terms       = ["PH-04-021"]
+
+[continuum.wetting.roughness]
+label       = "ウェンゼルの粗さ比（実面積／投影面積）"
+unit        = "1"
+default     = 1.0
+source      = "平滑面（定義による）"
+range       = [1.0, 1.6]
+propagation = ["direct"]
+terms       = ["PH-04-021"]
+
+[continuum.granular.friction.scale]
+label       = "粒状体の摩擦係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 はモデルの基準値（コード内に出典）"
+range       = [0.5, 1.8]
+propagation = ["direct"]
+terms       = ["PH-04-023", "PH-04-060"]
+
+[continuum.granular.inertial.scale]
+label       = "慣性数の基準 I0 の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 はモデルの基準値（コード内に出典）"
+range       = [0.4, 2.5]
+propagation = ["direct"]
+terms       = ["PH-04-057"]
+
+[continuum.granular.wall_friction.scale]
+label       = "粒と壁の摩擦係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 はモデルの基準値（コード内に出典）"
+range       = [0.4, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-025", "PH-04-058"]
+
+[continuum.granular.container.scale]
+label       = "容器の幅の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は実験室の容器の寸法"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-025", "PH-04-058"]
+
+[continuum.stress_concentration.aspect_ratio.scale]
+label       = "楕円孔の縦横比の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は実験室の孔の形"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-028"]
+
+[continuum.elasticity.c44.scale]
+label       = "弾性定数 C44 の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 はモデルの基準値（コード内に出典）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-042"]
+
+[continuum.poisson.modulus.scale]
+label       = "ヤング率の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 はモデルの基準値（コード内に出典）"
+range       = [0.3, 3.0]
+propagation = ["direct"]
+terms       = ["PH-04-043"]
+
+[continuum.rubber.network_density.scale]
+label       = "ゴムの架橋密度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 はモデルの基準値（コード内に出典）"
+range       = [0.3, 3.0]
+propagation = ["direct"]
+terms       = ["PH-04-044"]
+
+[continuum.necking.strength.scale]
+label       = "加工硬化則の強度係数 K の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 はモデルの基準値（コード内に出典）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-030"]
+
+[continuum.necking.hardening.scale]
+label       = "加工硬化指数 n の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 はモデルの基準値（コード内に出典）"
+range       = [0.5, 1.8]
+propagation = ["direct"]
+terms       = ["PH-04-030"]
+
+[continuum.cloth.wrinkle.strain.scale]
+label       = "しわを作る引張ひずみの倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は実験室の設定"
+range       = [0.4, 2.5]
+propagation = ["direct"]
+terms       = ["PH-04-062"]
+
+[continuum.cloth.wrinkle.thickness.scale]
+label       = "しわの膜の厚さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は実験室の膜"
+range       = [0.4, 2.5]
+propagation = ["direct"]
+terms       = ["PH-04-062"]
+
+[continuum.cloth.bending.scale]
+label       = "布の曲げ剛性の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 はモデルの基準値（コード内に出典）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-04-063"]
+
+[continuum.cloth.areal_density.scale]
+label       = "布の面密度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 はモデルの基準値（コード内に出典）"
+range       = [0.4, 2.5]
+propagation = ["direct"]
+terms       = ["PH-04-063"]
+
+[continuum.crease.yield.scale]
+label       = "薄板の降伏応力の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 はモデルの基準値（コード内に出典）"
+range       = [0.5, 1.8]
+propagation = ["direct"]
+terms       = ["PH-04-064"]
+
+[continuum.crease.modulus.scale]
+label       = "薄板のヤング率の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 はモデルの基準値（コード内に出典）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-064"]

@@ -27,7 +27,10 @@ const TERMS: &[&str] = &[
 ];
 
 /// Assigned terms without a lab, each with the reason.
-const OPEN: &[(&str, &str)] = &[];
+const OPEN: &[(&str, &str)] = &[(
+    "PH-04-029",
+    "covered by the bending lab of existing_s04_a (residual stress after unloading)",
+)];
 
 #[test]
 fn labs_follow_the_rules() {
