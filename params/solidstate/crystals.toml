@@ -1,1 +1,155 @@
 # T-0403: echo-solidstate の実験室 crystals のパラメータ。既定値は現実の値（出典付き）。
+# 本文を開いて確かめていない値は source に（未照合）と書いてある。
+
+[solid.crystal.lattice_constant]
+label       = "Si の格子定数（ダイヤモンド構造）"
+unit        = "m"
+default     = 5.431e-10
+source      = "Si の格子定数 0.5431 nm（Kittel, Introduction to Solid State Physics、版・本文は未照合）"
+range       = [5.0e-10, 5.8e-10]
+propagation = ["direct"]
+terms       = ["PH-22-001"]
+
+[solid.amorphous.bond_length]
+label       = "非晶質 Si の最近接距離（密な無作為充填の最小距離）"
+unit        = "m"
+default     = 2.2e-10
+source      = "非晶質 Si の最近接距離の目安 0.22 nm（PH-22-015 の Si–O 0.161 nm とは別の種、未照合）"
+range       = [1.8e-10, 2.6e-10]
+propagation = ["direct"]
+terms       = ["PH-22-015"]
+
+[solid.quasicrystal.edge_length]
+label       = "準結晶の辺長（スケール）"
+unit        = "m"
+default     = 5.0e-10
+source      = "準結晶の辺長 0.5 nm（カード PH-22-016 の目安 0.5–1 nm、未確認）"
+range       = [3.0e-10, 8.0e-10]
+propagation = ["direct"]
+terms       = ["PH-22-016"]
+
+[solid.phonon.debye_temperature]
+label       = "Si のデバイ温度"
+unit        = "K"
+default     = 645.0
+source      = "Si のデバイ温度 645 K（Kittel の表、版・本文は未照合）"
+range       = [400.0, 900.0]
+propagation = ["direct"]
+terms       = ["PH-22-002", "PH-22-018"]
+
+[solid.phonon.sound_velocity]
+label       = "Si の平均音速"
+unit        = "m s^-1"
+default     = 5500.0
+source      = "Si の音速 約 5.5e3 m s^-1（カード PH-22-018 の計算例、未確認）"
+range       = [4000.0, 7000.0]
+propagation = ["direct"]
+terms       = ["PH-22-018"]
+
+[solid.phonon.umklapp_coefficient]
+label       = "Umklapp 散乱の係数 B（1/τ_U = B ω² T exp(-θ_D/(3T))）"
+unit        = "s K^-1"
+default     = 4.37e-19
+source      = "Si の 300 K の κ = 148 W m^-1 K^-1（Glassbrenner & Slack 1964、未照合）に合わせた Callaway 模型の係数。独立した測定値ではなく較正値"
+range       = [1.0e-19, 1.0e-18]
+propagation = ["direct"]
+terms       = ["PH-22-018"]
+
+[solid.phonon.boundary_length]
+label       = "試料寸法（境界散乱の平均自由行程 L）"
+unit        = "m"
+default     = 1.0e-3
+source      = "実験室の試料寸法 1 mm（実験の設定値）"
+range       = [2.0e-4, 5.0e-3]
+propagation = ["direct"]
+terms       = ["PH-22-018"]
+
+[solid.defect.vacancy_formation_energy]
+label       = "Cu の空孔形成エネルギー"
+unit        = "J"
+default     = 2.0508e-19
+source      = "Cu の空孔形成エネルギー 約 1.28 eV（文献の目安、本文は未照合）"
+range       = [1.6e-19, 2.6e-19]
+propagation = ["direct"]
+terms       = ["PH-22-006"]
+
+[solid.defect.grain_size]
+label       = "多結晶の粒径 d"
+unit        = "m"
+default     = 1.0e-5
+source      = "多結晶の粒径 10 µm（実験室の設定値）"
+range       = [2.0e-6, 5.0e-5]
+propagation = ["direct"]
+terms       = ["PH-22-006"]
+
+[solid.defect.grain_boundary_thickness]
+label       = "粒界層の厚さ δ"
+unit        = "m"
+default     = 1.0e-9
+source      = "粒界層の厚さ 1 nm（実験室の設定値）"
+range       = [5.0e-10, 5.0e-9]
+propagation = ["direct"]
+terms       = ["PH-22-006"]
+
+[solid.defect.shear_modulus]
+label       = "Cu のせん断弾性係数 μ"
+unit        = "Pa"
+default     = 4.8e10
+source      = "Cu のせん断弾性係数 約 48 GPa（文献の目安、未照合）"
+range       = [3.0e10, 7.0e10]
+propagation = ["direct"]
+terms       = ["PH-22-006"]
+
+[solid.defect.poisson_ratio]
+label       = "Cu のポアソン比 ν"
+unit        = "1"
+default     = 0.34
+source      = "Cu のポアソン比 約 0.34（文献の目安、未照合）"
+range       = [0.25, 0.42]
+propagation = ["direct"]
+terms       = ["PH-22-006"]
+
+[solid.defect.color_center_concentration]
+label       = "NaCl の F 中心の濃度（照射スポット中心）"
+unit        = "m^-3"
+default     = 1.0e23
+source      = "照射で着色した NaCl の色中心濃度 1e17 cm^-3（実験室の設定値、未照合）"
+range       = [2.0e22, 5.0e23]
+propagation = ["direct"]
+terms       = ["PH-22-006"]
+
+[solid.defect.f_center_wavelength]
+label       = "NaCl の F 中心の吸収ピーク波長"
+unit       = "m"
+default     = 4.65e-7
+source      = "NaCl の F 中心の吸収 約 465 nm（カード PH-22-006、未照合）"
+range       = [4.2e-7, 5.2e-7]
+propagation = ["direct"]
+terms       = ["PH-22-006"]
+
+[solid.diffusion.prefactor]
+label       = "C の γ-Fe 中の拡散の前因子 D_0"
+unit        = "m^2 s^-1"
+default     = 2.3e-5
+source      = "炭素のオーステナイト中の拡散 D_0 = 2.3e-5 m^2 s^-1（Shewmon 1989、本文は未照合）"
+range       = [5.0e-6, 9.0e-5]
+propagation = ["direct"]
+terms       = ["PH-22-007"]
+
+[solid.diffusion.activation_energy]
+label       = "C の γ-Fe 中の拡散の活性化エネルギー Q"
+unit        = "J mol^-1"
+default     = 1.42e5
+source      = "炭素のオーステナイト中の拡散 Q = 142 kJ mol^-1（Shewmon 1989、本文は未照合）"
+range       = [8.0e4, 2.0e5]
+propagation = ["direct"]
+terms       = ["PH-22-007"]
+
+[solid.diffusion.temperature]
+label       = "拡散の温度 T"
+unit        = "K"
+default     = 1200.0
+source      = "浸炭温度の目安 1200 K（実験室の設定値）"
+range       = [1000.0, 1400.0]
+propagation = ["direct"]
+terms       = ["PH-22-007"]
