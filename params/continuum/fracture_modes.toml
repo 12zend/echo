@@ -1,1 +1,387 @@
 # T-0339: echo-continuum の実験室 fracture_modes のパラメータ。既定値は現実の値（出典付き）。
+# 材料データベース（data/materials/）は未作成のため、カードで「要確認」の物性値は
+# 実験室の代表値を用い、source に（未照合）と明記する。
+
+# --- 延性破壊とせん断帯 (PH-04-009, PH-04-031) ---
+[continuum.fracture_modes.steel_youngs]
+label       = "鋼のヤング率 E"
+unit        = "Pa"
+default     = 210.0e9
+source      = "炭素鋼のヤング率の代表値 210 GPa（未照合）"
+range       = [150.0e9, 250.0e9]
+propagation = ["direct"]
+terms       = ["PH-04-009", "PH-04-031"]
+
+[continuum.fracture_modes.steel_poisson]
+label       = "鋼のポアソン比 ν"
+unit        = "1"
+default     = 0.3
+source      = "炭素鋼のポアソン比の代表値 0.3（未照合）"
+range       = [0.25, 0.35]
+propagation = ["direct"]
+terms       = ["PH-04-009", "PH-04-031"]
+
+[continuum.fracture_modes.gtn_q1]
+label       = "GTN のパラメータ q_1"
+unit        = "1"
+default     = 1.5
+source      = "Tvergaard (1981) の代表値（未照合）"
+range       = [1.0, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-009"]
+
+[continuum.fracture_modes.initial_porosity]
+label       = "初期多孔度 f_0"
+unit        = "1"
+default     = 1.0e-3
+source      = "構造用金属の初期介在物体積分率の目安（未照合）"
+range       = [1.0e-4, 1.0e-2]
+propagation = ["direct"]
+terms       = ["PH-04-009"]
+
+[continuum.fracture_modes.matrix_yield_stress]
+label       = "母材の降伏応力 σ_Y"
+unit        = "Pa"
+default     = 250.0e6
+source      = "軟鋼の降伏応力の代表値 250 MPa（未照合）"
+range       = [150.0e6, 400.0e6]
+propagation = ["direct"]
+terms       = ["PH-04-009", "PH-04-031"]
+
+[continuum.fracture_modes.cockcroft_latham]
+label       = "Cockcroft–Latham の材料定数 C_CL"
+unit        = "Pa"
+default     = 250.0e6
+source      = "実験室の設定（C_CL は材料試験で決める。250 MPa は未照合の目安）"
+range       = [100.0e6, 500.0e6]
+propagation = ["direct"]
+terms       = ["PH-04-009"]
+
+[continuum.fracture_modes.softening_ratio]
+label       = "せん断帯の軟化率 -H/E"
+unit        = "1"
+default     = 0.02
+source      = "実験室の設定（軟化係数 H の倍率; 現実の材料値は材料データで与える）（未照合）"
+range       = [0.005, 0.05]
+propagation = ["direct"]
+terms       = ["PH-04-031"]
+
+# --- 水素脆化と応力腐食割れ (PH-04-045, PH-04-046) ---
+[continuum.fracture_modes.hydrogen_diffusivity]
+label       = "水素の格子拡散係数 D"
+unit        = "m^2 s^-1"
+default     = 1.0e-10
+source      = "鉄中の水素の常温拡散係数の目安 1e-10 m^2/s（未照合）"
+range       = [1.0e-11, 5.0e-10]
+propagation = ["direct"]
+terms       = ["PH-04-045"]
+
+[continuum.fracture_modes.hydrogen_surface_concentration]
+label       = "表面水素濃度 C_s"
+unit        = "mol m^-3"
+default     = 2.0
+source      = "実験室の設定（材料データ未作成のため正規化値; 未照合）"
+range       = [0.5, 5.0]
+propagation = ["direct"]
+terms       = ["PH-04-045"]
+
+[continuum.fracture_modes.hydrogen_critical_concentration]
+label       = "限界水素濃度 C_crit"
+unit        = "mol m^-3"
+default     = 1.0
+source      = "実験室の設定（材料データ未作成のため正規化値; 未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-045"]
+
+[continuum.fracture_modes.hydrogen_partial_molar_volume]
+label       = "水素の部分モル体積 V_H"
+unit        = "m^3 mol^-1"
+default     = 2.0e-6
+source      = "鉄中の水素の部分モル体積約 2 cm^3/mol の目安（未照合）"
+range       = [1.0e-6, 4.0e-6]
+propagation = ["direct"]
+terms       = ["PH-04-045"]
+
+[continuum.fracture_modes.hydrogen_temperature]
+label       = "温度 T"
+unit        = "K"
+default     = 300.0
+source      = "室温 300 K（実験室の設定）"
+range       = [273.0, 373.0]
+propagation = ["direct"]
+terms       = ["PH-04-045"]
+
+[continuum.fracture_modes.scc_stress]
+label       = "遠方の引張応力 σ"
+unit        = "Pa"
+default     = 300.0e6
+source      = "高強度鋼の応力腐食試験の応力の目安 300 MPa（未照合）"
+range       = [100.0e6, 500.0e6]
+propagation = ["direct"]
+terms       = ["PH-04-046"]
+
+[continuum.fracture_modes.scc_threshold_scale]
+label       = "K_ISCC の倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータ（既定 1 = 現実; 基準 K_ISCC = 10 MPa√m は実験室の代表値・未照合）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+terms       = ["PH-04-046"]
+
+[continuum.fracture_modes.scc_velocity_scale]
+label       = "SCC 進展速度 v の倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータ（既定 1 = 現実; 基準平坦域速度 1e-9 m/s は実験室の代表値・未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-046"]
+
+# --- 熱衝撃破壊と熱疲労 (PH-04-047, PH-04-048) ---
+[continuum.fracture_modes.thermal_expansion_scale]
+label       = "線膨張係数 α の倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータ（既定 1 = 現実; 基準はソーダ石灰ガラス α=9e-6 K^-1・未照合）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+terms       = ["PH-04-047", "PH-04-048"]
+
+[continuum.fracture_modes.thermal_diffusivity]
+label       = "板の熱拡散率 κ"
+unit        = "m^2 s^-1"
+default     = 4.8e-7
+source      = "ソーダ石灰ガラスの熱拡散率の目安 4.8e-7 m^2/s（未照合）"
+range       = [2.0e-7, 8.0e-7]
+propagation = ["direct"]
+terms       = ["PH-04-047"]
+
+[continuum.fracture_modes.thermal_heat_transfer]
+label       = "表面熱伝達係数 h"
+unit        = "W m^-2 K^-1"
+default     = 2000.0
+source      = "水冷の熱伝達係数の目安 2000 W m^-2 K^-1（未照合）"
+range       = [500.0, 4000.0]
+propagation = ["direct"]
+terms       = ["PH-04-047"]
+
+[continuum.fracture_modes.thermal_gap]
+label       = "初期温度と周囲温度の差 ΔT_quench"
+unit        = "K"
+default     = 80.0
+source      = "熱湯から冷水への冷却を想定した温度差 80 K（実験室の設定）"
+range       = [40.0, 140.0]
+propagation = ["direct"]
+terms       = ["PH-04-047"]
+
+[continuum.fracture_modes.fatigue_life_scale]
+label       = "熱疲労寿命 N_f の倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータ（既定 1 = 現実）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-048"]
+
+[continuum.fracture_modes.fatigue_yield_stress]
+label       = "母材の降伏応力 σ_Y（熱疲労）"
+unit        = "Pa"
+default     = 250.0e6
+source      = "軟鋼の降伏応力の代表値 250 MPa（未照合）"
+range       = [150.0e6, 400.0e6]
+propagation = ["direct"]
+terms       = ["PH-04-048"]
+
+[continuum.fracture_modes.thermal_cycle_delta_t]
+label       = "温度サイクルの範囲 ΔT"
+unit        = "K"
+default     = 300.0
+source      = "実験室の設定（熱疲労試験の温度範囲の目安; 未照合）"
+range       = [150.0, 500.0]
+propagation = ["direct"]
+terms       = ["PH-04-048"]
+
+# --- へき開と粉砕 (PH-04-049, PH-04-050) ---
+[continuum.fracture_modes.cleavage_surface_energy_scale]
+label       = "へき開面の表面エネルギー γ_s の倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータ（既定 1 = 現実; 基準 γ_s=1 J/m^2 は実験室の正規化値・未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-049"]
+
+[continuum.fracture_modes.fragmentation_size_scale]
+label       = "破片の特性寸法 x_c の倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータ（既定 1 = 現実; 基準 x_c=10 mm は実験室の代表値・未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-050"]
+
+[continuum.fracture_modes.fragmentation_exponent]
+label       = "ロジン・ラムラー指数 n"
+unit        = "1"
+default     = 2.0
+source      = "破砕特性の代表値 2.0（未照合）"
+range       = [1.0, 3.0]
+propagation = ["direct"]
+terms       = ["PH-04-050"]
+
+[continuum.fracture_modes.bond_work_index]
+label       = "Bond の作業指数 W_i"
+unit        = "J kg^-1"
+default     = 43200.0
+source      = "石灰石・セメントクリンカの作業指数 12 kWh/t の換算値 43200 J/kg（未照合）"
+range       = [20000.0, 70000.0]
+propagation = ["direct"]
+terms       = ["PH-04-050"]
+
+# --- 貫通・穿孔と切削 (PH-04-052, PH-04-053) ---
+[continuum.fracture_modes.puncture_intruder_radius]
+label       = "侵入体（円形断面）の半径"
+unit        = "m"
+default     = 0.06
+source      = "実験室の設定（薄板 0.4 m 四方へのパンチ穴の半径 60 mm; 未照合）"
+range       = [0.03, 0.12]
+propagation = ["direct"]
+terms       = ["PH-04-052"]
+
+[continuum.fracture_modes.puncture_toughness_scale]
+label       = "貫通縁の破壊抵抗 G_c の倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータ（既定 1 = 現実）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-052"]
+
+[continuum.fracture_modes.cutting_friction_coefficient]
+label       = "すくい面の摩擦係数 μ"
+unit        = "1"
+default     = 0.5
+source      = "鋼と工具のすくい面摩擦係数の目安 0.5（未照合）"
+range       = [0.1, 1.0]
+propagation = ["direct"]
+terms       = ["PH-04-053"]
+
+[continuum.fracture_modes.cutting_rake_angle]
+label       = "すくい角 α"
+unit        = "rad"
+default     = 0.17453292519943295
+source      = "工具形状の設定 10 度（未照合）"
+range       = [0.0, 0.5235987755982988]
+propagation = ["direct"]
+terms       = ["PH-04-053"]
+
+[continuum.fracture_modes.cutting_shear_strength]
+label       = "せん断強さ τ_s"
+unit        = "Pa"
+default     = 300.0e6
+source      = "軟鋼のせん断強さの目安 300 MPa（未照合）"
+range       = [150.0e6, 500.0e6]
+propagation = ["direct"]
+terms       = ["PH-04-053"]
+
+[continuum.fracture_modes.cutting_uncut_thickness]
+label       = "切り取り厚さ t_o"
+unit        = "m"
+default     = 2.0e-4
+source      = "実験室の設定（直交切削の切り取り厚さ 0.2 mm; 未照合）"
+range       = [0.05e-3, 1.0e-3]
+propagation = ["direct"]
+terms       = ["PH-04-053"]
+
+[continuum.fracture_modes.cutting_width]
+label       = "切削幅 w"
+unit        = "m"
+default     = 1.0e-3
+source      = "実験室の設定（切削幅 1 mm; 未照合）"
+range       = [0.2e-3, 5.0e-3]
+propagation = ["direct"]
+terms       = ["PH-04-053"]
+
+# --- 引き裂きと層間剥離 (PH-04-051, PH-04-069) ---
+[continuum.fracture_modes.tearing_toughness_scale]
+label       = "引き裂きの破壊抵抗 G_c の倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータ（既定 1 = 現実; 基準 G_c=1000 J/m^2 は実験室の代表値・未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-051"]
+
+[continuum.fracture_modes.tearing_thickness]
+label       = "薄板の板厚 t"
+unit        = "m"
+default     = 1.0e-4
+source      = "実験室の設定（紙・薄いフィルムの厚さ 0.1 mm; 未照合）"
+range       = [0.02e-3, 0.5e-3]
+propagation = ["direct"]
+terms       = ["PH-04-051"]
+
+[continuum.fracture_modes.tearing_shear_modulus]
+label       = "せん断弾性係数 μ"
+unit        = "Pa"
+default     = 1.0e9
+source      = "高分子フィルムのせん断弾性係数の目安 1 GPa（未照合）"
+range       = [0.2e9, 3.0e9]
+propagation = ["direct"]
+terms       = ["PH-04-051"]
+
+[continuum.fracture_modes.delamination_toughness_scale]
+label       = "界面破壊靱性 G_Ic の倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータ（既定 1 = 現実; 基準 G_Ic=300 J/m^2 は複合材料の目安・未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-069"]
+
+[continuum.fracture_modes.delamination_youngs]
+label       = "梁のヤング率 E"
+unit        = "Pa"
+default     = 70.0e9
+source      = "ガラス繊維/エポキシ積層板の曲げの目安 70 GPa（未照合）"
+range       = [30.0e9, 150.0e9]
+propagation = ["direct"]
+terms       = ["PH-04-069"]
+
+[continuum.fracture_modes.delamination_width]
+label       = "梁の幅 b"
+unit        = "m"
+default     = 0.02
+source      = "DCB 試験片の幅 20 mm（実験室の設定）"
+range       = [0.01, 0.05]
+propagation = ["direct"]
+terms       = ["PH-04-069"]
+
+[continuum.fracture_modes.delamination_thickness]
+label       = "梁の厚さ h"
+unit        = "m"
+default     = 0.002
+source      = "DCB 試験片の片側の厚さ 2 mm（実験室の設定）"
+range       = [0.001, 0.005]
+propagation = ["direct"]
+terms       = ["PH-04-069"]
+
+[continuum.fracture_modes.bk_eta]
+label       = "Benzeggagh–Kenane 則の係数 η"
+unit        = "1"
+default     = 1.5
+source      = "複合材料の目安 1〜2 の中間値（未照合）"
+range       = [0.5, 3.0]
+propagation = ["direct"]
+terms       = ["PH-04-069"]
+
+[continuum.fracture_modes.bk_g2c_ratio]
+label       = "G_IIc / G_Ic"
+unit        = "1"
+default     = 2.0
+source      = "複合材料のモード II/モード I 破壊靱性比の目安 2（未照合）"
+range       = [1.0, 3.0]
+propagation = ["direct"]
+terms       = ["PH-04-069"]
