@@ -1,1 +1,13 @@
 # T-0446: echo-complex の実験室 existing_s19_a のパラメータ。既定値は現実の値（出典付き）。
+
+[complex.existing_s19_a]
+release_angle = { label = "振り子を放す角度", unit = "rad", default = 2.5, source = "大きく振った例", range = [0.05, 3.1], propagation = ["direct"], terms = ["PH-19-001"] }
+heating = { label = "対流の模型の強さ（Lorenz の ρ）", unit = "1", default = 28.0, source = "Lorenz (1963)", range = [5.0, 60.0], propagation = ["direct"], terms = ["PH-19-002", "PH-19-003"] }
+feed = { label = "模様を作る反応の供給", unit = "1", default = 0.037, source = "Gray-Scott 模型の量", range = [0.02, 0.06], propagation = ["direct"], terms = ["PH-19-006", "PH-19-007"] }
+coupling = { label = "振動子どうしの結び付きの強さ（しきい値に対する比）", unit = "1", default = 2.0, source = "蔵本模型の量", range = [0.1, 5.0], propagation = ["direct"], terms = ["PH-19-008"] }
+cars = { label = "1 km の輪の道路にいる車の数の密度", unit = "m^-1", default = 0.05, source = "渋滞が起きる 50 台/km", range = [0.01, 0.08], propagation = ["direct"], terms = ["PH-19-011"] }
+flock_noise = { label = "群れの向きのばらつき（一周に対する幅）", unit = "1", default = 0.15, source = "Vicsek 模型の量", range = [0.0, 1.0], propagation = ["direct"], terms = ["PH-19-009", "PH-19-010"] }
+open_share = { label = "通れるつながりの割合", unit = "1", default = 0.55, source = "正方格子のしきい値 0.5 の近く", range = [0.2, 0.8], propagation = ["direct"], terms = ["PH-19-013"] }
+spin_temperature = { label = "磁石の模型の温度（kT/J）", unit = "1", default = 2.0, source = "臨界温度 2.269 の少し下", range = [1.0, 4.0], propagation = ["direct"], terms = ["PH-19-014", "PH-19-015"] }
+roughness = { label = "凹凸の指数（ハースト指数）", unit = "1", default = 0.8, source = "山の稜線の程度（未照合）", range = [0.1, 0.95], propagation = ["direct"], terms = ["PH-19-016", "PH-19-017"] }
+restoring = { label = "平均へ戻る強さ", unit = "s^-1", default = 1.0, source = "模型の量", range = [0.2, 5.0], propagation = ["direct"], terms = ["PH-19-018"] }

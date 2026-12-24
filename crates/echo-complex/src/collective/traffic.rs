@@ -538,7 +538,7 @@ impl IdmRing {
 
     /// Advances all vehicles by one classical RK4 step of size `dt`.
     ///
-    /// Returns [`TrafficError::NonPositiveGap`] or [`TrafficError::NegativeSpeed`]
+    /// Cars that brake to a halt stay at speed zero. Returns [`TrafficError::NonPositiveGap`]
     /// if the state leaves the physical domain during the step.
     ///
     /// Terms: PH-19-011
@@ -570,28 +570,26 @@ impl IdmRing {
         )?;
         for i in 0..n {
             tx[i] = self.positions[i] + 0.5 * h * k1x[i];
-            tv[i] = self.speeds[i] + 0.5 * h * k1v[i];
+            tv[i] = (self.speeds[i] + 0.5 * h * k1v[i]).max(0.0);
         }
         derivatives(&self.params, &tx, &tv, length, &mut k2x, &mut k2v)?;
         for i in 0..n {
             tx[i] = self.positions[i] + 0.5 * h * k2x[i];
-            tv[i] = self.speeds[i] + 0.5 * h * k2v[i];
+            tv[i] = (self.speeds[i] + 0.5 * h * k2v[i]).max(0.0);
         }
         derivatives(&self.params, &tx, &tv, length, &mut k3x, &mut k3v)?;
         for i in 0..n {
             tx[i] = self.positions[i] + h * k3x[i];
-            tv[i] = self.speeds[i] + h * k3v[i];
+            tv[i] = (self.speeds[i] + h * k3v[i]).max(0.0);
         }
         derivatives(&self.params, &tx, &tv, length, &mut k4x, &mut k4v)?;
         for i in 0..n {
             let next_x =
                 self.positions[i] + h / 6.0 * (k1x[i] + 2.0 * k2x[i] + 2.0 * k3x[i] + k4x[i]);
             let next_v = self.speeds[i] + h / 6.0 * (k1v[i] + 2.0 * k2v[i] + 2.0 * k3v[i] + k4v[i]);
-            if next_v < 0.0 {
-                return Err(TrafficError::NegativeSpeed);
-            }
             self.positions[i] = next_x.rem_euclid(length);
-            self.speeds[i] = next_v;
+            // A braking car stops; it does not roll backwards.
+            self.speeds[i] = next_v.max(0.0);
         }
         for gap in self.gap_values() {
             if gap <= 0.0 {
