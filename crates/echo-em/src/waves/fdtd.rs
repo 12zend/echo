@@ -139,6 +139,8 @@ pub struct Grid {
     debye_tau: Vec<f64>,
     /// Debye polarization `P^n` per cell, C m^-2.
     debye_p: Vec<f64>,
+    /// Cells forced to a perfect conductor (the primary field is zero there). Staircase object.
+    pec_cell: Vec<bool>,
     // Absorbing-layer coefficients: `(b, a)` pairs for each axis, at integer and half positions.
     x_b_e: Vec<f64>,
     x_a_e: Vec<f64>,
@@ -221,6 +223,7 @@ impl Grid {
             debye_de: vec![0.0; n],
             debye_tau: vec![0.0; n],
             debye_p: vec![0.0; n],
+            pec_cell: vec![false; n],
             x_b_e: vec![1.0; config.nx],
             x_a_e: vec![0.0; config.nx],
             x_b_h: vec![1.0; config.nx],
@@ -594,7 +597,21 @@ impl Grid {
         0.5 * (self.mat_t[k0] + self.mat_t[k1])
     }
 
+    /// Makes the cell `(i, j)` a perfect conductor (the primary field is held at zero there).
+    /// Staircase approximation of a curved boundary: first order in the cell size.
+    ///
+    /// Terms: PH-07-031
+    pub fn set_pec_cell(&mut self, i: usize, j: usize) {
+        let k = self.idx(i, j);
+        self.pec_cell[k] = true;
+    }
+
     fn enforce_walls(&mut self) {
+        for k in 0..self.p.len() {
+            if self.pec_cell[k] {
+                self.p[k] = 0.0;
+            }
+        }
         if self.y_edge == Edge::Pec {
             for i in 0..self.nx {
                 self.p[i] = 0.0;
