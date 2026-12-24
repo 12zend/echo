@@ -1,1 +1,14 @@
 # T-0445: echo-cosmos の実験室 existing_s18_b のパラメータ。既定値は現実の値（出典付き）。
+
+[cosmos.existing_s18_b]
+electron_energy = { label = "降ってくる電子のエネルギー", unit = "J", default = 8e-16, source = "5 keV、よく見えるオーロラの程度", range = [1e-16, 5e-15], propagation = ["direct"], terms = ["PH-18-028"] }
+time_lag = { label = "潮のふくらみの遅れ", unit = "s", default = 600.0, source = "地球の海の摩擦の程度（未照合）", range = [30.0, 3000.0], propagation = ["direct"], terms = ["PH-18-034"] }
+mass_share = { label = "小さいほうの天体の質量の割合", unit = "1", default = 0.01215, source = "地球と月", range = [0.0001, 0.3], propagation = ["direct"], terms = ["PH-18-036", "PH-18-037"] }
+gap_moon = { label = "環のすき間を作る小さな衛星の質量（惑星に対する比）", unit = "1", default = 0.0000000000087, source = "土星の衛星パン、約 5e15 kg（Porco et al. 2007、未照合）", range = [0.0000000000001, 0.000001], propagation = ["direct"], terms = ["PH-18-035", "PH-18-039"] }
+ring_depth = { label = "環の光学的厚さ", unit = "1", default = 1.0, source = "土星の B 環の程度", range = [0.05, 3.0], propagation = ["direct"], terms = ["PH-18-039"] }
+dust_push = { label = "ちりが受ける光の力（重力に対する比）", unit = "1", default = 0.3, source = "1 µm ほどのちり", range = [0.01, 0.9], propagation = ["direct"], terms = ["PH-18-040"] }
+hole_spin = { label = "ブラックホールの自転（最大に対する比）", unit = "1", default = 0.7, source = "観測される値の中ほど", range = [0.05, 0.99], propagation = ["direct"], terms = ["PH-18-047"] }
+dust_column = { label = "星の手前のちりによる減光（等級、可視光）", unit = "1", default = 1.5, source = "銀河面の数千光年先の程度", range = [0.1, 8.0], propagation = ["direct"], terms = ["PH-18-049"] }
+moon_age = { label = "新月からの時間", unit = "s", default = 604800.0, source = "7 日（上弦のころ）", range = [0.0, 2500000.0], propagation = ["direct"], terms = ["PH-18-053"] }
+shadow_miss = { label = "地球の影の中心から月までの最小の距離", unit = "m", default = 2000000.0, source = "深い皆既月食の例", range = [0.0, 8000000.0], propagation = ["direct"], terms = ["PH-18-052"] }
+obliquity = { label = "地軸の傾き", unit = "rad", default = 0.4090926, source = "地球、23.44 度", range = [0.0, 1.2], propagation = ["direct"], terms = ["PH-18-054"] }
