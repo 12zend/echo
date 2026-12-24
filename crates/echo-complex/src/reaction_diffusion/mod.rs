@@ -13,10 +13,12 @@ mod cyclic;
 mod diffusion;
 mod kinetics;
 pub mod linear;
+pub mod oregonator;
 mod system;
 
 pub use diffusion::diffuse;
 pub use kinetics::{Barkley, GrayScott, Kinetics, Schnakenberg};
+pub use oregonator::Oregonator;
 pub use system::ReactionDiffusion;
 
 /// Diffusivity, L^2 T^-1 (m^2 s^-1). Dimensionless models pass a number in their own units.
