@@ -1,1 +1,14 @@
 # T-0435: echo-atmos の実験室 existing_s09_a のパラメータ。既定値は現実の値（出典付き）。
+
+[atmos.existing_s09_a]
+pressure_slope = { label = "気圧の傾き（水平）", unit = "Pa m^-1", default = 0.002, source = "100 km で 2 hPa、風の強い日の程度", range = [0.0002, 0.01], propagation = ["direct"], terms = ["PH-09-002", "PH-09-003"] }
+latitude = { label = "緯度", unit = "rad", default = 0.6108652381980153, source = "北緯 35 度", range = [0.15, 1.5], propagation = ["direct"], terms = ["PH-09-003"] }
+altitude = { label = "調べる高さ", unit = "m", default = 5500.0, source = "気圧が約半分になる高さ", range = [500.0, 11000.0], propagation = ["direct"], terms = ["PH-09-001"] }
+humidity = { label = "地上の相対湿度", unit = "1", default = 0.7, source = "湿った南風の例", range = [0.1, 0.98], propagation = ["direct"], terms = ["PH-09-007", "PH-09-013"] }
+crest = { label = "山の高さの気圧", unit = "Pa", default = 75000.0, source = "約 2500 m の山", range = [60000.0, 95000.0], propagation = ["direct"], terms = ["PH-09-007"] }
+ground_warming = { label = "地面で暖められた空気の温度", unit = "K", default = 303.15, source = "夏の昼の地上 30 ℃", range = [293.15, 311.15], propagation = ["direct"], terms = ["PH-09-013", "PH-09-012"] }
+nucleus = { label = "凝結核の乾いた半径", unit = "m", default = 5e-08, source = "硫酸塩粒子の程度", range = [1e-08, 3e-07], propagation = ["direct"], terms = ["PH-09-014"] }
+cloud_water = { label = "雲の中の水の量", unit = "kg m^-3", default = 0.001, source = "発達した積雲の程度", range = [0.0001, 0.004], propagation = ["direct"], terms = ["PH-09-015", "PH-09-017", "PH-09-018"] }
+drop_size = { label = "過冷却の水滴の半径", unit = "m", default = 1e-05, source = "雲粒の程度", range = [1e-06, 0.001], propagation = ["direct"], terms = ["PH-09-019", "PH-09-020"] }
+air_temperature = { label = "着氷するときの気温", unit = "K", default = 268.15, source = "-5 ℃", range = [253.15, 272.9], propagation = ["direct"], terms = ["PH-09-021", "PH-09-016"] }
+roughness = { label = "地面の粗さの長さ", unit = "m", default = 0.03, source = "草地の程度（風工学の表、未照合）", range = [0.0001, 2.0], propagation = ["direct"], terms = ["PH-09-010"] }
