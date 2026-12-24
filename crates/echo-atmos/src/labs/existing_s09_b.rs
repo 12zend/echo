@@ -284,14 +284,15 @@ fn charge(p: &ParamSet) -> Result<LabOutput, LabError> {
     let h = 128usize;
     let mut field = vec![0.0; w * h];
     let mut max_abs = 1e-30_f64;
-    for (ri, row) in history.iter().enumerate() {
+    for row in &history {
         for &v in row {
             max_abs = max_abs.max(v.abs());
         }
-        let rr = ri * h / history.len();
-        for ci in 0..w {
-            let idx = ci * n / w;
-            field[rr * w + ci] = row[idx];
+    }
+    for (rr, line) in field.chunks_exact_mut(w).enumerate() {
+        let row = &history[rr * history.len() / h];
+        for (ci, v) in line.iter_mut().enumerate() {
+            *v = row[ci * n / w];
         }
     }
     let image = LabImage::false_color(

@@ -1180,13 +1180,19 @@ fn age_hardening_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
                 age_strength(local_t / kinetics_scale, kinetics_scale, strength_scale)?;
         }
     }
+    let lowest = field.iter().copied().fold(f64::INFINITY, f64::min);
+    let highest = field.iter().copied().fold(lowest + 1.0, f64::max);
     let diag = LabImage::false_color(
         "age_hardening_strength_field",
-        "Orowan 強化 Δσ の局所分布（Pa、0〜6e8 でクリップ、時効進行のむら、診断）",
+        format!(
+            "Orowan 強化 Δσ の局所分布（{:.1}〜{:.1} MPa、時効進行のむら、診断）",
+            lowest / 1e6,
+            highest / 1e6
+        ),
         W,
         H,
         &field,
-        (0.0, 6.0e8),
+        (lowest, highest),
     )?;
 
     // Checks.

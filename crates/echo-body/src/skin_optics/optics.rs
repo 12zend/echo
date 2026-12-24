@@ -129,8 +129,34 @@ pub fn oxy_mu(wavelength_nm: f64) -> f64 {
 /// Terms: PH-15-034
 pub fn deoxy_mu(wavelength_nm: f64) -> f64 {
     let band = |center: f64, width: f64| (-((wavelength_nm - center) / width).powi(2)).exp();
+    let (last_nm, last) = DEOXY_RED[DEOXY_RED.len() - 1];
+    if wavelength_nm >= last_nm {
+        return last;
+    }
+    for w in DEOXY_RED.windows(2) {
+        let ((a, va), (b, vb)) = (w[0], w[1]);
+        if (a..b).contains(&wavelength_nm) {
+            return va * (vb / va).powf((wavelength_nm - a) / (b - a));
+        }
+    }
     12_000.0 * band(430.0, 40.0) + 7_000.0 * band(555.0, 20.0) + 140.0
 }
+
+/// Red flank of deoxy-haemoglobin, `(nm, m^-1)`: the shape of the table of Prahl (Oregon Medical
+/// Laser Center, values recalled, 未照合), scaled to the Q band of [`deoxy_mu`]. Its absorption
+/// between 600 and 700 nm is several times that of oxy-haemoglobin, which is why venous blood
+/// and fresh bruises look bluish.
+const DEOXY_RED: [(f64, f64); 9] = [
+    (560.0, 7_000.0),
+    (570.0, 6_035.0),
+    (580.0, 4_957.0),
+    (590.0, 3_793.0),
+    (600.0, 1_965.0),
+    (620.0, 872.0),
+    (640.0, 582.0),
+    (660.0, 432.0),
+    (700.0, 240.0),
+];
 
 /// Approximate biliverdin absorption coefficient per unit relative amount
 /// (m^-1).

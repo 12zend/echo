@@ -883,24 +883,25 @@ fn ember_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     let mass_expected = (mass0 - burn_rate * last.0).max(0.0);
     let mass_scale = mass0.min(1.0);
 
-    // Render ember trajectories as glowing points over a 4 m x 4 m night sky.
+    // Render the trajectory as glowing points over a night sky that holds the glowing part.
     let width = 128usize;
     let height = 128usize;
-    let x_span = 4.0_f64;
-    let z_span = 4.0_f64;
+    let glowing = || path.iter().filter(|s| s.4 > 0.0 && s.3 > 800.0);
+    let far = |f: fn(&(f64, f64, f64, f64, f64)) -> f64| glowing().map(f).fold(0.05, f64::max);
+    let span = 1.1 * far(|s| s.1.abs()).max(far(|s| s.2.abs()));
     let white_y = xyz_of(|nm| planck(nm, 1400.0))[1];
     let mut xyz = vec![[0.0; 3]; width * height];
     let mut max_temp = 0.0_f64;
     for (i, sample) in path.iter().enumerate() {
-        if i % 20 != 0 {
+        if i % 4 != 0 {
             continue;
         }
         let (_t, x, z, temp, mass) = *sample;
         if mass <= 0.0 {
             break;
         }
-        let px = ((x / x_span + 0.3) * width as f64) as i64;
-        let py = height as i64 - 1 - ((z / z_span + 0.05) * height as f64) as i64;
+        let px = ((x / span + 0.03) * width as f64) as i64;
+        let py = ((0.03 - z / span) * height as f64) as i64;
         if px < 0 || px >= width as i64 - 1 || py < 0 || py >= height as i64 - 1 {
             continue;
         }
@@ -915,7 +916,7 @@ fn ember_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
     let img = LabImage::from_xyz(
         "ember_trails",
-        "風下へ飛ぶ火の粉の軌跡（温度に応じた Planck 発光、横 4 m・縦 4 m）",
+        format!("左上から風下へ落ちる火の粉の軌跡（温度に応じた Planck 発光、縦横 {span:.2} m）"),
         width,
         height,
         &xyz,

@@ -125,12 +125,19 @@ fn spectral_response(p: &ParamSet) -> Result<LabOutput, LabError> {
         let v = 0.8 * bottom_row[ix] / b;
         xyz[N + ix] = [0.95047 * v, v, 1.08883 * v];
     }
+    const BAND: usize = 24;
+    let bands: Vec<[f64; 3]> = xyz
+        .chunks_exact(N)
+        .flat_map(|row| std::iter::repeat_n(row, BAND))
+        .flatten()
+        .copied()
+        .collect();
     let image = LabImage::from_xyz(
         "spectrum_appearance",
         "可視光 400–700 nm の等放射輝度スペクトル。上段: 明所視の色（CIE 1931）、下段: 暗所視の明るさ（無彩色、V'、最大 0.8）",
         N,
-        2,
-        &xyz,
+        2 * BAND,
+        &bands,
         1.0,
     )?;
 
@@ -141,8 +148,8 @@ fn spectral_response(p: &ParamSet) -> Result<LabOutput, LabError> {
         if luminance_of_pixel(image.pixels[ix]) > luminance_of_pixel(image.pixels[top_peak_ix]) {
             top_peak_ix = ix;
         }
-        if luminance_of_pixel(image.pixels[N + ix])
-            > luminance_of_pixel(image.pixels[N + bottom_peak_ix])
+        if luminance_of_pixel(image.pixels[BAND * N + ix])
+            > luminance_of_pixel(image.pixels[BAND * N + bottom_peak_ix])
         {
             bottom_peak_ix = ix;
         }
@@ -152,7 +159,7 @@ fn spectral_response(p: &ParamSet) -> Result<LabOutput, LabError> {
     let bottom_peak_nm = wl_of(bottom_peak_ix);
     let mut bottom_chroma = 0.0_f64;
     for ix in 0..N {
-        let [r, g, b] = image.pixels[N + ix];
+        let [r, g, b] = image.pixels[BAND * N + ix];
         bottom_chroma = bottom_chroma.max((r - g).abs().max((g - b).abs()) as f64);
     }
 

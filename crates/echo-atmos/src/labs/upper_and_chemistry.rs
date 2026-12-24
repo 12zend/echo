@@ -497,7 +497,8 @@ fn smog(p: &ParamSet) -> Result<LabOutput, LabError> {
         1.0,
         |_col, row| {
             let y = row as f64 / (h - 1) as f64;
-            let a = (tau * (0.25 + 0.75 * y)).clamp(0.0, 0.95);
+            // The haze layer is thin overhead; toward the horizon the path through it is long.
+            let a = 1.0 - (-0.05 * tau / (1.0 - y + 0.03)).exp();
             core::array::from_fn(|i| sky[i] * (1.0 - a) + haze[i] * a)
         },
     )?;

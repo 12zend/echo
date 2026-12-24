@@ -860,15 +860,15 @@ fn thermophoresis_lab(p: &ParamSet) -> LabResult {
         .collect();
     let min = profile.values.iter().copied().fold(f64::INFINITY, f64::min);
     let max = profile.values.iter().copied().fold(0.0_f64, f64::max);
-    let mut field = Vec::with_capacity(cells * 8);
-    for _ in 0..8 {
+    let mut field = Vec::with_capacity(cells * STRIP);
+    for _ in 0..STRIP {
         field.extend_from_slice(&profile.values);
     }
     let image = LabImage::false_color(
         "thermophoresis_density",
         format!("熱泳動後の粒子数密度（平均 1 に規格化、{min:.3}–{max:.3}）を偽色で表示"),
         cells,
-        8,
+        STRIP,
         &field,
         (min, max),
     )?;
@@ -978,15 +978,15 @@ fn soret_lab(p: &ParamSet) -> LabResult {
         .collect();
     let min = profile.values.iter().copied().fold(f64::INFINITY, f64::min);
     let max = profile.values.iter().copied().fold(0.0_f64, f64::max);
-    let mut field = Vec::with_capacity(cells * 8);
-    for _ in 0..8 {
+    let mut field = Vec::with_capacity(cells * STRIP);
+    for _ in 0..STRIP {
         field.extend_from_slice(&profile.values);
     }
     let image = LabImage::false_color(
         "soret_concentration",
         format!("ソレー効果後の溶質質量分率（{min:.4}–{max:.4}）を偽色で表示"),
         cells,
-        8,
+        STRIP,
         &field,
         (min, max),
     )?;
@@ -1259,6 +1259,9 @@ fn runaway_lab(p: &ParamSet) -> LabResult {
     })
 }
 
+/// Height (pixels) of the strips that show a profile along one axis.
+const STRIP: usize = 32;
+
 fn tempering_lab(p: &ParamSet) -> LabResult {
     let growth_scale = p.si_value("thermo.equilibrium.tempering_growth_scale")?;
     let temp_k = p.si_value("thermo.equilibrium.oxide_temperature")?;
@@ -1308,8 +1311,8 @@ fn tempering_lab(p: &ParamSet) -> LabResult {
             let tk = temp_k * (0.85 + 0.30 * col as f64 / (width - 1) as f64);
             let thickness = eq(model.thickness_numeric(Temperature::new(tk), Time::new(t), 200))?;
             let d = thickness.value();
-            let color = xyz_of(|lambda| {
-                airy_reflectance(n_film, Length::new(d), Length::new(lambda), substrate)
+            let color = xyz_of(|nm| {
+                airy_reflectance(n_film, Length::new(d), Length::new(nm * 1e-9), substrate)
                     .unwrap_or_default()
             });
             xyz.push(color);

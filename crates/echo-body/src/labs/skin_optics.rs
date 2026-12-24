@@ -24,8 +24,8 @@ use crate::skin_optics::sunburn;
 use crate::skin_optics::wound;
 use crate::skin_optics::wrinkles;
 
-const PATCH_W: usize = 40;
-const PATCH_H: usize = 40;
+const PATCH_W: usize = 160;
+const PATCH_H: usize = 160;
 const YEAR_S: f64 = 365.25 * 86_400.0;
 const DAY_S: f64 = 86_400.0;
 
@@ -186,7 +186,7 @@ fn bruise_run(p: &echo_params::ParamSet) -> Result<LabOutput, LabError> {
         scale / (4.0 * DAY_S),
     ];
     let panel_days = [0.0_f64, 2.0, 5.0, 9.0];
-    let tile = 32usize;
+    let tile = 128usize;
     let width = tile * panel_days.len();
     let height = tile;
     let image = render_patch(
@@ -1152,9 +1152,11 @@ fn wrinkles_run(p: &echo_params::ParamSet) -> Result<LabOutput, LabError> {
         .map_err(echo_lab::lab_err)?
         .value();
     let strain = -0.02;
-    let depth = wrinkles::groove_depth_fraction(strain, tension, thickness).value();
     let patch_half = 4.0e-3; // 8 mm patch
     let theta = 0.22 * tension; // tension lines rotate/tilt with strength
+    // A sheet that keeps its length while it is shortened by e buckles into a sine of the
+    // amplitude (lambda / pi) sqrt(e).
+    let amplitude = lambda / std::f64::consts::PI * f64::sqrt(-strain);
     let image = render_patch(
         "wrinkles_patch",
         "皮膚のしわパッチ（カメラ色）：座屈波長と溝の陰影",
@@ -1168,11 +1170,10 @@ fn wrinkles_run(p: &echo_params::ParamSet) -> Result<LabOutput, LabError> {
             let phase = 0.35 * (py * 2.4e3).sin();
             let u = px * theta.cos() + py * theta.sin();
             let phase_arg = std::f64::consts::TAU * u / lambda + phase;
-            let amp = depth / 0.25; // normalize height to fraction of h
             let grad_scale = std::f64::consts::TAU / lambda;
-            let gx = 0.5e-4 * amp * grad_scale * phase_arg.cos() * theta.cos();
-            let gy = 0.5e-4 * amp * grad_scale * phase_arg.cos() * theta.sin()
-                + 0.35 * 2.4e3 * (py * 2.4e3).cos() * phase_arg.cos() * 0.5e-4 * amp;
+            let gx = amplitude * grad_scale * phase_arg.cos() * theta.cos();
+            let gy = amplitude * grad_scale * phase_arg.cos() * theta.sin()
+                + 0.35 * 2.4e3 * (py * 2.4e3).cos() * phase_arg.cos() * amplitude;
             let shade = piloerection::height_field_shade(gx, gy, [-0.45, -0.35, 0.82]);
             let base = SkinState::resting();
             mottled(
@@ -1481,7 +1482,7 @@ fn aging_run(p: &echo_params::ParamSet) -> Result<LabOutput, LabError> {
             let nx = (x as f64 + 0.5) / PATCH_W as f64 * 2.0 - 1.0;
             let ny = (y as f64 + 0.5) / PATCH_H as f64 * 2.0 - 1.0;
             // Hair strands in the upper-left background.
-            let strand = x < 14 && ((nx * 16.0 + 0.3 * (ny * 3.0).sin()).sin() > 0.72);
+            let strand = nx < -0.3 && ((nx * 48.0 + 0.3 * (ny * 3.0).sin()).sin() > 0.72);
             if strand {
                 return mottled(
                     SkinState {

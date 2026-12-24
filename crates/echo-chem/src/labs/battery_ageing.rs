@@ -615,7 +615,6 @@ fn battery_aging(p: &ParamSet) -> Result<LabOutput, LabError> {
     // Diagnostic map: resistance increase ratio ΔR/R0 over (temperature 280..320 K, days 0..365).
     let (w, h) = (128usize, 128usize);
     let mut field = vec![0.0; w * h];
-    let max_dr = 0.8_f64;
     let temp_of = |col: usize| 280.0 + 40.0 * col as f64 / (w - 1) as f64;
     let day_of = |row: usize| 365.0 * row as f64 / (h - 1) as f64;
     for row in 0..h {
@@ -633,9 +632,12 @@ fn battery_aging(p: &ParamSet) -> Result<LabOutput, LabError> {
             field[row * w + col] = (r.value() - r0.value()) / r0.value();
         }
     }
+    let max_dr = field.iter().copied().fold(1e-12, f64::max);
     let image = LabImage::false_color(
         "aging_resistance",
-        "内部抵抗の増加率 ΔR/R0（無次元 0〜0.8）、横軸 温度 280〜320 K、縦軸 保管 0〜365 日（1 日 1 サイクル相当）",
+        format!(
+            "内部抵抗の増加率 ΔR/R0（無次元 0〜{max_dr:.3}）、横軸 温度 280〜320 K、縦軸 保管 0〜365 日（1 日 1 サイクル相当）"
+        ),
         w,
         h,
         &field,

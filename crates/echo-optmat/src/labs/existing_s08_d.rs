@@ -1804,28 +1804,60 @@ fn halo_camera(
 ) -> Result<LabImage, LabError> {
     const W: usize = 128;
     const H: usize = 128;
-    let n_az = hf.grid.n_azimuth();
     let az_lo = az_lo_deg.to_radians();
     let az_hi = az_hi_deg.to_radians();
     let el_lo = el_lo_deg.to_radians();
     let el_hi = el_hi_deg.to_radians();
-    let mask_cos = mask_deg.to_radians().cos();
-    let direction_of = |col: usize, row: usize| -> Vec3<f64> {
+    let direction_of = |col: usize, row: usize| -> Option<Vec3<f64>> {
         let x = col as f64 / (W - 1) as f64;
         let y = 1.0 - row as f64 / (H - 1) as f64;
         let az = az_lo + x * (az_hi - az_lo);
         let el = el_lo + y * (el_hi - el_lo);
-        Vec3::new(el.cos() * az.cos(), el.cos() * az.sin(), el.sin())
+        Some(Vec3::new(
+            el.cos() * az.cos(),
+            el.cos() * az.sin(),
+            el.sin(),
+        ))
     };
+    halo_picture(hf, solar, direction_of, mask_deg, name, caption)
+}
+
+/// Direction of a pixel of a 128 x 128 view up to the zenith (equidistant, zenith at the upper
+/// edge, the Sun's azimuth straight down), or `None` below `el_lo_deg`.
+fn zenith_direction(col: usize, row: usize, el_lo_deg: f64) -> Option<Vec3<f64>> {
+    let reach = (90.0 - el_lo_deg).to_radians();
+    let x = (col as f64 / 127.0 - 0.5) * 2.0 * reach / 2.0_f64.sqrt();
+    let y = row as f64 / 127.0 * reach;
+    let from_zenith = x.hypot(y);
+    let az = x.atan2(y);
+    (from_zenith <= reach).then(|| {
+        Vec3::new(
+            from_zenith.sin() * az.cos(),
+            from_zenith.sin() * az.sin(),
+            from_zenith.cos(),
+        )
+    })
+}
+
+fn halo_picture(
+    hf: &HaloFields,
+    solar: &[f64],
+    direction_of: impl Fn(usize, usize) -> Option<Vec3<f64>>,
+    mask_deg: f64,
+    name: &str,
+    caption: &str,
+) -> Result<LabImage, LabError> {
+    const W: usize = 128;
+    const H: usize = 128;
+    let n_az = hf.grid.n_azimuth();
+    let mask_cos = mask_deg.to_radians().cos();
     let n = hf.anchors.len();
     let mut xyz = vec![[0.0; 3]; W * H];
     let mut max_y = 0.0_f64;
     for row in 0..H {
         for col in 0..W {
-            let dir = direction_of(col, row);
-            let masked = dir.dot(hf.sun_dir) > mask_cos;
             let mut vals = vec![0.0_f64; n];
-            if !masked {
+            if let Some(dir) = direction_of(col, row).filter(|d| d.dot(hf.sun_dir) <= mask_cos) {
                 if let Some((iel, iaz)) = hf.grid.find_cell(dir) {
                     let idx = iel * n_az + iaz;
                     for k in 0..n {
@@ -2100,30 +2132,29 @@ fn run_circumzenith(p: &ParamSet) -> Result<LabOutput, LabError> {
         sun_el,
         n_ice,
         &anchors,
-        2500,
+        20_000,
     )?;
-    let image = halo_camera(
+    const EL_LO: f64 = 35.0;
+    let image = halo_picture(
         &hf,
         &solar,
-        -90.0,
-        90.0,
-        35.0,
-        90.0,
+        |col, row| zenith_direction(col, row, EL_LO),
         5.0,
         "circumzenith_arc",
         &format!(
-            "linear sRGB (CIE 1931) of sky scattering by horizontally oriented hexagonal ice plates, sun elevation = {:.1} deg; azimuth -90..90 deg, elevation 35..90 deg; direct sun masked",
+            "linear sRGB (CIE 1931) of sky scattering by horizontally oriented hexagonal ice plates, sun elevation = {:.1} deg; zenith at the upper edge, the Sun below, down to 35 deg elevation; direct sun masked",
             sun_el.to_degrees()
         ),
     )?;
     // Read back brightest pixel elevation.
     let mut best = (0.0_f64, 0.0_f64, 0.0_f64);
     for row in 0..128 {
-        let y = 1.0 - row as f64 / 127.0;
-        let el = 35.0 + y * 55.0;
         for col in 0..128 {
-            let x = col as f64 / 127.0;
-            let az = -90.0 + x * 180.0;
+            let Some(dir) = zenith_direction(col, row, EL_LO) else {
+                continue;
+            };
+            let el = dir.z.asin().to_degrees();
+            let az = dir.y.atan2(dir.x).to_degrees();
             let px = image.pixels[row * 128 + col];
             let l = 0.2126 * px[0] as f64 + 0.7152 * px[1] as f64 + 0.0722 * px[2] as f64;
             if l > best.0 {

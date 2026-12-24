@@ -1260,7 +1260,7 @@ fn run_microfacet(p: &ParamSet) -> Result<LabOutput, LabError> {
         W,
         H,
         &xyz,
-        1.0,
+        xyz.iter().map(|c| c[1]).fold(1e-30, f64::max),
         echo_lab::color::sunlight(),
     )?;
 

@@ -691,7 +691,7 @@ fn ionic_lattice(p: &ParamSet) -> Result<LabOutput, LabError> {
         let z = -2.0 * r0 + 4.0 * r0 * (j as f64 + 0.5) / h as f64;
         for i in 0..w {
             let x = -2.0 * r0 + 4.0 * r0 * (i as f64 + 0.5) / w as f64;
-            let y = 0.5 * r0;
+            let y = 0.0;
             let mut phi = 0.0_f64;
             for a in -2_i32..=2 {
                 for b in -2_i32..=2 {
@@ -715,11 +715,11 @@ fn ionic_lattice(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
     let image = LabImage::false_color(
         "nacl_potential",
-        "NaCl point-charge electrostatic potential (V), plane y = 0.5 d, range -8..+8 V",
+        "NaCl point-charge electrostatic potential (V), plane y = 0 through the ions, range -14..+14 V",
         w,
         h,
         &field,
-        (-8.0, 8.0),
+        (-14.0, 14.0),
     )?;
 
     // Check 1: Evjen Madelung sum against the literature value.

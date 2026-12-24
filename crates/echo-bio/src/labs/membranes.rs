@@ -1317,16 +1317,16 @@ fn bioelectric(p: &ParamSet) -> Result<LabOutput, LabError> {
             let py = ((y as f64 + 0.5) / height as f64 - 0.5) * 0.10;
             let r = (px * px + py * py).sqrt().max(0.004);
             let v = point_source_potential(rho, current, Length::new(r)).value();
-            field.push(v);
+            field.push(v.max(1e-30).log10());
         }
     }
     let image = LabImage::false_color(
         "bioelectric_field",
-        "点電流源のまわりの電位（V、0.03..3.2 V の範囲を偽色で表示）",
+        "点電流源のまわりの電位（0.03..3.2 V の範囲を対数の偽色で表示、横 20 cm）",
         width,
         height,
         &field,
-        (0.03, 3.2),
+        (0.03_f64.log10(), 3.2_f64.log10()),
     )?;
 
     Ok(LabOutput {

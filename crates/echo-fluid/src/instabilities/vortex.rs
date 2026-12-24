@@ -346,7 +346,8 @@ pub fn simulate_vortex_breakdown(
     }
     let dz = length / axial_steps as f64;
     let dt = dz / u;
-    let dtau = nu * dt / (rc * rc);
+    // The operator L is per square metre, so the step is a diffusivity times a time (m²).
+    let dtau = nu * dt;
     // Crank-Nicolson matrix A = I - 0.5 dtau L.
     let mut a_diag = vec![0.0; n_int];
     let mut a_lower = vec![0.0; n_int];

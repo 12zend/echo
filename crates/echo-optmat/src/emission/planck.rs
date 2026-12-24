@@ -94,15 +94,15 @@ pub fn spectral_radiance(
 
     let exponent = h * speed / (lambda * k_b * temperature);
     let prefactor = 2.0 * h * speed * speed / lambda.powi(5);
-    let occupation = if constants.rayleigh_jeans {
-        1.0 / exponent
+    // Written so that the real law keeps its exact rounding: baselines pin it bit by bit.
+    let radiance = if constants.rayleigh_jeans {
+        prefactor / exponent
     } else {
-        1.0 / exponent.exp_m1()
+        prefactor / exponent.exp_m1()
     };
-    let filter = if constants.spd_exponent == 0.0 {
-        1.0
-    } else {
-        (lambda / SPD_PIVOT_M).powf(constants.spd_exponent)
-    };
-    SpectralRadiance::new(prefactor * occupation * filter)
+    if constants.spd_exponent == 0.0 {
+        return SpectralRadiance::new(radiance);
+    }
+    let filter = (lambda / SPD_PIVOT_M).powf(constants.spd_exponent);
+    SpectralRadiance::new(radiance * filter)
 }

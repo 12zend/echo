@@ -147,7 +147,17 @@ fn overriding_planck_constant_changes_radiance_and_scales_sigma_by_inverse_cube(
 
     // The override is reported as non-default, and the defaults report nothing.
     assert!(defaults.non_default().is_empty());
-    let non_default = changed.non_default();
+    // Constants that follow from h (hbar, sigma, ...) are listed too, with their origin.
+    let (non_default, derived): (Vec<_>, Vec<_>) = changed
+        .non_default()
+        .into_iter()
+        .partition(|n| n.derived_from.is_empty());
+    assert!(derived.iter().any(|n| n.id == "const.sigma_SB"));
+    assert!(
+        derived
+            .iter()
+            .all(|n| n.derived_from.iter().any(|d| d.starts_with("const.")))
+    );
     assert_eq!(non_default.len(), 1);
     assert_eq!(non_default[0].id, "const.h");
 

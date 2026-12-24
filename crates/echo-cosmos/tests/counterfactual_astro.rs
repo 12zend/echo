@@ -365,8 +365,14 @@ fn spin_ratio_is_recorded_as_a_non_default_override() {
     // 上書きは ParamSet の非既定の一覧に残る（再現メタデータに書かれる）。
     let params = params_with(&[("env.planet.axial_tilt", 0.3)]);
     let listed = params.non_default();
-    let ids: Vec<&str> = listed.iter().map(|n| n.id.as_str()).collect();
-    assert_eq!(ids, vec!["env.planet.axial_tilt"]);
+    let set: Vec<&str> = (listed.iter().filter(|n| n.derived_from.is_empty()))
+        .map(|n| n.id.as_str())
+        .collect();
+    assert_eq!(set, vec!["env.planet.axial_tilt"]);
+    // それに従って動いた量は、元のパラメータの名前つきで載る。
+    for n in listed.iter().filter(|n| !n.derived_from.is_empty()) {
+        assert_eq!(n.derived_from, ["env.planet.axial_tilt"], "{}", n.id);
+    }
 }
 
 /// 太陽の質量を 4 倍にすると 1 年は半分、軌道を 4 倍に広げると 8 倍になる（ケプラーの第三法則）。

@@ -185,7 +185,8 @@ fn make_camera(
         .iter()
         .map(|c| c[1])
         .fold(0.0_f64, f64::max)
-        .max(1.0e-12);
+        // Exposed for a sunlit scene, so a dark scene stays dark.
+        .max(0.7 * white_xyz()[1]);
     LabImage::from_xyz_lit(
         name,
         caption,
@@ -205,20 +206,26 @@ fn mix_xyz(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
     ]
 }
 
+/// Clear sky at 0.3 of a sunlit white surface at 550 nm (order of magnitude, 未照合).
 fn sky_xyz() -> [f64; 3] {
-    xyz_of(|nm| solar_spectrum(nm) * (550.0 / nm).powi(4))
+    xyz_of(|nm| 0.3 * solar_spectrum(nm) * (550.0 / nm).powi(4))
 }
 
 fn white_xyz() -> [f64; 3] {
     xyz_of(solar_spectrum)
 }
 
+/// Mass extinction of silt dust, `3 Q / (4 rho a)` with Q = 2, rho = 2650 kg m^-3 and a = 20 µm.
+const DUST_EXTINCTION_M2_KG: f64 = 3.0 * 2.0 / (4.0 * 2650.0 * 20.0e-6);
+
+/// Sunlit dust with a reflectance of 0.4 at 550 nm (dry soil, 未照合).
 fn dust_xyz() -> [f64; 3] {
-    xyz_of(|nm| solar_spectrum(nm) * (nm / 550.0).powf(2.0))
+    xyz_of(|nm| 0.4 * solar_spectrum(nm) * (nm / 550.0).powf(2.0))
 }
 
+/// Leaf with a green reflectance peak of 0.15 (未照合).
 fn leaf_xyz() -> [f64; 3] {
-    xyz_of(|nm| solar_spectrum(nm) * (0.15 + (-((nm - 550.0) / 80.0).powi(2)).exp()))
+    xyz_of(|nm| solar_spectrum(nm) * (0.04 + 0.11 * (-((nm - 550.0) / 80.0).powi(2)).exp()))
 }
 
 fn bisect<F: Fn(f64) -> f64>(mut lo: f64, mut hi: f64, f: F) -> Result<f64, LabError> {
@@ -549,7 +556,12 @@ fn terrain_flow(p: &ParamSet) -> Result<LabOutput, LabError> {
         .map(|v| v.abs())
         .fold(0.0_f64, f64::max)
         .max(1.0e-12);
-    let eta_field: Vec<f64> = field.eta.iter().map(|v| v / eta_max).collect();
+    // Rows from the top of the domain down to the ground.
+    let eta_field: Vec<f64> = (0..nz)
+        .rev()
+        .flat_map(|iz| (0..nx).map(move |ix| (ix, iz)))
+        .map(|(ix, iz)| field.eta_at(ix, iz) / eta_max)
+        .collect();
     let diagnostic = LabImage::false_color(
         "wave_displacement",
         format!(
@@ -1680,7 +1692,7 @@ fn fog_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Camera image of a landscape seen through fog.
-    let sky = xyz_of(|nm| solar_spectrum(nm) * (550.0 / nm).powi(4));
+    let sky = sky_xyz();
     let ground = leaf_xyz();
     let fog_color = white_xyz();
     let w = 240usize;
@@ -2127,7 +2139,7 @@ fn dust_devil_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
     }
 
     // Camera image of the dust column.
-    let sky = xyz_of(|nm| solar_spectrum(nm) * (550.0 / nm).powi(4));
+    let sky = sky_xyz();
     let dirt = dust_xyz();
     let ground = mix_xyz(leaf_xyz(), dirt, 0.5);
     let w = 240usize;
@@ -2139,23 +2151,28 @@ fn dust_devil_lab(p: &ParamSet) -> Result<LabOutput, LabError> {
         let z = z_frac * 2.5 * column_height;
         for col in 0..w {
             let x = (col as f64 / (w - 1) as f64 - 0.5) * 10.0 * core_radius;
-            let r = x.abs();
-            let c = dust_devil::dust_concentration(
-                &vortex,
-                echo_core::units::Length::new(r),
-                echo_core::units::Length::new(z),
-                base_c,
-                echo_core::units::Length::new(column_height),
-            )
-            .map_err(echo_lab::lab_err)?;
-            let path = 2.0 * core_radius;
-            let alpha = (1.0 - (-c * path).exp()).clamp(0.0, 1.0);
+            // Dust mass along the line of sight, out to five core radii on either side.
+            let ds = 0.25 * core_radius;
+            let mut mass = 0.0;
+            for i in -20..=20 {
+                let s = f64::from(i) * ds;
+                mass += ds
+                    * dust_devil::dust_concentration(
+                        &vortex,
+                        echo_core::units::Length::new(x.hypot(s)),
+                        echo_core::units::Length::new(z),
+                        base_c,
+                        echo_core::units::Length::new(column_height),
+                    )
+                    .map_err(echo_lab::lab_err)?;
+            }
+            let alpha = 1.0 - (-DUST_EXTINCTION_M2_KG * mass).exp();
             let background = if z < 0.15 * column_height {
                 ground
             } else {
                 sky
             };
-            pixels.push(mix_xyz(background, dirt, alpha * 0.85));
+            pixels.push(mix_xyz(background, dirt, alpha));
         }
     }
     let camera = make_camera(

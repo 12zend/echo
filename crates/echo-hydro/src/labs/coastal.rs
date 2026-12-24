@@ -39,7 +39,7 @@ fn p_f64(p: &ParamSet, id: &str) -> Result<f64, LabError> {
 // PH-10-008 / PH-10-009: wind sea spectrum, sea-surface image and swell arrival
 // ---------------------------------------------------------------------------
 
-fn sea_surface_xyz(eta: &[f64], nx: usize, ny: usize, white_y: f64) -> Vec<[f64; 3]> {
+fn sea_surface_xyz(eta: &[f64], nx: usize, ny: usize, cell: f64) -> Vec<[f64; 3]> {
     // A physical-looking sunlit sea: Fresnel reflection of a Rayleigh sky plus sun
     // glitter where the local surface slope points at the sun. The spectrum is
     // integrated through the CIE 1931 observer.
@@ -47,20 +47,20 @@ fn sea_surface_xyz(eta: &[f64], nx: usize, ny: usize, white_y: f64) -> Vec<[f64;
     let slope_x = |i: usize, j: usize| -> f64 {
         let i0 = i.saturating_sub(1);
         let i1 = (i + 1).min(nx - 1);
-        (eta[j * nx + i1] - eta[j * nx + i0]) / (i1 - i0) as f64
+        (eta[j * nx + i1] - eta[j * nx + i0]) / ((i1 - i0) as f64 * cell)
     };
     let slope_y = |i: usize, j: usize| -> f64 {
         let j0 = j.saturating_sub(1);
         let j1 = (j + 1).min(ny - 1);
-        (eta[j1 * nx + i] - eta[j0 * nx + i]) / (j1 - j0) as f64
+        (eta[j1 * nx + i] - eta[j0 * nx + i]) / ((j1 - j0) as f64 * cell)
     };
     for j in 0..ny {
         for i in 0..nx {
             let sx = slope_x(i, j);
             let sy = slope_y(i, j);
             let normal_len = (1.0 + sx * sx + sy * sy).sqrt();
-            // View direction from above tilted by 35 degrees from the vertical.
-            let view = [0.0, -0.574, 0.819];
+            // View direction from above a low cliff, 72 degrees from the vertical.
+            let view = [0.0, -0.951, 0.309];
             let n = [-sx / normal_len, -sy / normal_len, 1.0 / normal_len];
             let cos_i = (n[0] * view[0] + n[1] * view[1] + n[2] * view[2]).abs();
             let fresnel = 0.02 + 0.98 * (1.0 - cos_i).powi(5);
@@ -80,9 +80,11 @@ fn sea_surface_xyz(eta: &[f64], nx: usize, ny: usize, white_y: f64) -> Vec<[f64;
             let xyz = xyz_of(|nm| {
                 let sky = (nm / 550.0).powf(-4.0);
                 let sun_spec = (-(nm - 550.0).powi(2) / 8000.0).exp();
-                fresnel * sky + 3.0 * glint * sun_spec
+                // Light that comes back out of clear water: about a percent in the blue (未照合).
+                let water = 0.012 * (-(nm - 470.0).powi(2) / 5000.0).exp();
+                fresnel * sky + water + 3.0 * glint * sun_spec
             });
-            out.push(xyz.map(|v| v * white_y * 1.05));
+            out.push(xyz);
         }
     }
     out
@@ -144,8 +146,9 @@ fn waves(p: &ParamSet) -> Result<LabOutput, LabError> {
         }
     }
     let sky = xyz_of(|nm| (nm / 550.0).powf(-4.0));
-    let white_y = sky[1] * 1.0;
-    let xyz = sea_surface_xyz(&eta_img, nx, ny, white_y);
+    // The sea is darker than the sky: expose for half of the sky's luminance.
+    let white_y = sky[1] * 0.5;
+    let xyz = sea_surface_xyz(&eta_img, nx, ny, domain_x / nx as f64);
     let image = LabImage::from_xyz(
         "sea_surface",
         "JONSWAP 風浪の海面（カメラ：レイリー空のフレネル反射と太陽のきらめき）",
@@ -496,14 +499,25 @@ fn drift(p: &ParamSet) -> Result<LabOutput, LabError> {
     let w = 192usize;
     let h = 144usize;
     let mut field = vec![0.0; w * h];
+    let mut track = vec![(0.0_f64, 0.0_f64)];
     for &(_, u, v) in &path {
-        let x = (w as f64 * 0.5 + u * 2.5e6).clamp(0.0, (w - 1) as f64) as usize;
-        let y = (h as f64 * 0.5 - v * 2.5e6).clamp(0.0, (h - 1) as f64) as usize;
+        let (x, y) = track[track.len() - 1];
+        track.push((x + u * dt, y + v * dt));
+    }
+    let reach = track
+        .iter()
+        .fold(1e-9_f64, |m, p| m.max(p.0.abs()).max(p.1.abs() * 4.0 / 3.0));
+    for &(px, py) in &track {
+        let x = (w as f64 * (0.5 + 0.47 * px / reach)).clamp(0.0, (w - 1) as f64) as usize;
+        let y = (h as f64 * 0.5 - w as f64 * 0.47 * py / reach).clamp(0.0, (h - 1) as f64) as usize;
         field[y * w + x] = 1.0;
     }
     let image = LabImage::false_color(
         "floe_track",
-        "氷盤の漂流軌跡 (u, v) の平面図、偽色 0..1（1 = 通過点）",
+        format!(
+            "氷盤の 24 時間の漂流軌跡（中央から出発、右が東、上が北、横幅 {:.1} km）",
+            reach / 0.47 / 1000.0
+        ),
         w,
         h,
         &field,
