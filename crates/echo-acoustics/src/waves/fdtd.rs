@@ -18,7 +18,7 @@
 use echo_core::units::{Dim, Length, Pressure, Quantity, Time};
 use typenum::consts::{N2, P1, Z0};
 
-use super::Medium;
+use super::{Impedance, Medium};
 
 /// Energy per unit depth in 2-D (kg s⁻², i.e. J m⁻¹).
 ///
@@ -67,10 +67,90 @@ pub struct Grid2d {
     damp_p: Vec<f64>,
     damp_x: Vec<f64>,
     damp_y: Vec<f64>,
+    // Outer walls: `None` is rigid, `Some(Z)` is a locally reacting impedance
+    // wall, and `drive` is a plane-wave amplitude injected through that wall.
+    wall_z: [Option<f64>; 4],
+    drive: [f64; 4],
+    // Faces forced to zero normal velocity (thin rigid obstacles).
+    blocked_x: Vec<bool>,
+    blocked_y: Vec<bool>,
     steps: u64,
 }
 
+/// One of the four outer sides of a 2-D grid.
+///
+/// Terms: PH-17-002
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// `x = 0`, outward normal `−x`.
+    Left,
+    /// `x = L_x`, outward normal `+x`.
+    Right,
+    /// `y = 0`, outward normal `−y`.
+    Bottom,
+    /// `y = L_y`, outward normal `+y`.
+    Top,
+}
+
+impl Side {
+    fn index(self) -> usize {
+        match self {
+            Self::Left => 0,
+            Self::Right => 1,
+            Self::Bottom => 2,
+            Self::Top => 3,
+        }
+    }
+}
+
 impl Grid2d {
+    /// Sets the impedance of one outer wall, `Z = p/u_n` with `u_n` the velocity
+    /// into the wall. `Z = ρ₀c` is perfectly absorbing at normal incidence. The
+    /// normal-incidence reflection coefficient of a plane wave is
+    /// `R = (Z − ρ₀c)/(Z + ρ₀c)`.
+    ///
+    /// Terms: PH-17-007
+    pub fn set_wall_impedance(&mut self, side: Side, z: Impedance<f64>) {
+        self.wall_z[side.index()] = Some(z.value());
+    }
+
+    /// Sets the plane-wave amplitude (pressure) that the wall on `side` injects
+    /// into the domain. The wall must have an impedance set, or ρ₀c is used.
+    /// The injected wave is added to the absorbing boundary value `2a/Z`.
+    ///
+    /// Terms: PH-17-001, PH-17-007
+    pub fn set_drive(&mut self, side: Side, amplitude: Pressure<f64>) {
+        self.drive[side.index()] = amplitude.value();
+    }
+
+    /// Forces the x-face `(i, j)` to zero normal velocity (a thin rigid obstacle).
+    /// Face index `i` runs from `0` to `nx`.
+    ///
+    /// Terms: PH-17-007
+    pub fn block_x_face(&mut self, i: usize, j: usize) {
+        let idx = i + (self.nx + 1) * j;
+        self.blocked_x[idx] = true;
+        self.ux[idx] = 0.0;
+    }
+
+    /// Forces the y-face `(i, j)` to zero normal velocity. Face index `j` runs
+    /// from `0` to `ny`.
+    ///
+    /// Terms: PH-17-007
+    pub fn block_y_face(&mut self, i: usize, j: usize) {
+        let idx = i + self.nx * j;
+        self.blocked_y[idx] = true;
+        self.uy[idx] = 0.0;
+    }
+
+    /// Adds a pressure increment to cell `(i, j)` (a point source). The caller
+    /// supplies `Q · dt / h²` for a source of strength `Q`.
+    ///
+    /// Terms: PH-17-001
+    pub fn inject_pressure(&mut self, i: usize, j: usize, dp: Pressure<f64>) {
+        self.p[i + self.nx * j] += dp.value();
+    }
+
     /// Creates a rigid-walled grid of `nx × ny` cells of size `h`.
     ///
     /// The time step is `dt = courant · h / c`. The Courant number must be in
@@ -109,6 +189,10 @@ impl Grid2d {
             damp_p: vec![1.0; nx * ny],
             damp_x: vec![1.0; (nx + 1) * ny],
             damp_y: vec![1.0; nx * (ny + 1)],
+            wall_z: [None; 4],
+            drive: [0.0; 4],
+            blocked_x: vec![false; (nx + 1) * ny],
+            blocked_y: vec![false; nx * (ny + 1)],
             steps: 0,
         })
     }
@@ -213,13 +297,90 @@ impl Grid2d {
                 self.uy[idx] = (self.uy[idx] - k_u * grad) * self.damp_y[idx];
             }
         }
+        // Thin rigid obstacles keep zero normal velocity.
+        for (u, &b) in self.ux.iter_mut().zip(self.blocked_x.iter()) {
+            if b {
+                *u = 0.0;
+            }
+        }
+        for (u, &b) in self.uy.iter_mut().zip(self.blocked_y.iter()) {
+            if b {
+                *u = 0.0;
+            }
+        }
         let k_p = self.rho * self.c * self.c * self.dt / self.h;
+        let rho_c = self.rho * self.c;
+        let [zl, zr, zb, zt] = [0, 1, 2, 3].map(|k| self.wall_z[k].unwrap_or(rho_c));
+        let [al, ar, ab, at] = self.drive;
+        let [wl, wr, wb, wt] = [0, 1, 2, 3].map(|k| self.wall_z[k].is_some());
         for j in 0..ny {
             for i in 0..nx {
-                let div = (self.ux[(i + 1) + (nx + 1) * j] - self.ux[i + (nx + 1) * j])
-                    + (self.uy[i + nx * (j + 1)] - self.uy[i + nx * j]);
                 let idx = i + nx * j;
-                self.p[idx] = (self.p[idx] - k_p * div) * self.damp_p[idx];
+                let p_old = self.p[idx];
+                // Interior faces give `div_rest`. A wall face with impedance Z gives
+                // the implicit term P/(2Z) − 2a/Z, where P = p^n + p^{n+1}, so the
+                // update is solved for p^{n+1} in the wall cells.
+                let mut div_rest = 0.0;
+                let mut q = 0.0; // Σ k_p/(2Z) over the walls touching this cell
+                let mut dsum = 0.0; // Σ 2a/Z over the walls touching this cell
+                let fx_l = i + (nx + 1) * j;
+                let fx_r = i + 1 + (nx + 1) * j;
+                if i == 0 && wl {
+                    q += k_p / (2.0 * zl);
+                    dsum += 2.0 * al / zl;
+                } else {
+                    div_rest -= self.ux[fx_l];
+                }
+                if i == nx - 1 && wr {
+                    q += k_p / (2.0 * zr);
+                    dsum += 2.0 * ar / zr;
+                } else {
+                    div_rest += self.ux[fx_r];
+                }
+                let fy_b = idx;
+                let fy_t = i + nx * (j + 1);
+                if j == 0 && wb {
+                    q += k_p / (2.0 * zb);
+                    dsum += 2.0 * ab / zb;
+                } else {
+                    div_rest -= self.uy[fy_b];
+                }
+                if j == ny - 1 && wt {
+                    q += k_p / (2.0 * zt);
+                    dsum += 2.0 * at / zt;
+                } else {
+                    div_rest += self.uy[fy_t];
+                }
+                let p_new = (p_old * (1.0 - q) - k_p * div_rest + k_p * dsum) / (1.0 + q);
+                self.p[idx] = p_new * self.damp_p[idx];
+            }
+        }
+        // Record the wall-face velocities implied by the time-centred condition.
+        if wl {
+            for j in 0..ny {
+                let idx = (nx + 1) * j;
+                self.ux[idx] = -0.5 * (self.prev_p[nx * j] + self.p[nx * j]) / zl + 2.0 * al / zl;
+            }
+        }
+        if wr {
+            for j in 0..ny {
+                let idx = nx + (nx + 1) * j;
+                self.ux[idx] = 0.5 * (self.prev_p[(nx - 1) + nx * j] + self.p[(nx - 1) + nx * j])
+                    / zr
+                    - 2.0 * ar / zr;
+            }
+        }
+        if wb {
+            for i in 0..nx {
+                self.uy[i] = -0.5 * (self.prev_p[i] + self.p[i]) / zb + 2.0 * ab / zb;
+            }
+        }
+        if wt {
+            for i in 0..nx {
+                let idx = i + nx * ny;
+                self.uy[idx] = 0.5 * (self.prev_p[i + nx * (ny - 1)] + self.p[i + nx * (ny - 1)])
+                    / zt
+                    - 2.0 * at / zt;
             }
         }
         self.steps += 1;

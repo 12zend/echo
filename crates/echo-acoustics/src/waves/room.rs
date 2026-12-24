@@ -2,7 +2,8 @@
 //! image-source method.
 //!
 //! Sabine: `T = 0.161 V / A` (SI units, `A = Σ S_i α_i`), from the diffuse-field
-//! energy balance (Sabine, 1900; Kuttruff, *Room Acoustics*, 6th ed., 2016, §5).
+//! energy balance (Sabine, 1900; Kuttruff, *Room Acoustics*, 6th ed., 2016, §5 —
+//! unverified: the section and edition were not checked against the book).
 //! Eyring: `T = 0.161 V / (−S ln(1 − ᾱ))`, with the same balance but an exact
 //! mean-free-path decay. The two agree to first order in `ᾱ` as `ᾱ → 0`.
 //!

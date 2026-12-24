@@ -20,7 +20,9 @@ use echo_core::units::Dim;
 use echo_core::units::{Density, Quantity, Velocity};
 use typenum::consts::{N1, N2, P1, Z0};
 
+pub mod diffraction;
 pub mod fdtd;
+pub mod fdtd3d;
 pub mod radiation;
 pub mod room;
 pub mod transfer;

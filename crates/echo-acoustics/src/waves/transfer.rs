@@ -4,13 +4,14 @@
 //! Normal incidence uses the 2×2 transfer matrix of a fluid layer acting on
 //! `(p, u)`:
 //! `p₁ = cos(kd)·p₂ + j Z sin(kd)·u₂`, `u₁ = (j/Z) sin(kd)·p₂ + cos(kd)·u₂`,
-//! with `Z = ρc` and `k = ω/c` (a standard result, e.g. Kinsler et al.,
-//! *Fundamentals of Acoustics*, 4th ed., Wiley, 2000, ch. 8).
+//! with `Z = ρc` and `k = ω/c` (the standard result; the reference is Kinsler et
+//! al., *Fundamentals of Acoustics*, 4th ed., Wiley, 2000 — unverified: the
+//! chapter and equation numbers were not checked against the book).
 //!
 //! Oblique incidence on a fluid-fluid interface uses the pressure reflection
 //! coefficient `R = (m cos θᵢ − cos θₜ)/(m cos θᵢ + cos θₜ)` with `m = Z₂/Z₁`
 //! and Snell's law `sin θₜ = (c₂/c₁) sin θᵢ` (Brekhovskikh & Godin, *Acoustics of
-//! Layered Media I*, Springer, 1990).
+//! Layered Media I*, Springer, 1990 — unverified: the text was not checked).
 //!
 //! Terms: PH-17-006, PH-17-007, PH-17-008, PH-17-011, PH-17-016
 
