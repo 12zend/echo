@@ -1,1 +1,179 @@
 # T-0424: echo-fluid の実験室 existing_s05_b のパラメータ。既定値は現実の値（出典付き）。
+
+# --- 共有する物性値（水と空気、20 ℃ 付近の代表値） ---
+[fluid.existing_s05_b.water_density]
+label       = "水の密度（20 ℃、1 atm）"
+unit        = "kg m^-3"
+default     = 998.2
+source      = "IAPWS-IF97 の代表値（カード PH-05-035・036 の記述、本文未照合）"
+range       = [950.0, 1050.0]
+propagation = ["direct"]
+terms       = ["PH-05-035", "PH-05-036", "PH-05-040", "PH-05-060", "PH-05-061"]
+
+[fluid.existing_s05_b.surface_tension]
+label       = "水と空気の表面張力（20 ℃）"
+unit        = "N m^-1"
+default     = 0.0728
+source      = "CRC Handbook としてカード PH-05-035・036・040 に約 72.8 mN/m（本文未照合）"
+range       = [0.04, 0.12]
+propagation = ["direct"]
+terms       = ["PH-05-035", "PH-05-036", "PH-05-040", "PH-05-060", "PH-05-061"]
+
+[fluid.existing_s05_b.water_viscosity]
+label       = "水の動的粘性係数（20 ℃）"
+unit        = "Pa s"
+default     = 1.002e-3
+source      = "IAPWS R12-08 としてカード PH-05-027 に 1.002e-3 Pa s（本文未照合）"
+range       = [5.0e-4, 2.0e-3]
+propagation = ["direct"]
+terms       = ["PH-05-061", "PH-05-063"]
+
+# --- PH-05-025 拡散 / PH-05-026 移流 ---
+[fluid.existing_s05_b.diffusivity]
+label       = "空気中の水蒸気の拡散係数（298 K、1 atm）"
+unit        = "m^2 s^-1"
+default     = 2.5e-5
+source      = "カード PH-05-025 §4 の記憶値（約 2.5e-5 m^2 s^-1、本文未照合）"
+range       = [1.0e-5, 5.0e-5]
+propagation = ["direct"]
+terms       = ["PH-05-025"]
+
+[fluid.existing_s05_b.diffusion_scale]
+label       = "拡散係数の反事実倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は材料データの D に一致（カード PH-05-025 §9）"
+range       = [0.2, 2.5]
+propagation = ["direct"]
+terms       = ["PH-05-025"]
+
+[fluid.existing_s05_b.flow_velocity]
+label       = "一様な流れの速さ（実験室の染料の移流）"
+unit        = "m s^-1"
+default     = 0.01
+source      = "実験室の設定（4 cm の領域を 0.2 s に 2 mm 進む流れ）"
+range       = [0.002, 0.03]
+propagation = ["direct"]
+terms       = ["PH-05-026"]
+
+# --- PH-05-035/036/037/038 表面波 ---
+[fluid.existing_s05_b.wave_period]
+label       = "表面波の周期（実験室の設定）"
+unit        = "s"
+default     = 8.0
+source      = "実験室の設定（8 s の波、深水の波長は約 100 m）"
+range       = [3.0, 14.0]
+propagation = ["direct"]
+terms       = ["PH-05-035", "PH-05-036", "PH-05-037"]
+
+[fluid.existing_s05_b.wave_height]
+label       = "表面波の波高 H（山から谷まで）"
+unit        = "m"
+default     = 1.5
+source      = "実験室の設定（波高 1.5 m のうねり、周期 8 s で H/λ ≈ 0.015）"
+range       = [0.2, 8.0]
+propagation = ["direct"]
+terms       = ["PH-05-037", "PH-05-038"]
+
+[fluid.existing_s05_b.breaking_threshold_scale]
+label       = "砕波限界 H/λ の倍率（既定 1 は Michell の 0.142）"
+unit        = "1"
+default     = 1.0
+source      = "Michell (1893) の 0.142 と McCowan (1894) の 0.78 としてカード PH-05-038（原典未照合）"
+range       = [0.7, 1.3]
+propagation = ["direct"]
+terms       = ["PH-05-038"]
+
+# --- PH-05-039 津波 ---
+[fluid.existing_s05_b.tsunami_depth]
+label       = "津波の伝わる海の深さ（実験室の設定）"
+unit        = "m"
+default     = 4000.0
+source      = "カード PH-05-039 の検算例（h = 4000 m）"
+range       = [1000.0, 6000.0]
+propagation = ["direct"]
+terms       = ["PH-05-039"]
+
+[fluid.existing_s05_b.tsunami_amplitude]
+label       = "津波の震源での海面変位の振幅（実験室の設定）"
+unit        = "m"
+default     = 0.5
+source      = "実験室の設定（深海で 0.5 m の海面変位）"
+range       = [0.05, 1.0]
+propagation = ["direct"]
+terms       = ["PH-05-039"]
+
+[fluid.existing_s05_b.tsunami_period]
+label       = "津波の周期（実験室の設定）"
+unit        = "s"
+default     = 1000.0
+source      = "実験室の設定（約 17 分の長周期波）"
+range       = [300.0, 1800.0]
+propagation = ["direct"]
+terms       = ["PH-05-039"]
+
+[fluid.existing_s05_b.tsunami_beach_slope]
+label       = "津波が上がる海岸の勾配（実験室の設定）"
+unit        = "1"
+default     = 0.02
+source      = "実験室の設定（勾配 0.02 の遠浅の浜）"
+range       = [0.005, 0.05]
+propagation = ["direct"]
+terms       = ["PH-05-039"]
+
+# --- PH-05-040 液滴形成 / PH-05-060 プラトー・レイリー不安定性 ---
+[fluid.existing_s05_b.column_radius]
+label       = "液柱（ジェット）の半径（実験室の設定）"
+unit        = "m"
+default     = 1.0e-3
+source      = "カード PH-05-040・060 の検算例（R = 1 mm）"
+range       = [5.0e-4, 2.0e-3]
+propagation = ["direct"]
+terms       = ["PH-05-040", "PH-05-060"]
+
+[fluid.existing_s05_b.nozzle_radius]
+label       = "ノズルの半径（実験室の設定）"
+unit        = "m"
+default     = 2.0e-3
+source      = "実験室の設定（Tate の法則の検算例として a = 2 mm）"
+range       = [5.0e-4, 5.0e-3]
+propagation = ["direct"]
+terms       = ["PH-05-040"]
+
+# --- PH-05-061 マランゴニ対流 ---
+[fluid.existing_s05_b.marangoni_scale]
+label       = "表面張力勾配の倍率（実験室の基準勾配 0.1 Pa に乗じる）"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は基準勾配 0.1 Pa（薄膜の検算設定、材料データではない）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-05-061"]
+
+[fluid.existing_s05_b.film_thickness]
+label       = "薄膜の平均厚さ（実験室の設定）"
+unit        = "m"
+default     = 1.0e-4
+source      = "実験室の設定（0.1 mm の液膜、カード PH-05-085 の検算例）"
+range       = [5.0e-5, 2.0e-4]
+propagation = ["direct"]
+terms       = ["PH-05-061"]
+
+# --- PH-05-029 浮力対流 / PH-05-030 自然対流 ---
+[fluid.existing_s05_b.buoyancy_scale]
+label       = "浮力（体積膨張）の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は理想気体の β = 1/T_ref（T_ref = 300 K、カード PH-05-029 §2）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-05-029", "PH-05-030"]
+
+[fluid.existing_s05_b.temperature_difference]
+label       = "加熱面と冷却面の温度差"
+unit        = "K"
+default     = 10.0
+source      = "実験室の設定（10 K の温度差、カード PH-05-029 の検算例に同じ 10 K）"
+range       = [1.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-05-029", "PH-05-030"]

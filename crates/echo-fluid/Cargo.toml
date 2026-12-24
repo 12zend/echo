@@ -12,6 +12,7 @@ echo-params.workspace = true
 echo-lab.workspace = true
 echo-core.workspace = true
 echo-thermo = { path = "../echo-thermo" }
+echo-hydro = { path = "../echo-hydro" }
 typenum.workspace = true
 rayon.workspace = true
 

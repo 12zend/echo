@@ -984,6 +984,7 @@ name = "echo-fluid"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-hydro",
  "echo-lab",
  "echo-params",
  "echo-thermo",
