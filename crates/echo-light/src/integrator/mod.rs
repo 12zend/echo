@@ -13,6 +13,7 @@ pub mod polarized;
 mod scene;
 mod sun;
 mod surface;
+pub mod texture;
 
 pub use camera::Camera;
 pub use caustic_map::{CausticMap, CausticMapConfig, build_caustic_map};

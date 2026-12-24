@@ -12,6 +12,7 @@ use echo_core::units::{Length, SpectralRadiance};
 use super::environment::EnvironmentMap;
 use super::sun::SunDisk;
 use super::surface::SpectralSurface;
+use super::texture::{Mask, SpectralMap};
 use crate::geometry::{ConvexSolid, Hit, Mesh, Ray, Shape};
 use crate::volume::MediumSpec;
 
@@ -41,6 +42,15 @@ pub struct Material {
     ///
     /// Terms: PH-08-093
     pub exterior: Option<MediumSpec>,
+    /// Image that multiplies the reflectance of a Lambertian surface (`None`: 1). Other surfaces
+    /// ignore it.
+    ///
+    /// Terms: PH-08-007
+    pub reflectance_map: Option<SpectralMap>,
+    /// Image that multiplies `emission` (`None`: 1).
+    ///
+    /// Terms: PH-08-085
+    pub emission_map: Option<SpectralMap>,
 }
 
 impl Material {
@@ -60,6 +70,8 @@ impl Material {
             emission: SpectralRadiance::new(0.0),
             interior: None,
             exterior: None,
+            reflectance_map: None,
+            emission_map: None,
         }
     }
 
@@ -77,6 +89,22 @@ impl Material {
     /// Terms: PH-08-093
     pub fn with_exterior(mut self, medium: MediumSpec) -> Self {
         self.exterior = Some(medium);
+        self
+    }
+
+    /// Multiplies the Lambertian reflectance by an image.
+    ///
+    /// Terms: PH-08-007
+    pub fn with_reflectance_map(mut self, map: SpectralMap) -> Self {
+        self.reflectance_map = Some(map);
+        self
+    }
+
+    /// Multiplies the self-emission by an image.
+    ///
+    /// Terms: PH-08-085
+    pub fn with_emission_map(mut self, map: SpectralMap) -> Self {
+        self.emission_map = Some(map);
         self
     }
 
@@ -174,6 +202,10 @@ pub struct Primitive {
     ///
     /// Terms: PH-08-002
     pub excluded: Vec<ConvexSolid>,
+    /// Image that removes parts of a mesh (T-0300).
+    ///
+    /// Terms: PH-08-002
+    pub masks: Vec<Mask>,
 }
 
 impl Primitive {
@@ -186,6 +218,7 @@ impl Primitive {
             material,
             clip: None,
             excluded: Vec::new(),
+            masks: Vec::new(),
         }
     }
 
@@ -205,6 +238,26 @@ impl Primitive {
         self
     }
 
+    /// Keeps only the part of the mesh that `mask` selects.
+    ///
+    /// Terms: PH-08-002
+    pub fn masked(mut self, mask: Mask) -> Self {
+        self.masks.push(mask);
+        self
+    }
+
+    /// Reflectance factor of the image at a hit reached along `dir`, `None` without an image.
+    pub(crate) fn reflectance_factor<const N: usize>(
+        &self,
+        point: Vec3<f64>,
+        dir: Vec3<f64>,
+        lambdas: &[Length; N],
+    ) -> Option<[f64; N]> {
+        let map = self.material.reflectance_map.as_ref()?;
+        matches!(self.material.surface, SpectralSurface::Lambert { .. })
+            .then(|| map.eval(&self.shape, point, dir, lambdas))
+    }
+
     /// Nearest admissible hit of this primitive in `ray`'s interval.
     ///
     /// Rejected hits (outside the clip half-space, or inside an excluded solid) are skipped by
@@ -214,10 +267,18 @@ impl Primitive {
     pub fn intersect(&self, ray: &Ray) -> Option<Hit> {
         let mut query = *ray;
         loop {
-            let hit = self.shape.intersect(&query)?;
+            let (hit, hidden) = match &self.shape {
+                PrimitiveShape::Mesh(mesh) if !self.masks.is_empty() => {
+                    let m = mesh.intersect(&query)?;
+                    let tri = m.triangle as usize;
+                    let kept = self.masks.iter().all(|k| k.keeps(mesh, tri, m.hit.point));
+                    (m.hit, !kept)
+                }
+                shape => (shape.intersect(&query)?, false),
+            };
             let clipped = self.clip.as_ref().is_some_and(|c| !c.contains(hit.point));
             let excluded = self.excluded.iter().any(|s| s.contains_strictly(hit.point));
-            if !clipped && !excluded {
+            if !clipped && !excluded && !hidden {
                 return Some(hit);
             }
             // The next root along the ray is strictly farther than `hit.t`.

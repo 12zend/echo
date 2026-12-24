@@ -219,6 +219,9 @@ impl CausticMap {
 pub fn caustic_target(primitive: &Primitive) -> bool {
     primitive.clip.is_none()
         && primitive.excluded.is_empty()
+        // An image scales the power in the light walk; the map would count it twice (T-0300).
+        && primitive.masks.is_empty()
+        && primitive.material.reflectance_map.is_none()
         && primitive.material.interior.is_none()
         && primitive.material.exterior.is_none()
         && matches!(primitive.material.surface, SpectralSurface::Lambert { .. })

@@ -378,8 +378,23 @@ pub fn trace_path_polarized<const N: usize>(
         // Self-emission (unpolarized, so the chain before this vertex gives its polarization).
         let emission = primitive.material.emission.value();
         if emission != 0.0 {
+            let c = primitive
+                .material
+                .emission_map
+                .as_ref()
+                .map(|m| m.eval(&primitive.shape, hit.point, ray.dir, &lambdas));
             for i in 0..N {
-                add_unpolarized(&mut out[i], &pending[i], beta[i] * emission);
+                let e = c.map_or(emission, |c| emission * c[i]);
+                add_unpolarized(&mut out[i], &pending[i], beta[i] * e);
+            }
+        }
+        // As in the scalar tracer (T-0300).
+        if let Some(c) = primitive.reflectance_factor(hit.point, ray.dir, &lambdas) {
+            for (b, c) in beta.iter_mut().zip(c) {
+                *b *= c;
+            }
+            if beta.iter().all(|&b| b == 0.0) {
+                break;
             }
         }
 

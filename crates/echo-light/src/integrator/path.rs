@@ -587,8 +587,25 @@ fn walk<const N: usize>(
 
         // Self-emission (uniform over wavelength) weighted by the throughput so far.
         let emission = primitive.material.emission;
-        for (l, b) in radiance.iter_mut().zip(beta.values()) {
-            *l += emission * *b;
+        match &primitive.material.emission_map {
+            None => {
+                for (l, b) in radiance.iter_mut().zip(beta.values()) {
+                    *l += emission * *b;
+                }
+            }
+            Some(map) => {
+                let c = map.eval(&primitive.shape, hit.point, ray.dir, &lambdas);
+                for ((l, b), c) in radiance.iter_mut().zip(beta.values()).zip(c) {
+                    *l += emission * (*b * c);
+                }
+            }
+        }
+        // An image scales the Lambertian lobe: a factor of everything that follows (T-0300).
+        if let Some(c) = primitive.reflectance_factor(hit.point, ray.dir, &lambdas) {
+            beta = beta * SampledSpectrum::new(c);
+            if beta.values().iter().all(|&b| b == 0.0) {
+                break;
+            }
         }
 
         // Local frame with the normal on the side the ray arrives from.

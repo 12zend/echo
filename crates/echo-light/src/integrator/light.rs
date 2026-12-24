@@ -317,6 +317,12 @@ fn walk<'a>(
         // Decided from the surface, not from a trial sample: sampling a rough lobe can fail (a
         // direction below the horizon), and dropping the path then would lose its light.
         if !surface.is_specular() {
+            // An image on `D` scales its reflectance, as in the path tracer (T-0300).
+            if let Some(c) = primitive.reflectance_factor(hit.point, ray.dir, &lambdas) {
+                for (p, c) in power.iter_mut().zip(c) {
+                    *p *= c;
+                }
+            }
             return Some(Walk {
                 depth,
                 primitive,
