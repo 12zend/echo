@@ -43,6 +43,10 @@ fn exitance_matches_quadrature_of_planck_spectrum() {
         .unwrap()
         .value();
     let closed = blackbody_exitance(temp).value();
+    println!(
+        "exitance at 1473 K: quadrature {quad:.6e}, sigma T^4 {closed:.6e}, rel {:.3e}",
+        (quad - closed).abs() / closed
+    );
     assert!(
         (quad - closed).abs() / closed < 1e-4,
         "quad {quad} closed {closed}"
@@ -103,6 +107,7 @@ fn wien_peak_is_the_maximum_of_the_spectral_radiance() {
 #[test]
 fn planckian_chromaticity_at_3000_k_and_monotone_with_temperature() {
     let (x, y) = blackbody_chromaticity(t(3000.0)).unwrap();
+    println!("3000 K chromaticity: x {x:.5}, y {y:.5} (recalled table 0.4369, 0.4041)");
     assert!((x - 0.4369).abs() < 2e-3, "x {x}");
     assert!((y - 0.4041).abs() < 2e-3, "y {y}");
     let xs: Vec<f64> = [1273.0, 1473.0, 2000.0, 3000.0, 6500.0]
@@ -169,6 +174,10 @@ fn radiative_cooling_rk4_matches_closed_form_and_energy_budget() {
         .unwrap()
         .value();
     let num = run.temperature.value();
+    println!(
+        "RK4 2000 steps {num:.9} K vs closed {exact:.9} K, rel {:.3e}",
+        (num - exact).abs() / exact
+    );
     assert!(
         (num - exact).abs() / exact < 1e-8,
         "RK4 {num} closed {exact}"

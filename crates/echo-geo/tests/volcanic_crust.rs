@@ -140,6 +140,10 @@ fn enthalpy_budget_closes_during_solidification() {
     }
     let de = col.stored_energy_per_area().value() - e0;
     let net = col.net_boundary_energy_per_area().value();
+    println!(
+        "enthalpy budget: stored change {de:.12e}, net boundary {net:.12e}, rel {:.3e}",
+        (de - net).abs() / net.abs()
+    );
     // The surface is colder than the melt, so the net boundary energy is negative (heat leaves).
     assert!(net < 0.0, "heat must leave through the surface, net {net}");
     assert!(
@@ -185,6 +189,10 @@ fn pure_conduction_matches_erfc_profile() {
             worst
         })
         .collect();
+    println!(
+        "erfc conduction max abs error (in K): dx=0.02 {:.3e}, dx=0.01 {:.3e}",
+        errs[0], errs[1]
+    );
     assert!(errs[0] < 2e-3, "coarse error {}", errs[0]);
     assert!(
         errs[1] < errs[0] / 2.0,
