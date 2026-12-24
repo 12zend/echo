@@ -1,1 +1,173 @@
 # T-0382: echo-body の実験室 musculoskeletal のパラメータ。既定値は現実の値（出典付き）。
+# 自分で原典を開いて確かめていない値は source に「（未照合）」と記す。
+
+[body.bone.modulus.scale]
+label       = "皮質骨の弾性率の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-001 §9 の候補パラメータ（基準 17 GPa、Currey 2002 は未照合）"
+range       = [0.2, 4.0]
+propagation = ["direct"]
+terms       = ["PH-15-001"]
+
+[body.bone.yield_strain.scale]
+label       = "皮質骨の降伏ひずみの倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-001 §9 の候補パラメータ（基準 0.7 %、Currey 2002 は未照合）"
+range       = [0.3, 3.0]
+propagation = ["direct"]
+terms       = ["PH-15-001"]
+
+[body.remodel.threshold.scale]
+label       = "骨リモデリングの不感帯の幅の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-002 §9 の候補パラメータ（基準の不感帯 0.05〜0.15 % は未照合）"
+range       = [0.3, 3.0]
+propagation = ["consistent"]
+terms       = ["PH-15-002"]
+
+[body.bone.healing.rate.scale]
+label       = "骨折治癒の剛性回復の速さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-032 §9 の候補パラメータ（基準の時定数 6 週間は未照合）"
+range       = [0.2, 5.0]
+propagation = ["local"]
+terms       = ["PH-15-032"]
+
+[body.muscle.specific_tension.scale]
+label       = "筋の最大比張力の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-003 §9 の候補パラメータ（基準 0.3 MPa、Zajac 1989 は未照合）"
+range       = [0.2, 3.0]
+propagation = ["local"]
+terms       = ["PH-15-003"]
+
+[body.muscle.vmax.scale]
+label       = "筋の最大短縮速度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-003 §9 の候補パラメータ（基準は最適筋長の 10 倍每秒、未照合）"
+range       = [0.2, 3.0]
+propagation = ["local"]
+terms       = ["PH-15-003"]
+
+[body.muscle.passive_stiffness.scale]
+label       = "筋の受動弾性の指数係数 B の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-004 §9 の候補パラメータ（基準 B = 10、受動張力の測定は未照合）"
+range       = [0.2, 3.0]
+propagation = ["local"]
+terms       = ["PH-15-004"]
+
+[body.muscle.fatigue.rate.scale]
+label       = "筋疲労の進行の速さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-030 §9 の候補パラメータ（基準 k_f = 0.002 s^-1 は未照合）"
+range       = [0.2, 5.0]
+propagation = ["local"]
+terms       = ["PH-15-030"]
+
+[body.muscle.growth.rate.scale]
+label       = "筋肥大の合成の速さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-031 §9 の候補パラメータ（基準 k_syn は未照合）"
+range       = [0.2, 5.0]
+propagation = ["local"]
+terms       = ["PH-15-031"]
+
+[body.muscle.atrophy.rate.scale]
+label       = "筋萎縮の分解の速さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-031 §9 の候補パラメータ（基準 k_deg = 0.02 day^-1 は未照合）"
+range       = [0.2, 5.0]
+propagation = ["local"]
+terms       = ["PH-15-031"]
+
+[body.tendon.modulus.scale]
+label       = "腱の線形弾性率の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-005 §9 の候補パラメータ（基準 1 GPa は例示で未照合）"
+range       = [0.2, 3.0]
+propagation = ["local"]
+terms       = ["PH-15-005"]
+
+[body.ligament.modulus.scale]
+label       = "靭帯の線形弾性率の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-005 §9 の候補パラメータ（基準 0.5 GPa は例示で未照合）"
+range       = [0.2, 3.0]
+propagation = ["local"]
+terms       = ["PH-15-005"]
+
+[body.joint.range_scale]
+label       = "関節の可動域の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-006 §9 の候補パラメータ（肘の屈曲 0〜145° は未照合）"
+range       = [0.4, 1.5]
+propagation = ["local"]
+terms       = ["PH-15-006"]
+
+[body.gait.leg_length.scale]
+label       = "脚の長さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-007 §9 の候補パラメータ（脚の長さ 0.9 m は未照合）"
+range       = [0.7, 1.3]
+propagation = ["consistent"]
+terms       = ["PH-15-007"]
+
+[body.leg.stiffness.scale]
+label       = "脚のばね定数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-008 §9 の候補パラメータ（基準 15 kN m^-1 は例示で未照合）"
+range       = [0.3, 3.0]
+propagation = ["consistent"]
+terms       = ["PH-15-008"]
+
+[body.posture.neural_delay.scale]
+label       = "姿勢制御の神経の遅れの倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-009 §9 の候補パラメータ（基準の遅れ 0.1 s は未照合）"
+range       = [0.2, 5.0]
+propagation = ["local"]
+terms       = ["PH-15-009"]
+
+[body.posture.gain.scale]
+label       = "姿勢制御のフィードバックゲインの倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-009 §9 の候補パラメータ（基準のゲインは未照合）"
+range       = [0.3, 3.0]
+propagation = ["local"]
+terms       = ["PH-15-009"]
+
+[body.reflex.pupil.latency.scale]
+label       = "瞳孔対光反射の潜時の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-029 §9 の候補パラメータ（基準の潜時 0.25 s は未照合）"
+range       = [0.2, 4.0]
+propagation = ["local"]
+terms       = ["PH-15-029"]
+
+[body.reflex.pupil.gain.scale]
+label       = "瞳孔対光反射の応答の大きさの倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-029 §9 の候補パラメータ（Watson & Yellott 2012 の式は未照合）"
+range       = [0.3, 1.5]
+propagation = ["local"]
+terms       = ["PH-15-029"]
