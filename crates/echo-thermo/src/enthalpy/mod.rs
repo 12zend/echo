@@ -20,7 +20,7 @@ pub mod table;
 pub mod water;
 
 pub use material::{
-    ConstantMaterial, PhaseMaterial, SpecificEnergy, SpecificHeat, ThermalConductivity,
+    ConstantMaterial, PhaseLaw, PhaseMaterial, SpecificEnergy, SpecificHeat, ThermalConductivity,
 };
 pub use mesh::{Boundary, HeatFlux, HeatTransferCoefficient, Mesh};
 pub use solver::{EnthalpySolver, SolveError, SolverSettings, StepReport};

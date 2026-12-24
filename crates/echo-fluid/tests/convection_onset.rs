@@ -79,6 +79,7 @@ fn growth_rate(ra: f64, t_end: f64, window: (f64, f64)) -> f64 {
 }
 
 #[test]
+#[ignore = "18 s in release, 138 s in debug; run with --release --ignored"]
 fn ra_1500_decays_and_ra_2000_grows() {
     // The linear window is 2 ≤ t ≤ 3: at Ra 2000 the perturbation grows by e^4 there and saturates
     // near t = 5, so later windows measure the nonlinear state (σ ≈ 0).

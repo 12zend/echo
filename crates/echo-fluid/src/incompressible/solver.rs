@@ -192,6 +192,18 @@ impl Solver {
         }
     }
 
+    /// Set the Darcy resistance K (1/s) of every cell from a flat array in `Grid::cell_index`
+    /// order. Used when the resistance changes each step (the mushy zone of a melting material).
+    ///
+    /// # Panics
+    /// Panics if `values` does not have one entry per cell.
+    ///
+    /// Terms: PH-05-047
+    pub fn set_darcy_values(&mut self, values: &[f64]) {
+        assert_eq!(values.len(), self.darcy.len(), "one resistance per cell");
+        self.darcy.copy_from_slice(values);
+    }
+
     /// Set a spatially varying body acceleration on the faces of component `c`, in addition to the
     /// constant body acceleration.
     ///

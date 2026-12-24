@@ -7,6 +7,8 @@
 
 pub mod boussinesq;
 pub mod energy;
+pub mod mushy;
 
 pub use boussinesq::Boussinesq;
 pub use energy::{Energy, Wall};
+pub use mushy::{MushyEnergy, MushyFlow};

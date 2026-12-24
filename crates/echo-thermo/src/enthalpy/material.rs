@@ -105,6 +105,63 @@ impl PhaseMaterial for ConstantMaterial {
     }
 }
 
+/// Phase relation of one material for use outside the solver. All quantities are SI: the
+/// volumetric enthalpy H in J/m³ (zero for the solid at 0 K), temperature in K, liquid fraction in
+/// one, conductivity in W/(m K), density in kg/m³.
+///
+/// Terms: PH-06-002, PH-06-009, PH-06-018
+#[derive(Clone, Debug)]
+pub struct PhaseLaw {
+    values: PhaseValues,
+}
+
+impl PhaseLaw {
+    /// Phase relation of a material.
+    #[must_use]
+    pub fn new<M: PhaseMaterial>(material: &M) -> Self {
+        Self {
+            values: PhaseValues::from_material(material),
+        }
+    }
+
+    /// Density (kg/m³).
+    #[must_use]
+    pub fn density(&self) -> f64 {
+        self.values.density()
+    }
+
+    /// Melting temperature (K).
+    #[must_use]
+    pub fn melting_temperature(&self) -> f64 {
+        self.values.melting_temperature()
+    }
+
+    /// Volumetric enthalpy (J/m³) at temperature `t` (K), on the branch of its phase.
+    #[must_use]
+    pub fn enthalpy(&self, t: f64) -> f64 {
+        self.values.enthalpy(t)
+    }
+
+    /// Volumetric enthalpy of the liquid at `t` (J/m³), on both sides of the melting point.
+    #[must_use]
+    pub fn liquid_enthalpy(&self, t: f64) -> f64 {
+        self.values.liquid_enthalpy(t)
+    }
+
+    /// Temperature (K) and liquid fraction (1) for the volumetric enthalpy `h` (J/m³).
+    #[must_use]
+    pub fn state(&self, h: f64) -> (f64, f64) {
+        let (t, phi, _) = self.values.state(h);
+        (t, phi)
+    }
+
+    /// Conductivity (W/(m K)) at temperature `t` and liquid fraction `liquid_fraction`.
+    #[must_use]
+    pub fn conductivity(&self, t: f64, liquid_fraction: f64) -> f64 {
+        self.values.conductivity(t, liquid_fraction)
+    }
+}
+
 /// Material values in SI units, cached for the inner loops.
 #[derive(Clone, Debug)]
 pub(crate) struct PhaseValues {
@@ -197,6 +254,25 @@ impl PhaseValues {
                 1.0 / (self.rho * self.cl),
             )
         }
+    }
+
+    /// Volumetric enthalpy of the liquid at `t` (J/m³), valid on both sides of the melting point
+    /// (extrapolated below it). Used for the enthalpy carried by moving liquid.
+    pub(crate) fn liquid_enthalpy(&self, t: f64) -> f64 {
+        match &self.table {
+            Some(tab) => self.rho * tab.h_liquid(t),
+            None => self.h_liquidus() + self.rho * self.cl * (t - self.tm),
+        }
+    }
+
+    /// Density (kg/m³).
+    pub(crate) fn density(&self) -> f64 {
+        self.rho
+    }
+
+    /// Melting temperature (K).
+    pub(crate) fn melting_temperature(&self) -> f64 {
+        self.tm
     }
 
     /// Conductivity of a cell at temperature `t` with liquid fraction `liquid_fraction`.
