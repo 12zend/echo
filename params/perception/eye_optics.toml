@@ -1,1 +1,154 @@
 # T-0387: echo-perception の実験室 eye_optics のパラメータ。既定値は現実の値（出典付き）。
+
+# --- PH-16-002 角膜屈折 ---
+[percept.cornea.anterior_radius]
+label       = "角膜前面の曲率半径"
+unit        = "m"
+default     = 7.7e-3
+source      = "Gullstrand 型模型眼の代表値（PH-16-002 カード、原典未照合）"
+range       = [6.0e-3, 10.0e-3]
+propagation = ["direct"]
+terms       = ["PH-16-002"]
+
+[percept.cornea.posterior_radius]
+label       = "角膜後面の曲率半径"
+unit        = "m"
+default     = 6.8e-3
+source      = "Gullstrand 型模型眼の代表値（PH-16-002 カード、原典未照合）"
+range       = [5.5e-3, 8.5e-3]
+propagation = ["direct"]
+terms       = ["PH-16-002"]
+
+# --- PH-16-003 水晶体調節 ---
+[percept.observer.age]
+label       = "観測者の年齢（年）"
+unit        = "1"
+default     = 20.0
+source      = "代表値（PH-16-003 カード、20 歳）"
+range       = [10.0, 60.0]
+propagation = ["direct"]
+terms       = ["PH-16-003"]
+
+[percept.accommodation.amplitude.scale]
+label       = "調節力 A_max の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は Hofstetter 平均式（PH-16-003 カード、原典未照合）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-16-003"]
+
+[percept.accommodation.time_constant]
+label       = "調節応答の時定数 τ"
+unit        = "s"
+default     = 0.3
+source      = "カードの数値例の時定数（PH-16-005、文献原典未照合）"
+range       = [0.1, 0.8]
+propagation = ["direct"]
+terms       = ["PH-16-005"]
+
+# --- PH-16-004 瞳孔反射 ---
+[percept.pupil.diameter.scale]
+label       = "瞳孔径の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は成人の標準的な瞳孔径（PH-16-004 カード、原典未照合）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+terms       = ["PH-16-004"]
+
+[percept.pupil.latency]
+label       = "瞳孔反射の潜時"
+unit        = "s"
+default     = 0.25
+source      = "PH-16-004 カードの範囲 200〜300 ms の中央値（原典未照合）"
+range       = [0.1, 0.5]
+propagation = ["direct"]
+terms       = ["PH-16-004"]
+
+[percept.pupil.time_constant]
+label       = "瞳孔径の応答時定数"
+unit        = "s"
+default     = 0.3
+source      = "PH-16-004 カードの時定数の目安（数値は未照合）"
+range       = [0.1, 0.8]
+propagation = ["direct"]
+terms       = ["PH-16-004"]
+
+# --- PH-16-009 輻輳・開散 ---
+[percept.observer.ipd]
+label       = "眼間距離 IPD"
+unit        = "m"
+default     = 0.063
+source      = "平均値の代表値（PH-16-009 カード、Dodgson 2004 として記載、原典未照合）"
+range       = [0.05, 0.075]
+propagation = ["direct"]
+terms       = ["PH-16-009"]
+
+# --- PH-16-010 網膜像形成 ---
+[percept.eye.focal_length]
+label       = "簡約眼の焦点距離 f'"
+unit        = "m"
+default     = 0.017
+source      = "簡約眼の代表値（PH-16-010 カード、原典未照合）"
+range       = [0.014, 0.020]
+propagation = ["direct"]
+terms       = ["PH-16-010"]
+
+# --- PH-16-033 色収差（眼） ---
+[percept.eye.lca.scale]
+label       = "眼の軸上色収差の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は水の分散を代用した屈折率差（PH-16-033 カード、原典未照合）"
+range       = [0.0, 2.0]
+propagation = ["direct"]
+terms       = ["PH-16-033"]
+
+# --- PH-16-001 光受容 ---
+[percept.photoreceptor.quantum_efficiency.scale]
+label       = "桿体の量子効率 η の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は η = 0.67（PH-16-001 カード、書誌未照合）"
+range       = [0.2, 1.4]
+propagation = ["direct"]
+terms       = ["PH-16-001"]
+
+[percept.photoreceptor.bleaching.rate.scale]
+label       = "光色素の漂白速度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は実験室の基準漂白速度（PH-16-001 の時定数は未照合）"
+range       = [0.1, 5.0]
+propagation = ["direct"]
+terms       = ["PH-16-001"]
+
+# --- PH-16-031 眼球内散乱 / PH-16-032 眼内迷光 ---
+[percept.eye.straylight.scale]
+label       = "眼内散乱（迷光）の割合の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は k = 0.1 の目安（PH-16-031 カードの数値例、Vos 系の値は未照合）"
+range       = [0.0, 2.0]
+propagation = ["direct"]
+terms       = ["PH-16-031", "PH-16-032"]
+
+# --- PH-16-073 飛蚊症 ---
+[percept.vitreous.floater.count]
+label       = "硝子体の浮遊物の数（既定 0 = 浮遊物なし）"
+unit        = "1"
+default     = 0.0
+source      = "既定は「浮遊物なし」（PH-16-073 カード。個人差の反事実であり代表値ではない）"
+range       = [0.0, 8.0]
+propagation = ["direct"]
+terms       = ["PH-16-073"]
+
+[percept.vitreous.floater.diameter_scale]
+label       = "浮遊物の大きさの倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は d = 0.1 mm の例（PH-16-073 カード、測定値ではない）"
+range       = [0.4, 2.5]
+propagation = ["direct"]
+terms       = ["PH-16-073"]
