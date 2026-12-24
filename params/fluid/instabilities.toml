@@ -1,1 +1,278 @@
 # T-0343: echo-fluid の実験室 instabilities のパラメータ。既定値は現実の値（出典付き）。
+# 数値の一部はカード（PH-05-056、PH-05-059、PH-05-069 など）の「要確認」を引き継ぎ、
+# 本文を照合していない値は source に（未照合）と書く。
+
+[fluid.instabilities.stratification.n2_scale]
+label       = "成層の浮力振動数二乗の倍率（既定：1、現実の成層）"
+unit        = "1"
+default     = 1.0
+source      = "倍率。既定 1 は現実の成層（N² は重力と密度・温位の勾配から導く）。PH-05-033 §9 の提案 fluid.stratification.n2_scale に対応"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.stratification", "fluid.instabilities.internal_wave"]
+keyframable = false
+terms       = ["PH-05-033", "PH-05-034"]
+
+[fluid.instabilities.fluid.rho_water]
+label       = "水の密度（既定：20 ℃ の淡水）"
+unit        = "kg m^-3"
+default     = 998.2
+source      = "水の物性表の代表値 998.2 kg m^-3（20 ℃、1 atm）。物性表の版は未照合"
+range       = [500.0, 1500.0]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.rayleigh_taylor", "fluid.instabilities.kelvin_helmholtz"]
+keyframable = false
+terms       = ["PH-05-056", "PH-05-057"]
+
+[fluid.instabilities.fluid.rho_air]
+label       = "空気の密度（既定：20 ℃ の乾燥空気）"
+unit        = "kg m^-3"
+default     = 1.204
+source      = "乾燥空気の密度の代表値 1.204 kg m^-3（20 ℃、1 atm。理想気体の式から導ける値）。物性表の版は未照合"
+range       = [0.5, 5.0]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.rayleigh_taylor", "fluid.instabilities.kelvin_helmholtz"]
+keyframable = false
+terms       = ["PH-05-056", "PH-05-057"]
+
+[fluid.instabilities.fluid.surface_tension_water_air]
+label       = "水と空気の界面の表面張力（既定：20 ℃）"
+unit        = "N m^-1"
+default     = 0.072
+source      = "水と空気の表面張力 0.072 N m^-1（20 ℃）。PH-05-056 §4・PH-05-059 §4 の検算値と同じ。物性表の本文は未照合"
+range       = [0.02, 0.15]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.rayleigh_taylor", "fluid.instabilities.kelvin_helmholtz"]
+keyframable = false
+terms       = ["PH-05-056", "PH-05-057"]
+
+[fluid.instabilities.kh.wind_speed]
+label       = "ケルビン・ヘルムホルツの二層の速度差（実験室の設定）"
+unit        = "m s^-1"
+default     = 5.0
+source      = "実験室の設定（水面上の空気の相対的な速さ 5 m s^-1）"
+range       = [1.0, 20.0]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.kelvin_helmholtz"]
+keyframable = false
+terms       = ["PH-05-057"]
+
+[fluid.instabilities.interface.wavenumber]
+label       = "界面の摂動の波数（実験室の設定）"
+unit        = "m^-1"
+default     = 50.0
+source      = "実験室の設定（波長 2π/k ≈ 0.126 m の界面の摂動）"
+range       = [10.0, 100.0]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.rayleigh_taylor", "fluid.instabilities.kelvin_helmholtz"]
+keyframable = false
+terms       = ["PH-05-056", "PH-05-057"]
+
+[fluid.instabilities.rb.layer_depth]
+label       = "レイリー・ベナールの層の厚さ（実験室の設定）"
+unit        = "m"
+default     = 0.002
+source      = "実験室の設定（深さ 2 mm の水の層）"
+range       = [0.0015, 0.0035]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.rayleigh_benard"]
+keyframable = false
+terms       = ["PH-05-058"]
+
+[fluid.instabilities.rb.temperature_difference]
+label       = "レイリー・ベナールの上下の温度差（実験室の設定）"
+unit        = "K"
+default     = 10.0
+source      = "実験室の設定（下面と上面の温度差 10 K）"
+range       = [4.0, 18.0]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.rayleigh_benard"]
+keyframable = false
+terms       = ["PH-05-058"]
+
+[fluid.instabilities.water.thermal_expansion]
+label       = "水の体膨張係数（既定：20 ℃ 付近）"
+unit        = "K^-1"
+default     = 2.07e-4
+source      = "水の体膨張係数の概算 2.07 × 10^-4 K^-1（20 ℃ 付近。PH-05-058 §4 の値、物性表の版は未照合）"
+range       = [1.0e-4, 4.0e-4]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.rayleigh_benard"]
+keyframable = false
+terms       = ["PH-05-058"]
+
+[fluid.instabilities.water.kinematic_viscosity]
+label       = "水の動粘性係数（既定：20 ℃）"
+unit        = "m^2 s^-1"
+default     = 1.004e-6
+source      = "水の動粘性係数 1.004 × 10^-6 m^2 s^-1（20 ℃）。PH-05-004 §10 の検算値と同じ、物性表の版は未照合"
+range       = [7.0e-7, 1.5e-6]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.rayleigh_benard", "fluid.instabilities.vortex_breakdown"]
+keyframable = false
+terms       = ["PH-05-058", "PH-05-069"]
+
+[fluid.instabilities.water.thermal_diffusivity]
+label       = "水の熱拡散率（既定：20 ℃）"
+unit        = "m^2 s^-1"
+default     = 1.43e-7
+source      = "水の熱拡散率 1.43 × 10^-7 m^2 s^-1（20 ℃ 付近。PH-05-058 §4 の値、物性表の版は未照合）"
+range       = [9.0e-8, 2.2e-7]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.rayleigh_benard"]
+keyframable = false
+terms       = ["PH-05-058"]
+
+[fluid.instabilities.st.viscosity_pushing]
+label       = "サフマン・テイラーの押す流体の粘性（既定：20 ℃ の水）"
+unit        = "Pa s"
+default     = 1.0e-3
+source      = "水の動粘性率 1.0 × 10^-3 Pa s（20 ℃、PH-05-059 §4 の検算値、物性表の版は未照合）"
+range       = [5.0e-4, 2.0e-3]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.saffman_taylor"]
+keyframable = false
+terms       = ["PH-05-059"]
+
+[fluid.instabilities.st.viscosity_displaced]
+label       = "サフマン・テイラーの押される流体の粘性（実験室の設定）"
+unit        = "Pa s"
+default     = 1.0e-1
+source      = "PH-05-059 §4 の検算例の値 1.0 × 10^-1 Pa s（濃いグリセリン水溶液の目安、実測の文献は未照合）"
+range       = [0.02, 0.4]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.saffman_taylor"]
+keyframable = false
+terms       = ["PH-05-059"]
+
+[fluid.instabilities.st.speed]
+label       = "サフマン・テイラーの界面の平均移動速さ（実験室の設定）"
+unit        = "m s^-1"
+default     = 1.0e-3
+source      = "PH-05-059 §4 の検算例の値 1.0 × 10^-3 m s^-1（実験室の設定）"
+range       = [1.0e-4, 5.0e-3]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.saffman_taylor"]
+keyframable = false
+terms       = ["PH-05-059"]
+
+[fluid.instabilities.st.gap]
+label       = "サフマン・テイラーの隙間の幅（実験室の設定）"
+unit        = "m"
+default     = 1.0e-3
+source      = "PH-05-059 §4 の検算例の値 1 mm（Hele-Shaw セルの板の間隔、実験室の設定）"
+range       = [3.0e-4, 3.0e-3]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.saffman_taylor"]
+keyframable = false
+terms       = ["PH-05-059"]
+
+[fluid.instabilities.st.surface_tension]
+label       = "サフマン・テイラーの界面の張力（既定：検算例）"
+unit        = "N m^-1"
+default     = 0.072
+source      = "PH-05-059 §4 の検算例の値 0.072 N m^-1（水と空気の 20 ℃ の値と同値。油と水など実際の二液体の値は未照合）"
+range       = [0.02, 0.15]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.saffman_taylor"]
+keyframable = false
+terms       = ["PH-05-059"]
+
+[fluid.instabilities.st.wavenumber]
+label       = "サフマン・テイラーの界面の摂動の波数（実験室の設定）"
+unit        = "m^-1"
+default     = 50.0
+source      = "実験室の設定（カットオフ波数 128.45 m^-1 の内側の波数 50 m^-1）"
+range       = [20.0, 110.0]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.saffman_taylor"]
+keyframable = false
+terms       = ["PH-05-059"]
+
+[fluid.instabilities.transition.reynolds]
+label       = "遷移の Orr–Sommerfeld 解析の Reynolds 数（実験室の設定）"
+unit        = "1"
+default     = 6000.0
+source      = "実験室の設定（平面 Poiseuille 流の臨界 Re ≈ 5772 のすぐ上）"
+range       = [3000.0, 12000.0]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.transition"]
+keyframable = false
+terms       = ["PH-05-004"]
+
+[fluid.instabilities.transition.alpha]
+label       = "遷移の撹乱の水平波数 α（実験室の設定）"
+unit        = "1"
+default     = 1.0205
+source      = "実験室の設定（平面 Poiseuille 流の臨界付近の波数 α ≈ 1.0205。Orszag 1971 の値は未照合）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.transition"]
+keyframable = false
+terms       = ["PH-05-004"]
+
+[fluid.instabilities.transition.disturbance_scale]
+label       = "遷移の撹乱の大きさの倍率（既定：1）"
+unit        = "1"
+default     = 1.0
+source      = "倍率。既定 1 は実験室の設定の撹乱。PH-05-004 §9 の提案 fluid.transition.disturbance.scale に対応"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.transition"]
+keyframable = false
+terms       = ["PH-05-004"]
+
+[fluid.instabilities.vortex.angular_velocity]
+label       = "渦崩壊の旋回の角速度（実験室の設定）"
+unit        = "s^-1"
+default     = 1.7e2
+source      = "実験室の設定（ガウス型渦の旋回の強さ。閾値 U√2/R_c の約 1.2 倍）"
+range       = [8.0e1, 3.0e2]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.vortex_breakdown"]
+keyframable = false
+terms       = ["PH-05-069"]
+
+[fluid.instabilities.vortex.core_radius]
+label       = "渦崩壊の渦核の半径（実験室の設定）"
+unit        = "m"
+default     = 0.01
+source      = "実験室の設定（渦核の半径 R_c = 1 cm）"
+range       = [0.005, 0.02]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.vortex_breakdown"]
+keyframable = false
+terms       = ["PH-05-069"]
+
+[fluid.instabilities.vortex.axial_speed]
+label       = "渦崩壊の上流の軸方向の流速（実験室の設定）"
+unit        = "m s^-1"
+default     = 1.0
+source      = "実験室の設定（上流の一様な軸流 U = 1 m s^-1）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.vortex_breakdown"]
+keyframable = false
+terms       = ["PH-05-069"]
+
+[fluid.instabilities.vortex.swirl_scale]
+label       = "渦崩壊の旋回の倍率（既定：1）"
+unit        = "1"
+default     = 1.0
+source      = "倍率。既定 1 は現実の旋回（PH-05-069 §9 の提案 fluid.swirl.scale）。旋回の角速度に乗じる"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.vortex_breakdown"]
+keyframable = false
+terms       = ["PH-05-069"]
+
+[fluid.instabilities.vortex.threshold_scale]
+label       = "渦崩壊の閾値の倍率（既定：1）"
+unit        = "1"
+default     = 1.0
+source      = "倍率。既定 1 は現実の閾値（PH-05-069 §9 の提案 fluid.swirl.threshold.scale）。閾値そのものに乗じる"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+affects     = ["fluid.instabilities.vortex_breakdown"]
+keyframable = false
+terms       = ["PH-05-069"]
