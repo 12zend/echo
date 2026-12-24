@@ -1,1 +1,164 @@
 # T-0342: echo-fluid の実験室 phase_change のパラメータ。既定値は現実の値（出典付き）。
+# 出典が本文で未確認の値は「（未照合）」と書く。
+
+[fluid.phase_change.boiling_pressure]
+label       = "沸騰を調べる圧力"
+unit        = "Pa"
+default     = 101325.0
+source      = "標準大気の海面気圧（U.S. Standard Atmosphere 1976, Table 2。params/env/atmos.toml の env.atmos.surface_pressure と同じ値）"
+range       = [20000.0, 300000.0]
+propagation = ["direct"]
+terms       = ["PH-05-018"]
+
+[fluid.phase_change.leidenfrost_superheat_scale]
+label       = "ライデンフロスト過熱度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率の既定 1 は現実（ADR-0003 §1）。基準の過熱度 100 K は水のライデンフロスト温度約 200 °C の経験値（PH-05-064 §2、未照合）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+terms       = ["PH-05-064"]
+
+[fluid.phase_change.vapor_film_thickness]
+label       = "蒸気膜の厚さ"
+unit        = "m"
+default     = 5.0e-5
+source      = "水のライデンフロスト蒸気膜の厚さは数十 μm の程度（PH-05-064 §6、要確認のため代表値 50 μm は未照合）"
+range       = [1.0e-5, 2.0e-4]
+propagation = ["direct"]
+terms       = ["PH-05-064"]
+
+[fluid.phase_change.evaporation.surface_temperature]
+label       = "蒸発・凝縮を調べる表面温度"
+unit        = "K"
+default     = 293.15
+source      = "20 °C（実験室の設定。273.15 + 20 = 293.15 K）"
+range       = [278.15, 353.15]
+propagation = ["direct"]
+terms       = ["PH-05-019", "PH-05-020"]
+
+[fluid.phase_change.evaporation.vapor_pressure]
+label       = "周囲の水蒸気分圧"
+unit        = "Pa"
+default     = 1170.0
+source      = "20 °C の飽和蒸気圧 2339 Pa（PH-05-019 §4、未照合）の 50 %（相対湿度 50 % の設定）"
+range       = [100.0, 8000.0]
+propagation = ["direct"]
+terms       = ["PH-05-019", "PH-05-020"]
+
+[fluid.phase_change.evaporation.accommodation]
+label       = "蒸発・凝縮の適応係数"
+unit        = "1"
+default     = 1.0
+source      = "水の蒸発（凝縮）係数は 1 に近いと考えられる（PH-05-019 §4、要確認のため未照合）"
+range       = [0.05, 1.0]
+propagation = ["direct"]
+terms       = ["PH-05-019", "PH-05-020"]
+
+[fluid.phase_change.melting.wall_temperature]
+label       = "融解・凝固を調べる壁面温度"
+unit        = "K"
+default     = 293.15
+source      = "実験室の設定：氷の融点 273.15 K より 20 K 高い加熱面。凝固側は対称に 20 K 低い面を使う"
+range       = [278.15, 333.15]
+propagation = ["direct"]
+terms       = ["PH-05-021", "PH-05-022"]
+
+[fluid.phase_change.melting.latent_heat_scale]
+label       = "融解潜熱の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率の既定 1 は現実（ADR-0003 §1）。水の融解潜熱 333.55 kJ kg^-1（PH-05-021 §4、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-05-021", "PH-05-022"]
+
+[fluid.phase_change.nucleus_radius]
+label       = "氷の核の半径（Gibbs-Thomson の例）"
+unit        = "m"
+default     = 1.0e-6
+source      = "小さい氷の核の例 R = 1 μm（PH-05-022 §6 の例、実験室の設定値）"
+range       = [2.0e-7, 5.0e-6]
+propagation = ["direct"]
+terms       = ["PH-05-022"]
+
+[fluid.phase_change.sublimation.surface_temperature]
+label       = "昇華・霜を調べる表面温度"
+unit        = "K"
+default     = 263.15
+source      = "−10 °C（273.15 − 10 = 263.15 K、実験室の設定）"
+range       = [240.0, 273.1]
+propagation = ["direct"]
+terms       = ["PH-05-023", "PH-05-024"]
+
+[fluid.phase_change.sublimation.vapor_pressure]
+label       = "周囲の水蒸気分圧（氷の飽和付近）"
+unit        = "Pa"
+default     = 300.0
+source      = "氷の飽和蒸気圧程度の水蒸気圧（263.15 K の氷の飽和蒸気圧 259.9 Pa 付近の設定、PH-05-023 §10）"
+range       = [50.0, 800.0]
+propagation = ["direct"]
+terms       = ["PH-05-023", "PH-05-024"]
+
+[fluid.phase_change.sublimation.accommodation]
+label       = "昇華（凝縮）の適応係数"
+unit        = "1"
+default     = 1.0
+source      = "氷の凝縮（昇華）係数は材料データで与える（PH-05-023 §4）。出典を確認できないため既定 1 は未照合の暫定値"
+range       = [0.05, 1.0]
+propagation = ["direct"]
+terms       = ["PH-05-023"]
+
+[fluid.phase_change.frost.mass_transfer_coeff]
+label       = "霜の付着の物質移動係数"
+unit        = "m s^-1"
+default     = 0.01
+source      = "大気の境界層の物質移動係数の程度（数 mm s^-1〜数 cm s^-1、PH-05-024 §4 は要確認のため 0.01 m s^-1 は未照合の暫定値）"
+range       = [0.001, 0.05]
+propagation = ["direct"]
+terms       = ["PH-05-024"]
+
+[fluid.phase_change.bubble.radius]
+label       = "気泡の半径"
+unit        = "m"
+default     = 1.0e-3
+source      = "半径 1 mm の気泡（PH-05-044 §4・§6 の検算条件）"
+range       = [2.0e-4, 5.0e-3]
+propagation = ["direct"]
+terms       = ["PH-05-044"]
+
+[fluid.phase_change.foam.film_radius]
+label       = "泡膜の半径"
+unit        = "m"
+default     = 1.0e-3
+source      = "泡膜の半径 a = 1 mm（PH-05-045 §5・§6 の例、実験室の設定）"
+range       = [3.0e-4, 3.0e-3]
+propagation = ["direct"]
+terms       = ["PH-05-045"]
+
+[fluid.phase_change.foam.initial_thickness]
+label       = "泡膜の初期の厚さ"
+unit        = "m"
+default     = 1.0e-6
+source      = "泡膜の初期の厚さ h0 = 1 μm（PH-05-045 §5 の数 μm〜数百 nm の範囲、実験室の設定）"
+range       = [3.0e-7, 3.0e-6]
+propagation = ["direct"]
+terms       = ["PH-05-045"]
+
+[fluid.phase_change.foam.delta_pressure]
+label       = "泡膜の両側の圧力差"
+unit        = "Pa"
+default     = 100.0
+source      = "泡膜の両側の圧力差（プラトー境界の毛管圧の程度、PH-05-045 §5。代表値 100 Pa は実験室の設定）"
+range       = [20.0, 500.0]
+propagation = ["direct"]
+terms       = ["PH-05-045", "PH-05-046"]
+
+[fluid.phase_change.foam.critical_thickness]
+label       = "泡膜の破裂の臨界厚さ"
+unit        = "m"
+default     = 1.0e-7
+source      = "臨界の膜の厚さ h_c（PH-05-046 §4：材料と溶液による。出典を確認できないため代表値 100 nm は未照合の暫定値）"
+range       = [5.0e-8, 2.0e-7]
+propagation = ["direct"]
+terms       = ["PH-05-046"]
