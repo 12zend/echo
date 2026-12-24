@@ -1,1 +1,109 @@
 # T-0397: echo-cosmos の実験室 compact のパラメータ。既定値は現実の値（出典付き）。
+
+[cosmos.compact.gw_mass1]
+label       = "連星の主星質量 m1"
+unit        = "kg"
+default     = 7.158276e31
+source      = "GW150914 の質量 36 M☉ ずつ（Abbott et al. 2016, PRL 116, 061102、未照合）"
+range       = [7.158276e30, 1.4316552e32]
+propagation = ["direct"]
+terms       = ["PH-18-007"]
+
+[cosmos.compact.gw_mass2]
+label       = "連星の伴星質量 m2"
+unit        = "kg"
+default     = 5.766389e31
+source      = "GW150914 の伴星質量 29 M☉（Abbott et al. 2016, PRL 116, 061102、未照合）"
+range       = [5.766389e30, 1.1532778e32]
+propagation = ["direct"]
+terms       = ["PH-18-007"]
+
+[cosmos.compact.gw_initial_frequency]
+label       = "波形の開始重力波周波数"
+unit        = "Hz"
+default     = 20.0
+source      = "検出器帯域の下端付近 20 Hz（LIGO の代表的な感度帯、実験室の設定）"
+range       = [10.0, 100.0]
+propagation = ["direct"]
+terms       = ["PH-18-007"]
+
+[cosmos.compact.gw_distance]
+label       = "連星までの距離"
+unit        = "m"
+default     = 1.26512780739222e25
+source      = "GW150914 の光度距離 410 Mpc（1 Mpc = 3.085677581491367e22 m、Abbott et al. 2016、未照合）"
+range       = [1.26512780739222e24, 1.26512780739222e26]
+propagation = ["direct"]
+terms       = ["PH-18-007"]
+
+[cosmos.compact.disk_accretion_rate]
+label       = "降着率 Mdot"
+unit        = "kg s^-1"
+default     = 1.0e16
+source      = "恒星質量ブラックホールの代表的な降着率（実験室の設定。Eddington 降着率より小さい）"
+range       = [1.0e15, 1.0e17]
+propagation = ["direct"]
+terms       = ["PH-18-022"]
+
+[cosmos.compact.disk_black_hole_mass]
+label       = "降着円盤の中心ブラックホール質量"
+unit        = "kg"
+default     = 1.98841e31
+source      = "10 M☉ の恒星質量ブラックホール（実験室の設定）"
+range       = [1.98841e30, 9.94205e31]
+propagation = ["direct"]
+terms       = ["PH-18-022"]
+
+[cosmos.compact.disk_inclination]
+label       = "降着円盤の観測角度（視線と円盤面の法線のなす角）"
+unit        = "rad"
+default     = 1.0472
+source      = "代表値 60 度（実験室の設定）"
+range       = [0.1, 1.45]
+propagation = ["direct"]
+terms       = ["PH-18-022"]
+
+[cosmos.compact.disk_inner_scale]
+label       = "円盤内縁半径の ISCO からの倍率"
+unit        = "1"
+default     = 1.0
+source      = "既定は最内安定円軌道 r_in = 6GM/c²（Shakura & Sunyaev の境界、反事実の倍率）"
+range       = [1.0, 5.0]
+propagation = ["direct"]
+terms       = ["PH-18-022"]
+
+[cosmos.compact.jet_lorentz_factor]
+label       = "ジェットの Lorentz 因子 Γ"
+unit        = "1"
+default     = 10.0
+source      = "ブレーザーの代表値 Γ = 10（カード PH-18-023、未照合）"
+range       = [2.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-18-023"]
+
+[cosmos.compact.jet_viewing_angle]
+label       = "ジェット軸と視線のなす角 θ"
+unit        = "rad"
+default     = 0.1
+source      = "Γ = 10 で最大見かけ速度を与える θ = arccos(β) ≈ 0.1 rad（実験室の設定）"
+range       = [0.01, 1.0]
+propagation = ["direct"]
+terms       = ["PH-18-023"]
+
+[cosmos.compact.jet_spectral_index]
+label       = "ジェットのスペクトル指数 α（S ∝ ν^-α）"
+unit        = "1"
+default     = 0.7
+source      = "代表的な範囲 0.5〜1 の中央値 0.7（カード PH-18-023、未照合）"
+range       = [0.2, 1.5]
+propagation = ["direct"]
+terms       = ["PH-18-023"]
+
+[cosmos.compact.hawking_mass]
+label       = "ホーキング放射を評価するブラックホール質量"
+unit        = "kg"
+default     = 1.98841e30
+source      = "1 M☉ のブラックホール（実験室の設定）"
+range       = [3.0e29, 5.0e30]
+propagation = ["direct"]
+terms       = ["PH-18-048"]
