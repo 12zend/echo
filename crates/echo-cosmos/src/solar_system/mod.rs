@@ -403,10 +403,11 @@ pub fn zodiacal_brightness(
         let jac = 2.0 * s_max * u;
         let r2 = r_obs * r_obs + s * s - 2.0 * r_obs * s * elongation_rad.cos();
         let r = r2.max(1.0e3).sqrt();
-        let cos_t = ((r * r + s * s - r_obs * r_obs) / (2.0 * r * s.max(1.0e3))).clamp(-1.0, 1.0);
+        // The scattering angle is the supplement of the phase angle at the grain.
+        let cos_t = ((r_obs * r_obs - r * r - s * s) / (2.0 * r * s.max(1.0e3))).clamp(-1.0, 1.0);
         let p_hg = (1.0 - phase_g * phase_g)
             / (4.0 * PI * (1.0 + phase_g * phase_g - 2.0 * phase_g * cos_t).powf(1.5));
-        let nd = zodiacal_density(n0, r, 1.0, index).unwrap_or(0.0);
+        let nd = zodiacal_density(n0, r, r_obs, index).unwrap_or(0.0);
         let flux = solar_luminosity / (4.0 * PI * r * r);
         nd * sigma_sca * flux * p_hg * jac
     };

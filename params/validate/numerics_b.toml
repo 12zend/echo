@@ -1,1 +1,12 @@
 # T-0415: echo-validate の実験室 numerics_b のパラメータ。既定値は現実の値（出典付き）。
+
+[validate.numerics_b]
+amplitude = { label = "振り子の初期角", unit = "rad", default = 1.0, source = "実験室の設定", range = [0.05, 3.0], propagation = ["direct"], terms = ["PH-30-017"] }
+width_sigma = { label = "測った幅の標準不確かさ", unit = "m", default = 0.02, source = "実験室の設定（幅 2 m の 1 %）", range = [0.002, 0.1], propagation = ["direct"], terms = ["PH-30-018"] }
+exchange_rate = { label = "連成の交換速度", unit = "s^-1", default = 1.0, source = "実験室の設定", range = [0.1, 5.0], propagation = ["direct"], terms = ["PH-30-019"] }
+fast_rate = { label = "剛性系の速い減衰率", unit = "s^-1", default = 1000.0, source = "実験室の設定", range = [50.0, 1.0e5], propagation = ["direct"], terms = ["PH-30-021"] }
+courant = { label = "移流のクーラン数", unit = "1", default = 0.8, source = "実験室の設定（安定限界 1 の内側）", range = [0.1, 1.0], propagation = ["direct"], terms = ["PH-30-022", "PH-30-024"] }
+steps_per_period = { label = "1 周期あたりの時間刻みの数", unit = "1", default = 40.0, source = "実験室の設定", range = [10.0, 400.0], propagation = ["direct"], terms = ["PH-30-023"] }
+friction = { label = "斜面の静止摩擦係数", unit = "1", default = 0.5, source = "実験室の設定（木と木の代表値）", range = [0.05, 1.5], propagation = ["direct"], terms = ["PH-30-026"] }
+refine_threshold = { label = "格子を細かくするしきい値", unit = "1", default = 0.15, source = "実験室の設定", range = [0.02, 0.6], propagation = ["direct"], terms = ["PH-30-027"] }
+smagorinsky = { label = "スマゴリンスキー定数", unit = "1", default = 0.17, source = "Lilly 1967 の慣性小領域からの値（未照合）", range = [0.05, 0.3], propagation = ["direct"], terms = ["PH-30-028"] }

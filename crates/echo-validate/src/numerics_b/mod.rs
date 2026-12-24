@@ -675,9 +675,9 @@ pub fn advect_gaussian_fv(
     let mut flux_imbalance = 0.0_f64;
     for _ in 0..steps {
         let mut flux = vec![0.0; cells];
+        // Upwind face value for u > 0: the cell on the left of the face.
         for i in 0..cells {
-            let ip = (i + 1) % cells;
-            flux[i] = u * 0.5 * (u_cells[i] + u_cells[ip]);
+            flux[i] = u * u_cells[i];
         }
         let mut div_sum = 0.0;
         let mut next = vec![0.0; cells];
