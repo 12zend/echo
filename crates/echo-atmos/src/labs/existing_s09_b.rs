@@ -78,8 +78,8 @@ fn haze(p: &ParamSet) -> Result<LabOutput, LabError> {
     let gamma = p_f64(p, "atmos.s09b.haze_gamma")?;
     let rh = p_f64(p, "atmos.s09b.haze_rh")?;
     // Card examples: beta = 0.1 km^-1 -> 39.12 km; beta = 1 km^-1 -> 3.912 km.
-    let v_card_01 = 3.912 / 1.0e-4 / 1000.0;
-    let v_card_1 = 3.912 / 1.0e-3 / 1000.0;
+    let v_card_01 = haze_visibility(1.0e-4, 0.0, gamma) / 1000.0;
+    let v_card_1 = haze_visibility(1.0e-3, 0.0, gamma) / 1000.0;
     let beta_rh0 = beta_dry * (1.0 - 0.0_f64).powf(-gamma);
     let beta_curve: Vec<(f64, f64)> = (0..=50)
         .map(|i| {
@@ -94,8 +94,8 @@ fn haze(p: &ParamSet) -> Result<LabOutput, LabError> {
             (r, haze_visibility(beta_dry, r, gamma) / 1000.0)
         })
         .collect();
-    let w = 64usize;
-    let h = 48usize;
+    let w = 128usize;
+    let h = 128usize;
     let mut field = vec![0.0; w * h];
     for j in 0..h {
         let rv = rh * (0.2 + 1.0 * j as f64 / (h - 1) as f64);
@@ -280,8 +280,8 @@ fn charge(p: &ParamSet) -> Result<LabOutput, LabError> {
         .map_err(|e| LabError(format!("{e:?}")))?
         .value();
 
-    let w = 64usize;
-    let h = 48usize;
+    let w = 128usize;
+    let h = 128usize;
     let mut field = vec![0.0; w * h];
     let mut max_abs = 1e-30_f64;
     for (ri, row) in history.iter().enumerate() {
@@ -400,8 +400,8 @@ fn discharge(p: &ParamSet) -> Result<LabOutput, LabError> {
     let rg = tree
         .radius_of_gyration()
         .map_err(|e| LabError(format!("{e:?}")))?;
-    let w = 64usize;
-    let h = 48usize;
+    let w = 128usize;
+    let h = 128usize;
     let mut field = vec![0.0; w * h];
     for &(i, j) in tree.sites() {
         let px = i * w / 17;
@@ -560,8 +560,8 @@ fn emission(p: &ParamSet) -> Result<LabOutput, LabError> {
             .unwrap_or(0.0)
     });
     let white_y = xyz[1] * 1.2;
-    let w = 64usize;
-    let h = 48usize;
+    let w = 128usize;
+    let h = 128usize;
     let mut pixels_xyz = Vec::with_capacity(w * h);
     for j in 0..h {
         let y = (j as f64 + 0.5) / h as f64;
