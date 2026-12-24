@@ -1,1 +1,298 @@
 # T-0373: echo-geo の実験室 tectonics のパラメータ。既定値は現実の値（出典付き）。
+
+[geo.tectonics.planet_radius]
+label       = "惑星の平均半径"
+unit        = "m"
+default     = 6.371e6
+source      = "IUGG (1980) の平均半径 6371 km（未照合）"
+range       = [5.0e6, 8.0e6]
+propagation = ["direct"]
+terms       = ["PH-13-001", "PH-13-021"]
+
+[geo.tectonics.plate_angular_rate]
+label       = "プレートの角速度"
+unit        = "rad s^-1"
+default     = 2.4865e-16
+source      = "DeMets et al. (2010) MORVEL の相対速度 1〜10 cm yr^-1 の中間 5 cm yr^-1 を R=6371 km で角速度に換算（1 yr=3.15576e7 s、未照合）"
+range       = [5.0e-17, 1.0e-15]
+propagation = ["direct"]
+terms       = ["PH-13-001"]
+
+[geo.tectonics.thermal_diffusivity]
+label       = "熱拡散率"
+unit        = "m^2 s^-1"
+default     = 1.0e-6
+source      = "Turcotte & Schubert (2014) の岩石の標準値 κ≈1e-6 m^2 s^-1（未照合）"
+range       = [5.0e-7, 2.0e-6]
+propagation = ["direct"]
+terms       = ["PH-13-002", "PH-13-023"]
+
+[geo.tectonics.mantle_temperature]
+label       = "マントルの温度"
+unit        = "K"
+default     = 1573.0
+source      = "PH-13-002 §4 のマントル温度 1573 K（1300 °C 相当、未照合）"
+range       = [1400.0, 1700.0]
+propagation = ["direct"]
+terms       = ["PH-13-002"]
+
+[geo.tectonics.surface_temperature]
+label       = "地表の温度"
+unit        = "K"
+default     = 273.0
+source      = "PH-13-002 §4 の表面温度 273 K（規約値、未照合）"
+range       = [250.0, 300.0]
+propagation = ["direct"]
+terms       = ["PH-13-002", "PH-13-040"]
+
+[geo.tectonics.isotherm_temperature]
+label       = "等温線の温度"
+unit        = "K"
+default     = 1443.0
+source      = "PH-13-002 §4 の数値例（(T_c−T_s)/(T_m−T_s)=0.90 より 273+0.9×1300=1443 K、未照合）"
+range       = [900.0, 1560.0]
+propagation = ["direct"]
+terms       = ["PH-13-002"]
+
+[geo.tectonics.subduction_dip]
+label       = "沈み込み面の傾斜角"
+unit        = "rad"
+default     = 0.7853981633974483
+source      = "沈み込み帯の傾斜 30〜60° の中間 45°（PH-13-002 §4、未照合）"
+range       = [0.5235987755982988, 1.0471975511965976]
+propagation = ["direct"]
+terms       = ["PH-13-002"]
+
+[geo.tectonics.plate_age]
+label       = "海洋プレートの年代"
+unit        = "s"
+default     = 2.524608e15
+source      = "PH-13-002 §4 の数値例 80 Myr（1 yr=3.15576e7 s、未照合）"
+range       = [3.15576e14, 6.31152e15]
+propagation = ["direct"]
+terms       = ["PH-13-002"]
+
+[geo.tectonics.crust_density]
+label       = "地殻の密度"
+unit        = "kg m^-3"
+default     = 2700.0
+source      = "大陸上部地殻の代表密度 2700 kg m^-3（PH-13-024 §4。PREM の上部地殻 2600 との差あり、未照合）"
+range       = [2500.0, 3000.0]
+propagation = ["direct"]
+terms       = ["PH-13-003", "PH-13-006", "PH-13-024"]
+
+[geo.tectonics.mantle_density]
+label       = "マントルの密度"
+unit        = "kg m^-3"
+default     = 3300.0
+source      = "PREM (Dziewonski & Anderson 1981) の上部マントル密度 3300 kg m^-3（未照合）"
+range       = [3100.0, 3600.0]
+propagation = ["direct"]
+terms       = ["PH-13-002", "PH-13-006", "PH-13-023", "PH-13-024", "PH-13-025"]
+
+[geo.tectonics.youngs_modulus]
+label       = "岩石のヤング率"
+unit        = "Pa"
+default     = 70.0e9
+source      = "岩石のヤング率の典型値 70 GPa（PH-13-003 §4、未照合）"
+range       = [30.0e9, 120.0e9]
+propagation = ["direct"]
+terms       = ["PH-13-003", "PH-13-006"]
+
+[geo.tectonics.poisson_ratio]
+label       = "ポアソン比"
+unit        = "1"
+default     = 0.25
+source      = "岩石のポアソン比の典型値 0.25（PH-13-003 §4、未照合）"
+range       = [0.1, 0.4]
+propagation = ["direct"]
+terms       = ["PH-13-003", "PH-13-006"]
+
+[geo.tectonics.elastic_thickness]
+label       = "弾性板の厚さ"
+unit        = "m"
+default     = 30.0e3
+source      = "PH-13-003 §4 の数値例 30 km（大陸の弾性板厚、未照合）"
+range       = [10.0e3, 60.0e3]
+propagation = ["direct"]
+terms       = ["PH-13-003", "PH-13-006", "PH-13-024"]
+
+[geo.tectonics.load_height]
+label       = "山の高さ（荷重）"
+unit        = "m"
+default     = 5000.0
+source      = "PH-13-003 §4 の数値例 h_m=5 km（未照合）"
+range       = [500.0, 9000.0]
+propagation = ["direct"]
+terms       = ["PH-13-003", "PH-13-024"]
+
+[geo.tectonics.gravity]
+label       = "重力加速度"
+unit        = "m s^-2"
+default     = 9.8
+source      = "PH-13-003 §4 の惑星表面重力 9.8 m s^-2（未照合）"
+range       = [5.0, 20.0]
+propagation = ["direct"]
+terms       = ["PH-13-003", "PH-13-006", "PH-13-023", "PH-13-024"]
+
+[geo.tectonics.mantle_viscosity]
+label       = "マントルの粘性率"
+unit        = "Pa s"
+default     = 1.0e21
+source      = "後氷期隆起の解析から推定されるマントル粘性の典型値 1e21 Pa s（Mitrovica & Forte 2004 系、未照合）"
+range       = [1.0e20, 1.0e22]
+propagation = ["direct"]
+terms       = ["PH-13-006", "PH-13-023", "PH-13-025"]
+
+[geo.tectonics.shear_modulus]
+label       = "せん断弾性率"
+unit        = "Pa"
+default     = 1.0e11
+source      = "PH-13-006/025 の Maxwell 緩和の数値例 μ=1e11 Pa（未照合）"
+range       = [1.0e10, 2.0e11]
+propagation = ["direct"]
+terms       = ["PH-13-006", "PH-13-025"]
+
+[geo.tectonics.ice_thickness]
+label       = "氷床の厚さ"
+unit        = "m"
+default     = 3000.0
+source      = "最終氷期の氷床厚の概算 3000 m（PH-13-025 §4、未照合）"
+range       = [500.0, 4000.0]
+propagation = ["direct"]
+terms       = ["PH-13-025"]
+
+[geo.tectonics.ice_density]
+label       = "氷の密度"
+unit        = "kg m^-3"
+default     = 917.0
+source      = "氷の標準密度 917 kg m^-3（PH-13-025 §4、未照合）"
+range       = [800.0, 1000.0]
+propagation = ["direct"]
+terms       = ["PH-13-025"]
+
+[geo.tectonics.crust_thickness]
+label       = "大陸地殻の平均厚さ"
+unit        = "m"
+default     = 35.0e3
+source      = "大陸地殻の平均厚さ 約 35 km（PH-13-024 §4、未照合）"
+range       = [20.0e3, 50.0e3]
+propagation = ["direct"]
+terms       = ["PH-13-006", "PH-13-024", "PH-13-040"]
+
+[geo.tectonics.dipole_moment]
+label       = "双極子モーメント"
+unit        = "A m^2"
+default     = 7.7e22
+source      = "IGRF 2020 年頃の双極子モーメント 7.7e22 A m^2（PH-13-021 §4、未照合）"
+range       = [4.0e22, 1.0e23]
+propagation = ["direct"]
+terms       = ["PH-13-021", "PH-13-022"]
+
+[geo.tectonics.core_conductivity]
+label       = "外核の電気伝導度"
+unit        = "S m^-1"
+default     = 7.0e5
+source      = "高圧の液体鉄合金の電気伝導度 約 7e5 S m^-1（PH-13-021 §4、未照合）"
+range       = [1.0e5, 2.0e6]
+propagation = ["direct"]
+terms       = ["PH-13-021"]
+
+[geo.tectonics.core_flow_speed]
+label       = "外核の流速（典型値）"
+unit        = "m s^-1"
+default     = 5.0e-4
+source      = "地球ダイナモ数値モデルの外核流速の典型値 5e-4 m s^-1（PH-13-021 §4、未照合）"
+range       = [1.0e-4, 5.0e-3]
+propagation = ["direct"]
+terms       = ["PH-13-021"]
+
+[geo.tectonics.core_radius]
+label       = "外核の半径"
+unit        = "m"
+default     = 3.48e6
+source      = "PREM (Dziewonski & Anderson 1981) の外核半径 3480 km（PH-13-021 §4、未照合）"
+range       = [3.0e6, 4.0e6]
+propagation = ["direct"]
+terms       = ["PH-13-021"]
+
+[geo.tectonics.reversal_mean_interval]
+label       = "地磁気逆転の平均間隔"
+unit        = "s"
+default     = 7.8894e12
+source      = "過去約 2000 万年の逆転の平均間隔 約 25 万年（Cande & Kent 1995 系、1 yr=3.15576e7 s、未照合）"
+range       = [3.15576e12, 1.57788e13]
+propagation = ["direct"]
+terms       = ["PH-13-022"]
+
+[geo.tectonics.rikitake_mu]
+label       = "Rikitake モデルの減衰係数 μ"
+unit        = "1"
+default     = 1.0
+source      = "Rikitake (1958) の無次元モデルのパラメータの例（版・値は未照合）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-13-022"]
+
+[geo.tectonics.rikitake_a]
+label       = "Rikitake モデルのパラメータ a"
+unit        = "1"
+default     = 1.0
+source      = "Rikitake (1958) の無次元モデルのパラメータの例（版・値は未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-13-022"]
+
+[geo.tectonics.thermal_expansion]
+label       = "マントルの熱膨張率"
+unit        = "K^-1"
+default     = 3.0e-5
+source      = "高温のマントル岩石の熱膨張率 約 3e-5 K^-1（PH-13-023 §4、未照合）"
+range       = [1.0e-5, 6.0e-5]
+propagation = ["direct"]
+terms       = ["PH-13-023"]
+
+[geo.tectonics.mantle_delta_temperature]
+label       = "マントル内の温度差"
+unit        = "K"
+default     = 1000.0
+source      = "マントル内の温度差の代表値 約 1000 K（PH-13-023 §4、未照合）"
+range       = [500.0, 2000.0]
+propagation = ["direct"]
+terms       = ["PH-13-023"]
+
+[geo.tectonics.mantle_thickness]
+label       = "マントルの厚さ"
+unit        = "m"
+default     = 2.891e6
+source      = "PREM (Dziewonski & Anderson 1981) の核―マントル境界の深さ 2891 km（PH-13-023 §4、未照合）"
+range       = [2.0e6, 3.5e6]
+propagation = ["direct"]
+terms       = ["PH-13-023"]
+
+[geo.tectonics.continental_heat_flow]
+label       = "大陸平均の地表地殻熱流"
+unit        = "W m^-2"
+default     = 0.065
+source      = "Pollack, Hurter & Johnson (1993) の大陸平均地殻熱流 約 65 mW m^-2（PH-13-040 §4、未照合）"
+range       = [0.04, 0.12]
+propagation = ["direct"]
+terms       = ["PH-13-040"]
+
+[geo.tectonics.crust_conductivity]
+label       = "地殻の熱伝導率"
+unit        = "W m^-1 K^-1"
+default     = 2.7
+source      = "花崗岩の熱伝導率 2.5〜3.0 W m^-1 K^-1 の中間値（PH-13-040 §4、未照合）"
+range       = [1.5, 4.0]
+propagation = ["direct"]
+terms       = ["PH-13-040"]
+
+[geo.tectonics.crust_heat_production]
+label       = "地殻の放射性発熱"
+unit        = "W m^-3"
+default     = 1.0e-6
+source      = "地殻上部の放射性発熱の桁 約 1e-6 W m^-3（PH-13-040 §4、未照合）"
+range       = [1.0e-8, 3.0e-6]
+propagation = ["direct"]
+terms       = ["PH-13-040"]
