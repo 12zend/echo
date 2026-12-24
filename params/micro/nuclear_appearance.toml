@@ -1,1 +1,9 @@
 # T-0335: echo-micro の実験室 nuclear_appearance のパラメータ。既定値は現実の値（出典付き）。
+
+[micro.nuclear_appearance]
+offspring = { label = "1回の出来事が起こす次の出来事の平均の数（抽象的な分枝過程）", unit = "1", default = 0.8, source = "無次元の模型の量。物質や装置とは結び付けない", range = [0.1, 1.5], propagation = ["direct"], terms = ["PH-02-044", "PH-02-027"] }
+half_life = { label = "生まれた放射性核種の半減期", unit = "s", default = 9000.0, source = "例（2.5 時間）", range = [600.0, 100000.0], propagation = ["direct"], terms = ["PH-02-046", "PH-02-042"] }
+core_temperature = { label = "星の中心の温度", unit = "K", default = 15700000.0, source = "太陽の中心", range = [5000000.0, 40000000.0], propagation = ["direct"], terms = ["PH-02-028"] }
+neutron_speed = { label = "中性子の速さ（室温での速さに対する比）", unit = "1", default = 1.0, source = "室温の中性子 2200 m/s", range = [0.1, 10.0], propagation = ["direct"], terms = ["PH-02-043"] }
+air_depth = { label = "宇宙線が通った空気の量", unit = "kg m^-2", default = 2000.0, source = "高度約 12 km", range = [0.0, 10300.0], propagation = ["direct"], terms = ["PH-02-045"] }
+speed_in_water = { label = "水の中の電子の速さ（光速に対する比）", unit = "1", default = 0.95, source = "チェレンコフ光が出る 0.75 を超えた例", range = [0.5, 0.999], propagation = ["direct"], terms = ["PH-02-029"] }

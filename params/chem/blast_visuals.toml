@@ -1,1 +1,8 @@
 # T-0372: echo-chem の実験室 blast_visuals のパラメータ。既定値は現実の値（出典付き）。
+
+[chem.blast_visuals]
+pile_size = { label = "積み重ねた干し草の厚さの半分", unit = "m", default = 1.0, source = "干し草の山の程度", range = [0.2, 3.0], propagation = ["direct"], terms = ["PH-11-054"] }
+heat_of_reaction = { label = "発熱の強さ（無次元）", unit = "1", default = 10.0, source = "無次元の模型の量", range = [2.0, 30.0], propagation = ["direct"], terms = ["PH-11-024"] }
+grain_size = { label = "粉の粒の直径", unit = "m", default = 0.0001, source = "小麦粉の程度", range = [3e-05, 0.002], propagation = ["direct"], terms = ["PH-11-055"] }
+front_mach = { label = "燃え広がる面の速さ（音速に対する比）", unit = "1", default = 0.1, source = "音より遅い燃え方の例", range = [0.01, 3.0], propagation = ["direct"], terms = ["PH-12-013", "PH-12-014"] }
+fireball_temperature = { label = "火の玉の表面の温度", unit = "K", default = 1800.0, source = "煤で光る火の玉の程度（未照合）", range = [1000.0, 3000.0], propagation = ["direct"], terms = ["PH-12-032"] }

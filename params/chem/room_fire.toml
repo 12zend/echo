@@ -1,1 +1,7 @@
 # T-0371: echo-chem の実験室 room_fire のパラメータ。既定値は現実の値（出典付き）。
+
+[chem.room_fire]
+fire_growth = { label = "火の大きさの増え方 α（α t² の α）", unit = "W s^-2", default = 12.0, source = "家具などの「中速」の火災（NFPA の区分、約 12 W/s²）", range = [2.0, 190.0], propagation = ["direct"], terms = ["PH-12-021", "PH-12-034"] }
+door_width = { label = "開いた戸の幅", unit = "m", default = 0.9, source = "住宅の戸の程度", range = [0.3, 2.0], propagation = ["direct"], terms = ["PH-12-021"] }
+room_temperature = { label = "酸素の減った部屋の煙の温度", unit = "K", default = 700.0, source = "酸欠でくすぶる部屋の例（未照合）", range = [400.0, 1000.0], propagation = ["direct"], terms = ["PH-12-022"] }
+soot_yield = { label = "燃えた燃料のうち煤になる割合", unit = "1", default = 0.02, source = "木材と合成樹脂の間の程度（未照合）", range = [0.002, 0.1], propagation = ["direct"], terms = ["PH-12-034"] }
