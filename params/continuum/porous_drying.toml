@@ -1,1 +1,117 @@
 # T-0341: echo-continuum の実験室 porous_drying のパラメータ。既定値は現実の値（出典付き）。
+# 材料の基準値（ガラス粉末・粘土・泥・木材・セメント・ゲル）は実験室の設定で、
+# 文献の本文を照合していないため「未照合」と明記する。倍率 1 はその基準値（現実）を表す。
+
+# --- PH-04-054 焼結 ---
+[continuum.sintering.viscosity.scale]
+label       = "焼結（粘性流れ）の粘性係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 はガラス粉末の基準値 η = 1e4 Pa s（未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-04-054"]
+
+[continuum.sintering.surface_energy.scale]
+label       = "焼結の表面エネルギーの倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は基準値 γ = 0.3 J m^-2（未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-04-054"]
+
+# --- PH-04-055 圧密 ---
+[continuum.consolidation.permeability.scale]
+label       = "圧密層の透水係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は粘土の基準値 k = 1e-9 m s^-1（未照合）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-04-055"]
+
+[continuum.consolidation.compressibility.scale]
+label       = "圧密層の一次元圧縮弾性係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は粘土の基準値 E_oed = 2 MPa（未照合）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-04-055"]
+
+# --- PH-04-065 乾燥収縮ひび割れ ---
+[continuum.drying.shrinkage.scale]
+label       = "乾燥収縮ひずみの倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は泥層の基準値 ε_s = 0.0065（未照合）"
+range       = [0.4, 1.8]
+propagation = ["direct"]
+terms       = ["PH-04-065"]
+
+[continuum.drying.toughness.scale]
+label       = "泥層の破壊エネルギーの倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は基準値 Γ_c = 5 J m^-2（未照合）"
+range       = [0.3, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-065"]
+
+# --- PH-04-066 吸湿変形 ---
+[continuum.hygroscopic.expansion.scale]
+label       = "吸湿膨張係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は木材の基準値 β = 0.3（未照合）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-04-066"]
+
+[continuum.hygroscopic.diffusivity.scale]
+label       = "木材中の水分拡散係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は木材横方向の基準値 D = 2e-10 m^2 s^-1（未照合）"
+range       = [0.2, 4.0]
+propagation = ["direct"]
+terms       = ["PH-04-066"]
+
+# --- PH-04-067 水和硬化 ---
+[continuum.hydration.time_constant.scale]
+label       = "水和の時定数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は基準値 τ_0 = 28800 s（8 h、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-04-067"]
+
+[continuum.hydration.heat.scale]
+label       = "水和反応熱の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は基準値 H_∞ = 4.5e5 J kg^-1（未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-04-067"]
+
+# --- PH-04-068 ゲル膨潤 ---
+[continuum.gel.crosslink.scale]
+label       = "ゲルの架橋密度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は基準値 ν_e = 1e4 mol m^-3（未照合）"
+range       = [0.3, 3.0]
+propagation = ["direct"]
+terms       = ["PH-04-068"]
+
+[continuum.gel.friction.scale]
+label       = "ゲルの摩擦係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は基準値 f = 1e13 Pa s m^-2（未照合）"
+range       = [0.2, 4.0]
+propagation = ["direct"]
+terms       = ["PH-04-068"]
