@@ -180,6 +180,24 @@ impl LabImage {
         })
     }
 
+    /// A white-balanced camera picture of lit objects. `white` is the XYZ of a perfect white
+    /// under the light of the scene; it becomes display white. Use [`LabImage::from_xyz`] for
+    /// light sources, whose own colour is the subject.
+    pub fn from_xyz_balanced(
+        name: impl Into<String>,
+        caption: impl Into<String>,
+        width: usize,
+        height: usize,
+        xyz: &[[f64; 3]],
+        white: [f64; 3],
+    ) -> Result<Self, LabError> {
+        let balanced: Vec<[f64; 3]> = xyz
+            .iter()
+            .map(|c| color::white_balance(*c, white))
+            .collect();
+        Self::from_xyz(name, caption, width, height, &balanced, 1.0)
+    }
+
     /// A false-colour diagnostic of a scalar field; values are mapped linearly from `lo..=hi`.
     pub fn false_color(
         name: impl Into<String>,
