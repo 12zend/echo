@@ -1,1 +1,8 @@
 # T-0431: echo-optmat の実験室 existing_s08_a のパラメータ。既定値は現実の値（出典付き）。
+
+[optmat.existing_s08_a]
+view_angle = { label = "水面を見る角度（真上から測る）", unit = "rad", default = 0.9, source = "コップを斜めから見る例", range = [0.1, 1.4], propagation = ["direct"], terms = ["PH-08-001", "PH-08-002", "PH-08-008", "PH-08-009"] }
+glass_index = { label = "反射する面の屈折率", unit = "1", default = 1.5, source = "窓ガラスの程度", range = [1.1, 2.6], propagation = ["direct"], terms = ["PH-08-005", "PH-08-006", "PH-08-011"] }
+water_depth = { label = "水の厚さ", unit = "m", default = 20.0, source = "海や湖にもぐる例", range = [1.0, 100.0], propagation = ["direct"], terms = ["PH-08-010"] }
+droplet_radius = { label = "にごりの粒の半径", unit = "m", default = 5e-08, source = "水に数滴の牛乳を入れた程度（未照合）", range = [2e-08, 1e-06], propagation = ["direct"], terms = ["PH-08-013", "PH-08-014", "PH-08-027"] }
+fog_extinction = { label = "霧の消散係数", unit = "m^-1", default = 0.05, source = "見通し 80 m の霧", range = [0.005, 0.3], propagation = ["direct"], terms = ["PH-08-021", "PH-08-022", "PH-08-026"] }

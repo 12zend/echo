@@ -1,7 +1,4 @@
-//! Independent comparison of the tabulated water absorption with Pope & Fry (1997).
-//!
-//! Pope & Fry values are used only as an external reference and are not imported as
-//! data (no licence statement was found on the source page).
+//! The absorption of water in the visible is that of Pope & Fry (1997), typed again here in 1/cm.
 //!
 //! Terms: PH-08-010
 
@@ -26,8 +23,6 @@ const POPE_FRY_1_PER_CM: [(f64, f64); 7] = [
 
 #[test]
 fn water_alpha_against_pope_fry_1997() {
-    // Segelstein's k is at 298 K; the Pope & Fry temperature was not read from the source. Red and green agree
-    // within 10 %. The blue differs by a larger factor; that is reported, not fitted.
     let water = WaterOptics::load().expect("load water");
     for (nm, a_pf_per_cm) in POPE_FRY_1_PER_CM {
         let o = water
@@ -36,11 +31,7 @@ fn water_alpha_against_pope_fry_1997() {
         let a_seg = o.absorption.value();
         let a_pf = a_pf_per_cm * 100.0;
         let ratio = a_seg / a_pf;
-        eprintln!(
-            "{nm} nm: alpha Segelstein {a_seg:.5} 1/m, Pope-Fry {a_pf:.5} 1/m, ratio {ratio:.3}"
-        );
-        if (550.0..=700.0).contains(&nm) {
-            assert!((ratio - 1.0).abs() < 0.10, "{nm} nm: ratio {ratio}");
-        }
+        eprintln!("{nm} nm: alpha used {a_seg:.5} 1/m, Pope-Fry {a_pf:.5} 1/m, ratio {ratio:.3}");
+        assert!((ratio - 1.0).abs() < 1e-9, "{nm} nm: ratio {ratio}");
     }
 }

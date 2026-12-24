@@ -8,7 +8,7 @@
 | ファイル | 内容 | 取得 |
 |---|---|---|
 | `water_r97.toml` | 液体水の屈折率 IAPWS R9-97（係数、範囲、出典） | 手入力（PDF 本文から） |
-| `water_segelstein.csv` | 液体水の n, k（Segelstein 1981、298 K）。使うのは k だけ | `fetch.sh` |
+| `water_segelstein.csv` | 液体水の n, k（Segelstein 1981、298 K）。使うのは k だけ（380〜720 nm の外） | `fetch.sh` |
 | `ice_warren2008.csv` | 氷 Ih の n, k（Warren & Brandt 2008、266.15 K） | `fetch.sh` |
 | `fetch.sh` | 上の CSV を refractiveindex.info から取得し、sha256 を検証して変換 | — |
 
@@ -37,7 +37,13 @@
 - 使い方: k だけを使う。n は IAPWS R9-97 を使う（CSV の n 列は参考として残す）。
 - 吸収係数: α = 4πk/λ（`InverseLength`、1/m）。
 
-### 比較: Pope & Fry (1997)（独立な照合。表は取り込まない）
+### 可視域の既定値: Pope & Fry (1997)（2026-12-24、リード判断）
+
+- 380〜720 nm の吸収係数は Pope & Fry (1997) の測定値 35 点（10 nm ごと）を `transparent/mod.rs` の定数として使う。範囲の外は Segelstein。
+- 理由：下の比較のとおり Segelstein は青で 2〜8 倍大きく、深い水の色が青でなく水色になる。純水の吸収の測定として Pope & Fry が広く使われている。
+- 扱い：論文の表の数値を、出典を付けた物理定数として手で書き写した（ファイルの再配布ではない）。値は OMLC の写しと照合した。OMLC のページにはライセンスの記述が無いので、ページのファイルそのものは取り込まない。
+
+### 比較: Segelstein と Pope & Fry (1997)
 
 - Pope & Fry 1997 の値は OMLC のデータページ（`https://omlc.org/spectra/water/data/pope97.txt`、単位 1/cm）から取り、同テストの中にだけ書いた。ライセンスの記述は無い（ページに無し）。
 - 比較（Segelstein の α / Pope & Fry の α）:

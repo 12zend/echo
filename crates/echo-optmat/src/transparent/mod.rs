@@ -86,12 +86,12 @@ impl From<SpectrumError> for OpticsError {
 /// Absorption coefficient `alpha(lambda)` of a table on the given wavelengths, as a spectrum
 /// for a participating medium (`MediumSpec` in echo-light takes `sigma_a` in m⁻¹).
 fn absorption_spectrum(
-    table: &SpectralTable,
+    absorption: impl Fn(Length<f64>) -> Result<InverseLength<f64>, OpticsError>,
     lambdas: &[Length<f64>],
 ) -> Result<Spectrum, OpticsError> {
     let points = lambdas
         .iter()
-        .map(|&lambda| Ok((lambda, table.absorption_at(lambda)?.value())))
+        .map(|&lambda| Ok((lambda, absorption(lambda)?.value())))
         .collect::<Result<Vec<_>, OpticsError>>()?;
     Ok(Spectrum::new(&points)?)
 }
@@ -103,8 +103,33 @@ fn inner_range(range: [f64; 2]) -> [f64; 2] {
     [range[0] * (1.0 + MARGIN), range[1] * (1.0 - MARGIN)]
 }
 
-/// Liquid water: `n` from IAPWS R9-97 (depends on temperature and density) and
-/// `k` from the Segelstein (1981) table (25 °C, 298 K), used for absorption only.
+/// Absorption of pure water (1/m) every 10 nm from 380 nm to 720 nm, measured in an integrating
+/// cavity: R. M. Pope and E. S. Fry, Appl. Opt. 36, 8710-8723 (1997). Values cited from the
+/// paper's table; checked against the copy at omlc.org.
+const POPE_FRY_1997: [f64; 35] = [
+    0.011_37, 0.008_51, 0.006_63, 0.004_73, 0.004_54, 0.004_95, 0.006_35, 0.009_22, 0.009_79,
+    0.010_6, 0.012_7, 0.015_0, 0.020_4, 0.032_5, 0.040_9, 0.043_4, 0.047_4, 0.056_5, 0.061_9,
+    0.069_5, 0.089_6, 0.135_1, 0.222_4, 0.264_4, 0.275_5, 0.291_6, 0.310_8, 0.340, 0.410, 0.439,
+    0.465, 0.516, 0.624, 0.827, 1.231,
+];
+
+/// Interpolates [`POPE_FRY_1997`] in the logarithm; `None` outside 380-720 nm.
+fn pope_fry(lambda: Length<f64>) -> Option<InverseLength<f64>> {
+    let x = (lambda.value() * 1.0e9 - 380.0) / 10.0;
+    // A wavelength of exactly 380 or 720 nm may miss by the rounding of the metre.
+    if !(-1.0e-6..=34.000_001).contains(&x) {
+        return None;
+    }
+    let i = (x.max(0.0) as usize).min(33);
+    let f = (x - i as f64).clamp(0.0, 1.0);
+    let (a, b) = (POPE_FRY_1997[i].ln(), POPE_FRY_1997[i + 1].ln());
+    Some(InverseLength::new((a + f * (b - a)).exp()))
+}
+
+/// Liquid water: `n` from IAPWS R9-97 (depends on temperature and density); absorption from
+/// Pope and Fry (1997) between 380 nm and 720 nm, and outside it from `k` of the Segelstein (1981)
+/// table (25 °C, 298 K). Segelstein's compilation is 2 to 8 times too high in the blue, which
+/// would turn deep water cyan instead of blue.
 ///
 /// Terms: PH-08-010, PH-08-038
 #[derive(Clone, Debug, PartialEq)]
@@ -139,7 +164,7 @@ impl WaterOptics {
     ) -> Result<OpticalConstants, OpticsError> {
         Ok(OpticalConstants {
             n: self.ior.refractive_index(lambda, temperature, density)?,
-            absorption: self.absorption.absorption_at(lambda)?,
+            absorption: self.absorption_at(lambda)?,
         })
     }
 
@@ -170,12 +195,19 @@ impl WaterOptics {
         ))
     }
 
-    /// Absorption coefficient spectrum (m⁻¹) of water on the given wavelengths, from the
-    /// 25 °C table. The spectrum interpolates linearly between the given wavelengths.
+    /// Absorption coefficient at `lambda`: measured in the visible, tabulated outside.
+    fn absorption_at(&self, lambda: Length<f64>) -> Result<InverseLength<f64>, OpticsError> {
+        match pope_fry(lambda) {
+            Some(a) => Ok(a),
+            None => Ok(self.absorption.absorption_at(lambda)?),
+        }
+    }
+
+    /// Absorption coefficient spectrum (m⁻¹) of water on the given wavelengths. The spectrum interpolates linearly between the given wavelengths.
     ///
     /// Terms: PH-08-010
     pub fn absorption_spectrum(&self, lambdas: &[Length<f64>]) -> Result<Spectrum, OpticsError> {
-        absorption_spectrum(&self.absorption, lambdas)
+        absorption_spectrum(|l| self.absorption_at(l), lambdas)
     }
 }
 
@@ -236,7 +268,7 @@ impl IceOptics {
     ///
     /// Terms: PH-08-010
     pub fn absorption_spectrum(&self, lambdas: &[Length<f64>]) -> Result<Spectrum, OpticsError> {
-        absorption_spectrum(&self.table, lambdas)
+        absorption_spectrum(|l| Ok(self.table.absorption_at(l)?), lambdas)
     }
 }
 

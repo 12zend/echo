@@ -1,1 +1,11 @@
 # T-0432: echo-optmat の実験室 existing_s08_b のパラメータ。既定値は現実の値（出典付き）。
+
+[optmat.existing_s08_b]
+film_thickness = { label = "せっけん膜の下の端の厚さ", unit = "m", default = 9e-07, source = "流れ落ちる途中の膜の程度", range = [2e-07, 2e-06], propagation = ["direct"], terms = ["PH-08-031", "PH-08-052"] }
+aperture = { label = "望遠鏡の口の直径", unit = "m", default = 0.1, source = "小さな望遠鏡", range = [0.02, 1.0], propagation = ["direct"], terms = ["PH-08-032", "PH-08-050"] }
+retarder = { label = "複屈折の板のずれ（波長に対する比）", unit = "1", default = 0.25, source = "四分の一波長板", range = [0.0, 1.0], propagation = ["direct"], terms = ["PH-08-033", "PH-08-036", "PH-08-037"] }
+lens_height = { label = "レンズに入る光の高さ", unit = "m", default = 0.02, source = "焦点距離 100 mm の F2.5", range = [0.002, 0.03], propagation = ["direct"], terms = ["PH-08-038", "PH-08-041", "PH-08-042", "PH-08-047"] }
+f_number = { label = "カメラの絞りの F 値", unit = "1", default = 2.0, source = "明るいレンズの例", range = [1.0, 22.0], propagation = ["direct"], terms = ["PH-08-048", "PH-08-049"] }
+sun_height = { label = "太陽の高さ", unit = "rad", default = 0.5, source = "約 29 度", range = [0.05, 0.7], propagation = ["direct"], terms = ["PH-08-053"] }
+cloud_depth = { label = "雲の光学的厚さ", unit = "1", default = 2.0, source = "薄い雲の例", range = [0.1, 20.0], propagation = ["direct"], terms = ["PH-08-029"] }
+cup_light = { label = "カップに差す光の傾き", unit = "rad", default = 0.0, source = "真横からの平行光", range = [0.0, 1.0], propagation = ["direct"], terms = ["PH-08-051"] }
