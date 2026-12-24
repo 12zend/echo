@@ -1,1 +1,375 @@
 # T-0429: echo-em の実験室 existing_s07_b のパラメータ。既定値は現実の値（出典付き）。
+
+[em.existing_s07_b.wave_frequency]
+label       = "平面波の周波数"
+unit        = "Hz"
+default     = 1.0e9
+source      = "実験室の設定（1 GHz の電磁波、未照合）"
+range       = [1.0e8, 1.0e10]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-023"]
+
+[em.existing_s07_b.wave_amplitude]
+label       = "入射電界の振幅"
+unit        = "V m^-1"
+default     = 1.0
+source      = "実験室の設定（1 V m^-1 の弱い平面波、未照合）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-023"]
+
+[em.existing_s07_b.dipole_moment]
+label       = "電気双極子モーメントの振幅 p"
+unit        = "C m"
+default     = 1.0e-9
+source      = "カード PH-07-025 / PH-07-026 の検証例 p = 1.0×10⁻⁹ C m（未照合）"
+range       = [1.0e-10, 1.0e-8]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-025", "PH-07-026"]
+
+[em.existing_s07_b.dipole_frequency]
+label       = "電気双極子の振動数"
+unit        = "Hz"
+default     = 1.0e9
+source      = "カード PH-07-025 / PH-07-026 の検証例 1 GHz（波長 0.3 m、未照合）"
+range       = [1.0e8, 1.0e10]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-025", "PH-07-026"]
+
+[em.existing_s07_b.eps_static]
+label       = "Debye の静的高周波数比誘電率 ε_s"
+unit        = "1"
+default     = 78.4
+source      = "水の静的な比誘電率 ≈ 78.4（カード PH-07-028 §10 の例、未照合）"
+range       = [20.0, 90.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-028", "PH-07-037"]
+
+[em.existing_s07_b.eps_infinite]
+label       = "高周波極限の比誘電率 ε∞"
+unit        = "1"
+default     = 5.2
+source      = "水の高周波極限 ≈ 5.2（カード PH-07-028 / PH-07-065 の例、未照合）"
+range       = [2.0, 10.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-028", "PH-07-037"]
+
+[em.existing_s07_b.relaxation_time]
+label       = "Debye の緩和時間 τ"
+unit        = "s"
+default     = 8.3e-12
+source      = "水の誘電緩和時間 τ ≈ 8.3 ps（Kaatze 1989 の値の例、未照合）"
+range       = [2.0e-12, 3.0e-11]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-028", "PH-07-037"]
+
+[em.existing_s07_b.dielectric_field]
+label       = "電界の実効値 E_rms"
+unit        = "V m^-1"
+default     = 1000.0
+source      = "カード PH-07-037 §10 の数値例 E_rms = 1.0×10³ V m⁻¹（未照合）"
+range       = [100.0, 10000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-037"]
+
+[em.existing_s07_b.dielectric_frequency]
+label       = "電磁界の周波数"
+unit        = "Hz"
+default     = 2.45e9
+source      = "電子レンジの代表周波数 2.45 GHz（カード PH-07-028 / PH-07-037 の例、未照合）"
+range       = [1.0e8, 2.0e10]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-028", "PH-07-037"]
+
+[em.existing_s07_b.particle_radius]
+label       = "散乱粒子の半径 a"
+unit        = "m"
+default     = 2.0e-8
+source      = "カード PH-07-031 §10 の数値例 a = 20 nm（未照合）"
+range       = [5.0e-9, 5.0e-7]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-031"]
+
+[em.existing_s07_b.wavelength]
+label       = "真空中の波長 λ"
+unit        = "m"
+default     = 5.5e-7
+source      = "カード PH-07-031 §10 の数値例 λ = 550 nm（未照合）"
+range       = [4.0e-7, 7.0e-7]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-031"]
+
+[em.existing_s07_b.relative_index]
+label       = "粒子と媒質の相対屈折率 m"
+unit        = "1"
+default     = 1.33
+source      = "カード PH-07-031 §10 の数値例 m = 1.33（水の滴、未照合）"
+range       = [1.05, 1.6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-031"]
+
+[em.existing_s07_b.slab_permittivity]
+label       = "スラブの比誘電率 ε_r"
+unit        = "1"
+default     = 4.0
+source      = "実験室の設定（無損失・比誘電率 4 のスラブ、既存試験 waves_fdtd_slab と同じ、未照合）"
+range       = [1.5, 9.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-032", "PH-07-033"]
+
+[em.existing_s07_b.slab_thickness]
+label       = "スラブの厚さ d"
+unit        = "m"
+default     = 7.0e-3
+source      = "実験室の設定（7 mm のスラブ; 波長 40 mm の 0.175 倍、未照合）"
+range       = [1.0e-3, 2.0e-2]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-032", "PH-07-033"]
+
+[em.existing_s07_b.magnetic_field]
+label       = "一様磁束密度 B"
+unit        = "T"
+default     = 1.0
+source      = "カード PH-07-034 §10 の数値例 B = 1 T（未照合）"
+range       = [0.1, 5.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-034"]
+
+[em.existing_s07_b.electric_field]
+label       = "一様電界 E"
+unit        = "V m^-1"
+default     = 1.0e4
+source      = "実験室の設定（直交電界 10 kV m⁻¹、未照合）"
+range       = [1.0e3, 1.0e5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-034"]
+
+[em.existing_s07_b.carrier_density]
+label       = "キャリア密度 n"
+unit        = "m^-3"
+default     = 8.47e28
+source      = "カード PH-07-039 §10 の銅の自由電子密度 n = 8.47×10²⁸ m⁻³（未照合）"
+range       = [1.0e28, 1.0e29]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-039"]
+
+[em.existing_s07_b.sample_thickness]
+label       = "ホール素子の厚さ t"
+unit        = "m"
+default     = 1.0e-3
+source      = "カード PH-07-039 §10 の数値例 t = 1 mm（未照合）"
+range       = [1.0e-4, 1.0e-2]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-039"]
+
+[em.existing_s07_b.hall_current]
+label       = "ホール素子を流れる電流 I"
+unit        = "A"
+default     = 1.0
+source      = "カード PH-07-039 §10 の数値例 I = 1 A（未照合）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-039"]
+
+[em.existing_s07_b.joule_current]
+label       = "ジュール熱を生じる電流 I"
+unit        = "A"
+default     = 1.0
+source      = "カード PH-07-035 §10 の数値例 I = 1 A（未照合）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-035"]
+
+[em.existing_s07_b.wire_length]
+label       = "導線の長さ L"
+unit        = "m"
+default     = 1.0
+source      = "カード PH-07-035 §10 の数値例 L = 1 m（未照合）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-035"]
+
+[em.existing_s07_b.wire_area]
+label       = "導線の断面積 A"
+unit        = "m^2"
+default     = 1.0e-6
+source      = "カード PH-07-035 §10 の数値例 A = 1 mm²（未照合）"
+range       = [1.0e-7, 1.0e-5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-035", "PH-07-036"]
+
+[em.existing_s07_b.conductor_conductivity]
+label       = "導体の電気伝導度 σ"
+unit        = "S m^-1"
+default     = 5.80e7
+source      = "焼なまし銅 100 % IACS σ = 5.80×10⁷ S m⁻¹（IEC 60028、未照合）"
+range       = [1.0e7, 1.0e8]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-035", "PH-07-036", "PH-07-038"]
+
+[em.existing_s07_b.induction_frequency]
+label       = "誘導加熱の交流磁場の周波数"
+unit        = "Hz"
+default     = 1.0e4
+source      = "カード PH-07-036 §10 の数値例 10 kHz（未照合）"
+range       = [1.0e3, 1.0e5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-036"]
+
+[em.existing_s07_b.induction_field]
+label       = "導体表面の接線磁場の振幅 H0"
+unit        = "A m^-1"
+default     = 1.0e4
+source      = "カード PH-07-036 §10 の数値例 H0 = 1.0×10⁴ A m⁻¹（未照合）"
+range       = [1.0e3, 1.0e5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-036"]
+
+[em.existing_s07_b.plate_half_thickness]
+label       = "板の半厚さ a"
+unit        = "m"
+default     = 5.0e-3
+source      = "実験室の設定（厚さ 1 cm の銅板、未照合）"
+range       = [1.0e-3, 2.0e-2]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-036"]
+
+[em.existing_s07_b.skin_frequency]
+label       = "表皮効果を調べる周波数"
+unit        = "Hz"
+default     = 1.0e6
+source      = "カード PH-07-038 §10 の数値例 1 MHz（銅の表皮深さ 66.1 µm、未照合）"
+range       = [5.0e5, 5.0e6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-038"]
+
+[em.existing_s07_b.wire_radius]
+label       = "丸線の半径 a"
+unit        = "m"
+default     = 1.0e-3
+source      = "カード PH-07-038 §10 の数値例 半径 1 mm（未照合）"
+range       = [3.0e-4, 5.0e-3]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-038"]
+
+[em.existing_s07_b.lambda_s]
+label       = "飽和磁歪定数 λ_s"
+unit        = "1"
+default     = -4.0e-5
+source      = "カード PH-07-046 §10 の例 λ_s = −40×10⁻⁶（ニッケルの代表値、未照合）"
+range       = [-1.0e-4, 1.0e-4]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-046"]
+
+[em.existing_s07_b.magnet_magnetization]
+label       = "円柱磁石の磁化 M"
+unit        = "A m^-1"
+default     = 1.2e6
+source      = "実験室の設定（ネオジム磁石の残留磁化 1.2 MA m⁻¹、未照合）"
+range       = [5.0e5, 2.0e6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-063"]
+
+[em.existing_s07_b.magnet_radius]
+label       = "円柱磁石の半径 R"
+unit        = "m"
+default     = 5.0e-4
+source      = "実験室の設定（半径 0.5 mm の円柱磁石、未照合）"
+range       = [2.0e-4, 1.0e-3]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-063"]
+
+[em.existing_s07_b.magnet_length]
+label       = "円柱磁石の長さ L"
+unit        = "m"
+default     = 2.0e-3
+source      = "実験室の設定（長さ 2 mm の円柱磁石、未照合）"
+range       = [5.0e-4, 5.0e-3]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-063"]
+
+[em.existing_s07_b.diamag_chi]
+label       = "反磁性体の体積磁化率 χ"
+unit        = "1"
+default     = -1.66e-4
+source      = "ビスマスの体積磁化率 χ = −1.66×10⁻⁴（カード PH-07-021 / PH-07-063 の例、未照合）"
+range       = [-3.0e-4, -5.0e-5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-063"]
+
+[em.existing_s07_b.diamag_density]
+label       = "反磁性体の密度 ρ"
+unit        = "kg m^-3"
+default     = 9.78e3
+source      = "ビスマスの密度 9.78×10³ kg m⁻³（未照合）"
+range       = [5.0e3, 1.5e4]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-063"]
