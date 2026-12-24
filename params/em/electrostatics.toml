@@ -1,1 +1,257 @@
 # T-0349: echo-em の実験室 electrostatics のパラメータ。既定値は現実の値（出典付き）。
+#
+# 物理定数（ε₀, e）は params/core/constants.toml の const.epsilon_0 / const.e を使う。
+# 「実験室の設定」と書いた値は、実験室の場面を決める構成値である。
+# 材料値を本文で確かめていないものは source に「未照合」と記す。
+
+[em.electrostatics.applied_charge]
+label       = "点電荷の電荷（実験室の場面）"
+unit        = "C"
+default     = 1.0e-9
+source      = "実験室の設定（1 nC の点電荷）"
+range       = [1.0e-10, 1.0e-8]
+propagation = ["direct"]
+terms       = ["PH-07-001", "PH-07-011"]
+
+[em.electrostatics.coulomb_exponent]
+label       = "クーロン則の距離の指数"
+unit        = "1"
+default     = 2.0
+source      = "クーロン則の逆二乗（PH-07-001 §9、law.coulomb.distance_exponent）。実験的検証は Williams, Faller & Hill, Phys. Rev. Lett. 26, 721 (1971)（本文未照合）"
+range       = [1.5, 2.5]
+propagation = ["direct"]
+terms       = ["PH-07-001", "PH-07-011"]
+
+[em.electrostatics.leakage_conductivity]
+label       = "絶縁体の電気伝導度（漏洩）"
+unit        = "S m^-1"
+default     = 1.0e-14
+source      = "絶縁体の漏洩のオーダー（カード PH-07-002 §6 の緩和時間の記述から、未照合）"
+range       = [1.0e-15, 1.0e-13]
+propagation = ["direct"]
+terms       = ["PH-07-002"]
+
+[em.electrostatics.permittivity_scale]
+label       = "比誘電率の倍率（基準 ε_r = 4）"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 = 材料の値そのまま（反事実パラメータ、PH-07-003 §9。基準 ε_r = 4 はカード §10 の検証用の例、未照合）"
+range       = [0.25, 2.5]
+propagation = ["direct"]
+terms       = ["PH-07-003"]
+
+[em.electrostatics.applied_field]
+label       = "印加電場"
+unit        = "V m^-1"
+default     = 1.0e6
+source      = "カード PH-07-003 §10 の検証用の例（E₀ = 1.0 MV m⁻¹、材料値ではない）"
+range       = [1.0e5, 1.0e7]
+propagation = ["direct"]
+terms       = ["PH-07-003"]
+
+[em.electrostatics.breakdown_field]
+label       = "空気の絶縁破壊電場（大気圧の目安）"
+unit        = "V m^-1"
+default     = 3.0e6
+source      = "空気の大気圧での絶縁破壊電場の目安 約 3 MV m⁻¹（カード PH-07-005 §2・PH-07-011 §4、出典要確認のため未照合）"
+range       = [1.0e6, 6.0e6]
+propagation = ["direct"]
+terms       = ["PH-07-005"]
+
+[em.electrostatics.gap]
+label       = "電極間の間隙"
+unit        = "m"
+default     = 1.0e-3
+source      = "実験室の設定（1 mm の間隙、カード PH-07-005 §10 の例）"
+range       = [1.0e-4, 1.0e-2]
+propagation = ["direct"]
+terms       = ["PH-07-005"]
+
+[em.electrostatics.initial_voltage]
+label       = "放電前の電極間電圧"
+unit        = "V"
+default     = 3500.0
+source      = "実験室の設定（3.5 kV に帯電させた平行板。既定の絶縁破壊 3 kV を超える）"
+range       = [2500.0, 5000.0]
+propagation = ["direct"]
+terms       = ["PH-07-005"]
+
+[em.electrostatics.resistance]
+label       = "放電回路の抵抗"
+unit        = "Ω"
+default     = 1.0e5
+source      = "実験室の設定（放電回路の抵抗 100 kΩ）"
+range       = [1.0e4, 1.0e6]
+propagation = ["direct"]
+terms       = ["PH-07-005"]
+
+[em.electrostatics.plate_area]
+label       = "平行板の面積"
+unit        = "m^2"
+default     = 1.0e-2
+source      = "実験室の設定（平行板の面積 100 cm²）"
+range       = [1.0e-3, 1.0e-1]
+propagation = ["direct"]
+terms       = ["PH-07-003", "PH-07-005"]
+
+[em.electrostatics.surface_charge_density]
+label       = "接触面の表面電荷密度"
+unit        = "C m^-2"
+default     = 1.0e-5
+source      = "カード PH-07-047 §4 の検証用の例 σ = 1×10⁻⁵ C m⁻²（材料値ではない、未照合）"
+range       = [1.0e-6, 1.0e-4]
+propagation = ["direct"]
+terms       = ["PH-07-047"]
+
+[em.electrostatics.separation]
+label       = "帯電した二面の分離距離"
+unit        = "m"
+default     = 1.0e-3
+source      = "実験室の設定（1 mm の分離、カード PH-07-047 §4 の検証用の例）"
+range       = [1.0e-4, 1.0e-2]
+propagation = ["direct"]
+terms       = ["PH-07-047"]
+
+[em.electrostatics.contact_area]
+label       = "接触面積"
+unit        = "m^2"
+default     = 1.0e-4
+source      = "実験室の設定（接触面積 1 cm²）"
+range       = [1.0e-5, 1.0e-3]
+propagation = ["direct"]
+terms       = ["PH-07-047"]
+
+[em.electrostatics.piezo_d33]
+label       = "圧電定数 d₃₃"
+unit        = "C N^-1"
+default     = 300.0e-12
+source      = "カード PH-07-043 §4 の検証用の例 d₃₃ = 300×10⁻¹² C N⁻¹（材料値ではない、未照合）"
+range       = [30.0e-12, 500.0e-12]
+propagation = ["direct"]
+terms       = ["PH-07-043"]
+
+[em.electrostatics.piezo_stress]
+label       = "圧電試料に加える応力 T₃"
+unit        = "Pa"
+default     = 1.0e6
+source      = "カード PH-07-043 §4・§10 の検証用の例 T = 1 MPa"
+range       = [1.0e5, 1.0e7]
+propagation = ["direct"]
+terms       = ["PH-07-043"]
+
+[em.electrostatics.pyroelectric_coefficient]
+label       = "焦電係数 p"
+unit        = "C m^-2 K^-1"
+default     = 2.0e-4
+source      = "カード PH-07-044 §4 の検証用の例 p = 2.0×10⁻⁴ C m⁻² K⁻¹（材料値ではない、未照合）"
+range       = [2.0e-5, 8.0e-4]
+propagation = ["direct"]
+terms       = ["PH-07-044"]
+
+[em.electrostatics.temperature_rate]
+label       = "温度変化の速度 r = dT/dt"
+unit        = "K s^-1"
+default     = 0.1
+source      = "カード PH-07-044 §4・§10 の検証用の例 r = 0.1 K s⁻¹"
+range       = [0.01, 1.0]
+propagation = ["direct"]
+terms       = ["PH-07-044"]
+
+[em.electrostatics.pyroelectric_time_constant]
+label       = "焦電回路の時定数 τ = RC"
+unit        = "s"
+default     = 2.0
+source      = "カード PH-07-044 §4 の検証用の例 τ = RC = 2 s（材料値ではない、未照合）"
+range       = [0.2, 10.0]
+propagation = ["direct"]
+terms       = ["PH-07-044"]
+
+[em.electrostatics.electrode_area]
+label       = "電極の面積"
+unit        = "m^2"
+default     = 1.0e-4
+source      = "カード PH-07-044 §4・§10 の検証用の例 A = 1×10⁻⁴ m²"
+range       = [1.0e-5, 1.0e-3]
+propagation = ["direct"]
+terms       = ["PH-07-043", "PH-07-044"]
+
+[em.electrostatics.electrostriction_coefficient]
+label       = "電歪係数 M"
+unit        = "m^2 V^-2"
+default     = 1.0e-16
+source      = "カード PH-07-045 §4 の検証用の例 M = 1×10⁻¹⁶ m² V⁻²（材料値ではない、未照合）"
+range       = [1.0e-17, 1.0e-15]
+propagation = ["direct"]
+terms       = ["PH-07-045"]
+
+[em.electrostatics.ac_field_amplitude]
+label       = "交流電場の振幅 E₀"
+unit        = "V m^-1"
+default     = 1.0e6
+source      = "カード PH-07-045 §10 の検証用の例 E₀ = 1 MV m⁻¹"
+range       = [1.0e5, 5.0e6]
+propagation = ["direct"]
+terms       = ["PH-07-045"]
+
+[em.electrostatics.line_length]
+label       = "結合線路の長さ l"
+unit        = "m"
+default     = 1.0
+source      = "実験室の設定（結合長 1 m）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-07-068"]
+
+[em.electrostatics.self_capacitance]
+label       = "線路の単位長さあたりの自己容量 C"
+unit        = "F m^-1"
+default     = 1.0e-10
+source      = "実験室の設定（50 Ω 同軸線路の典型的な値 C = 100 pF m⁻¹、未照合）"
+range       = [2.0e-11, 5.0e-10]
+propagation = ["direct"]
+terms       = ["PH-07-068"]
+
+[em.electrostatics.self_inductance]
+label       = "線路の単位長さあたりの自己インダクタンス L"
+unit        = "H m^-1"
+default     = 2.5e-7
+source      = "実験室の設定（50 Ω 同軸線路の典型的な値 L = 250 nH m⁻¹、未照合）"
+range       = [5.0e-8, 1.25e-6]
+propagation = ["direct"]
+terms       = ["PH-07-068"]
+
+[em.electrostatics.mutual_capacitance_ratio]
+label       = "容量結合の比 C_m/C"
+unit        = "1"
+default     = 0.10
+source      = "カード PH-07-068 §10 の検証用の例 C_m/C = 0.10（配置による値、未照合）"
+range       = [0.01, 0.3]
+propagation = ["direct"]
+terms       = ["PH-07-068"]
+
+[em.electrostatics.mutual_inductance_ratio]
+label       = "誘導結合の比 L_m/L"
+unit        = "1"
+default     = 0.05
+source      = "カード PH-07-068 §10 の検証用の例 L_m/L = 0.05（配置による値、未照合）"
+range       = [0.005, 0.15]
+propagation = ["direct"]
+terms       = ["PH-07-068"]
+
+[em.electrostatics.rise_time]
+label       = "加害側ステップの立ち上がり時間 τ_r"
+unit        = "s"
+default     = 2.5e-10
+source      = "実験室の設定（立ち上がり時間 0.25 ns、既定の伝搬時間 5 ns の 1/20）"
+range       = [5.0e-11, 5.0e-9]
+propagation = ["direct"]
+terms       = ["PH-07-068"]
+
+[em.electrostatics.source_voltage]
+label       = "加害側ステップ電源の開放電圧振幅（整合電源で線路上は半分）"
+unit        = "V"
+default     = 1.0
+source      = "実験室の設定（開放電圧 1 V のステップ信号。直列抵抗 Z0 と線路 Z0 の分圧で線路へは 0.5 V が入射する）"
+range       = [0.5, 5.0]
+propagation = ["direct"]
+terms       = ["PH-07-068"]
