@@ -1,1 +1,146 @@
 # T-0336: echo-mech の実験室 kinematics のパラメータ。既定値は現実の値（出典付き）。
+# シーンが直接与える量は「実験室の設定」と出典を明記する。
+
+[mech.kinematics.translation.mass]
+label       = "並進運動の質点の質量"
+unit        = "kg"
+default     = 1.0
+source      = "実験室の設定（質量 1 kg の質点）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-03-001", "PH-03-003", "PH-03-004", "PH-03-011"]
+
+[mech.kinematics.translation.force]
+label       = "並進運動に働く一定の外力"
+unit        = "N"
+default     = 2.0
+source      = "実験室の設定（一定の外力 2 N）"
+range       = [0.2, 20.0]
+propagation = ["direct"]
+terms       = ["PH-03-001", "PH-03-003"]
+
+[mech.kinematics.translation.damping]
+label       = "速度比例の抵抗係数"
+unit        = "kg s^-1"
+default     = 0.5
+source      = "実験室の設定（速度比例の抵抗係数 0.5 kg s^-1）"
+range       = [0.05, 5.0]
+propagation = ["direct"]
+terms       = ["PH-03-003"]
+
+[mech.kinematics.relative.frame_speed]
+label       = "並進する参照系の速さ"
+unit        = "m s^-1"
+default     = 10.0
+source      = "実験室の設定（等速で並進する参照系の速さ 10 m s^-1）"
+range       = [1.0, 100.0]
+propagation = ["direct"]
+terms       = ["PH-03-013"]
+
+[mech.kinematics.relative.rotation_rate]
+label       = "回転系の角速度"
+unit        = "rad s^-1"
+default     = 1.0
+source      = "実験室の設定（回転する参照系の角速度 1 rad s^-1）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-03-013"]
+
+[mech.kinematics.constraints.mass_a]
+label       = "二体ばね系の質点 A の質量"
+unit        = "kg"
+default     = 1.0
+source      = "実験室の設定（質点 A の質量 1 kg）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-03-012"]
+
+[mech.kinematics.constraints.mass_b]
+label       = "二体ばね系の質点 B の質量"
+unit        = "kg"
+default     = 2.0
+source      = "実験室の設定（質点 B の質量 2 kg）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-03-012"]
+
+[mech.kinematics.constraints.incline_angle]
+label       = "摩擦のない斜面の傾き角"
+unit        = "rad"
+default     = 0.5235987755982988
+source      = "実験室の設定（斜面角 π/6 rad = 30°）"
+range       = [0.05, 1.4]
+propagation = ["direct"]
+terms       = ["PH-03-014"]
+
+[mech.kinematics.energy.mass]
+label       = "ばね振り子の質量"
+unit        = "kg"
+default     = 1.0
+source      = "実験室の設定（ばね振り子の質量 1 kg）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-03-034", "PH-03-035"]
+
+[mech.kinematics.energy.stiffness]
+label       = "ばね定数"
+unit        = "N m^-1"
+default     = 20.0
+source      = "実験室の設定（ばね定数 20 N m^-1）"
+range       = [2.0, 200.0]
+propagation = ["direct"]
+terms       = ["PH-03-034", "PH-03-035"]
+
+[mech.kinematics.energy.damping]
+label       = "減衰係数"
+unit        = "kg s^-1"
+default     = 0.3
+source      = "実験室の設定（粘性減衰係数 0.3 kg s^-1）"
+range       = [0.03, 3.0]
+propagation = ["direct"]
+terms       = ["PH-03-035"]
+
+[mech.kinematics.impulse.restitution]
+label       = "反発係数（球と板の代表値）"
+unit        = "1"
+default     = 0.6
+source      = "鋼球と鋼板の反発係数の代表値（未照合）"
+range       = [0.0, 1.0]
+propagation = ["direct"]
+terms       = ["PH-03-040", "PH-03-041"]
+
+[mech.kinematics.impulse.mass_a]
+label       = "衝突する球 A の質量"
+unit        = "kg"
+default     = 0.2
+source      = "実験室の設定（球 A の質量 0.2 kg）"
+range       = [0.02, 2.0]
+propagation = ["direct"]
+terms       = ["PH-03-040", "PH-03-041"]
+
+[mech.kinematics.impulse.mass_b]
+label       = "衝突する球 B の質量"
+unit        = "kg"
+default     = 0.5
+source      = "実験室の設定（球 B の質量 0.5 kg）"
+range       = [0.05, 5.0]
+propagation = ["direct"]
+terms       = ["PH-03-040", "PH-03-041"]
+
+[mech.kinematics.tension.line_density]
+label       = "一様な鎖の線密度"
+unit        = "kg m^-1"
+default     = 1.0
+source      = "実験室の設定（一様な鎖の線密度 1 kg m^-1）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-03-042", "PH-03-043"]
+
+[mech.kinematics.tension.horizontal_tension]
+label       = "懸垂線の最低点の水平張力"
+unit        = "N"
+default     = 100.0
+source      = "実験室の設定（最低点の水平張力 100 N）"
+range       = [20.0, 500.0]
+propagation = ["direct"]
+terms       = ["PH-03-042", "PH-03-043"]
