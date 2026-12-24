@@ -3,3 +3,4 @@
 //! 担当分野: §17 音響（`docs/01_architecture.md` §11）。
 
 pub mod propagation;
+pub mod waves;
