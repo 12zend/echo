@@ -1,1 +1,172 @@
 # T-0366: echo-chem の実験室 reactions のパラメータ。既定値は現実の値（出典付き）。
+
+[chem.reactions.base_activation_energy]
+label       = "基準の活性化エネルギー E_a"
+unit        = "J mol^-1"
+default     = 50000.0
+source      = "50 kJ mol^-1（PH-11-010 カードの数値例、未照合）"
+range       = [20000.0, 100000.0]
+propagation = ["direct"]
+terms       = ["PH-11-010"]
+
+[chem.reactions.pre_exponential]
+label       = "前指数因子 A"
+unit        = "s^-1"
+default     = 1.0e12
+source      = "1e12 s^-1（実験室の模型値、未照合）"
+range       = [1.0e10, 1.0e14]
+propagation = ["direct"]
+terms       = ["PH-11-010"]
+
+[chem.reactions.catalyst_activation_shift]
+label       = "触媒による活性化エネルギーの低下"
+unit        = "J mol^-1"
+default     = 20000.0
+source      = "20 kJ mol^-1（PH-11-010 カードの数値例、未照合）"
+range       = [0.0, 60000.0]
+propagation = ["direct"]
+terms       = ["PH-11-010"]
+
+[chem.reactions.standard_potential_shift]
+label       = "標準電極電位のずれ"
+unit        = "V"
+default     = 0.0
+source      = "0 V（Cu2+/Cu の E° = +0.340 V は CRC Handbook、版未照合）"
+range       = [-0.5, 0.5]
+propagation = ["direct"]
+terms       = ["PH-11-011", "PH-11-013"]
+
+[chem.reactions.nernst_factor_scale]
+label       = "Nernst 項の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（PH-11-013 カードの候補パラメータ、既定は現実）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-11-011", "PH-11-013"]
+
+[chem.reactions.polymerization_rate_scale]
+label       = "ラジカル重合の速度定数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 k_p = 1.0e2 m^3 mol^-1 s^-1 は実験室の模型値、未照合）"
+range       = [0.2, 4.0]
+propagation = ["direct"]
+terms       = ["PH-11-021"]
+
+[chem.reactions.depolymerization_rate_scale]
+label       = "解重合の速度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 k_d = 0.01 s^-1 は実験室の模型値、未照合）"
+range       = [0.2, 4.0]
+propagation = ["direct"]
+terms       = ["PH-11-022"]
+
+[chem.reactions.ceiling_temperature_shift]
+label       = "天井温度のずれ"
+unit        = "K"
+default     = 0.0
+source      = "0 K（ΔH_p = -50 kJ mol^-1、ΔS_p = -120 J mol^-1 K^-1 は PH-11-022 の例、未照合）"
+range       = [-50.0, 50.0]
+propagation = ["direct"]
+terms       = ["PH-11-022"]
+
+[chem.reactions.condensation_ratio]
+label       = "縮合の量論比 r"
+unit        = "1"
+default     = 1.0
+source      = "1（等量の二官能性モノマー、PH-11-036 T0）"
+range       = [0.5, 1.0]
+propagation = ["direct"]
+terms       = ["PH-11-036"]
+
+[chem.reactions.combustion_heat_scale]
+label       = "燃焼熱の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（メタンの燃焼熱 -890.4 kJ mol^-1、NIST WebBook、版未照合）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+terms       = ["PH-11-023"]
+
+[chem.reactions.pyrolysis_rate_scale]
+label       = "熱分解速度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 A = 1e10 s^-1、E_a = 150 kJ mol^-1 は実験室の模型値、未照合）"
+range       = [0.2, 4.0]
+propagation = ["direct"]
+terms       = ["PH-11-025"]
+
+[chem.reactions.pyrolysis_activation_energy_shift]
+label       = "熱分解の活性化エネルギーのずれ"
+unit        = "J mol^-1"
+default     = 0.0
+source      = "0 J mol^-1（PH-11-025 カードの候補パラメータ、既定はずれなし）"
+range       = [-20000.0, 20000.0]
+propagation = ["direct"]
+terms       = ["PH-11-025"]
+
+[chem.reactions.photo_photon_flux]
+label       = "入射光子流束 I_p"
+unit        = "mol m^-2 s^-1"
+default     = 0.001
+source      = "1e-3 mol m^-2 s^-1（約 1000 μmol m^-2 s^-1、晴天の日射 PAR の目安、未照合）"
+range       = [0.0001, 0.004]
+propagation = ["direct"]
+terms       = ["PH-11-026"]
+
+[chem.reactions.photo_initial_concentration]
+label       = "色素の初期濃度"
+unit        = "mol m^-3"
+default     = 0.01
+source      = "0.01 mol m^-3（10 μM、PH-11-026 カードの数値例）"
+range       = [0.001, 0.05]
+propagation = ["direct"]
+terms       = ["PH-11-026"]
+
+[chem.reactions.photo_quantum_yield]
+label       = "量子収率 Φ"
+unit        = "1"
+default     = 0.5
+source      = "0.5（模型値、未照合）"
+range       = [0.1, 1.0]
+propagation = ["direct"]
+terms       = ["PH-11-026"]
+
+[chem.reactions.autocatalysis_initial_fraction]
+label       = "初期の生成物分率 x0/c0"
+unit        = "1"
+default     = 0.01
+source      = "0.01（PH-11-031 カードの数値例 k=1, c0=1, x0=0.01）"
+range       = [0.001, 0.1]
+propagation = ["direct"]
+terms       = ["PH-11-031"]
+
+[chem.reactions.autocatalysis_rate_constant]
+label       = "自己触媒反応の速度定数 k"
+unit        = "m^3 mol^-1 s^-1"
+default     = 1.0
+source      = "1 m^3 mol^-1 s^-1（PH-11-031 カードの数値例、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-11-031"]
+
+[chem.reactions.chemical_potential_temperature]
+label       = "化学ポテンシャルを評価する温度"
+unit        = "K"
+default     = 298.15
+source      = "298.15 K（25 °C、PH-11-034 カードの数値例）"
+range       = [273.15, 373.15]
+propagation = ["direct"]
+terms       = ["PH-11-034"]
+
+[chem.reactions.interface_energy_scale]
+label       = "界面張力（Gibbs–Thomson）の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 γ = 0.03 N m^-1、V_m = 2.7e-5 m^3 mol^-1 は模型値、未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-11-034"]
