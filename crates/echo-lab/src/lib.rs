@@ -13,6 +13,7 @@
 
 pub mod color;
 pub mod png;
+pub mod quick;
 pub mod verify;
 
 use echo_params::{ParamError, ParamSet};
