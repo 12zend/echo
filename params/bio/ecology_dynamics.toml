@@ -1,1 +1,9 @@
 # T-0408: echo-bio の実験室 ecology_dynamics のパラメータ。既定値は現実の値（出典付き）。
+
+[bio.ecology_dynamics]
+growth_rate = { label = "個体群の内的自然増加率", unit = "s^-1", default = 3.17e-08, source = "実験室の設定（1 年に 1、e 倍）", range = [3e-09, 3e-07], propagation = ["direct"], terms = ["PH-26-001"] }
+predator_efficiency = { label = "捕食者の転換効率", unit = "1", default = 0.1, source = "生態効率の代表値 10 %（未照合）", range = [0.02, 0.5], propagation = ["direct"], terms = ["PH-26-002", "PH-26-004"] }
+competition = { label = "種間競争の係数 α", unit = "1", default = 0.6, source = "実験室の設定（1 未満で共存）", range = [0.1, 2.0], propagation = ["direct"], terms = ["PH-26-003"] }
+reproduction_number = { label = "感染症の基本再生産数", unit = "1", default = 2.5, source = "実験室の設定（呼吸器感染症の範囲）", range = [0.5, 15.0], propagation = ["direct"], terms = ["PH-26-012"] }
+dispersal = { label = "外来種の分散係数", unit = "m^2 s^-1", default = 1.0, source = "マスクラットの侵入の桁 約 50 km^2/年（Skellam 1951、未照合）", range = [0.05, 20.0], propagation = ["direct"], terms = ["PH-26-013"] }
+fire_interval = { label = "森林火災の平均間隔", unit = "s", default = 3156000000.0, source = "実験室の設定（100 年）", range = [300000000.0, 30000000000.0], propagation = ["direct"], terms = ["PH-26-016"] }
