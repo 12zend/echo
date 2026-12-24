@@ -5,3 +5,4 @@
 pub mod aurora;
 pub mod magnetism;
 pub mod plasma;
+pub mod waves;
