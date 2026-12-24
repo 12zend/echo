@@ -1,1 +1,112 @@
 # T-0444: echo-cosmos の実験室 existing_s18_a のパラメータ。既定値は現実の値（出典付き）。
+#
+# 倍率や実験室の設定値は明示し、未照合の出典は「（未照合）」と書く。
+# 長さ・時間・速度は SI 単位。
+
+[cosmos.existing_s18_a.orbit_semi_major_axis]
+label       = "ケプラー軌道の長半径"
+unit        = "m"
+default     = 1.495978707e11
+source      = "1 au（IAU 2012 Resolution B2 の定義値。params/astro/sun.toml の astro.au と同じ）"
+range       = [7.479893535e10, 2.991957414e11]
+propagation = ["direct"]
+terms       = ["PH-18-002", "PH-18-003"]
+
+[cosmos.existing_s18_a.orbit_eccentricity]
+label       = "ケプラー軌道の離心率"
+unit        = "1"
+default     = 0.20563
+source      = "水星の平均軌道離心率 0.20563（NASA Planetary Fact Sheet、未照合）"
+range       = [0.02, 0.6]
+propagation = ["direct"]
+terms       = ["PH-18-001", "PH-18-002", "PH-18-003"]
+
+[cosmos.existing_s18_a.orbit_inclination]
+label       = "ケプラー軌道の軌道傾斜角"
+unit        = "rad"
+default     = 0.12217304763960307
+source      = "水星の黄道に対する軌道傾斜角 7.005°（NASA Planetary Fact Sheet、未照合）"
+range       = [0.0, 0.6]
+propagation = ["direct"]
+terms       = ["PH-18-002", "PH-18-003"]
+
+[cosmos.existing_s18_a.tide_source_distance]
+label       = "潮汐を起こす天体までの距離"
+unit        = "m"
+default     = 3.844e8
+source      = "地球–月の平均距離 384400 km（JPL sats/elem、DE405/LE405、未照合）"
+range       = [3.0e8, 4.5e8]
+propagation = ["local"]
+terms       = ["PH-18-004"]
+
+[cosmos.existing_s18_a.tide_source_gm]
+label       = "潮汐を起こす天体の質量パラメータ GM"
+unit        = "m^3 s^-2"
+default     = 4.902800118e12
+source      = "月の GM 4902.800118 km^3 s^-2（JPL astro_par、DE440、未照合）"
+range       = [4.0e12, 5.5e12]
+propagation = ["local"]
+terms       = ["PH-18-004"]
+
+[cosmos.existing_s18_a.black_hole_mass]
+label       = "ブラックホールの質量（太陽質量単位）"
+unit        = "1"
+default     = 1.0
+source      = "太陽質量 1 M☉ の Schwarzschild ブラックホール（実験室の設定。1 M☉ は astro.sun.gm / const.G、未照合）"
+range       = [0.5, 10.0]
+propagation = ["consistent"]
+terms       = ["PH-18-005", "PH-18-006", "PH-18-021"]
+
+[cosmos.existing_s18_a.black_hole_spin]
+label       = "ブラックホールの無次元スピン a*"
+unit        = "1"
+default     = 0.0
+source      = "無回転の Schwarzschild 基準（カード PH-18-021 の既定は 0）"
+range       = [0.0, 0.9]
+propagation = ["local"]
+terms       = ["PH-18-021"]
+
+[cosmos.existing_s18_a.relativity_beta]
+label       = "相対論的な運動の速さ v/c"
+unit        = "1"
+default     = 0.5
+source      = "光速の 1/2 で運動する時計（実験室の設定。特別相対論の検算用）"
+range       = [0.1, 0.9]
+propagation = ["direct"]
+terms       = ["PH-18-008", "PH-18-009", "PH-18-010", "PH-18-011"]
+
+[cosmos.existing_s18_a.clock_orbit_radius]
+label       = "周回する時計の軌道半径"
+unit        = "m"
+default     = 2.6571e7
+source      = "GPS 衛星の軌道半径 約 26571 km（GPS の軌道仕様の代表値、未照合）"
+range       = [2.0e7, 4.2e7]
+propagation = ["local"]
+terms       = ["PH-18-008", "PH-18-010", "PH-18-011"]
+
+[cosmos.existing_s18_a.hubble_constant]
+label       = "ハッブル定数 H0"
+unit        = "s^-1"
+default     = 2.1842856e-18
+source      = "67.4 km s^-1 Mpc^-1 を 1 Mpc = 3.085677581491367e22 m で s^-1 に換算（Planck Collaboration 2020、未照合）"
+range       = [1.6204e-18, 2.9168e-18]
+propagation = ["consistent"]
+terms       = ["PH-18-012"]
+
+[cosmos.existing_s18_a.omega_m]
+label       = "物質の密度パラメータ Ω_m"
+unit        = "1"
+default     = 0.315
+source      = "Planck Collaboration 2020（TT,TE,EE+lowE+lensing、未照合）"
+range       = [0.2, 0.45]
+propagation = ["consistent"]
+terms       = ["PH-18-012"]
+
+[cosmos.existing_s18_a.max_redshift]
+label       = "光度距離を描く最大赤方偏移 z"
+unit        = "1"
+default     = 2.0
+source      = "実験室の作図範囲（0 から z = 2 まで。物理の既定値ではない）"
+range       = [0.5, 5.0]
+propagation = ["direct"]
+terms       = ["PH-18-012"]
