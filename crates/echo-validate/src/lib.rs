@@ -11,7 +11,6 @@ pub mod labs;
 pub mod model_distinctions;
 pub mod numerics_a;
 pub mod numerics_b;
-pub mod numerics_c;
 
 pub mod compare;
 pub mod convergence;

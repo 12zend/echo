@@ -1,1 +1,12 @@
 # T-0416: echo-validate の実験室 numerics_c のパラメータ。既定値は現実の値（出典付き）。
+
+[validate.numerics_c]
+subgrid_constant = { label = "サブグリッドモデルの係数（Smagorinsky の Cs）", unit = "1", default = 0.4, source = "1次元の衝撃波に合わせた模型の値（乱流では約 0.17）", range = [0.1, 0.8], propagation = ["direct"], terms = ["PH-30-029"] }
+sponge_strength = { label = "吸収層を往復する波の減衰の指数", unit = "1", default = 5.0, source = "反射率 exp(-5)、0.7 % の設計", range = [0.5, 9.0], propagation = ["direct"], terms = ["PH-30-030"] }
+samples = { label = "乱数の点の数", unit = "1", default = 20000.0, source = "計算の量", range = [500.0, 100000.0], propagation = ["direct"], terms = ["PH-30-031", "PH-30-034"] }
+spread = { label = "集団の初めのばらつき", unit = "1", default = 0.001, source = "計算の量", range = [1e-05, 0.1], propagation = ["direct"], terms = ["PH-30-033"] }
+observation_error = { label = "観測の誤差の標準偏差", unit = "1", default = 2.0, source = "Lorenz の系を同化する標準的な問題", range = [0.3, 6.0], propagation = ["direct"], terms = ["PH-30-032"] }
+training_points = { label = "代理モデルの学習点の数", unit = "1", default = 8.0, source = "計算の量", range = [4.0, 16.0], propagation = ["direct"], terms = ["PH-30-035"] }
+view_distance = { label = "観察者から地形の手前までの距離（地形の幅に対する比）", unit = "1", default = 0.3, source = "観察の例", range = [0.05, 4.0], propagation = ["direct"], terms = ["PH-30-038"] }
+load = { label = "3つの仕事が使う計算時間の割合", unit = "1", default = 0.75, source = "Liu and Layland の限界 0.78 の少し下", range = [0.3, 1.2], propagation = ["direct"], terms = ["PH-30-039"] }
+parallel_share = { label = "並列にできる計算の割合", unit = "1", default = 0.95, source = "計算の例", range = [0.3, 0.99], propagation = ["direct"], terms = ["PH-30-040"] }
