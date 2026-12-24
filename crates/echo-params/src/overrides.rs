@@ -179,6 +179,14 @@ impl ParamSet {
         Ok(self.value_unchecked(id))
     }
 
+    /// The value of `id` in effect as a raw number in SI units, whatever its dimension.
+    ///
+    /// Prefer [`ParamSet::get`]. This is for code whose own interface takes plain SI numbers.
+    pub fn si_value(&self, id: &str) -> Result<f64, ParamError> {
+        self.def(id)?;
+        Ok(self.value_unchecked(id))
+    }
+
     /// The unit signature of `id`.
     pub fn unit(&self, id: &str) -> Result<DimSig, ParamError> {
         Ok(self.def(id)?.unit)

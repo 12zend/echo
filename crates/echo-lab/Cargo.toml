@@ -1,0 +1,15 @@
+[package]
+name = "echo-lab"
+description = "Phenomenon labs: runnable test scenes with diagnostics, checks and counterfactual parameters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+echo-core.workspace = true
+echo-params.workspace = true
+
+[lints]
+workspace = true

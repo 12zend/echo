@@ -5,9 +5,11 @@
 //! 2. table problems: malformed or duplicate IDs, gaps in a section's numbering, a section number
 //!    that differs from the file name, rows whose cell count differs from the header, unknown states;
 //! 3. `PH-xx-yyy` / `PH_xx_yyy` references in code that are not in the tables;
-//! 4. terms in state IMPL or later that no code references.
+//! 4. terms in state IMPL or later that no code references (the generated `tests/labs_*.rs`
+//!    term lists do not count);
+//! 5. terms in state VERIFIED or DEMO that no phenomenon lab (`src/labs/`, ADR-0008) names.
 //!
-//! With `--check`, any violation of (2), (3) or (4) makes the command fail.
+//! With `--check`, any violation of (2) to (5) makes the command fail.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -212,6 +214,7 @@ fn check_duplicates(a: &mut Analysis) {
 /// Check (3) and (4): code references must exist in the tables; coded states must be referenced.
 fn check_references(root: &Path, a: &mut Analysis) -> Result<(), String> {
     let mut referenced: HashSet<String> = HashSet::new();
+    let mut in_labs: HashSet<String> = HashSet::new();
     let mut found = Vec::new();
     {
         let known: HashSet<&str> = a.terms.iter().map(|t| t.id.as_str()).collect();
@@ -221,7 +224,12 @@ fn check_references(root: &Path, a: &mut Analysis) -> Result<(), String> {
             for (idx, line) in text.lines().enumerate() {
                 for id in find_term_refs(line) {
                     if known.contains(id.as_str()) {
-                        referenced.insert(id);
+                        if file.contains("/src/labs/") {
+                            in_labs.insert(id.clone());
+                        }
+                        if !file.contains("/tests/labs_") {
+                            referenced.insert(id);
+                        }
                     } else {
                         found.push(Violation {
                             location: format!("{file}:{}", idx + 1),
@@ -244,6 +252,17 @@ fn check_references(root: &Path, a: &mut Analysis) -> Result<(), String> {
                     t.id,
                     t.id,
                     t.id.replace('-', "_")
+                ),
+            });
+        }
+    }
+    for t in &a.terms {
+        if ["VERIFIED", "DEMO"].contains(&t.state.as_str()) && !in_labs.contains(&t.id) {
+            found.push(Violation {
+                location: t.location.clone(),
+                message: format!(
+                    "状態 {} の用語 {} の実験室が無い（crates/*/src/labs/ で挙げる。ADR-0008）",
+                    t.state, t.id
                 ),
             });
         }

@@ -15,6 +15,7 @@ echo-params = { path = "crates/echo-params" }
 echo-optmat = { path = "crates/echo-optmat" }
 echo-light = { path = "crates/echo-light" }
 echo-observer = { path = "crates/echo-observer" }
+echo-lab = { path = "crates/echo-lab" }
 echo-validate = { path = "crates/echo-validate" }
 echo-mech = { path = "crates/echo-mech" }
 # External crates (versions pinned here; crates opt in with `workspace = true`)

@@ -821,6 +821,8 @@ name = "echo-acoustics"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
+ "echo-params",
  "typenum",
 ]
 
@@ -829,6 +831,7 @@ name = "echo-atmos"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
  "echo-params",
  "serde",
  "toml 0.8.23",
@@ -850,16 +853,30 @@ dependencies = [
 [[package]]
 name = "echo-bio"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "echo-lab",
+ "echo-params",
+ "typenum",
+]
 
 [[package]]
 name = "echo-body"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "echo-lab",
+ "echo-params",
+ "typenum",
+]
 
 [[package]]
 name = "echo-chem"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
+ "echo-params",
  "typenum",
 ]
 
@@ -867,14 +884,33 @@ dependencies = [
 name = "echo-cli"
 version = "0.0.0"
 dependencies = [
+ "echo-acoustics",
  "echo-atmos",
+ "echo-bio",
+ "echo-body",
+ "echo-chem",
+ "echo-complex",
+ "echo-continuum",
  "echo-core",
  "echo-cosmos",
+ "echo-em",
+ "echo-everyday",
+ "echo-fluid",
  "echo-geo",
+ "echo-hydro",
+ "echo-hypotheses",
+ "echo-lab",
  "echo-light",
+ "echo-mech",
+ "echo-micro",
  "echo-observer",
  "echo-optmat",
  "echo-params",
+ "echo-perception",
+ "echo-soft",
+ "echo-solidstate",
+ "echo-thermo",
+ "echo-validate",
  "rayon",
  "serde",
  "serde_json",
@@ -886,6 +922,8 @@ name = "echo-complex"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
+ "echo-params",
  "typenum",
 ]
 
@@ -894,6 +932,8 @@ name = "echo-continuum"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
+ "echo-params",
  "rayon",
  "typenum",
 ]
@@ -912,6 +952,7 @@ name = "echo-cosmos"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
  "echo-params",
  "serde",
  "toml 0.8.23",
@@ -923,6 +964,8 @@ name = "echo-em"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
+ "echo-params",
  "typenum",
 ]
 
@@ -931,6 +974,8 @@ name = "echo-everyday"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
+ "echo-params",
  "typenum",
 ]
 
@@ -939,6 +984,8 @@ name = "echo-fluid"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
+ "echo-params",
  "echo-thermo",
  "rayon",
  "typenum",
@@ -949,6 +996,7 @@ name = "echo-geo"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
  "echo-params",
  "typenum",
 ]
@@ -958,12 +1006,28 @@ name = "echo-hydro"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
+ "echo-params",
  "typenum",
 ]
 
 [[package]]
 name = "echo-hypotheses"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "echo-lab",
+ "echo-params",
+ "typenum",
+]
+
+[[package]]
+name = "echo-lab"
+version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "echo-params",
+]
 
 [[package]]
 name = "echo-light"
@@ -971,10 +1035,12 @@ version = "0.0.0"
 dependencies = [
  "bytemuck",
  "echo-core",
+ "echo-lab",
  "echo-optmat",
  "echo-params",
  "pollster",
  "rayon",
+ "typenum",
  "wgpu 31.0.1",
 ]
 
@@ -983,19 +1049,29 @@ name = "echo-mech"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
+ "echo-params",
  "typenum",
 ]
 
 [[package]]
 name = "echo-micro"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "echo-lab",
+ "echo-params",
+ "typenum",
+]
 
 [[package]]
 name = "echo-observer"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
  "echo-optmat",
+ "echo-params",
  "exr",
  "serde",
  "toml 0.8.23",
@@ -1007,6 +1083,7 @@ name = "echo-optmat"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
  "echo-params",
  "serde",
  "toml 0.8.23",
@@ -1026,6 +1103,12 @@ dependencies = [
 [[package]]
 name = "echo-perception"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "echo-lab",
+ "echo-params",
+ "typenum",
+]
 
 [[package]]
 name = "echo-py"
@@ -1040,12 +1123,20 @@ name = "echo-soft"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
+ "echo-params",
  "typenum",
 ]
 
 [[package]]
 name = "echo-solidstate"
 version = "0.0.0"
+dependencies = [
+ "echo-core",
+ "echo-lab",
+ "echo-params",
+ "typenum",
+]
 
 [[package]]
 name = "echo-studio"
@@ -1075,6 +1166,8 @@ name = "echo-thermo"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
+ "echo-params",
  "typenum",
 ]
 
@@ -1083,10 +1176,13 @@ name = "echo-validate"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-lab",
  "echo-mech",
+ "echo-params",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "typenum",
 ]
 
 [[package]]
