@@ -506,3 +506,9 @@
 - OpenCode Go の 5 時間の使用上限で、全ワーカーが中断した。途中の作業は各 worktree に残っている。上限の解除後に、同じワーカーの続きから再開する。
 - 二段目の査読は 4 組（T-0332〜0334、0338〜0344、0353・0354・0358・0359、0384）を始めたところで中断。合格した用語はまだ無い（VERIFIED は T-0387 の 11 語だけ。リードが査読）。
 - その後の予定：計画書と実装の差の監査（`reports/gap_audit.md`）→ デモ D2〜D10、USD、Python、パラメータの一貫した伝播などのウェーブ。
+
+## 途中経過（2026-12-24 夕方）
+
+- ユーザーの指示で OpenCode のワーカーは全て停止した。以後はリードが自分で書く（`echo_lab::quick` の短い書き方を使う）。
+- 122 タスクのうち 81 を統合。残り 41：T-0335 micro/nuclear_appearance、T-0357 observer/aberrations、T-0371 chem/room_fire、T-0372 chem/blast_visuals、T-0374 geo/volcanism、T-0375 geo/surface_processes、T-0378 bio/genetics、T-0379 bio/cells、T-0381 bio/plants_animals、T-0385 body/regulation、T-0386 body/face_voice、T-0392 perception/hearing、T-0393 perception/body_senses、T-0395 acoustics/structure_sound、T-0400 complex/networks、T-0401 observer/quantum_measurement、T-0405 soft/polymers_membranes、T-0408 bio/ecology_dynamics、T-0409 bio/ecology_cycles、T-0411 everyday/household、T-0412 observer/recording、T-0413 hypotheses/open_problems、T-0416 validate/numerics_c、T-0418 mech/existing_s03_a、T-0420 mech/existing_s03_c、T-0423 fluid/existing_s05_a、T-0431 optmat/existing_s08_a、T-0432 optmat/existing_s08_b、T-0435 atmos/existing_s09_a、T-0439 chem/existing_s12_a、T-0440 chem/existing_s12_b、T-0441 geo/existing_s13_a、T-0442 acoustics/existing_s17_a、T-0443 acoustics/existing_s17_b、T-0445 cosmos/existing_s18_b、T-0446 complex/existing_s19_a、T-0447 complex/existing_s19_b、T-0448 observer/existing_s20_a、T-0449 soft/existing_s23_a、T-0450 everyday/existing_s27_a、T-0451 validate/existing_s30_a。
+- 引き継いだ途中の成果から、検査で見つけて直したモデルの誤り：HH の速度式の符号、凍結の初期の潜熱、無条件不安定の「風上」差分、黄道光の散乱角、陽炎の位相スクリーンの定数、飛行機雲の閾値の飽和、窒素酸化物の反応 2 の温度の因子、チューリング模様の最大成長の波数、転置した画像 3 枚、上下が逆のグリーンフラッシュ。
