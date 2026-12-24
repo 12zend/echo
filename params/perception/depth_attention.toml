@@ -1,1 +1,109 @@
 # T-0391: echo-perception の実験室 depth_attention のパラメータ。既定値は現実の値（出典付き）。
+
+# --- PH-16-028 立体視 ---
+[percept.depth.ipd]
+label       = "両眼間距離 I"
+unit        = "m"
+default     = 0.065
+source      = "PH-16-028 カードの成人代表値（Dodgson 2004、原典未照合）"
+range       = [0.055, 0.075]
+propagation = ["direct"]
+terms       = ["PH-16-028"]
+
+[percept.depth.disparity_min]
+label       = "奥行き知覚の最小の視差 eta_min"
+unit        = "rad"
+default     = 4.84813681109536e-5
+source      = "PH-16-028 カードの 10 秒角（Blakemore 1970、原典未照合）"
+range       = [2.0e-5, 1.0e-4]
+propagation = ["direct"]
+terms       = ["PH-16-028"]
+
+# --- PH-16-029 運動視差 ---
+[percept.motion_parallax.gain.scale]
+label       = "運動視差の手がかり利得の倍率"
+unit        = "1"
+default     = 1.0
+source      = "PH-16-029 カードの既定 1（倍率、原典未照合）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-16-029"]
+
+# --- PH-16-030 視覚的奥行き知覚 ---
+[percept.depth.stereo_reliability.scale]
+label       = "両眼視差の手がかりの信頼度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "PH-16-030 カードの既定 1（倍率）"
+range       = [0.1, 3.0]
+propagation = ["direct"]
+terms       = ["PH-16-030"]
+
+# --- PH-16-035 視覚注意 ---
+[percept.attention.gain.scale]
+label       = "注意による利得の倍率"
+unit        = "1"
+default     = 1.0
+source      = "PH-16-035 カードの既定 1（倍率）"
+range       = [0.1, 2.0]
+propagation = ["direct"]
+terms       = ["PH-16-035"]
+
+# --- PH-16-063 変化盲 ---
+[percept.attention.capacity.scale]
+label       = "注意の容量 k の倍率"
+unit        = "1"
+default     = 1.0
+source      = "PH-16-063 カードの既定 1（倍率。基準の容量は T0 の仮定）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-16-063"]
+
+# --- PH-16-064 非注意盲 ---
+[percept.attention.load.scale]
+label       = "課題負荷 L の効き方 beta の倍率"
+unit        = "1"
+default     = 1.0
+source      = "PH-16-064 カードの既定 1（倍率。beta の基準値は T0 の仮定）"
+range       = [0.1, 2.0]
+propagation = ["direct"]
+terms       = ["PH-16-064"]
+
+# --- PH-16-058 多感覚統合 ---
+[percept.multisensory.visual_sigma.scale]
+label       = "視覚のばらつき sigma_v の倍率"
+unit        = "1"
+default     = 1.0
+source      = "PH-16-058 カードの既定 1（倍率）"
+range       = [0.25, 3.0]
+propagation = ["direct"]
+terms       = ["PH-16-058"]
+
+# --- PH-16-059 マガーク効果 ---
+[percept.multisensory.visual_influence.scale]
+label       = "視覚の影響の強さ lambda の倍率"
+unit        = "1"
+default     = 1.0
+source      = "PH-16-059 カードの既定 1（視覚の影響が標準の強さ）"
+range       = [0.1, 2.0]
+propagation = ["direct"]
+terms       = ["PH-16-059"]
+
+# --- PH-16-077 共感覚 ---
+[percept.synesthesia.mode]
+label       = "共感覚モード（0 = なし、> 0 = 文字に色）"
+unit        = "1"
+default     = 0.0
+source      = "PH-16-077 カードの既定 none を数値 0 で表す（1 で grapheme_color）"
+range       = [0.0, 1.0]
+propagation = ["local"]
+terms       = ["PH-16-077"]
+
+[percept.synesthesia.seed]
+label       = "共感覚写像を決める観測者のシード"
+unit        = "1"
+default     = 1.0
+source      = "PH-16-077 カードの観測者のシード（任意の整数）"
+range       = [1.0, 1000.0]
+propagation = ["local"]
+terms       = ["PH-16-077"]
