@@ -1,1 +1,182 @@
 # T-0389: echo-perception の実験室 spatial_vision のパラメータ。既定値は現実の値（出典付き）。
+
+# --- PH-16-020 対比効果 / PH-16-021 同時対比 / PH-16-067 マッハバンド ---
+[percept.contrast.inhibition_gain]
+label       = "側抑制の係数 k（対比の補正の強さ）"
+unit        = "1"
+default     = 0.8
+source      = "Rodieck (1965) 型の核の係数の目安（PH-16-020 カード、原典未照合）"
+range       = [0.1, 0.95]
+propagation = ["direct"]
+terms       = ["PH-16-020", "PH-16-021", "PH-16-067"]
+
+[percept.contrast.surround_sigma_deg]
+label       = "側抑制の周辺の幅 σ"
+unit        = "1"
+default     = 0.5
+source      = "数分角〜数度の範囲の中央付近（PH-16-020 カード、原典未照合）"
+range       = [0.1, 1.5]
+propagation = ["direct"]
+terms       = ["PH-16-020", "PH-16-021", "PH-16-067"]
+
+# --- PH-16-025 視野 ---
+[percept.field.nasal_deg]
+label       = "鼻側の視野の角度 θ_n"
+unit        = "1"
+default     = 60.0
+source      = "臨床視野計の典型値（PH-16-025 カード、版未照合）"
+range       = [40.0, 80.0]
+propagation = ["direct"]
+terms       = ["PH-16-025"]
+
+[percept.field.temporal_deg]
+label       = "耳側の視野の角度 θ_t"
+unit        = "1"
+default     = 100.0
+source      = "臨床視野計の典型値（PH-16-025 カード、版未照合）"
+range       = [70.0, 120.0]
+propagation = ["direct"]
+terms       = ["PH-16-025"]
+
+# --- PH-16-026 中心視 / PH-16-027 周辺視 ---
+[percept.field.e2_deg]
+label       = "視力が半分になる離心率 E2"
+unit        = "1"
+default     = 2.5
+source      = "Anstis (1974) の経験式の代表値（PH-16-027 カード、原典未照合）"
+range       = [1.0, 5.0]
+propagation = ["direct"]
+terms       = ["PH-16-026", "PH-16-027"]
+
+[percept.field.blur_sigma_deg]
+label       = "中心窩のぼけ σ0"
+unit        = "1"
+default     = 0.05
+source      = "中心視の分解能の目安（PH-16-026 カード、原典未照合）"
+range       = [0.01, 0.2]
+propagation = ["direct"]
+terms       = ["PH-16-026", "PH-16-027"]
+
+# --- PH-16-070 ウェーバー・フェヒナーの法則 ---
+[percept.weber.k]
+label       = "輝度の弁別のウェーバー比 k_w"
+unit        = "1"
+default     = 0.02
+source      = "Wyszecki & Stiles (1982) の輝度弁別の記述、大きな視野の代表値（PH-16-070 カード、版未照合）"
+range       = [0.005, 0.05]
+propagation = ["direct"]
+terms       = ["PH-16-070"]
+
+# --- PH-16-034 視覚野処理 ---
+[percept.cortex.gabor_sigma_deg]
+label       = "視覚野の受容野（ガボール）の幅"
+unit        = "1"
+default     = 0.5
+source      = "受容野の大きさの目安（PH-16-034 カード、原典未照合）"
+range       = [0.2, 1.5]
+propagation = ["direct"]
+terms       = ["PH-16-034"]
+
+[percept.cortex.contrast_exponent]
+label       = "対比応答の指数 n"
+unit        = "1"
+default     = 2.0
+source      = "Naka & Rushton (1966) の代表値 n ≈ 2（PH-16-034 カード、版未照合）"
+range       = [1.0, 4.0]
+propagation = ["direct"]
+terms       = ["PH-16-034"]
+
+[percept.cortex.half_saturation_contrast]
+label       = "対比の半飽和 σ"
+unit        = "1"
+default     = 0.1
+source      = "カードの数値例 σ = 0.1（PH-16-034、測定値ではない）"
+range       = [0.02, 0.5]
+propagation = ["direct"]
+terms       = ["PH-16-034"]
+
+# --- PH-16-068 視覚的クラウディング ---
+[percept.crowding.bouma_b]
+label       = "クラウディングの臨界距離の比例係数 b"
+unit        = "1"
+default     = 0.5
+source      = "Bouma (1970) Nature 226 の経験則（PH-16-068 カード、版未照合）"
+range       = [0.2, 1.0]
+propagation = ["direct"]
+terms       = ["PH-16-068"]
+
+# --- PH-16-069 視覚マスキング ---
+[percept.masking.threshold_t0]
+label       = "マスクなしの検出閾値 T_0"
+unit        = "1"
+default     = 0.05
+source      = "Legge & Foley (1980) の閾値の目安（PH-16-069 カード、原典未照合）"
+range       = [0.01, 0.2]
+propagation = ["direct"]
+terms       = ["PH-16-069"]
+
+[percept.masking.backward_window]
+label       = "後方マスキングの時間窓"
+unit        = "s"
+default     = 0.1
+source      = "数十〜百数十 ms の範囲の中央（PH-16-069 カード、原典未照合）"
+range       = [0.02, 0.3]
+propagation = ["direct"]
+terms       = ["PH-16-069"]
+
+# --- PH-16-036 知覚恒常性 ---
+[percept.constancy.surround_sigma_deg]
+label       = "Retinex の周囲平均の幅"
+unit        = "1"
+default     = 2.0
+source      = "Land & McCann (1971) 型の単一スケールの目安（PH-16-036 カード、原典未照合）"
+range       = [0.5, 5.0]
+propagation = ["direct"]
+terms       = ["PH-16-036"]
+
+# --- PH-16-037 錯視 ---
+[percept.illusion.depth_gain]
+label       = "Müller-Lyer の奥行き手がかりの利得"
+unit        = "1"
+default     = 0.2
+source      = "錯視量の代表値約 20 %（PH-16-037 カード、出典未確定）"
+range       = [0.05, 0.4]
+propagation = ["direct"]
+terms       = ["PH-16-037"]
+
+[percept.illusion.wing_angle_deg]
+label       = "Müller-Lyer の矢羽根の角度（軸から）"
+unit        = "1"
+default     = 30.0
+source      = "典型的な図形の角度の例（PH-16-037 カード、測定値ではない）"
+range       = [10.0, 70.0]
+propagation = ["direct"]
+terms       = ["PH-16-037"]
+
+# --- PH-16-066 盲点の補完 ---
+[percept.blindspot.center_deg]
+label       = "盲点の中心の耳側の角度"
+unit        = "1"
+default     = 15.0
+source      = "Wandell (1995) 系の記述を候補とする約 15 度（PH-16-066 カード、原典未確認）"
+range       = [10.0, 20.0]
+propagation = ["direct"]
+terms       = ["PH-16-066"]
+
+[percept.blindspot.width_deg]
+label       = "盲点の水平径"
+unit        = "1"
+default     = 5.5
+source      = "約 5.5 × 7.5 度（PH-16-066 カード、原典未確認）"
+range       = [3.0, 8.0]
+propagation = ["direct"]
+terms       = ["PH-16-066"]
+
+[percept.blindspot.height_deg]
+label       = "盲点の垂直径"
+unit        = "1"
+default     = 7.5
+source      = "約 5.5 × 7.5 度（PH-16-066 カード、原典未確認）"
+range       = [4.0, 10.0]
+propagation = ["direct"]
+terms       = ["PH-16-066"]
