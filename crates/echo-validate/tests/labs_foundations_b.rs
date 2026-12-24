@@ -41,9 +41,6 @@ fn labs_cover_the_assigned_terms() {
         .iter()
         .flat_map(|l| l.terms.iter().copied())
         .collect();
-    if covered.is_empty() {
-        return; // stub: T-0331 has not started
-    }
     let missing: Vec<&&str> = TERMS
         .iter()
         .filter(|t| !covered.contains(**t) && !OPEN.iter().any(|(o, _)| o == *t))

@@ -1,1 +1,162 @@
 # T-0331: echo-validate の実験室 foundations_b のパラメータ。既定値は現実の値（出典付き）。
+
+# --- 作用・最小作用・相空間 / 時間反転 (PH-01-030, 031, 032, 036) ---
+[validate.foundations_b.action_amplitude]
+label       = "振動子の初期変位"
+unit        = "m"
+default     = 0.5
+source      = "実験室の設定（振幅 0.5 m の調和振動子）"
+range       = [0.1, 2.0]
+propagation = ["direct"]
+terms       = ["PH-01-030", "PH-01-031", "PH-01-032"]
+
+[validate.foundations_b.action_stiffness]
+label       = "調和振動子のばね定数"
+unit        = "N m^-1"
+default     = 4.0
+source      = "実験室の設定（質量 1 kg、ばね定数 4 N/m）"
+range       = [1.0, 16.0]
+propagation = ["direct"]
+terms       = ["PH-01-030", "PH-01-031", "PH-01-032"]
+
+[validate.foundations_b.reversal_amplitude]
+label       = "時間反転試験の初期変位"
+unit        = "m"
+default     = 0.5
+source      = "実験室の設定（振幅 0.5 m の調和振動子）"
+range       = [0.1, 2.0]
+propagation = ["direct"]
+terms       = ["PH-01-036"]
+
+[validate.foundations_b.reversal_period]
+label       = "時間反転試験の振動周期"
+unit        = "s"
+default     = 1.0
+source      = "実験室の設定（周期 1 s の調和振動子）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-01-036"]
+
+# --- ネーターの定理 (PH-01-034) ---
+[validate.foundations_b.noether_separation]
+label       = "2 体の初期間隔"
+unit        = "m"
+default     = 1.0
+source      = "実験室の設定（2 体を 1 m 離して置く）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-01-034"]
+
+[validate.foundations_b.central_stiffness]
+label       = "中心力のばね定数"
+unit        = "N m^-1"
+default     = 2.0
+source      = "実験室の設定（中心力 F = -k r、k = 2 N/m）"
+range       = [0.5, 8.0]
+propagation = ["direct"]
+terms       = ["PH-01-034"]
+
+# --- 慣性系 (PH-01-037) ---
+[validate.foundations_b.frame_rotation_rate]
+label       = "回転系の角速度"
+unit        = "rad s^-1"
+default     = 7.292115e-5
+source      = "IERS Conventions (2010) の地球の自転角速度 7.292115e-5 rad/s（未照合）"
+range       = [7.292115e-6, 7.292115e-4]
+propagation = ["direct"]
+terms       = ["PH-01-037"]
+
+[validate.foundations_b.frame_speed]
+label       = "慣性系の自由粒子の速さ"
+unit        = "m s^-1"
+default     = 1.0
+source      = "実験室の設定（速さ 1 m/s の自由粒子）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-01-037"]
+
+# --- 相似則 (PH-01-041) ---
+[validate.foundations_b.pendulum_length]
+label       = "単振子の長さ"
+unit        = "m"
+default     = 1.0
+source      = "実験室の設定（長さ 1 m の単振子）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-01-041"]
+
+[validate.foundations_b.gravity]
+label       = "重力加速度"
+unit        = "m s^-2"
+default     = 9.80665
+source      = "標準重力加速度 g_n = 9.80665 m/s^2（CGPM 1901）"
+range       = [1.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-01-041"]
+
+# --- ゲージ不変性 (PH-01-035) ---
+[validate.foundations_b.uniform_e_field]
+label       = "一様電場"
+unit        = "V m^-1"
+default     = 1000.0
+source      = "実験室の設定（一様電場 1 kV/m）"
+range       = [100.0, 10000.0]
+propagation = ["direct"]
+terms       = ["PH-01-035"]
+
+[validate.foundations_b.uniform_b_field]
+label       = "一様磁束密度"
+unit        = "T"
+default     = 5.0e-5
+source      = "地球表面の地磁気の代表値 約 50 µT（未照合）"
+range       = [1.0e-5, 5.0e-4]
+propagation = ["direct"]
+terms       = ["PH-01-035"]
+
+# --- 線形性と重ね合わせ (PH-01-042) ---
+[validate.foundations_b.diffusivity]
+label       = "熱拡散率"
+unit        = "m^2 s^-1"
+default     = 1.43e-7
+source      = "水の熱拡散率 約 1.43e-7 m^2/s（20°C、未照合）"
+range       = [1.43e-8, 1.43e-6]
+propagation = ["direct"]
+terms       = ["PH-01-042"]
+
+# --- 緩和時間・線形応答 (PH-01-044, PH-01-045) ---
+[validate.foundations_b.relaxation_time]
+label       = "一次緩和の時定数"
+unit        = "s"
+default     = 0.5
+source      = "実験室の設定（一次緩和の時定数 0.5 s）"
+range       = [0.1, 2.0]
+propagation = ["direct"]
+terms       = ["PH-01-044"]
+
+[validate.foundations_b.damping_rate]
+label       = "減衰振動子の減衰率"
+unit        = "s^-1"
+default     = 0.5
+source      = "実験室の設定（減衰率 0.5 s^-1、固有振動数 1 Hz）"
+range       = [0.05, 1.5]
+propagation = ["direct"]
+terms       = ["PH-01-045"]
+
+# --- エルゴード性・揺動散逸 (PH-01-043, PH-01-046) ---
+[validate.foundations_b.bath_temperature]
+label       = "熱浴の温度"
+unit        = "K"
+default     = 300.0
+source      = "室温の代表値 300 K（実験室の設定）"
+range       = [150.0, 600.0]
+propagation = ["direct"]
+terms       = ["PH-01-043", "PH-01-046"]
+
+[validate.foundations_b.friction_coefficient]
+label       = "Langevin 熱浴の摩擦係数"
+unit        = "kg s^-1"
+default     = 1.0
+source      = "実験室の設定（摩擦係数 1 kg/s、質量 1 kg）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-01-043", "PH-01-046"]
