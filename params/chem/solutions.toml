@@ -1,1 +1,157 @@
 # T-0365: echo-chem の実験室 solutions のパラメータ。既定値は現実の値（出典付き）。
+#
+# 倍率パラメータの既定は 1（現実の基準値に倍率を掛けない）。基準値そのものは
+# crates/echo-chem/src/solutions/mod.rs と実験室に、出典（未照合を含む）付きで置く。
+
+[chem.solutions.solubility_scale]
+label       = "溶解度（飽和濃度）の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（NaCl 25 °C で約 35.9 g / 100 g 水、CRC Handbook、版未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-11-016", "PH-11-018"]
+
+[chem.solutions.dissolution_rate_scale]
+label       = "溶解速度（Noyes–Whitney）の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 D = 1.6e-9 m^2 s^-1、δ = 1e-4 m、実験室の模型値、未照合）"
+range       = [0.2, 4.0]
+propagation = ["direct"]
+terms       = ["PH-11-016"]
+
+[chem.solutions.surface_energy_scale]
+label       = "固液界面張力 γ の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 γ = 0.03 J m^-2、PH-11-018 カードの範囲 0.01–0.1、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-11-018"]
+
+[chem.solutions.habit_anisotropy_scale]
+label       = "結晶面 {110} の表面エネルギーの倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（岩塩型 NaCl の {100} が主な面; γ_110 = sqrt(2) γ_100 の模型、未照合）"
+range       = [0.7, 1.4]
+propagation = ["direct"]
+terms       = ["PH-11-020"]
+
+[chem.solutions.ksp_scale]
+label       = "溶解度積 K_sp の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（AgCl 25 °C で K_sp = 1.8e-10 (mol L^-1)^2、CRC Handbook、版未照合）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-11-019"]
+
+[chem.solutions.complex_formation_scale]
+label       = "錯形成定数 K_f の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 K_f = 1e4 L mol^-1、PH-11-039 カードの数値例、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-11-039"]
+
+[chem.solutions.complex_extinction_scale]
+label       = "錯体のモル吸光係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 ε_peak = 1e4 L mol^-1 cm^-1、模型値、未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-11-039"]
+
+[chem.solutions.setschenow_ks]
+label       = "Setschenow 定数 k_s"
+unit        = "m^3 mol^-1"
+default     = 1.0e-4
+source      = "0.1 L mol^-1（溶質と塩の組み合わせごとの値、代表的な模型値、未照合）"
+range       = [1.0e-5, 1.0e-3]
+propagation = ["direct"]
+terms       = ["PH-11-042"]
+
+[chem.solutions.salting_salt_concentration]
+label       = "加える塩の濃度 C_s"
+unit        = "mol m^-3"
+default     = 500.0
+source      = "0.5 mol L^-1（実験室の設定、模型値）"
+range       = [50.0, 2000.0]
+propagation = ["direct"]
+terms       = ["PH-11-042"]
+
+[chem.solutions.deliquescence_drh]
+label       = "NaCl の潮解点 DRH"
+unit        = "1"
+default     = 75.3
+source      = "75.3 % RH（25 °C、Greenspan 1977, J. Res. NBS 81A、版未照合）"
+range       = [30.0, 95.0]
+propagation = ["direct"]
+terms       = ["PH-11-043"]
+
+[chem.solutions.efflorescence_erh]
+label       = "水和物の風解点 ERH"
+unit        = "1"
+default     = 60.0
+source      = "60 % RH（実験室の模型値; 文献値は未照合）"
+range       = [20.0, 95.0]
+propagation = ["direct"]
+terms       = ["PH-11-044"]
+
+[chem.solutions.efflorescence_rate]
+label       = "水和物の脱水の一次速度定数"
+unit        = "s^-1"
+default     = 0.01
+source      = "0.01 s^-1（実験室の模型値、未照合）"
+range       = [0.001, 0.1]
+propagation = ["direct"]
+terms       = ["PH-11-044"]
+
+[chem.solutions.critical_temperature_shift]
+label       = "臨界温度のずれ"
+unit        = "K"
+default     = 0.0
+source      = "0 K（CO2 の T_c = 304.13 K、NIST、版未照合; 反事実のずれ）"
+range       = [-30.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-11-061"]
+
+[chem.solutions.opalescence_scale]
+label       = "臨界乳光の散乱の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（臨界乳光の模型値、未照合）"
+range       = [0.2, 4.0]
+propagation = ["direct"]
+terms       = ["PH-11-061"]
+
+[chem.solutions.solubility_enthalpy_scale]
+label       = "溶解エンタルピー ΔH_sol の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（KNO3 の 10–40 °C の溶解度表から van 't Hoff で求めた 26 kJ mol^-1、未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-11-062"]
+
+[chem.solutions.solubility_saturation_scale]
+label       = "基準温度の溶解度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（KNO3 20 °C で 31.6 g / 100 g 水、CRC Handbook、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-11-062"]
+
+[chem.solutions.henry_constant_scale]
+label       = "ヘンリー定数 k_H の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（CO2 25 °C 水中で約 0.034 mol kg^-1 bar^-1、文献値、版未照合）"
+range       = [0.3, 3.0]
+propagation = ["direct"]
+terms       = ["PH-11-063"]
