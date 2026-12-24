@@ -1,1 +1,261 @@
 # T-0419: echo-mech の実験室 existing_s03_b のパラメータ。既定値は現実の値（出典付き）。
+# シーンが直接与える量は「実験室の設定」と出典を明記する。
+
+# --- 静止摩擦・動摩擦（PH-03-025, PH-03-026） ---------------------------------
+
+[mech.existing_s03_b.friction.static_coefficient]
+label       = "斜面の物体と面の静止摩擦係数"
+unit        = "1"
+default     = 0.6
+source      = "乾燥した鋼–鋼の代表値 0.6（教科書的な値。原典は未照合）"
+range       = [0.2, 1.2]
+propagation = ["direct"]
+terms       = ["PH-03-025"]
+
+[mech.existing_s03_b.friction.kinetic_coefficient]
+label       = "斜面の物体と面の動摩擦係数"
+unit        = "1"
+default     = 0.45
+source      = "乾燥した鋼–鋼の代表値 0.45（教科書的な値。原典は未照合）"
+range       = [0.1, 1.0]
+propagation = ["direct"]
+terms       = ["PH-03-026"]
+
+[mech.existing_s03_b.friction.slope_angle]
+label       = "滑りを調べる斜面の傾き角"
+unit        = "rad"
+default     = 0.8
+source      = "実験室の設定（斜面の傾き 0.8 rad ≈ 45.8°）"
+range       = [0.05, 1.3]
+propagation = ["direct"]
+terms       = ["PH-03-025", "PH-03-026"]
+
+# --- 抗力・浮力（PH-03-028, PH-03-030） --------------------------------------
+
+[mech.existing_s03_b.drag_buoyancy.radius]
+label       = "沈降する球の半径"
+unit        = "m"
+default     = 2.0e-5
+source      = "実験室の設定（半径 20 µm の小球）"
+range       = [5.0e-6, 5.0e-5]
+propagation = ["direct"]
+terms       = ["PH-03-028", "PH-03-030"]
+
+[mech.existing_s03_b.drag_buoyancy.particle_density]
+label       = "球の密度"
+unit        = "kg m^-3"
+default     = 2500.0
+source      = "ガラスの代表値 2500 kg m^-3（材料データの参照値。原典は未照合）"
+range       = [250.0, 25000.0]
+propagation = ["direct"]
+terms       = ["PH-03-028", "PH-03-030"]
+
+[mech.existing_s03_b.drag_buoyancy.fluid_density]
+label       = "流体（水）の密度"
+unit        = "kg m^-3"
+default     = 998.0
+source      = "水の密度 998 kg m^-3（20 °C 付近の代表値。原典は未照合）"
+range       = [100.0, 2000.0]
+propagation = ["direct"]
+terms       = ["PH-03-028", "PH-03-030"]
+
+[mech.existing_s03_b.drag_buoyancy.viscosity]
+label       = "流体（水）の粘度"
+unit        = "Pa s"
+default     = 1.002e-3
+source      = "水の粘度 1.002e-3 Pa s（20 °C 付近の代表値。原典は未照合）"
+range       = [1.0e-4, 1.0e-2]
+propagation = ["direct"]
+terms       = ["PH-03-028"]
+
+# --- 揚力（PH-03-029） --------------------------------------------------------
+
+[mech.existing_s03_b.lift.speed]
+label       = "翼に対する主流の速さ"
+unit        = "m s^-1"
+default     = 15.0
+source      = "実験室の設定（主流 15 m s^-1）"
+range       = [1.5, 150.0]
+propagation = ["direct"]
+terms       = ["PH-03-029"]
+
+[mech.existing_s03_b.lift.chord]
+label       = "翼弦長"
+unit        = "m"
+default     = 0.3
+source      = "実験室の設定（翼弦 0.3 m）"
+range       = [0.03, 3.0]
+propagation = ["direct"]
+terms       = ["PH-03-029"]
+
+[mech.existing_s03_b.lift.span]
+label       = "翼幅"
+unit        = "m"
+default     = 2.0
+source      = "実験室の設定（翼幅 2.0 m）"
+range       = [0.2, 20.0]
+propagation = ["direct"]
+terms       = ["PH-03-029"]
+
+[mech.existing_s03_b.lift.air_density]
+label       = "空気の密度"
+unit        = "kg m^-3"
+default     = 1.225
+source      = "海面・15 °C の空気の密度 1.225 kg m^-3（標準大気の参照値。原典は未照合）"
+range       = [0.1225, 12.25]
+propagation = ["direct"]
+terms       = ["PH-03-029"]
+
+[mech.existing_s03_b.lift.angle_of_attack]
+label       = "翼の迎角"
+unit        = "rad"
+default     = 0.12
+source      = "実験室の設定（迎角 0.12 rad ≈ 6.9°、薄翼理論の範囲）"
+range       = [0.012, 0.3]
+propagation = ["direct"]
+terms       = ["PH-03-029"]
+
+# --- 回転座標系（PH-03-031, PH-03-032） ---------------------------------------
+
+[mech.existing_s03_b.rotating.omega]
+label       = "回転座標系の角速度"
+unit        = "rad s^-1"
+default     = 1.0
+source      = "実験室の設定（角速度 1.0 rad s^-1）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-03-031", "PH-03-032"]
+
+[mech.existing_s03_b.rotating.latitude]
+label       = "局所座標系の緯度"
+unit        = "rad"
+default     = 0.7853981633974483
+source      = "実験室の設定（緯度 45° = π/4 rad）"
+range       = [0.0, 1.5707963267948966]
+propagation = ["direct"]
+terms       = ["PH-03-032"]
+
+[mech.existing_s03_b.rotating.speed]
+label       = "回転座標系での初期速度の大きさ"
+unit        = "m s^-1"
+default     = 10.0
+source      = "実験室の設定（初期速度 10 m s^-1）"
+range       = [1.0, 100.0]
+propagation = ["direct"]
+terms       = ["PH-03-031", "PH-03-032"]
+
+# --- 潮汐力（PH-03-033） ------------------------------------------------------
+
+[mech.existing_s03_b.tides.displacement]
+label       = "潮汐場を調べる物体内の変位"
+unit        = "m"
+default     = 6371008.4
+source      = "地球の平均半径（params/env/planet.toml の env.planet.mean_radius と同じ JPL phys_par 値）"
+range       = [6.3710084e5, 6.3710084e7]
+propagation = ["direct"]
+terms       = ["PH-03-033"]
+
+# --- 転がり・慣性モーメント・トルク（PH-03-037, PH-03-038, PH-03-039） ------
+
+[mech.existing_s03_b.rolling.mass]
+label       = "斜面を転がる一様な球の質量"
+unit        = "kg"
+default     = 1.0
+source      = "実験室の設定（質量 1.0 kg の一様な球）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-03-037", "PH-03-038"]
+
+[mech.existing_s03_b.rolling.radius]
+label       = "斜面を転がる一様な球の半径"
+unit        = "m"
+default     = 0.5
+source      = "実験室の設定（半径 0.5 m の一様な球）"
+range       = [0.05, 5.0]
+propagation = ["direct"]
+terms       = ["PH-03-037", "PH-03-038"]
+
+[mech.existing_s03_b.rolling.slope_angle]
+label       = "転がりを調べる斜面の傾き角"
+unit        = "rad"
+default     = 0.35
+source      = "実験室の設定（斜面の傾き 0.35 rad ≈ 20.1°）"
+range       = [0.05, 1.0]
+propagation = ["direct"]
+terms       = ["PH-03-037", "PH-03-039"]
+
+[mech.existing_s03_b.rolling.friction]
+label       = "球と斜面の摩擦係数（静止・動摩擦で同じ値）"
+unit        = "1"
+default     = 0.3
+source      = "実験室の設定（摩擦係数 0.3、乾燥面の代表値。原典は未照合）"
+range       = [0.05, 1.0]
+propagation = ["direct"]
+terms       = ["PH-03-037", "PH-03-039"]
+
+# --- 反動推進・可変質量系（PH-03-044, PH-03-045） -----------------------------
+
+[mech.existing_s03_b.rocket.exhaust_speed]
+label       = "排気の速さ"
+unit        = "m s^-1"
+default     = 2500.0
+source      = "実験室の設定（排気速度 2500 m s^-1、化学ロケットの代表的な値。原典は未照合）"
+range       = [250.0, 25000.0]
+propagation = ["direct"]
+terms       = ["PH-03-044", "PH-03-045"]
+
+[mech.existing_s03_b.rocket.mass_flow_rate]
+label       = "推進剤の質量流量の大きさ"
+unit        = "kg s^-1"
+default     = 2.0
+source      = "実験室の設定（質量流量 2.0 kg s^-1）"
+range       = [0.2, 20.0]
+propagation = ["direct"]
+terms       = ["PH-03-044", "PH-03-045"]
+
+[mech.existing_s03_b.rocket.initial_mass]
+label       = "噴射開始時の機体の質量"
+unit        = "kg"
+default     = 100.0
+source      = "実験室の設定（初期質量 100 kg）"
+range       = [10.0, 1000.0]
+propagation = ["direct"]
+terms       = ["PH-03-044", "PH-03-045"]
+
+[mech.existing_s03_b.rocket.burn_time]
+label       = "噴射を続ける時間"
+unit        = "s"
+default     = 10.0
+source      = "実験室の設定（噴射時間 10 s）"
+range       = [1.0, 100.0]
+propagation = ["direct"]
+terms       = ["PH-03-044", "PH-03-045"]
+
+# --- 連成振動（PH-03-046） ----------------------------------------------------
+
+[mech.existing_s03_b.coupled.mass]
+label       = "連成振動系の各質点の質量"
+unit        = "kg"
+default     = 1.0
+source      = "実験室の設定（質量 1.0 kg の質点 2 個）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-03-046"]
+
+[mech.existing_s03_b.coupled.stiffness]
+label       = "各質点を壁につなぐばね定数"
+unit        = "N m^-1"
+default     = 4.0
+source      = "実験室の設定（ばね定数 4.0 N m^-1）"
+range       = [0.4, 40.0]
+propagation = ["direct"]
+terms       = ["PH-03-046"]
+
+[mech.existing_s03_b.coupled.coupling_stiffness]
+label       = "二つの質点をつなぐ結合ばねのばね定数"
+unit        = "N m^-1"
+default     = 1.0
+source      = "実験室の設定（結合ばね定数 1.0 N m^-1）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-03-046"]

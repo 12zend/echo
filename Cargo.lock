@@ -1051,6 +1051,7 @@ name = "echo-mech"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-cosmos",
  "echo-lab",
  "echo-params",
  "typenum",
