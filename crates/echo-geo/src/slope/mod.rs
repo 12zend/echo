@@ -25,6 +25,7 @@ pub mod bishop;
 pub mod consolidation;
 pub mod infinite;
 pub mod newmark;
+pub mod rockfall;
 
 /// Error of the slope module: an input is outside its range, or the model does not apply.
 ///
