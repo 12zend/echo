@@ -16,9 +16,12 @@ pub mod linalg;
 pub mod material;
 pub mod mesh;
 pub mod solver;
+pub mod table;
+pub mod water;
 
 pub use material::{
     ConstantMaterial, PhaseMaterial, SpecificEnergy, SpecificHeat, ThermalConductivity,
 };
 pub use mesh::{Boundary, HeatFlux, HeatTransferCoefficient, Mesh};
 pub use solver::{EnthalpySolver, SolveError, SolverSettings, StepReport};
+pub use table::{PropertyTable, TableError};

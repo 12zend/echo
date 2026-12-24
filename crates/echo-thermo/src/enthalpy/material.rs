@@ -6,6 +6,8 @@ use core::ops::{Div, Mul};
 
 use echo_core::units::{Density, Energy, Length, Mass, Power, Temperature};
 
+use super::table::PropertyTable;
+
 /// Specific heat capacity, J/(kg K).
 ///
 /// Terms: PH-06-008
@@ -46,6 +48,16 @@ pub trait PhaseMaterial {
     ///
     /// Terms: PH-06-009
     fn latent_heat(&self) -> SpecificEnergy;
+    /// Optional tabulated enthalpies and conductivities of both phases. `None` (the default) uses
+    /// the constant values above. With a table, the enthalpy, the phase relation and the
+    /// conductivities come from the table, the density is still [`Self::density`], and the melting
+    /// temperature is [`Self::melting_temperature`]. The latent heat is then the table difference
+    /// h_l(T_m) − h_s(T_m), and the constant specific heats and conductivities are not used.
+    ///
+    /// Terms: PH-06-008, PH-06-009
+    fn property_table(&self) -> Option<PropertyTable> {
+        None
+    }
 }
 
 /// A material with constant properties. Used in tests.
@@ -94,7 +106,7 @@ impl PhaseMaterial for ConstantMaterial {
 }
 
 /// Material values in SI units, cached for the inner loops.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct PhaseValues {
     pub rho: f64,
     pub cs: f64,
@@ -103,6 +115,8 @@ pub(crate) struct PhaseValues {
     pub kl: f64,
     pub tm: f64,
     pub lh: f64,
+    /// Tabulated properties; when present, the methods below use it instead of the constants.
+    table: Option<PropertyTable>,
 }
 
 impl PhaseValues {
@@ -115,30 +129,61 @@ impl PhaseValues {
             kl: m.conductivity_liquid().value(),
             tm: m.melting_temperature().value(),
             lh: m.latent_heat().value(),
+            table: m.property_table(),
         }
     }
 
     /// Volumetric enthalpy at the solid edge of the melting plateau, J/m³.
     fn h_solidus(&self) -> f64 {
-        self.rho * self.cs * self.tm
+        match &self.table {
+            Some(t) => self.rho * t.h_solid(self.tm),
+            None => self.rho * self.cs * self.tm,
+        }
     }
 
     /// Volumetric enthalpy at the liquid edge of the melting plateau, J/m³.
     fn h_liquidus(&self) -> f64 {
-        self.h_solidus() + self.rho * self.lh
+        match &self.table {
+            Some(t) => self.rho * t.h_liquid(self.tm),
+            None => self.h_solidus() + self.rho * self.lh,
+        }
     }
 
     /// Volumetric enthalpy (J/m³) from temperature (K). The reference is 0 K for the solid.
     pub(crate) fn enthalpy(&self, t: f64) -> f64 {
-        if t <= self.tm {
-            self.rho * self.cs * t
-        } else {
-            self.h_liquidus() + self.rho * self.cl * (t - self.tm)
+        match &self.table {
+            Some(tab) => {
+                if t <= self.tm {
+                    self.rho * tab.h_solid(t)
+                } else {
+                    self.rho * tab.h_liquid(t)
+                }
+            }
+            None => {
+                if t <= self.tm {
+                    self.rho * self.cs * t
+                } else {
+                    self.h_liquidus() + self.rho * self.cl * (t - self.tm)
+                }
+            }
         }
     }
 
     /// Returns (temperature K, liquid fraction, dT/dH) for enthalpy `h` (J/m³).
     pub(crate) fn state(&self, h: f64) -> (f64, f64, f64) {
+        if let Some(tab) = &self.table {
+            let hs = self.h_solidus();
+            let hl = self.h_liquidus();
+            return if h <= hs {
+                let t = tab.temperature_solid(h / self.rho);
+                (t, 0.0, 1.0 / (self.rho * tab.cp_solid(t)))
+            } else if h < hl {
+                (self.tm, (h - hs) / (hl - hs), 0.0)
+            } else {
+                let t = tab.temperature_liquid(h / self.rho);
+                (t, 1.0, 1.0 / (self.rho * tab.cp_liquid(t)))
+            };
+        }
         let hs = self.h_solidus();
         let hl = self.h_liquidus();
         if h <= hs {
@@ -154,8 +199,23 @@ impl PhaseValues {
         }
     }
 
-    /// Conductivity of a mixed cell, linear in the liquid fraction.
-    pub(crate) fn conductivity(&self, liquid_fraction: f64) -> f64 {
-        self.ks * (1.0 - liquid_fraction) + self.kl * liquid_fraction
+    /// Conductivity of a cell at temperature `t` with liquid fraction `liquid_fraction`.
+    /// Constant materials: linear in the liquid fraction. With a table: the phase conductivity
+    /// at `t` for a pure phase, and the mixture of the two melting-point values in the plateau.
+    pub(crate) fn conductivity(&self, t: f64, liquid_fraction: f64) -> f64 {
+        match &self.table {
+            Some(tab) => {
+                if liquid_fraction <= 0.0 {
+                    tab.k_solid(t)
+                } else if liquid_fraction >= 1.0 {
+                    tab.k_liquid(t)
+                } else {
+                    let ks = tab.k_solid(self.tm);
+                    let kl = tab.k_liquid(self.tm);
+                    ks * (1.0 - liquid_fraction) + kl * liquid_fraction
+                }
+            }
+            None => self.ks * (1.0 - liquid_fraction) + self.kl * liquid_fraction,
+        }
     }
 }
