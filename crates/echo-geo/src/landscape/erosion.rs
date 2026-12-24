@@ -1,7 +1,7 @@
 //! Fluvial erosion, hillslope diffusion, transport and deposition (T-0281).
 //!
 //! Stream-power erosion (PH-13-013): `∂z/∂t = U − K A^m S^n`, with `A` the drainage area (m²),
-//! `S` the slope to the receiver (m/m). It is solved fully implicitly, node by node from the
+//! `S` the slope to the D8 receiver (m/m). It is solved fully implicitly, node by node from the
 //! lowest node upwards (receivers first, Braun & Willett 2013, Geomorphology 180–181, 170–179;
 //! unverified: text not opened). For `n = 1` the update is linear and closed-form, so one sweep
 //! costs `O(N)` and is unconditionally stable. For `n ≠ 1` the scalar equation at each node is
@@ -9,18 +9,20 @@
 //!
 //! Hillslope diffusion (PH-13-013): `∂z/∂t = κ ∇²z`, explicit with sub-steps `Δt ≤ Δx²/(4κ)`
 //! (stability bound from the card PH-13-013 §6). Outlets are Dirichlet nodes, the other grid
-//! edges are zero-flux.
+//! edges are zero-flux. Uplift is added inside the sub-steps (see `hillslope_diffusion`).
 //!
-//! Transport and deposition (PH-13-014, PH-13-015): the sediment flux `Q` entering a node
-//! from its donors plus the eroded volume is carried to the receiver over the distance `l`.
-//! A fraction `1 − exp(−l / L_s)` is deposited, where `L_s` is the transport length (m).
-//! `L_s → ∞` transports everything; `L_s → 0` deposits everything locally. This is an
-//! operator-split, mass-conserving form of the transport-limited model (Davy & Lague 2009,
-//! J. Geophys. Res. 114; unverified).
+//! Transport and deposition (PH-13-014, PH-13-015): the sediment entering a node (from its
+//! donors plus the eroded volume `Q`) is sent to each multiple-flow receiver `j` with weight
+//! `w_j`, after a transport over the distance `l_j`: the fraction `w_j exp(−l_j / L_s)` arrives
+//! at `j`, and the rest is deposited at the node. `L_s` is the transport length (m). `L_s → ∞`
+//! transports everything; `L_s → 0` deposits everything locally. Each unit of flux is either
+//! carried or deposited, so the routing conserves mass exactly. This is an operator-split form
+//! of the transport-limited model (Davy & Lague 2009, J. Geophys. Res. 114; unverified: text
+//! not opened), extended to multiple receivers.
 //!
-//! Terms: PH-13-013, PH-13-014, PH-13-015
+//! Terms: PH-13-013, PH-13-014, PH-13-015, PH-13-034
 
-use crate::landscape::flow::Network;
+use crate::landscape::flow::{Network, Receivers};
 
 /// Exponent difference below which the `n = 1` closed form is used.
 const LINEAR_TOL: f64 = 1e-12;
@@ -53,21 +55,21 @@ fn implicit_elevation(a: f64, zr: f64, f: f64, l: f64, n: f64) -> f64 {
     0.5 * (lo + hi)
 }
 
-/// Applies uplift `uplift_dt` (m) and stream-power erosion over `dt`, in place on `z`. The
-/// uplift is inside the implicit solve, so the slope of a node next to an outlet is evaluated
-/// between consistent elevations (`x` and `zr` both include the step's uplift); the caller
-/// chooses which operator carries the uplift (see `Landscape::step`).
+/// Applies uplift `uplift_dt[k]` (m, per node) and stream-power erosion over `dt`, in place on
+/// `z`. The uplift is inside the implicit solve, so the slope of a node next to an outlet is
+/// evaluated between consistent elevations (`x` and `zr` both include the step's uplift); the
+/// caller chooses which operator carries the uplift (see `Landscape::step`).
 ///
-/// `k`, `m`, `n` are the erodibility (unit m^(1−2m) s⁻¹), the area exponent and the slope
-/// exponent. Returns the erosion depth of each node (m, `≥ 0`); outlets are untouched and have
-/// depth 0.
+/// `law.k`, `law.m`, `law.n` are the erodibility (unit m^(1−2m) s⁻¹), the area exponent and the
+/// slope exponent. Returns the erosion depth of each node (m, `≥ 0`); outlets are untouched and
+/// have depth 0.
 ///
 /// Terms: PH-13-013
 pub(crate) fn fluvial_erosion(
     z: &mut [f64],
     net: &Network,
     outlet: &[bool],
-    uplift_dt: f64,
+    uplift_dt: &[f64],
     dt: f64,
     law: StreamPower,
 ) -> Vec<f64> {
@@ -78,7 +80,7 @@ pub(crate) fn fluvial_erosion(
         if outlet[k] {
             continue;
         }
-        let a = z[k] + uplift_dt;
+        let a = z[k] + uplift_dt[k];
         let r = net.receiver[k];
         if r == k {
             z[k] = a;
@@ -104,8 +106,9 @@ pub(crate) struct StreamPower {
     pub n: f64,
 }
 
-/// Explicit hillslope diffusion of `z` for time `dt` (s), in place, with uniform uplift `uplift`
-/// (m s⁻¹) of the non-outlet nodes added in every sub-step.
+/// Explicit hillslope diffusion of `z` for time `dt` (s), in place, with the uplift rate
+/// `uplift[k]` (m s⁻¹) of each non-outlet node added in every sub-step. Returns the volume (m³)
+/// that the diffusion carried into the outlets, so that the mass balance can count it.
 ///
 /// The uplift is inside the sub-steps on purpose: then the discrete steady state of the step is
 /// exactly the steady state of the discrete Laplacian with the source `U` (no splitting error
@@ -121,25 +124,27 @@ pub(crate) fn hillslope_diffusion(
     cell: f64,
     outlet: &[bool],
     kappa: f64,
-    uplift: f64,
+    uplift: &[f64],
     dt: f64,
-) {
+) -> f64 {
     if dt <= 0.0 {
-        return;
+        return 0.0;
     }
     if kappa <= 0.0 {
-        for (zk, &o) in z.iter_mut().zip(outlet) {
-            if !o {
-                *zk += uplift * dt;
+        for k in 0..z.len() {
+            if !outlet[k] {
+                z[k] += uplift[k] * dt;
             }
         }
-        return;
+        return 0.0;
     }
     let h_max = 0.25 * cell * cell / kappa;
     let substeps = (dt / h_max).ceil().max(1.0) as usize;
     let h = dt / substeps as f64;
     let coef = kappa * h / (cell * cell);
     let mut next = z.to_vec();
+    // Volume (m³) that the diffusion moves into the outlets (base level), for the balance.
+    let mut outflow = 0.0;
     for _ in 0..substeps {
         next.copy_from_slice(z);
         for j in 0..ny {
@@ -150,29 +155,40 @@ pub(crate) fn hillslope_diffusion(
                 }
                 let zc = z[k];
                 let mut lap = 0.0;
+                let neighbour = |nb: usize, lap: &mut f64, outflow: &mut f64| {
+                    let diff = z[nb] - zc;
+                    *lap += diff;
+                    if outlet[nb] {
+                        // Flux from k into the fixed outlet node nb, in m³ over this sub-step.
+                        *outflow -= kappa * h * diff;
+                    }
+                };
                 if i > 0 {
-                    lap += z[k - 1] - zc;
+                    neighbour(k - 1, &mut lap, &mut outflow);
                 }
                 if i + 1 < nx {
-                    lap += z[k + 1] - zc;
+                    neighbour(k + 1, &mut lap, &mut outflow);
                 }
                 if j > 0 {
-                    lap += z[k - nx] - zc;
+                    neighbour(k - nx, &mut lap, &mut outflow);
                 }
                 if j + 1 < ny {
-                    lap += z[k + nx] - zc;
+                    neighbour(k + nx, &mut lap, &mut outflow);
                 }
-                next[k] = zc + coef * lap + h * uplift;
+                next[k] = zc + coef * lap + h * uplift[k];
             }
         }
         z.copy_from_slice(&next);
     }
+    outflow
 }
 
-/// Routes the eroded sediment downstream and returns the deposition depth per node (m) and the
-/// total volume leaving the outlets (m³).
+/// Routes the eroded sediment downstream over the multiple-flow receivers and returns the
+/// deposition depth per node (m) and the total volume leaving the outlets (m³).
 ///
-/// `erosion` is the eroded depth per node (m); `cell_area` is the cell area (m²).
+/// `erosion` is the eroded depth per node (m); `cell_area` is the cell area (m²);
+/// `transport_length[k]` is the transport length of node `k` (m, may be infinite). A node with no
+/// receiver (a sink) deposits all of its load.
 ///
 /// Terms: PH-13-014, PH-13-015
 pub(crate) fn transport_and_deposit(
@@ -180,7 +196,7 @@ pub(crate) fn transport_and_deposit(
     net: &Network,
     outlet: &[bool],
     cell_area: f64,
-    transport_length: f64,
+    transport_length: &[f64],
 ) -> (Vec<f64>, f64) {
     let n_nodes = erosion.len();
     let mut qin = vec![0.0; n_nodes];
@@ -190,15 +206,16 @@ pub(crate) fn transport_and_deposit(
             continue;
         }
         let q = qin[k] + erosion[k] * cell_area;
-        let r = net.receiver[k];
-        let frac = if r == k {
-            1.0
-        } else {
-            1.0 - (-net.dist[k] / transport_length).exp()
-        };
-        let d = q * frac;
+        let rv: &Receivers = &net.receivers[k];
+        let ls = transport_length[k];
+        let mut carried = 0.0;
+        for idx in 0..usize::from(rv.count) {
+            let pass = rv.weight[idx] * (-rv.dist[idx] / ls).exp();
+            qin[rv.node[idx]] += q * pass;
+            carried += q * pass;
+        }
+        let d = q - carried;
         deposit[k] = d / cell_area;
-        qin[r] += q - d;
     }
     let outflow: f64 = (0..n_nodes).filter(|&k| outlet[k]).map(|k| qin[k]).sum();
     (deposit, outflow)

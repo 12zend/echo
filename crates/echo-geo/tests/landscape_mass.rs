@@ -164,3 +164,52 @@ fn closed_basin_with_uplift_stores_uplift_volume() {
         "dV {dv} vs {expected}"
     );
 }
+
+/// Diffusion into the outlets is counted in the outflow: with diffusion on and an outlet on the
+/// boundary, storage = uplift − outflow still closes (the volume that diffusion moves into the
+/// fixed base-level nodes is part of the outflow).
+///
+/// Terms: PH-13-013
+#[test]
+fn diffusion_into_outlets_is_counted_in_the_outflow() {
+    let mut dem = value_noise_dem(
+        20,
+        20,
+        Length::new(CELL),
+        9,
+        Length::new(300.0),
+        Length::new(1200.0),
+        3,
+    )
+    .unwrap();
+    for i in 0..20 {
+        dem.set_outlet(i, 0);
+    }
+    let params = LandscapeParams {
+        uplift: Velocity::new(UPLIFT),
+        erodibility: 0.0,
+        area_exponent_m: 0.5,
+        slope_exponent_n: 1.0,
+        hillslope_diffusivity: Diffusivity::new(1.0e-2),
+        transport_length: Length::new(f64::INFINITY),
+    };
+    let mut l = Landscape::new(dem, params).unwrap();
+    let v0 = l.volume().value();
+    let uplifted = l.uplifted_nodes();
+    let mut outflow = 0.0;
+    for _ in 0..30 {
+        outflow += l.step(Time::new(2.0e5)).unwrap().value();
+    }
+    let dv = l.volume().value() - v0;
+    let up = UPLIFT * 2.0e5 * 30.0 * uplifted as f64 * CELL * CELL;
+    let residual = dv - (up - outflow);
+    eprintln!("diffusion into outlets: outflow {outflow:.6e} m³, residual {residual:.3e} m³");
+    assert!(
+        outflow > 0.0,
+        "diffusion must carry volume into the outlets"
+    );
+    assert!(
+        residual.abs() <= 1e-10 * up,
+        "residual {residual} vs uplift {up}"
+    );
+}
