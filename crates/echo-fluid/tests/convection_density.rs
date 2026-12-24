@@ -26,7 +26,12 @@ fn iapws_density_table(p: Pressure) -> (Vec<f64>, Vec<f64>) {
     let temps: Vec<f64> = (0..=n).map(|i| T_COLD + i as f64 * 0.05).collect();
     let rho: Vec<f64> = temps
         .iter()
-        .map(|&t| liquid::properties(Temperature::new(t), p).expect("liquid range").density.value())
+        .map(|&t| {
+            liquid::properties(Temperature::new(t), p)
+                .expect("liquid range")
+                .density
+                .value()
+        })
         .collect();
     (temps, rho)
 }
@@ -65,7 +70,11 @@ fn run(
         [false, false, true],
     )
     .expect("valid grid");
-    let mut solver = Solver::new(grid.clone(), Density::new(rho0), KinematicViscosity::new(nu));
+    let mut solver = Solver::new(
+        grid.clone(),
+        Density::new(rho0),
+        KinematicViscosity::new(nu),
+    );
     solver.set_pressure_tolerance(1e-8);
     let mut energy = Energy::new(grid, KinematicViscosity::new(alpha));
     energy.set_wall(0, 0, Wall::Dirichlet(T_COLD));
@@ -87,7 +96,11 @@ fn run(
             }
         }
         let diffusive = 0.2 * h * h / nu.max(alpha);
-        let advective = if umax > 0.0 { 0.3 * h / umax } else { f64::INFINITY };
+        let advective = if umax > 0.0 {
+            0.3 * h / umax
+        } else {
+            f64::INFINITY
+        };
         let dt = diffusive.min(advective).min(t_end - t);
         m.step(Time::new(dt)).expect("converges");
         t += dt;
@@ -96,7 +109,8 @@ fn run(
     // Velocities at cell centres and the vorticity ∂v/∂x − ∂u/∂y by central differences.
     let u = |i: usize, j: usize| m.solver().cell_velocity([i, j, 0])[0].value();
     let v = |i: usize, j: usize| m.solver().cell_velocity([i, j, 0])[1].value();
-    let vort = |i: usize, j: usize| (v(i + 1, j) - v(i - 1, j) - (u(i, j + 1) - u(i, j - 1))) / (2.0 * h);
+    let vort =
+        |i: usize, j: usize| (v(i + 1, j) - v(i - 1, j) - (u(i, j + 1) - u(i, j - 1))) / (2.0 * h);
     let mid = n / 2;
     let q = n / 4;
     let left = vort(q, mid);
@@ -121,18 +135,34 @@ fn run(
 #[ignore = "about 50 s in release; run with --release --ignored"]
 fn density_maximum_gives_two_rolls_and_linear_law_gives_one() {
     let p = Pressure::new(101_325.0);
-    let t_max = phase::density_maximum_temperature(p).expect("density maximum").value();
+    let t_max = phase::density_maximum_temperature(p)
+        .expect("density maximum")
+        .value();
     let (temps, rho_table) = iapws_density_table(p);
-    let rho0 = liquid::properties(Temperature::new(t_max), p).expect("rho0").density.value();
-    let nu = transport::dynamic_viscosity(Temperature::new(t_max), p).expect("viscosity").value() / rho0;
-    let cp = liquid::properties(Temperature::new(t_max), p).expect("cp").isobaric_heat_capacity.value();
-    let k = transport::thermal_conductivity(Temperature::new(t_max), p).expect("k").value();
+    let rho0 = liquid::properties(Temperature::new(t_max), p)
+        .expect("rho0")
+        .density
+        .value();
+    let nu = transport::dynamic_viscosity(Temperature::new(t_max), p)
+        .expect("viscosity")
+        .value()
+        / rho0;
+    let cp = liquid::properties(Temperature::new(t_max), p)
+        .expect("cp")
+        .isobaric_heat_capacity
+        .value();
+    let k = transport::thermal_conductivity(Temperature::new(t_max), p)
+        .expect("k")
+        .value();
     let alpha = k / (rho0 * cp);
     // Table error at 0.025 K offsets (midpoints between nodes).
     let table_err = (0..200)
         .map(|i| {
             let t = T_COLD + 0.025 + i as f64 * 0.04;
-            let exact = liquid::properties(Temperature::new(t), p).expect("liquid").density.value();
+            let exact = liquid::properties(Temperature::new(t), p)
+                .expect("liquid")
+                .density
+                .value();
             (lookup(&temps, &rho_table, t) - exact).abs()
         })
         .fold(0.0, f64::max);
@@ -140,22 +170,42 @@ fn density_maximum_gives_two_rolls_and_linear_law_gives_one() {
         "T_max = {t_max:.3} K, rho0 = {rho0:.3} kg/m³, nu = {nu:.4e} m²/s, alpha = {alpha:.4e} m²/s, density table max error {table_err:.2e} kg/m³"
     );
     // Linear law with the same density at the two walls' mean (4 °C) and the same end values as IAPWS.
-    let slope = (liquid::properties(Temperature::new(T_HOT), p).expect("rho hot").density.value()
-        - liquid::properties(Temperature::new(T_COLD), p).expect("rho cold").density.value())
+    let slope = (liquid::properties(Temperature::new(T_HOT), p)
+        .expect("rho hot")
+        .density
+        .value()
+        - liquid::properties(Temperature::new(T_COLD), p)
+            .expect("rho cold")
+            .density
+            .value())
         / (T_HOT - T_COLD);
     let linear = move |t: f64| rho0 + slope * (t - t_max);
     let t_end = 900.0;
-    let iapws = run(24, t_end, move |t| lookup(&temps, &rho_table, t), rho0, nu, alpha);
+    let iapws = run(
+        24,
+        t_end,
+        move |t| lookup(&temps, &rho_table, t),
+        rho0,
+        nu,
+        alpha,
+    );
     let lin = run(24, t_end, linear, rho0, nu, alpha);
     eprintln!(
         "IAPWS: vorticity at roll centres (left {:.3e}, right {:.3e}) 1/s, asymmetry {:.3e}, max speed {:.3e} m/s, steps {}",
-        iapws.vorticity_rolls.0, iapws.vorticity_rolls.1, iapws.asymmetry, iapws.max_speed, iapws.steps
+        iapws.vorticity_rolls.0,
+        iapws.vorticity_rolls.1,
+        iapws.asymmetry,
+        iapws.max_speed,
+        iapws.steps
     );
     eprintln!(
         "linear: vorticity at roll centres (left {:.3e}, right {:.3e}) 1/s, asymmetry {:.3e}, max speed {:.3e} m/s, steps {}",
         lin.vorticity_rolls.0, lin.vorticity_rolls.1, lin.asymmetry, lin.max_speed, lin.steps
     );
-    assert!(iapws.max_speed > 1e-6 && lin.max_speed > 1e-6, "both runs should move");
+    assert!(
+        iapws.max_speed > 1e-6 && lin.max_speed > 1e-6,
+        "both runs should move"
+    );
     assert!(
         iapws.vorticity_rolls.0 * iapws.vorticity_rolls.1 < 0.0,
         "density maximum should give two counter-rotating rolls"
@@ -166,6 +216,14 @@ fn density_maximum_gives_two_rolls_and_linear_law_gives_one() {
     );
     // The IAPWS density is symmetric about T_max only to first order, so the flow is symmetric
     // about the vertical midline to a few per cent, and the linear law is not symmetric at all.
-    assert!(iapws.asymmetry < 0.1, "IAPWS flow asymmetry {}", iapws.asymmetry);
-    assert!(lin.asymmetry > 0.5, "linear-law flow should be asymmetric, {}", lin.asymmetry);
+    assert!(
+        iapws.asymmetry < 0.1,
+        "IAPWS flow asymmetry {}",
+        iapws.asymmetry
+    );
+    assert!(
+        lin.asymmetry > 0.5,
+        "linear-law flow should be asymmetric, {}",
+        lin.asymmetry
+    );
 }
