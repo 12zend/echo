@@ -1,1 +1,408 @@
 # T-0355: echo-optmat の実験室 nonlinear のパラメータ。既定値は現実の値（出典付き）。
+
+[optmat.nonlinear.quantum_mean_photons]
+label       = "露光あたりの平均光子数（検出前）"
+unit        = "1"
+default     = 25.0
+source      = "実験室の設定（暗所の弱い光、1 画素あたり平均 25 光子）"
+range       = [5.0, 200.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-004"]
+
+[optmat.nonlinear.quantum_efficiency]
+label       = "検出器の量子効率"
+unit        = "1"
+default     = 0.8
+source      = "シリコンセンサーの 550 nm 付近の代表値 0.8（未照合）"
+range       = [0.2, 1.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-004"]
+
+[optmat.nonlinear.cherenkov_refractive_index]
+label       = "チェレンコフ媒質の屈折率"
+unit        = "1"
+default     = 1.333
+source      = "水の屈折率 1.333（589 nm、20 °C; Hale & Querry 1973 の値、カード PH-08-066・未照合）"
+range       = [1.2, 1.7]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-066"]
+
+[optmat.nonlinear.cherenkov_beta]
+label       = "荷電粒子の速さ β = v/c"
+unit        = "1"
+default     = 0.95
+source      = "実験室の設定（媒質中の速さが光速の 95%）"
+range       = [0.7, 0.9999]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-066"]
+
+[optmat.nonlinear.gain_small_signal]
+label       = "小信号利得係数 g0"
+unit        = "m^-1"
+default     = 1.0
+source      = "実験室の設定（利得媒質 1 m^-1、未照合）"
+range       = [0.1, 4.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-067"]
+
+[optmat.nonlinear.gain_saturation_intensity]
+label       = "飽和強度 I_sat"
+unit        = "W m^-2"
+default     = 1.0e10
+source      = "実験室の設定（代表的なレーザー利得媒質の飽和強度 1e10 W m^-2、未照合）"
+range       = [1.0e9, 1.0e11]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-067"]
+
+[optmat.nonlinear.laser_pump_scale]
+label       = "発振しきい値に対するポンプ倍率"
+unit        = "1"
+default     = 2.0
+source      = "実験室の設定（しきい値の 2 倍でポンプ）"
+range       = [0.5, 5.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-068"]
+
+[optmat.nonlinear.laser_mirror_reflectivity]
+label       = "出力結合鏡の反射率 R2"
+unit        = "1"
+default     = 0.95
+source      = "実験室の設定（出力結合鏡 R = 0.95）"
+range       = [0.6, 0.995]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-068"]
+
+[optmat.nonlinear.laser_loss_coefficient]
+label       = "利得媒質の内部損失係数"
+unit        = "m^-1"
+default     = 0.05
+source      = "実験室の設定（内部損失 0.05 m^-1、未照合）"
+range       = [0.0, 0.5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-068"]
+
+[optmat.nonlinear.kerr_n2]
+label       = "非線形屈折率 n2（溶融石英）"
+unit        = "m^2 W^-1"
+default     = 2.2e-20
+source      = "溶融石英の n2 ≈ 2.2e-20 m^2/W（1 µm 付近; Milam, Appl. Opt. 37, 546 (1998)、カード PH-08-071・未照合）"
+range       = [0.5e-20, 10.0e-20]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-069", "PH-08-071", "PH-08-072"]
+
+[optmat.nonlinear.kerr_intensity]
+label       = "集光パルスのピーク強度"
+unit        = "W m^-2"
+default     = 1.0e13
+source      = "実験室の設定（強く集光したパルス光 1e13 W m^-2）"
+range       = [1.0e12, 1.0e14]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-069", "PH-08-072"]
+
+[optmat.nonlinear.kerr_length]
+label       = "非線形媒質の厚さ"
+unit        = "m"
+default     = 0.01
+source      = "実験室の設定（10 mm の石英板）"
+range       = [0.001, 0.1]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-069", "PH-08-072"]
+
+[optmat.nonlinear.kerr_wavelength]
+label       = "光の真空中の波長"
+unit        = "m"
+default     = 800.0e-9
+source      = "実験室の設定（Ti:sapphire 800 nm）"
+range       = [500.0e-9, 1200.0e-9]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-069", "PH-08-072"]
+
+[optmat.nonlinear.kerr_birefringence_constant]
+label       = "誘起複屈折の Kerr 定数 K"
+unit        = "m W^-1"
+default     = 3.0e-14
+source      = "実験室の設定（石英の誘起複屈折の代表値、未照合）"
+range       = [1.0e-14, 1.0e-13]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-072"]
+
+[optmat.nonlinear.spm_n2]
+label       = "自己位相変調の非線形屈折率 n2"
+unit        = "m^2 W^-1"
+default     = 2.2e-20
+source      = "溶融石英の n2 ≈ 2.2e-20 m^2/W（Milam 1998、カード PH-08-071・未照合）"
+range       = [0.5e-20, 10.0e-20]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-071"]
+
+[optmat.nonlinear.spm_intensity_peak]
+label       = "自己位相変調パルスのピーク強度"
+unit        = "W m^-2"
+default     = 1.0e15
+source      = "実験室の設定（強力なフェムト秒パルス 1e15 W m^-2）"
+range       = [1.0e14, 5.0e15]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-071"]
+
+[optmat.nonlinear.spm_pulse_width]
+label       = "パルス強度の 1/e 半値幅 τ"
+unit        = "s"
+default     = 100.0e-15
+source      = "実験室の設定（100 fs パルス）"
+range       = [30.0e-15, 500.0e-15]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-071"]
+
+[optmat.nonlinear.spm_length]
+label       = "自己位相変調媒質の長さ"
+unit        = "m"
+default     = 0.01
+source      = "実験室の設定（10 mm の石英）"
+range       = [0.001, 0.05]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-071"]
+
+[optmat.nonlinear.spm_wavelength]
+label       = "自己位相変調の中心波長"
+unit        = "m"
+default     = 532.0e-9
+source      = "実験室の設定（532 nm の緑色パルス）"
+range       = [450.0e-9, 700.0e-9]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-071"]
+
+[optmat.nonlinear.shg_d_eff]
+label       = "二次非線形係数 d_eff"
+unit        = "m V^-1"
+default     = 2.0e-12
+source      = "KTP/BBO の d_eff ≈ 2 pm/V の代表値（カード PH-08-070・未照合）"
+range       = [0.5e-12, 20.0e-12]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-070"]
+
+[optmat.nonlinear.shg_length]
+label       = "非線形結晶の長さ"
+unit        = "m"
+default     = 0.001
+source      = "実験室の設定（1 mm の KTP 結晶）"
+range       = [0.0002, 0.01]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-070"]
+
+[optmat.nonlinear.shg_intensity]
+label       = "基本波の入射強度"
+unit        = "W m^-2"
+default     = 1.0e14
+source      = "実験室の設定（1e14 W m^-2 のパルス光）"
+range       = [1.0e13, 1.0e15]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-070"]
+
+[optmat.nonlinear.shg_phase_mismatch]
+label       = "位相不整合 Δk"
+unit        = "rad m^-1"
+default     = 0.0
+source      = "実験室の設定（位相整合 Δk = 0、反事実でずらす）"
+range       = [-5000.0, 5000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-070"]
+
+[optmat.nonlinear.shg_wavelength]
+label       = "基本波の波長"
+unit        = "m"
+default     = 1064.0e-9
+source      = "Nd:YAG レーザーの 1064 nm（実験室の設定）"
+range       = [800.0e-9, 1200.0e-9]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-070"]
+
+[optmat.nonlinear.two_photon_cross_section]
+label       = "二光子吸収断面積 σ2"
+unit        = "m^4 s"
+default     = 3.0e-57
+source      = "代表的な色素の 30 GM（1 GM = 1e-58 m^4 s）の値、Denk ら 1990 系・未照合"
+range       = [1.0e-57, 2.0e-56]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-096"]
+
+[optmat.nonlinear.two_photon_number_density]
+label       = "二光子吸収色素の数密度"
+unit        = "m^-3"
+default     = 1.0e24
+source      = "実験室の設定（1 mM ≈ 1e24 m^-3 の色素溶液）"
+range       = [1.0e23, 5.0e24]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-096"]
+
+[optmat.nonlinear.two_photon_intensity]
+label       = "焦点でのピーク強度"
+unit        = "W m^-2"
+default     = 1.0e14
+source      = "実験室の設定（集光パルスのピーク強度 1e14 W m^-2）"
+range       = [1.0e13, 1.0e15]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-096"]
+
+[optmat.nonlinear.two_photon_length]
+label       = "試料の厚さ"
+unit        = "m"
+default     = 1.0e-3
+source      = "実験室の設定（1 mm の試料）"
+range       = [1.0e-4, 1.0e-2]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-096"]
+
+[optmat.nonlinear.two_photon_wavelength]
+label       = "二光子励起の光の波長"
+unit        = "m"
+default     = 800.0e-9
+source      = "実験室の設定（800 nm の Ti:sapphire パルス）"
+range       = [600.0e-9, 1000.0e-9]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-096"]
+
+[optmat.nonlinear.two_photon_waist]
+label       = "焦点ビームのウェスト半径 w"
+unit        = "m"
+default     = 1.0e-6
+source      = "実験室の設定（1 µm の集光半径）"
+range       = [0.3e-6, 3.0e-6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-096"]
+
+[optmat.nonlinear.radiation_irradiance]
+label       = "放射照度（1 天文単位の太陽定数）"
+unit        = "W m^-2"
+default     = 1361.0
+source      = "太陽放射照度 1361 W/m^2（Kopp & Lean 2011、カード PH-08-073・未照合）"
+range       = [100.0, 5000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-073", "PH-08-074"]
+
+[optmat.nonlinear.radiation_reflectance]
+label       = "表面の反射率 R"
+unit        = "1"
+default     = 0.3
+source      = "地球のボンドアルベド約 0.3 の代表値（未照合）"
+range       = [0.0, 1.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-073", "PH-08-074"]
+
+[optmat.nonlinear.tweezers_power]
+label       = "光ピンセットのレーザー出力"
+unit        = "W"
+default     = 0.1
+source      = "実験室の設定（100 mW のレーザー、未照合）"
+range       = [0.01, 1.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-075"]
+
+[optmat.nonlinear.tweezers_na]
+label       = "集光対物レンズの開口数 NA"
+unit        = "1"
+default     = 1.2
+source      = "実験室の設定（油浸対物レンズ NA = 1.2、未照合）"
+range       = [0.7, 1.4]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-075"]
+
+[optmat.nonlinear.tweezers_particle_radius]
+label       = "捕捉粒子（シリカ球）の半径"
+unit        = "m"
+default     = 5.0e-8
+source      = "実験室の設定（半径 50 nm のシリカ球、未照合）"
+range       = [1.0e-8, 1.0e-7]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-075"]
+
+[optmat.nonlinear.nearfield_tip_radius]
+label       = "近接場プローブの先端半径"
+unit        = "m"
+default     = 20.0e-9
+source      = "実験室の設定（先端半径 20 nm のプローブ、未照合）"
+range       = [5.0e-9, 60.0e-9]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-076"]
+
+[optmat.nonlinear.nearfield_tip_height]
+label       = "プローブと試料表面の距離"
+unit        = "m"
+default     = 30.0e-9
+source      = "実験室の設定（走査高さ 30 nm）"
+range       = [5.0e-9, 150.0e-9]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-076"]
