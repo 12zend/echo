@@ -1,1 +1,552 @@
 # T-0427: echo-thermo の実験室 existing_s06_b のパラメータ。既定値は現実の値（出典付き）。
+
+# --- PH-06-036/037 マクスウェル・ボルツマン分布・平均自由行程 ---
+[thermo.gas.temperature]
+label       = "気体の温度"
+unit        = "K"
+default     = 300.0
+source      = "室温の代表値（未照合）"
+range       = [200.0, 600.0]
+propagation = ["direct"]
+terms       = ["PH-06-036", "PH-06-037"]
+
+[thermo.gas.pressure]
+label       = "気体の圧力"
+unit        = "Pa"
+default     = 101325.0
+source      = "標準大気圧（ISO 2533、未照合）"
+range       = [10000.0, 200000.0]
+propagation = ["direct"]
+terms       = ["PH-06-037"]
+
+[thermo.gas.diameter]
+label       = "有効分子直径 d"
+unit        = "m"
+default     = 3.7e-10
+source      = "空気の有効分子直径の文献代表値（原典未照合）"
+range       = [2.0e-10, 6.0e-10]
+propagation = ["direct"]
+terms       = ["PH-06-037"]
+
+[thermo.gas.molar_mass]
+label       = "気体のモル質量"
+unit        = "kg mol^-1"
+default     = 0.02897
+source      = "空気の平均モル質量（未照合）"
+range       = [0.02, 0.05]
+propagation = ["direct"]
+terms       = ["PH-06-036"]
+
+# --- PH-06-038 接触熱抵抗 ---
+[thermo.contact.pressure]
+label       = "接触圧 P"
+unit        = "Pa"
+default     = 1.0e6
+source      = "接触界面の代表的な接触圧（未照合）"
+range       = [1.0e5, 5.0e6]
+propagation = ["direct"]
+terms       = ["PH-06-038"]
+
+[thermo.contact.roughness]
+label       = "二乗平均粗さ σ"
+unit        = "m"
+default     = 1.0e-6
+source      = "機械加工面の粗さの例（未照合）"
+range       = [5.0e-7, 2.0e-6]
+propagation = ["direct"]
+terms       = ["PH-06-038"]
+
+[thermo.contact.slope]
+label       = "表面傾斜 m"
+unit        = "1"
+default     = 0.1
+source      = "粗さ統計の傾斜の例（未照合）"
+range       = [0.05, 0.2]
+propagation = ["direct"]
+terms       = ["PH-06-038"]
+
+[thermo.contact.hardness]
+label       = "微小硬さ H_c"
+unit        = "Pa"
+default     = 1.0e9
+source      = "金属の微小硬さの代表値（未照合）"
+range       = [5.0e8, 2.0e9]
+propagation = ["direct"]
+terms       = ["PH-06-038"]
+
+[thermo.contact.delta_t]
+label       = "両端の温度差"
+unit        = "K"
+default     = 100.0
+source      = "実験室の設定（未照合）"
+range       = [20.0, 300.0]
+propagation = ["direct"]
+terms       = ["PH-06-038"]
+
+# --- PH-06-039 蒸発冷却 ---
+[thermo.evap.air_temperature]
+label       = "周囲の空気温度"
+unit        = "K"
+default     = 300.0
+source      = "室温の代表値（未照合）"
+range       = [280.0, 320.0]
+propagation = ["direct"]
+terms       = ["PH-06-039"]
+
+[thermo.evap.relative_humidity]
+label       = "相対湿度"
+unit        = "1"
+default     = 0.4
+source      = "乾燥した室内の例（未照合）"
+range       = [0.1, 0.9]
+propagation = ["direct"]
+terms       = ["PH-06-039"]
+
+[thermo.evap.pressure]
+label       = "空気の全圧"
+unit        = "Pa"
+default     = 101325.0
+source      = "標準大気圧（ISO 2533、未照合）"
+range       = [80000.0, 110000.0]
+propagation = ["direct"]
+terms       = ["PH-06-039"]
+
+[thermo.evap.droplet_radius]
+label       = "液滴の初期半径 r0"
+unit        = "m"
+default     = 5.0e-5
+source      = "微小液滴の例（未照合）"
+range       = [1.0e-5, 2.0e-4]
+propagation = ["direct"]
+terms       = ["PH-06-039"]
+
+# --- PH-06-040/041/042 断熱膨張・圧縮・ジュール・トムソン ---
+[thermo.adiabatic.gamma]
+label       = "比熱比 γ"
+unit        = "1"
+default     = 1.4
+source      = "二原子分子気体の代表値（未照合）"
+range       = [1.2, 1.67]
+propagation = ["direct"]
+terms       = ["PH-06-040", "PH-06-041"]
+
+[thermo.adiabatic.t1]
+label       = "初期温度 T1"
+unit        = "K"
+default     = 300.0
+source      = "室温の代表値（未照合）"
+range       = [200.0, 500.0]
+propagation = ["direct"]
+terms       = ["PH-06-040", "PH-06-041"]
+
+[thermo.adiabatic.volume_ratio]
+label       = "体積比"
+unit        = "1"
+default     = 2.0
+source      = "圧縮・膨張の例示比（未照合）"
+range       = [1.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-06-040", "PH-06-041"]
+
+[thermo.jt.a]
+label       = "vdW の引力定数 a"
+unit        = "Pa m^6 mol^-2"
+default     = 0.136
+source      = "窒素の van der Waals 定数（原典未照合）"
+range       = [0.05, 0.3]
+propagation = ["direct"]
+terms       = ["PH-06-042"]
+
+[thermo.jt.b]
+label       = "vdW の排除体積 b"
+unit        = "m^3 mol^-1"
+default     = 3.87e-5
+source      = "窒素の van der Waals 定数（原典未照合）"
+range       = [2.0e-5, 6.0e-5]
+propagation = ["direct"]
+terms       = ["PH-06-042"]
+
+[thermo.jt.cp]
+label       = "定圧モル比熱 C_p"
+unit        = "J mol^-1 K^-1"
+default     = 29.1
+source      = "窒素の常温付近の C_p（原典未照合）"
+range       = [20.0, 40.0]
+propagation = ["direct"]
+terms       = ["PH-06-042"]
+
+[thermo.jt.temperature]
+label       = "入口温度 T1"
+unit        = "K"
+default     = 300.0
+source      = "室温の代表値（未照合）"
+range       = [200.0, 500.0]
+propagation = ["direct"]
+terms       = ["PH-06-042"]
+
+[thermo.jt.pressure_in]
+label       = "入口圧力 p1"
+unit        = "Pa"
+default     = 1.0e6
+source      = "実験室の設定（未照合）"
+range       = [2.0e5, 2.0e6]
+propagation = ["direct"]
+terms       = ["PH-06-042"]
+
+[thermo.jt.pressure_out]
+label       = "出口圧力 p2"
+unit        = "Pa"
+default     = 1.0e5
+source      = "実験室の設定（未照合）"
+range       = [1.0e4, 5.0e5]
+propagation = ["direct"]
+terms       = ["PH-06-042"]
+
+# --- PH-06-035 ペルチェ効果 ---
+[thermo.peltier.seebeck]
+label       = "Seebeck 係数 S"
+unit        = "V K^-1"
+default     = 2.0e-4
+source      = "熱電材料の代表的な Seebeck 係数（未照合）"
+range       = [1.0e-4, 4.0e-4]
+propagation = ["direct"]
+terms       = ["PH-06-035"]
+
+[thermo.peltier.sigma]
+label       = "電気伝導率 σ"
+unit        = "S m^-1"
+default     = 1.0e5
+source      = "熱電材料の代表値（未照合）"
+range       = [1.0e4, 1.0e6]
+propagation = ["direct"]
+terms       = ["PH-06-035"]
+
+[thermo.peltier.kappa]
+label       = "熱伝導率 κ"
+unit        = "W m^-1 K^-1"
+default     = 1.5
+source      = "熱電材料の代表値（未照合）"
+range       = [0.5, 3.0]
+propagation = ["direct"]
+terms       = ["PH-06-035"]
+
+[thermo.peltier.current]
+label       = "電流 I"
+unit        = "A"
+default     = 1.0
+source      = "素子の動作電流の例（未照合）"
+range       = [0.1, 5.0]
+propagation = ["direct"]
+terms       = ["PH-06-035"]
+
+[thermo.peltier.cold_temperature]
+label       = "低温端の温度"
+unit        = "K"
+default     = 300.0
+source      = "室温の低温端（未照合）"
+range       = [280.0, 340.0]
+propagation = ["direct"]
+terms       = ["PH-06-035"]
+
+[thermo.peltier.delta_t]
+label       = "低温端と高温端の温度差"
+unit        = "K"
+default     = 30.0
+source      = "素子の温度差の例（未照合）"
+range       = [5.0, 80.0]
+propagation = ["direct"]
+terms       = ["PH-06-035"]
+
+[thermo.peltier.area]
+label       = "素子の断面積 A"
+unit        = "m^2"
+default     = 1.0e-4
+source      = "素子の寸法の例（未照合）"
+range       = [5.0e-5, 2.0e-4]
+propagation = ["direct"]
+terms       = ["PH-06-035"]
+
+[thermo.peltier.length]
+label       = "素子の長さ L"
+unit        = "m"
+default     = 0.01
+source      = "素子の寸法の例（未照合）"
+range       = [0.005, 0.02]
+propagation = ["direct"]
+terms       = ["PH-06-035"]
+
+# --- PH-06-043 沸騰様式の遷移 ---
+[thermo.boiling.superheat]
+label       = "壁面過熱度"
+unit        = "K"
+default     = 10.0
+source      = "沸騰曲線の動作点の例（未照合）"
+range       = [2.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-06-043"]
+
+[thermo.boiling.latent_heat]
+label       = "蒸発潜熱 h_fg"
+unit        = "J kg^-1"
+default     = 2.257e6
+source      = "100 ℃ の水の蒸発潜熱（原典未照合）"
+range       = [1.8e6, 2.5e6]
+propagation = ["direct"]
+terms       = ["PH-06-043"]
+
+[thermo.boiling.surface_tension]
+label       = "表面張力 σ"
+unit        = "N m^-1"
+default     = 0.0589
+source      = "100 ℃ 付近の水の表面張力（原典未照合）"
+range       = [0.03, 0.08]
+propagation = ["direct"]
+terms       = ["PH-06-043"]
+
+[thermo.boiling.rohsenow_csf]
+label       = "Rohsenow 係数 C_sf"
+unit        = "1"
+default     = 0.013
+source       = "水–金属面の Rohsenow 係数の例（原典未照合）"
+range       = [0.005, 0.025]
+propagation = ["direct"]
+terms       = ["PH-06-043"]
+
+[thermo.boiling.emissivity]
+label       = "表面の放射率 ε"
+unit        = "1"
+default     = 0.9
+source       = "濡れた金属面の代表値（未照合）"
+range       = [0.1, 1.0]
+propagation = ["direct"]
+terms       = ["PH-06-043"]
+
+# --- PH-06-044/045 過飽和・結露 ---
+[thermo.humid.air_temperature]
+label       = "空気の温度"
+unit        = "K"
+default     = 300.0
+source      = "室温の代表値（未照合）"
+range       = [280.0, 320.0]
+propagation = ["direct"]
+terms       = ["PH-06-044", "PH-06-045"]
+
+[thermo.humid.relative_humidity]
+label       = "相対湿度"
+unit        = "1"
+default     = 0.6
+source      = "室内の例（未照合）"
+range       = [0.2, 0.95]
+propagation = ["direct"]
+terms       = ["PH-06-044", "PH-06-045"]
+
+[thermo.humid.pressure]
+label       = "空気の全圧"
+unit        = "Pa"
+default     = 101325.0
+source      = "標準大気圧（ISO 2533、未照合）"
+range       = [80000.0, 110000.0]
+propagation = ["direct"]
+terms       = ["PH-06-044", "PH-06-045"]
+
+[thermo.humid.inner_temperature]
+label       = "壁の内側の温度"
+unit        = "K"
+default     = 285.0
+source      = "冷やされた窓ガラスの例（未照合）"
+range       = [278.0, 295.0]
+propagation = ["direct"]
+terms       = ["PH-06-045"]
+
+[thermo.humid.wall_thickness]
+label       = "壁の厚さ"
+unit        = "m"
+default     = 0.005
+source      = "窓ガラスの厚さの例（未照合）"
+range       = [0.002, 0.02]
+propagation = ["direct"]
+terms       = ["PH-06-045"]
+
+[thermo.humid.wall_conductivity]
+label       = "壁の熱伝導率 k"
+unit        = "W m^-1 K^-1"
+default     = 1.0
+source      = "ガラスの熱伝導率の代表値（未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-06-045"]
+
+[thermo.humid.height]
+label       = "壁の高さ L"
+unit        = "m"
+default     = 0.2
+source      = "窓の高さの例（未照合）"
+range       = [0.05, 0.5]
+propagation = ["direct"]
+terms       = ["PH-06-045"]
+
+[thermo.humid.radiant_temperature]
+label       = "周囲の放射温度"
+unit        = "K"
+default     = 280.0
+source      = "冷たい空の放射温度の例（未照合）"
+range       = [260.0, 295.0]
+propagation = ["direct"]
+terms       = ["PH-06-045"]
+
+[thermo.humid.emissivity]
+label       = "外表面の放射率"
+unit        = "1"
+default     = 0.9
+source      = "ガラス面の代表値（未照合）"
+range       = [0.1, 1.0]
+propagation = ["direct"]
+terms       = ["PH-06-045"]
+
+# --- PH-06-048/049/051/052 微細組織 ---
+[thermo.micro.undercooling]
+label       = "無次元過冷却 Ω"
+unit        = "1"
+default     = 0.5
+source      = "Ivantsov 解の検証用の例（未照合）"
+range       = [0.1, 0.9]
+propagation = ["direct"]
+terms       = ["PH-06-048"]
+
+[thermo.micro.partition]
+label       = "平衡分配係数 k"
+unit        = "1"
+default     = 0.3
+source      = "合金の分配係数の例（未照合）"
+range       = [0.05, 0.8]
+propagation = ["direct"]
+terms       = ["PH-06-049"]
+
+[thermo.micro.initial_composition]
+label       = "初期組成 C0"
+unit        = "1"
+default     = 0.1
+source      = "合金の初期組成の例（未照合）"
+range       = [0.01, 0.4]
+propagation = ["direct"]
+terms       = ["PH-06-049"]
+
+[thermo.micro.ch_mobility]
+label       = "Cahn–Hilliard の移動度 M"
+unit        = "1"
+default     = 1.0
+source      = "実験室の無次元設定（未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-06-051"]
+
+[thermo.micro.ch_kappa]
+label       = "Cahn–Hilliard の勾配係数 κ"
+unit        = "1"
+default     = 0.03125
+source      = "実験室の無次元設定（未照合）"
+range       = [0.015, 0.06]
+propagation = ["direct"]
+terms       = ["PH-06-051"]
+
+[thermo.micro.ripen_rate]
+label       = "LSW 粗大化の速度定数 K"
+unit        = "1"
+default     = 0.02
+source      = "実験室の無次元設定（未照合）"
+range       = [0.005, 0.05]
+propagation = ["direct"]
+terms       = ["PH-06-052"]
+
+# --- PH-06-054 水の密度異常 ---
+[thermo.water_anomaly.pressure]
+label       = "圧力"
+unit        = "Pa"
+default     = 101325.0
+source      = "標準大気圧（ISO 2533、未照合）"
+range       = [50000.0, 200000.0]
+propagation = ["direct"]
+terms       = ["PH-06-054"]
+
+[thermo.water_anomaly.temperature]
+label       = "基準温度"
+unit        = "K"
+default     = 277.13
+source      = "最大密度温度の近傍（IAPWS、原典未照合）"
+range       = [274.0, 283.0]
+propagation = ["direct"]
+terms       = ["PH-06-054"]
+
+# --- PH-06-056 放射冷却 ---
+[thermo.radcool.emissivity]
+label       = "表面の放射率 ε"
+unit        = "1"
+default     = 0.9
+source      = "典型的な地表・塗装面の放射率（未照合）"
+range       = [0.1, 1.0]
+propagation = ["direct"]
+terms       = ["PH-06-056"]
+
+[thermo.radcool.surface_temperature]
+label       = "表面の初期温度"
+unit        = "K"
+default     = 300.0
+source      = "室温の代表値（未照合）"
+range       = [260.0, 340.0]
+propagation = ["direct"]
+terms       = ["PH-06-056"]
+
+[thermo.radcool.sky_temperature]
+label       = "空の実効温度"
+unit        = "K"
+default     = 260.0
+source      = "晴天夜間の空の実効温度の例（未照合）"
+range       = [220.0, 290.0]
+propagation = ["direct"]
+terms       = ["PH-06-056"]
+
+[thermo.radcool.heat_capacity]
+label       = "表面の熱容量 C"
+unit        = "J K^-1"
+default     = 5000.0
+source      = "薄い表面層の例示値（未照合）"
+range       = [1000.0, 10000.0]
+propagation = ["direct"]
+terms       = ["PH-06-056"]
+
+# --- PH-06-061 ゆらぎの定理 ---
+[thermo.fluct.temperature]
+label       = "熱浴の温度"
+unit        = "K"
+default     = 300.0
+source      = "室温の代表値（未照合）"
+range       = [200.0, 500.0]
+propagation = ["direct"]
+terms       = ["PH-06-061"]
+
+[thermo.fluct.stiffness_initial]
+label       = "初期トラップの剛性 κ_i"
+unit        = "N m^-1"
+default     = 1.0e-4
+source      = "光ピンセットの例示的な剛性（未照合）"
+range       = [5.0e-5, 2.0e-4]
+propagation = ["direct"]
+terms       = ["PH-06-061"]
+
+[thermo.fluct.stiffness_final]
+label       = "最終トラップの剛性 κ_f"
+unit        = "N m^-1"
+default     = 2.0e-4
+source      = "光ピンセットの例示的な剛性（未照合）"
+range       = [1.5e-4, 4.0e-4]
+propagation = ["direct"]
+terms       = ["PH-06-061"]
+
+[thermo.fluct.trajectories]
+label       = "軌道数 N_traj"
+unit        = "1"
+default     = 20000.0
+source      = "実験室の統計設定（未照合）"
+range       = [5000.0, 40000.0]
+propagation = ["direct"]
+terms       = ["PH-06-061"]
