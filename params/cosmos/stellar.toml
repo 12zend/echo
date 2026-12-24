@@ -1,1 +1,289 @@
 # T-0396: echo-cosmos の実験室 stellar のパラメータ。既定値は現実の値（出典付き）。
+
+[cosmos.stellar.cloud_temperature]
+label       = "分子雲の温度"
+unit        = "K"
+default     = 10.0
+source      = "典型的な分子雲の温度 10 K（カード PH-18-014 の典型値、未照合）"
+range       = [3.0, 100.0]
+propagation = ["direct"]
+terms       = ["PH-18-014", "PH-18-046"]
+
+[cosmos.stellar.cloud_number_density]
+label       = "分子雲の数密度"
+unit        = "m^-3"
+default     = 1.0e10
+source      = "典型的な分子雲の数密度 10^4 cm^-3 = 10^10 m^-3（カード PH-18-014 の典型値、未照合）"
+range       = [1.0e9, 1.0e11]
+propagation = ["direct"]
+terms       = ["PH-18-014", "PH-18-046"]
+
+[cosmos.stellar.mean_molecular_weight]
+label       = "分子雲の平均分子量 μ"
+unit        = "1"
+default     = 2.33
+source      = "分子雲の平均分子量 2.33（カード PH-18-014 の値、未照合）"
+range       = [1.0, 4.0]
+propagation = ["direct"]
+terms       = ["PH-18-014"]
+
+[cosmos.stellar.sun_luminosity]
+label       = "太陽光度（公称）"
+unit        = "W"
+default     = 3.828e26
+source      = "IAU 2015 Resolution B3 公称値 L☉^N = 3.828e26 W（params/astro/sun.toml と同じ）"
+range       = [3.828e25, 3.828e27]
+propagation = ["direct"]
+terms       = ["PH-18-015"]
+
+[cosmos.stellar.sun_mass]
+label       = "太陽質量（GM☉ から導出）"
+unit        = "kg"
+default     = 1.98841e30
+source      = "IAU 2015 Resolution B3 公称値 GM☉^N = 1.3271244e20 m3 s-2 を G で割った導出値（未照合）"
+range       = [1.98841e29, 1.98841e31]
+propagation = ["direct"]
+terms       = ["PH-18-015", "PH-18-016", "PH-18-044"]
+
+[cosmos.stellar.mass_luminosity_alpha]
+label       = "主系列の質量光度関係の指数 α"
+unit        = "1"
+default     = 3.5
+source      = "L ∝ M^3.5 の経験値（カード PH-18-015、未照合）"
+range       = [2.5, 4.5]
+propagation = ["direct"]
+terms       = ["PH-18-015"]
+
+[cosmos.stellar.core_hydrogen_fraction]
+label       = "燃焼に寄与する水素の質量割合"
+unit        = "1"
+default     = 0.1
+source      = "太陽の中心部の水素割合の目安 約 10 %（カード PH-18-015、未照合）"
+range       = [0.05, 0.2]
+propagation = ["direct"]
+terms       = ["PH-18-015"]
+
+[cosmos.stellar.wind_temperature]
+label       = "コロナ温度（恒星風の等温温度）"
+unit        = "K"
+default     = 1.5e6
+source      = "太陽風のコロナ温度 約 1.5e6 K（カード PH-18-016 の典型値、未照合）"
+range       = [5.0e5, 5.0e6]
+propagation = ["direct"]
+terms       = ["PH-18-016"]
+
+[cosmos.stellar.wind_number_density_1au]
+label       = "1 天文単位での太陽風の数密度"
+unit        = "m^-3"
+default     = 5.0e6
+source      = "1 au での太陽風数密度 約 5 cm^-3 = 5e6 m^-3（カード PH-18-016 の典型値、未照合）"
+range       = [1.0e6, 2.0e7]
+propagation = ["direct"]
+terms       = ["PH-18-016"]
+
+[cosmos.stellar.wind_speed_1au]
+label       = "1 天文単位での太陽風の速さ"
+unit        = "m s^-1"
+default     = 4.0e5
+source      = "1 au での低速太陽風 約 400 km s^-1（カード PH-18-016 の典型値、未照合）"
+range       = [2.5e5, 8.0e5]
+propagation = ["direct"]
+terms       = ["PH-18-016"]
+
+[cosmos.stellar.flare_magnetic_field]
+label       = "活動領域の磁場の強さ"
+unit        = "T"
+default     = 0.1
+source      = "活動領域の磁場 約 0.1 T（1 kG。カード PH-18-017 の典型値、未照合）"
+range       = [0.02, 0.3]
+propagation = ["direct"]
+terms       = ["PH-18-017"]
+
+[cosmos.stellar.flare_region_size]
+label       = "活動領域の大きさ（一辺）"
+unit        = "m"
+default     = 1.0e7
+source      = "活動領域の大きさ 約 10^7 m（カード PH-18-017 の典型値、未照合）"
+range       = [2.0e6, 5.0e7]
+propagation = ["direct"]
+terms       = ["PH-18-017"]
+
+[cosmos.stellar.flare_free_fraction]
+label       = "解放できる磁気エネルギーの割合 f_free"
+unit        = "1"
+default     = 0.1
+source      = "カード PH-18-017 の範囲 0.1〜1 の下端（要確認）"
+range       = [0.05, 1.0]
+propagation = ["direct"]
+terms       = ["PH-18-017"]
+
+[cosmos.stellar.flare_rise_time]
+label       = "フレアの立ち上がり時間"
+unit        = "s"
+default     = 300.0
+source      = "カード PH-18-017 の立ち上がり 数分の代表値 5 分（未照合）"
+range       = [60.0, 900.0]
+propagation = ["direct"]
+terms       = ["PH-18-017"]
+
+[cosmos.stellar.flare_decay_time]
+label       = "フレアの減衰時間"
+unit        = "s"
+default     = 3600.0
+source      = "カード PH-18-017 の減衰 数十分〜数時間の代表値 1 時間（未照合）"
+range       = [600.0, 10800.0]
+propagation = ["direct"]
+terms       = ["PH-18-017"]
+
+[cosmos.stellar.ni56_mass]
+label       = "超新星のニッケル 56 の質量"
+unit        = "kg"
+default     = 1.193046e30
+source      = "Ia 型超新星の代表値 0.6 M☉（カード PH-18-018 の範囲、未照合）"
+range       = [3.97682e29, 1.98841e30]
+propagation = ["direct"]
+terms       = ["PH-18-018"]
+
+[cosmos.stellar.ejecta_velocity]
+label       = "超新星放出物の膨張速度"
+unit        = "m s^-1"
+default     = 1.0e7
+source      = "Ia 型の膨張速度 約 1.0e4 km s^-1（カード PH-18-018 の典型値、未照合）"
+range       = [5.0e6, 2.0e7]
+propagation = ["direct"]
+terms       = ["PH-18-018"]
+
+[cosmos.stellar.ni56_half_life]
+label       = "ニッケル 56 の半減期"
+unit        = "s"
+default     = 525312.0
+source      = "Ni-56 の半減期 6.08 日（カード PH-18-018、NNDC 未照合）"
+range       = [3.6e5, 7.2e5]
+propagation = ["direct"]
+terms       = ["PH-18-018"]
+
+[cosmos.stellar.co56_half_life]
+label       = "コバルト 56 の半減期"
+unit        = "s"
+default     = 6670080.0
+source      = "Co-56 の半減期 77.2 日（カード PH-18-018、NNDC 未照合）"
+range       = [5.0e6, 8.5e6]
+propagation = ["direct"]
+terms       = ["PH-18-018"]
+
+[cosmos.stellar.neutron_star_mass]
+label       = "中性子星の質量"
+unit        = "kg"
+default     = 2.783774e30
+source      = "代表値 1.4 M☉（カード PH-18-019、Özel & Freire 2016 の観測まとめ、未照合）"
+range       = [2.0e30, 4.0e30]
+propagation = ["direct"]
+terms       = ["PH-18-019"]
+
+[cosmos.stellar.neutron_star_radius]
+label       = "中性子星の半径"
+unit        = "m"
+default     = 12000.0
+source      = "代表値 12 km（カード PH-18-019 の観測推定、未照合）"
+range       = [9000.0, 15000.0]
+propagation = ["direct"]
+terms       = ["PH-18-019"]
+
+[cosmos.stellar.pulsar_period]
+label       = "パルサーの自転周期（Crab）"
+unit        = "s"
+default     = 0.0335
+source      = "Crab パルサーの P = 0.0335 s（カード PH-18-020、ATNF、未照合）"
+range       = [0.01, 1.0]
+propagation = ["direct"]
+terms       = ["PH-18-020"]
+
+[cosmos.stellar.pulsar_period_dot]
+label       = "パルサーの周期変化率（Crab）"
+unit        = "1"
+default     = 4.2e-13
+source      = "Crab パルサーの Ṗ = 4.2e-13 s s^-1（カード PH-18-020、ATNF、未照合）"
+range       = [1.0e-14, 4.0e-12]
+propagation = ["direct"]
+terms       = ["PH-18-020"]
+
+[cosmos.stellar.pulsar_inclination]
+label       = "磁気軸と自転軸の傾き α"
+unit        = "rad"
+default     = 1.0472
+source      = "代表値 60 度（実験室の設定、反事実）"
+range       = [0.2, 1.5]
+propagation = ["direct"]
+terms       = ["PH-18-020"]
+
+[cosmos.stellar.pulsar_beam_half_angle]
+label       = "パルサーのビーム半頂角"
+unit        = "rad"
+default     = 0.1745
+source      = "代表値 10 度（直径 20 度のビーム、未照合）"
+range       = [0.05, 0.6]
+propagation = ["direct"]
+terms       = ["PH-18-020"]
+
+[cosmos.stellar.white_dwarf_mass]
+label       = "白色矮星の質量"
+unit        = "kg"
+default     = 1.193046e30
+source      = "代表値 0.6 M☉（実験室の設定、未照合）"
+range       = [3.97682e29, 2.386092e30]
+propagation = ["direct"]
+terms       = ["PH-18-044"]
+
+[cosmos.stellar.mean_molecular_weight_electrons]
+label       = "電子の平均分子量 μ_e"
+unit        = "1"
+default     = 2.0
+source      = "炭素・酸素の白色矮星の μ_e = 2（カード PH-18-044、未照合）"
+range       = [1.0, 3.0]
+propagation = ["direct"]
+terms       = ["PH-18-044"]
+
+[cosmos.stellar.white_dwarf_temperature]
+label       = "白色矮星の表面温度"
+unit        = "K"
+default     = 10000.0
+source      = "代表値 10^4 K（実験室の設定、未照合）"
+range       = [4000.0, 50000.0]
+propagation = ["direct"]
+terms       = ["PH-18-044"]
+
+[cosmos.stellar.nova_peak_absolute_magnitude]
+label       = "新星のピーク絶対等級"
+unit        = "1"
+default     = -8.0
+source      = "古典新星の代表値 −8 等（カード PH-18-045 の範囲 −7〜−9、未照合）"
+range       = [-10.0, -5.0]
+propagation = ["direct"]
+terms       = ["PH-18-045"]
+
+[cosmos.stellar.nova_t2_days]
+label       = "新星の減光の速さ t2（2 等下がるまでの日数）"
+unit        = "s"
+default     = 2592000.0
+source      = "代表値 30 日（実験室の設定、未照合）"
+range       = [518400.0, 15552000.0]
+propagation = ["direct"]
+terms       = ["PH-18-045"]
+
+[cosmos.stellar.nova_ejecta_velocity]
+label       = "新星の殻の膨張速度"
+unit        = "m s^-1"
+default     = 1.0e6
+source      = "古典新星の殻の速度 1000 km s^-1（カード PH-18-045 の範囲 数百〜数千 km s^-1、未照合）"
+range       = [3.0e5, 3.0e6]
+propagation = ["direct"]
+terms       = ["PH-18-045"]
+
+[cosmos.stellar.nova_distance]
+label       = "新星までの距離"
+unit        = "m"
+default     = 3.085677581491367e19
+source      = "1 kpc（1 pc = 648000/π au、IAU 2012 B2 の定義から導出）"
+range       = [3.085677581491367e18, 3.085677581491367e20]
+propagation = ["direct"]
+terms       = ["PH-18-045"]
