@@ -5,3 +5,4 @@
 pub mod collective;
 pub mod dynamics;
 pub mod statistical;
+pub mod reaction_diffusion;
