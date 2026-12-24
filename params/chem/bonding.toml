@@ -1,1 +1,299 @@
 # T-0364: echo-chem の実験室 bonding のパラメータ。既定値は現実の値（出典付き）。
+# 本文を開いて確かめていない値は source に（未照合）と書いてある。
+
+[chem.bond.h2_separation]
+label       = "H2+ の基準核間距離"
+unit        = "m"
+default     = 1.06e-10
+source      = "H2+ の平衡核間距離 1.06 Å（Herzberg, Spectra of Diatomic Molecules、未照合）"
+range       = [5.0e-11, 2.0e-10]
+propagation = ["direct"]
+terms       = ["PH-11-001", "PH-11-002"]
+
+[chem.bond.h2_well_depth]
+label       = "H2 の結合解離エネルギー"
+unit        = "J mol^-1"
+default     = 436000.0
+source      = "H–H 結合解離エネルギー 436 kJ mol⁻¹（Blanksby & Ellison 2003、カード PH-11-001、未照合）"
+range       = [200000.0, 900000.0]
+propagation = ["direct"]
+terms       = ["PH-11-002"]
+
+[chem.bond.h2_equilibrium]
+label       = "H2 の平衡結合長"
+unit        = "m"
+default     = 7.41e-11
+source      = "H2 の平衡結合長 74.1 pm（分光データ、未照合）"
+range       = [5.0e-11, 1.2e-10]
+propagation = ["direct"]
+terms       = ["PH-11-002"]
+
+[chem.bond.h2_wavenumber]
+label       = "H2 の伸縮振動波数"
+unit        = "m^-1"
+default     = 440100.0
+source      = "H2 の振動波数 4401 cm⁻¹（分光データ、未照合）"
+range       = [300000.0, 600000.0]
+propagation = ["direct"]
+terms       = ["PH-11-002"]
+
+[chem.bond.energy_scale]
+label       = "結合エネルギーの倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータの候補（カード PH-11-001 §9）。既定 1 は現実の結合強さ"
+range       = [0.1, 3.0]
+propagation = ["direct"]
+terms       = ["PH-11-001", "PH-11-002", "PH-11-004"]
+
+[chem.ionic.nearest_neighbor]
+label       = "イオン結晶の最近接距離"
+unit        = "m"
+default     = 2.82e-10
+source      = "NaCl の最近接距離 0.282 nm（Kittel, Introduction to Solid State Physics、未照合）"
+range       = [2.2e-10, 3.5e-10]
+propagation = ["direct"]
+terms       = ["PH-11-003"]
+
+[chem.ionic.born_exponent]
+label       = "Born 指数"
+unit        = "1"
+default     = 8.0
+source      = "NaCl の Born 指数の代表値（カード PH-11-003、未照合）"
+range       = [5.0, 12.0]
+propagation = ["direct"]
+terms       = ["PH-11-003"]
+
+[chem.metal.nearest_neighbor]
+label       = "銅の最近接距離（ポテンシャルの基準長）"
+unit        = "m"
+default     = 2.556e-10
+source      = "Cu の r0 = 2.556 Å（Cleri & Rosato, Phys. Rev. B 48, 22 (1993)、未照合）"
+range       = [2.3e-10, 2.8e-10]
+propagation = ["direct"]
+terms       = ["PH-11-004"]
+
+[chem.vdw.epsilon]
+label       = "アルゴンの Lennard-Jones 井戸の深さ"
+unit        = "J"
+default     = 1.6567788e-21
+source      = "Ar の ε/k_B ≈ 120 K（Hirschfelder et al. 1954、未照合）"
+range       = [6.0e-22, 4.0e-21]
+propagation = ["direct"]
+terms       = ["PH-11-006"]
+
+[chem.vdw.sigma]
+label       = "アルゴンの Lennard-Jones 衝突直径"
+unit        = "m"
+default     = 3.4e-10
+source      = "Ar の σ ≈ 0.34 nm（Hirschfelder et al. 1954、未照合）"
+range       = [2.8e-10, 4.0e-10]
+propagation = ["direct"]
+terms       = ["PH-11-006"]
+
+[chem.vdw.epsilon_scale]
+label       = "ファンデルワールス力の倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータの候補（カード PH-11-001 §9）。既定 1 は現実の分子間力"
+range       = [0.1, 3.0]
+propagation = ["direct"]
+terms       = ["PH-11-006"]
+
+[chem.hbond.energy]
+label       = "水の水素結合エネルギー（1 結合あたり）"
+unit        = "J mol^-1"
+default     = 20000.0
+source      = "水の水素結合 約 20 kJ mol⁻¹（Jeffrey, An Introduction to Hydrogen Bonding (1997)、カード PH-11-001、未照合）"
+range       = [10000.0, 30000.0]
+propagation = ["direct"]
+terms       = ["PH-11-005"]
+
+[chem.hbond.distance]
+label       = "水素結合の O···O 平衡距離"
+unit        = "m"
+default     = 2.8e-10
+source      = "水・氷の O···O 距離 約 0.28 nm（文献、未照合）"
+range       = [2.4e-10, 3.3e-10]
+propagation = ["direct"]
+terms       = ["PH-11-005"]
+
+[chem.hbond.wavenumber]
+label       = "水素結合の O···O 伸縮振動波数"
+unit        = "m^-1"
+default     = 15000.0
+source      = "水素結合の伸縮振動 約 150 cm⁻¹（文献、未照合）"
+range       = [8000.0, 25000.0]
+propagation = ["direct"]
+terms       = ["PH-11-005"]
+
+[chem.hbond.energy_scale]
+label       = "水素結合の強さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータの候補（カード PH-11-001 §9）。既定 1 は現実の水素結合"
+range       = [0.1, 2.5]
+propagation = ["direct"]
+terms       = ["PH-11-005"]
+
+[chem.solvation.dielectric]
+label       = "水の比誘電率（25 °C）"
+unit        = "1"
+default     = 78.4
+source      = "水の比誘電率 78.4（CRC Handbook、カード PH-11-017、未照合）"
+range       = [10.0, 120.0]
+propagation = ["direct"]
+terms       = ["PH-11-017"]
+
+[chem.solvation.ion_radius]
+label       = "イオンの有効半径（Born 式）"
+unit        = "m"
+default     = 2.0e-10
+source      = "カード PH-11-017 の仮定値 0.2 nm（Shannon 1976 の結晶半径とは別）"
+range       = [1.0e-10, 4.0e-10]
+propagation = ["direct"]
+terms       = ["PH-11-017"]
+
+[chem.solvation.dielectric_scale]
+label       = "溶媒の誘電率の倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータの候補（カード PH-11-017 §9）。既定 1 は現実の水"
+range       = [0.1, 2.0]
+propagation = ["direct"]
+terms       = ["PH-11-017"]
+
+[chem.polymorph.delta_h]
+label       = "多形 A→B の転移エンタルピー"
+unit        = "J mol^-1"
+default     = 401.0
+source      = "硫黄の斜方→単斜転移の転移熱 約 0.401 kJ mol⁻¹（CRC Handbook、未照合）"
+range       = [150.0, 1000.0]
+propagation = ["direct"]
+terms       = ["PH-11-057"]
+
+[chem.polymorph.delta_s]
+label       = "多形 A→B の転移エントロピー"
+unit        = "J mol^-1 K^-1"
+default     = 1.09
+source      = "硫黄の転移温度 368 K と転移熱からの換算値（文献、未照合）"
+range       = [0.4, 3.0]
+propagation = ["direct"]
+terms       = ["PH-11-057"]
+
+[chem.polymorph.gamma]
+label       = "多形の界面エネルギー"
+unit        = "J m^-2"
+default     = 0.02
+source      = "分子結晶の界面エネルギーの代表的仮定値（カード PH-11-057 §4、未照合）"
+range       = [0.005, 0.1]
+propagation = ["direct"]
+terms       = ["PH-11-057"]
+
+[chem.polymorph.molecular_volume]
+label       = "多形の分子体積"
+unit        = "m^3"
+default     = 6.13e-29
+source      = "炭酸カルシウムのモル体積 36.9 cm³ mol⁻¹ からの換算（文献、未照合）"
+range       = [2.0e-29, 1.5e-28]
+propagation = ["direct"]
+terms       = ["PH-11-057"]
+
+[chem.polymorph.free_energy_scale]
+label       = "多形の自由エネルギー差の倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータの候補（カード PH-11-057 §9）。既定 1 は現実の値"
+range       = [0.1, 3.0]
+propagation = ["direct"]
+terms       = ["PH-11-057"]
+
+[chem.polymorph.gamma_scale]
+label       = "多形の界面エネルギーの倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータの候補（カード PH-11-057 §9）。既定 1 は現実の値"
+range       = [0.1, 3.0]
+propagation = ["direct"]
+terms       = ["PH-11-057"]
+
+[chem.polymorph.birefringence_calcite]
+label       = "方解石の複屈折"
+unit        = "1"
+default     = 0.172
+source      = "方解石の複屈折 約 0.17（光学の文献、カード PH-11-057、未照合）"
+range       = [0.1, 0.25]
+propagation = ["direct"]
+terms       = ["PH-11-057"]
+
+[chem.polymorph.birefringence_aragonite]
+label       = "あられ石の複屈折"
+unit        = "1"
+default     = 0.155
+source      = "あられ石の複屈折（光学の文献、未照合）"
+range       = [0.08, 0.22]
+propagation = ["direct"]
+terms       = ["PH-11-057"]
+
+[chem.isotope.wavenumber_h]
+label       = "C–H 伸縮振動の波数"
+unit        = "m^-1"
+default     = 290000.0
+source      = "C–H 伸縮 約 2900 cm⁻¹（分光データ、カード PH-11-058、未照合）"
+range       = [200000.0, 350000.0]
+propagation = ["direct"]
+terms       = ["PH-11-058"]
+
+[chem.isotope.wavenumber_d]
+label       = "C–D 伸縮振動の波数"
+unit        = "m^-1"
+default     = 210000.0
+source      = "C–D 伸縮 約 2100 cm⁻¹（分光データ、カード PH-11-058、未照合）"
+range       = [140000.0, 270000.0]
+propagation = ["direct"]
+terms       = ["PH-11-058"]
+
+[chem.isotope.zpe_scale]
+label       = "零点エネルギーの寄与の倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータの候補（カード PH-11-058 §9）。既定 1 は現実、0 で同位体効果が消える"
+range       = [0.0, 2.0]
+propagation = ["direct"]
+terms       = ["PH-11-058"]
+
+[chem.chirality.specific_rotation]
+label       = "ショ糖の比旋光度"
+unit        = "rad m^2 kg^-1"
+default     = 0.011606439525762291
+source      = "ショ糖 [α]_D^20 = +66.5 deg dm⁻¹ (g mL⁻¹)⁻¹（CRC Handbook、カード PH-11-060、未照合）"
+range       = [0.0, 0.035]
+propagation = ["direct"]
+terms       = ["PH-11-060"]
+
+[chem.chirality.rotation_scale]
+label       = "旋光度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "反事実パラメータの候補（カード PH-11-060 §9）。既定 1 は現実、0 で旋光が消える"
+range       = [0.0, 2.0]
+propagation = ["direct"]
+terms       = ["PH-11-060"]
+
+[chem.chirality.concentration]
+label       = "キラル溶液の質量濃度"
+unit        = "kg m^-3"
+default     = 100.0
+source      = "カード PH-11-060 の数値例 0.1 g mL⁻¹ (= 100 kg m⁻³)"
+range       = [10.0, 400.0]
+propagation = ["direct"]
+terms       = ["PH-11-060"]
+
+[chem.chirality.path_length]
+label       = "旋光計の光路長"
+unit        = "m"
+default     = 0.1
+source      = "カード PH-11-060 の数値例 1 dm (= 0.1 m)"
+range       = [0.01, 0.5]
+propagation = ["direct"]
+terms       = ["PH-11-060"]
