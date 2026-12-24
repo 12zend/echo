@@ -14,7 +14,9 @@ use core::fmt;
 use echo_core::units::{Dim, Quantity};
 use typenum::consts::{N1, N2, N3, P1, P2, P3, P4, Z0};
 
+pub mod bessel;
 pub mod complex;
+pub mod eddy;
 pub mod linalg;
 pub mod network;
 pub mod rlc;
@@ -63,6 +65,21 @@ pub type MagneticFlux<T = f64> = Quantity<Dim<P2, P1, N2, N1, Z0, Z0, Z0>, T>;
 ///
 /// Terms: PH-07-035
 pub type SpecificHeat<T = f64> = Quantity<Dim<P2, Z0, N2, Z0, N1, Z0, Z0>, T>;
+
+/// Magnetic field strength, `L⁻¹ I` (A m⁻¹).
+///
+/// Terms: PH-07-016
+pub type MagneticFieldStrength<T = f64> = Quantity<Dim<N1, Z0, Z0, P1, Z0, Z0, Z0>, T>;
+
+/// Power per unit area, `M T⁻³` (W m⁻²).
+///
+/// Terms: PH-07-036
+pub type SurfacePowerDensity<T = f64> = Quantity<Dim<Z0, P1, N3, Z0, Z0, Z0, Z0>, T>;
+
+/// Power per unit length, `L M T⁻³` (W m⁻¹).
+///
+/// Terms: PH-07-036
+pub type PowerPerLength<T = f64> = Quantity<Dim<P1, P1, N3, Z0, Z0, Z0, Z0>, T>;
 
 /// Errors from the circuit and field solvers.
 #[derive(Debug, Clone, PartialEq, Eq)]
