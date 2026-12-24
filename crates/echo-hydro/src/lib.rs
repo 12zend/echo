@@ -4,5 +4,6 @@
 
 pub mod cryosphere;
 pub mod glacier;
+pub mod circulation;
 pub mod shallow_water;
 pub mod waves;
