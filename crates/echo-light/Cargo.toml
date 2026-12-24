@@ -8,6 +8,9 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+echo-params.workspace = true
+echo-lab.workspace = true
+typenum.workspace = true
 echo-core.workspace = true
 rayon.workspace = true
 echo-optmat.workspace = true
@@ -22,4 +25,3 @@ gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
 workspace = true
 
 [dev-dependencies]
-echo-params.workspace = true

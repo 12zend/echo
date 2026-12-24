@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+echo-params.workspace = true
+echo-lab.workspace = true
 echo-core.workspace = true
 echo-thermo = { path = "../echo-thermo" }
 typenum.workspace = true

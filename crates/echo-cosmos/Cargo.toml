@@ -8,6 +8,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+echo-lab.workspace = true
 echo-core.workspace = true
 echo-params.workspace = true
 serde.workspace = true

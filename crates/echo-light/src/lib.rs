@@ -2,6 +2,9 @@
 //!
 //! 担当分野: §8 光学（輸送側）（`docs/01_architecture.md` §11）。
 
+pub mod appearance;
+pub mod labs;
+
 pub mod atmosphere;
 pub mod cloudscape;
 pub mod geometry;

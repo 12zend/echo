@@ -13,6 +13,12 @@
 //! 角度はラジアンの `f64`、無次元量は `f64` で受ける（`echo-core` に角度型がないため）。
 //! 距離・時間・速度は `echo-core::units` の型で受ける。
 
+pub mod compact;
+pub mod cosmology;
+pub mod labs;
+pub mod solar_system;
+pub mod stellar;
+
 pub mod celestial;
 pub mod earth;
 pub mod eclipse;

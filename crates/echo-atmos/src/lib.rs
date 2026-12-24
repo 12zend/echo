@@ -9,6 +9,12 @@
 //!
 //! Terms: PH-09-001, PH-09-038, PH-09-060
 
+pub mod global_circulation;
+pub mod labs;
+pub mod local_winds;
+pub mod storms;
+pub mod upper_and_chemistry;
+
 pub mod altitude;
 pub mod cloud;
 pub mod constants;

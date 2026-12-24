@@ -5,6 +5,14 @@
 //!
 //! Terms: PH-30-015
 
+pub mod foundations_a;
+pub mod foundations_b;
+pub mod labs;
+pub mod model_distinctions;
+pub mod numerics_a;
+pub mod numerics_b;
+pub mod numerics_c;
+
 pub mod compare;
 pub mod convergence;
 pub mod error;

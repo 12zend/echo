@@ -16,6 +16,25 @@ echo-observer.workspace = true
 echo-atmos = { path = "../echo-atmos" }
 echo-cosmos = { path = "../echo-cosmos" }
 echo-geo = { path = "../echo-geo" }
+echo-lab.workspace = true
+echo-acoustics = { path = "../echo-acoustics" }
+echo-bio = { path = "../echo-bio" }
+echo-body = { path = "../echo-body" }
+echo-chem = { path = "../echo-chem" }
+echo-complex = { path = "../echo-complex" }
+echo-continuum = { path = "../echo-continuum" }
+echo-em = { path = "../echo-em" }
+echo-everyday = { path = "../echo-everyday" }
+echo-fluid = { path = "../echo-fluid" }
+echo-hydro = { path = "../echo-hydro" }
+echo-hypotheses = { path = "../echo-hypotheses" }
+echo-mech = { path = "../echo-mech" }
+echo-micro = { path = "../echo-micro" }
+echo-perception = { path = "../echo-perception" }
+echo-soft = { path = "../echo-soft" }
+echo-solidstate = { path = "../echo-solidstate" }
+echo-thermo = { path = "../echo-thermo" }
+echo-validate = { path = "../echo-validate" }
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true

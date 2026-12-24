@@ -8,6 +8,10 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+echo-core.workspace = true
+echo-params.workspace = true
+echo-lab.workspace = true
+typenum.workspace = true
 
 [lints]
 workspace = true

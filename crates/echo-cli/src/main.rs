@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use echo_cli::{CliError, err, load_registry, output, render, setup};
 
-const USAGE: &str = "usage: echo-cli render <scene.toml> --out <dir> [--params <dir>] [--threads <n>]\n       echo-cli sky-dome <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli moon-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli planet-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]";
+const USAGE: &str = "usage: echo-cli render <scene.toml> --out <dir> [--params <dir>] [--threads <n>]\n       echo-cli sky-dome <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli moon-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli planet-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli lab list|verify [--params <dir>]\n       echo-cli lab run <id> --out <dir> [--set <param>=<SI value>]... [--params <dir>]";
 
 struct RenderArgs {
     scene: PathBuf,
@@ -171,6 +171,68 @@ fn run_moon_view(args: &[String]) -> Result<(), CliError> {
     Ok(())
 }
 
+/// `echo-cli lab ...` (ADR-0008): lists, runs or verifies the phenomenon labs.
+fn run_lab_command(args: &[String]) -> Result<(), CliError> {
+    let mut words = Vec::new();
+    let mut out = None;
+    let mut params = PathBuf::from("params");
+    let mut overrides = echo_params::Overrides::new();
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--out" => out = Some(PathBuf::from(next_value(&mut it, "--out")?)),
+            "--params" => params = PathBuf::from(next_value(&mut it, "--params")?),
+            "--set" => {
+                let text = next_value(&mut it, "--set")?;
+                let (id, value) = text
+                    .split_once('=')
+                    .ok_or_else(|| CliError(format!("--set needs <param>=<value>: {text}")))?;
+                overrides.set(id, value.parse().map_err(err)?);
+            }
+            other if other.starts_with("--") => {
+                return Err(CliError(format!("unknown option: {other}\n{USAGE}")));
+            }
+            other => words.push(other),
+        }
+    }
+    match words.as_slice() {
+        ["list"] => {
+            for lab in echo_cli::lab::all_labs() {
+                println!("{}\t{}\t{}", lab.id, lab.title, lab.terms.join(" "));
+            }
+            Ok(())
+        }
+        ["verify"] => {
+            let labs = echo_cli::lab::all_labs();
+            let problems = echo_lab::verify::verify_labs(&labs, &load_registry(&params)?);
+            println!("{} labs, {} problems", labs.len(), problems.len());
+            if problems.is_empty() {
+                Ok(())
+            } else {
+                Err(CliError(problems.join("\n")))
+            }
+        }
+        ["run", id] => {
+            let out = out.ok_or_else(|| CliError(format!("missing --out <dir>\n{USAGE}")))?;
+            let result = echo_cli::lab::run_lab(id, &overrides, &load_registry(&params)?, &out)?;
+            for c in &result.checks {
+                println!(
+                    "{} {}: {:.6e} (expected {:.6e} ± {:.2e}, {})",
+                    if c.passed() { "ok  " } else { "FAIL" },
+                    c.name,
+                    c.value,
+                    c.expected,
+                    c.tolerance,
+                    c.basis
+                );
+            }
+            println!("-> {}", out.display());
+            Ok(())
+        }
+        _ => Err(CliError(USAGE.to_string())),
+    }
+}
+
 /// `echo-cli planet-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]`
 /// (T-0100): the planet seen from space, with its sea, land and atmosphere.
 fn run_planet_view(args: &[String]) -> Result<(), CliError> {
@@ -318,6 +380,7 @@ fn main() -> ExitCode {
         Some("rainbow") => run_rainbow(&args[1..]),
         Some("moon-view") => run_moon_view(&args[1..]),
         Some("planet-view") => run_planet_view(&args[1..]),
+        Some("lab") => run_lab_command(&args[1..]),
         _ => Err(CliError(USAGE.to_string())),
     };
     match result {

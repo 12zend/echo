@@ -2,6 +2,12 @@
 //!
 //! 担当分野: §8 光学（材料側）（`docs/01_architecture.md` §11）。
 
+pub mod crystals_plasmon;
+pub mod labs;
+pub mod luminescence;
+pub mod nonlinear;
+pub mod scattering;
+
 pub mod air;
 pub mod bsdf;
 pub mod dispersion;
