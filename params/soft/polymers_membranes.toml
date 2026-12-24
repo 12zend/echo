@@ -1,1 +1,12 @@
 # T-0405: echo-soft の実験室 polymers_membranes のパラメータ。既定値は現実の値（出典付き）。
+
+[soft.polymers_membranes]
+surfactant = { label = "界面活性剤の濃度", unit = "mol m^-3", default = 4.0, source = "ドデシル硫酸ナトリウムの臨界ミセル濃度（約 8 mol/m^3）の半分", range = [0.1, 40.0], propagation = ["direct"], terms = ["PH-23-004", "PH-23-005"] }
+tail_carbons = { label = "界面活性剤の尾の炭素の数", unit = "1", default = 12.0, source = "ドデシル硫酸ナトリウム", range = [6.0, 18.0], propagation = ["direct"], terms = ["PH-23-004"] }
+conversion = { label = "反応した手の割合（3本の手の単量体）", unit = "1", default = 0.7, source = "ゲル点 0.5 を超えた例", range = [0.1, 0.95], propagation = ["direct"], terms = ["PH-23-009"] }
+chain_length = { label = "鎖の長さ（絡み合いの長さに対する比）", unit = "1", default = 30.0, source = "模型の量", range = [5.0, 100.0], propagation = ["direct"], terms = ["PH-23-010", "PH-23-011"] }
+seeds = { label = "結晶の核の数（1辺が画像の幅の面積あたり）", unit = "1", default = 20.0, source = "模型の量", range = [4.0, 120.0], propagation = ["direct"], terms = ["PH-23-012"] }
+voltage = { label = "液晶の層にかける電圧", unit = "V", default = 1.5, source = "しきい値の約2倍", range = [0.0, 5.0], propagation = ["direct"], terms = ["PH-23-013"] }
+splay_constant = { label = "液晶の広がりの弾性定数", unit = "N", default = 6.2e-12, source = "5CB、室温（文献値の程度、未照合）", range = [2e-12, 2e-11], propagation = ["direct"], terms = ["PH-23-013"] }
+polymer_share = { label = "枯渇剤の体積分率", unit = "1", default = 0.1, source = "コロイド・高分子混合系の程度", range = [0.01, 0.4], propagation = ["direct"], terms = ["PH-23-016"] }
+bending_rigidity = { label = "膜の曲げ弾性", unit = "J", default = 8e-20, source = "脂質二重膜、約 20 kT（未照合）", range = [2e-20, 4e-19], propagation = ["direct"], terms = ["PH-23-017"] }
