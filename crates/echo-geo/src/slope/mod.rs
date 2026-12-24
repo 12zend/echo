@@ -20,6 +20,7 @@ use std::fmt;
 use echo_core::units::{Acceleration, Dim, Quantity};
 use typenum::consts::{N1, N2, P1, P2, Z0};
 
+pub mod bishop;
 pub mod infinite;
 
 /// Error of the slope module: an input is outside its range, or the model does not apply.
