@@ -162,3 +162,45 @@ fn zero_rain_gives_no_flow() {
     assert_eq!(run.outflow.value(), 0.0);
     assert!(p.time_of_concentration().value().is_infinite());
 }
+
+#[test]
+fn unit_hydrograph_has_unit_volume() {
+    // The integral of U(t) = (S(t) - S(t - D)) / D over all time is 1, because the
+    // S-curve tends to 1 and the difference telescopes. Trapezoid rule on a fine grid.
+    let p = plane(0.01);
+    let tc = p.time_of_concentration().value();
+    let d = 0.3 * tc;
+    let t_max = 6.0 * tc;
+    let n = 60_000;
+    let dt = t_max / n as f64;
+    let mut sum = 0.0;
+    for k in 0..n {
+        let t0 = k as f64 * dt;
+        let t1 = t0 + dt;
+        let u0 = p
+            .unit_hydrograph(Time::new(d), Time::new(t0))
+            .expect("uh")
+            .value();
+        let u1 = p
+            .unit_hydrograph(Time::new(d), Time::new(t1))
+            .expect("uh")
+            .value();
+        sum += 0.5 * (u0 + u1) * dt;
+    }
+    assert!((sum - 1.0).abs() < 1e-4, "volume {sum}");
+}
+
+#[test]
+fn short_unit_hydrograph_tends_to_the_s_curve_slope() {
+    // For D much shorter than t_c, U(t) -> dS/dt = (5/3) t^(2/3) / t_c^(5/3).
+    let p = plane(0.01);
+    let tc = p.time_of_concentration().value();
+    let t = 0.5 * tc;
+    let d = 1e-4 * tc;
+    let u = p
+        .unit_hydrograph(Time::new(d), Time::new(t))
+        .expect("uh")
+        .value();
+    let slope = (5.0 / 3.0) * (t / tc).powf(2.0 / 3.0) / tc;
+    assert!((u / slope - 1.0).abs() < 1e-3, "U {u} vs slope {slope}");
+}

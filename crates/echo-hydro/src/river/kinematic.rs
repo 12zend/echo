@@ -19,7 +19,7 @@
 //!
 //! Terms: PH-10-030
 
-use echo_core::units::{Area, Length, Time, Velocity};
+use echo_core::units::{Area, Frequency, Length, Time, Velocity};
 
 use super::RiverError;
 use crate::shallow_water::{ManningRoughness, UnitDischarge};
@@ -122,6 +122,39 @@ impl KinematicPlane {
             return UnitDischarge::new(self.rain * self.length);
         }
         UnitDischarge::new(self.alpha * (self.rain * tv).powf(MANNING_EXPONENT))
+    }
+
+    /// S-curve: outlet discharge under constant unit rain divided by the steady
+    /// discharge, `S(t) = (t / t_c)^(5/3)` for `t <= t_c` and `1` afterwards. It is the
+    /// analytic rising limb written in dimensionless form.
+    ///
+    /// Terms: PH-10-030
+    pub fn s_curve(&self, t: Time<f64>) -> f64 {
+        let tc = self.time_of_concentration().value();
+        let tv = t.value().max(0.0);
+        if tv >= tc {
+            1.0
+        } else {
+            (tv / tc).powf(MANNING_EXPONENT)
+        }
+    }
+
+    /// Unit hydrograph ordinate of duration `D` from the S-curve,
+    /// `U(t) = (S(t) - S(t - D)) / D`, units s^-1 (per unit rain depth).
+    ///
+    /// Terms: PH-10-030
+    pub fn unit_hydrograph(
+        &self,
+        duration: Time<f64>,
+        t: Time<f64>,
+    ) -> Result<Frequency<f64>, RiverError> {
+        let d = duration.value();
+        if !(d > 0.0 && d.is_finite()) {
+            return Err(RiverError::OutOfRange);
+        }
+        let tv = t.value();
+        let ord = (self.s_curve(Time::new(tv)) - self.s_curve(Time::new(tv - d))) / d;
+        Ok(Frequency::new(ord))
     }
 
     /// Marches the first-order upwind scheme to `t_end`.
