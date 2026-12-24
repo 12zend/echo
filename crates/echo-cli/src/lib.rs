@@ -24,6 +24,7 @@ pub mod reference;
 pub mod render;
 pub mod setup;
 pub mod sky;
+pub mod usd;
 pub mod world;
 
 /// Error of the command line tool. Carries a message for the user.

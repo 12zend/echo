@@ -461,11 +461,40 @@ fn run_presets(args: &[String]) -> Result<(), CliError> {
     Ok(())
 }
 
+/// `export-usd <scene.toml> --out <file.usda>` and `import-usd <file.usda> --out <scene.toml>`.
+fn run_usd(args: &[String], export: bool) -> Result<(), CliError> {
+    let out = flag_path(args, "--out", None)?;
+    let input = args
+        .first()
+        .filter(|a| !a.starts_with("--"))
+        .map(PathBuf::from)
+        .ok_or_else(|| CliError("missing input file".into()))?;
+    let text = std::fs::read_to_string(&input)
+        .map_err(|e| CliError(format!("cannot read {}: {e}", input.display())))?;
+    let base = input.parent().unwrap_or(std::path::Path::new("."));
+    let result = if export {
+        let text = echo_cli::usd::anchor_paths(&text, base)?;
+        echo_cli::usd::export(&text)?.to_usda()
+    } else {
+        let layer = echo_scene::usd::Layer::parse(&text).map_err(err)?;
+        let (scene, notes) = echo_cli::usd::import(&layer)?;
+        for n in notes {
+            eprintln!("note: {n}");
+        }
+        scene
+    };
+    std::fs::write(&out, result).map_err(err)?;
+    println!("-> {}", out.display());
+    Ok(())
+}
+
 fn run(args: &[String]) -> Result<(), CliError> {
     let (world, args) = World::split(args)?;
     match args.split_first() {
         Some((c, rest)) if c == "compare" => run_compare(rest, &world),
         Some((c, rest)) if c == "presets" => run_presets(rest),
+        Some((c, rest)) if c == "export-usd" => run_usd(rest, true),
+        Some((c, rest)) if c == "import-usd" => run_usd(rest, false),
         Some((c, rest)) => run_world(c, rest, &world),
         None => Err(CliError(format!("{USAGE}\n{}", world::WORLD_USAGE))),
     }

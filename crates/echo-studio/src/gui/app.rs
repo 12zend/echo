@@ -265,7 +265,10 @@ impl App {
 
     pub fn choose_models(&mut self) {
         for p in rfd::FileDialog::new()
-            .add_filter("モデル (glb, gltf, obj)", &["glb", "gltf", "obj"])
+            .add_filter(
+                "モデル (glb, gltf, obj, usda)",
+                &["glb", "gltf", "obj", "usda", "usd"],
+            )
             .pick_files()
             .unwrap_or_default()
         {

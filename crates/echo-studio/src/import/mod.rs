@@ -13,6 +13,7 @@
 pub mod gltf;
 pub mod mtl;
 pub mod obj;
+pub mod usd;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -87,7 +88,10 @@ impl Imported {
 
 /// Whether the extension is a supported model format.
 pub fn is_model(path: &Path) -> bool {
-    matches!(extension(path).as_str(), "obj" | "gltf" | "glb")
+    matches!(
+        extension(path).as_str(),
+        "obj" | "gltf" | "glb" | "usda" | "usd"
+    )
 }
 
 fn extension(path: &Path) -> String {
@@ -101,7 +105,8 @@ pub fn load(path: &Path) -> Result<Imported, String> {
     let mut out = match extension(path).as_str() {
         "obj" => obj::load(path)?,
         "gltf" | "glb" => gltf::load(path)?,
-        "fbx" | "blend" | "usd" | "usdz" | "usdc" | "stl" | "ply" | "dae" => {
+        "usda" | "usd" => usd::load(path)?,
+        "fbx" | "blend" | "usdz" | "usdc" | "stl" | "ply" | "dae" => {
             return Err(
                 "この形式は読めません。Blender などで GLB または OBJ に書き出してください".into(),
             );

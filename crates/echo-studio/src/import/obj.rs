@@ -285,7 +285,7 @@ fn parse(text: &str) -> Result<Parsed, String> {
 }
 
 /// Triangles of a simple polygon, by ear clipping in the plane of its area vector.
-fn triangulate(p: &[DVec3]) -> Vec<[usize; 3]> {
+pub(super) fn triangulate(p: &[DVec3]) -> Vec<[usize; 3]> {
     let n = p.len();
     if n < 3 {
         return Vec::new();

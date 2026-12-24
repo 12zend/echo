@@ -17,6 +17,7 @@ echo-atmos = { path = "../echo-atmos" }
 echo-cosmos = { path = "../echo-cosmos" }
 echo-geo = { path = "../echo-geo" }
 echo-lab.workspace = true
+echo-scene = { path = "../echo-scene" }
 echo-acoustics = { path = "../echo-acoustics" }
 echo-bio = { path = "../echo-bio" }
 echo-body = { path = "../echo-body" }

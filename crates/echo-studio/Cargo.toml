@@ -15,6 +15,7 @@ echo-light.workspace = true
 echo-observer.workspace = true
 echo-cosmos = { path = "../echo-cosmos" }
 echo-cli = { path = "../echo-cli" }
+echo-scene = { path = "../echo-scene" }
 serde.workspace = true
 serde_json.workspace = true
 bytemuck.workspace = true
