@@ -1,1 +1,366 @@
 # T-0425: echo-fluid の実験室 existing_s05_c のパラメータ。既定値は現実の値（出典付き）。
+
+# --- 共有する物性値（水と空気、20 ℃ 付近の代表値） ---
+[fluid.existing_s05_c.water_density]
+label       = "水の密度（20 ℃、1 atm）"
+unit        = "kg m^-3"
+default     = 998.2
+source      = "IAPWS-IF97 の代表値（カード PH-05-035・036 の記述、本文未照合）"
+range       = [950.0, 1050.0]
+propagation = ["direct"]
+terms       = ["PH-05-063", "PH-05-082", "PH-05-085", "PH-05-086"]
+
+[fluid.existing_s05_c.surface_tension]
+label       = "水と空気の表面張力（20 ℃）"
+unit        = "N m^-1"
+default     = 0.0728
+source      = "CRC Handbook としてカード PH-05-035・036・040 に約 72.8 mN/m（本文未照合）"
+range       = [0.04, 0.12]
+propagation = ["direct"]
+terms       = ["PH-05-063", "PH-05-082", "PH-05-085", "PH-05-086"]
+
+[fluid.existing_s05_c.water_viscosity]
+label       = "水の動的粘性係数（20 ℃）"
+unit        = "Pa s"
+default     = 1.002e-3
+source      = "IAPWS R12-08 としてカード PH-05-027 に 1.002e-3 Pa s（本文未照合）"
+range       = [5.0e-4, 2.0e-3]
+propagation = ["direct"]
+terms       = ["PH-05-063", "PH-05-082", "PH-05-083", "PH-05-085"]
+
+[fluid.existing_s05_c.air_density]
+label       = "空気の密度（20 ℃、1 atm）"
+unit        = "kg m^-3"
+default     = 1.204
+source      = "カード PH-05-047 §4 の 1.204 kg m^-3（US Standard Atmosphere として記載、本文未照合）"
+range       = [0.8, 1.5]
+propagation = ["direct"]
+terms       = ["PH-05-082", "PH-05-083", "PH-05-086"]
+
+[fluid.existing_s05_c.air_viscosity]
+label       = "空気の動的粘性係数（20 ℃）"
+unit        = "Pa s"
+default     = 1.81e-5
+source      = "カード PH-05-027 §4 の約 1.81e-5 Pa s（記憶による値、出典未照合）"
+range       = [1.0e-5, 3.0e-5]
+propagation = ["direct"]
+terms       = ["PH-05-082", "PH-05-083", "PH-05-086"]
+
+# --- PH-05-072..076 レオロジー ---
+[fluid.existing_s05_c.thinning_exponent]
+label       = "ずり減粘のべき指数 n（実験室の材料設定）"
+unit        = "1"
+default     = 0.5
+source      = "カード PH-05-072・073 §10 の検算例 n = 0.5（材料の既定値ではない）"
+range       = [0.2, 0.9]
+propagation = ["direct"]
+terms       = ["PH-05-072", "PH-05-073"]
+
+[fluid.existing_s05_c.thickening_exponent]
+label       = "ずり増粘のべき指数 n（実験室の材料設定）"
+unit        = "1"
+default     = 1.5
+source      = "カード PH-05-074 §10 の検算例 n = 1.5（材料の既定値ではない）"
+range       = [1.1, 2.0]
+propagation = ["direct"]
+terms       = ["PH-05-072", "PH-05-074"]
+
+[fluid.existing_s05_c.consistency]
+label       = "べき乗則の稠度 K（n = 1 換算の数値、実験室の材料設定）"
+unit        = "Pa s"
+default     = 1.0
+source      = "カード PH-05-072 §10 の検算例 K = 1（単位は Pa s^n、材料の既定値ではない）"
+range       = [0.1, 5.0]
+propagation = ["direct"]
+terms       = ["PH-05-072", "PH-05-073", "PH-05-074", "PH-05-076"]
+
+[fluid.existing_s05_c.yield_stress]
+label       = "降伏応力 tau_y（実験室の材料設定）"
+unit        = "Pa"
+default     = 5.0
+source      = "実験室の設定（降伏応力 5 Pa、カード PH-05-076 は材料値を定めない）"
+range       = [0.5, 20.0]
+propagation = ["direct"]
+terms       = ["PH-05-076"]
+
+[fluid.existing_s05_c.plastic_viscosity]
+label       = "Bingham 塑性粘度 eta_p（実験室の材料設定）"
+unit        = "Pa s"
+default     = 0.8
+source      = "実験室の設定（塑性粘度 0.8 Pa s、カード PH-05-076 は材料値を定めない）"
+range       = [0.1, 3.0]
+propagation = ["direct"]
+terms       = ["PH-05-076"]
+
+[fluid.existing_s05_c.pressure_gradient]
+label       = "円管の圧力勾配 G（実験室の設定）"
+unit        = "Pa m^-1"
+default     = 1200.0
+source      = "カード PH-05-072 テストの検算例 G = 1200 Pa/m（材料値ではない）"
+range       = [200.0, 3000.0]
+propagation = ["direct"]
+terms       = ["PH-05-072", "PH-05-076"]
+
+[fluid.existing_s05_c.pipe_radius]
+label       = "円管の半径 R（実験室の設定）"
+unit        = "m"
+default     = 0.02
+source      = "カード PH-05-072 テストの検算例 R = 0.02 m（材料値ではない）"
+range       = [0.005, 0.05]
+propagation = ["direct"]
+terms       = ["PH-05-072", "PH-05-076"]
+
+[fluid.existing_s05_c.shear_rate_probe]
+label       = "チキソトロピー実験のせん断速度（実験室の設定）"
+unit        = "s^-1"
+default     = 2.0
+source      = "カード PH-05-075 §10 の検算例 2 s^-1"
+range       = [0.2, 10.0]
+propagation = ["direct"]
+terms       = ["PH-05-075"]
+
+[fluid.existing_s05_c.recovery_rate]
+label       = "構造の回復速度 k_1（実験室の材料設定）"
+unit        = "s^-1"
+default     = 0.1
+source      = "カード PH-05-075 §10 の検算例 k_1 = 0.1 s^-1"
+range       = [0.02, 0.5]
+propagation = ["direct"]
+terms       = ["PH-05-075"]
+
+[fluid.existing_s05_c.breakdown_coefficient]
+label       = "構造の破壊係数 k_2（実験室の材料設定）"
+unit        = "1"
+default     = 0.5
+source      = "カード PH-05-075 §10 の検算例 k_2 = 0.5"
+range       = [0.1, 2.0]
+propagation = ["direct"]
+terms       = ["PH-05-075"]
+
+[fluid.existing_s05_c.structured_viscosity]
+label       = "構造が完全なときの粘度 eta_0（実験室の材料設定）"
+unit        = "Pa s"
+default     = 3.0
+source      = "実験室の設定（カード PH-05-075 は材料値を定めない）"
+range       = [0.5, 10.0]
+propagation = ["direct"]
+terms       = ["PH-05-075"]
+
+[fluid.existing_s05_c.broken_viscosity]
+label       = "構造が壊れたときの粘度 eta_inf（実験室の材料設定）"
+unit        = "Pa s"
+default     = 0.2
+source      = "実験室の設定（カード PH-05-075 は材料値を定めない）"
+range       = [0.05, 1.0]
+propagation = ["direct"]
+terms       = ["PH-05-075"]
+
+[fluid.existing_s05_c.polymer_viscosity]
+label       = "ポリマーの粘度 eta_p（実験室の材料設定）"
+unit        = "Pa s"
+default     = 1.0
+source      = "カード PH-05-077 §10 の検算例 eta_p = 1 Pa s"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-05-077", "PH-05-078"]
+
+[fluid.existing_s05_c.solvent_viscosity]
+label       = "溶媒の粘度 eta_s（実験室の材料設定）"
+unit        = "Pa s"
+default     = 0.4
+source      = "実験室の設定（カード PH-05-077 のテスト例 eta_s = 0.4 Pa s）"
+range       = [0.05, 2.0]
+propagation = ["direct"]
+terms       = ["PH-05-077", "PH-05-078"]
+
+[fluid.existing_s05_c.relaxation_time]
+label       = "緩和時間 lambda（実験室の材料設定）"
+unit        = "s"
+default     = 0.5
+source      = "カード PH-05-077 §10 の検算例 lambda = 0.5 s"
+range       = [0.05, 2.0]
+propagation = ["direct"]
+terms       = ["PH-05-077", "PH-05-078"]
+
+[fluid.existing_s05_c.steady_shear_rate]
+label       = "粘弾性の定常せん断速度（実験室の設定）"
+unit        = "s^-1"
+default     = 10.0
+source      = "カード PH-05-077 §10 の検算例 gamma_dot = 10 s^-1"
+range       = [1.0, 50.0]
+propagation = ["direct"]
+terms       = ["PH-05-077"]
+
+[fluid.existing_s05_c.die_velocity]
+label       = "ダイ内の平均流速（実験室の設定）"
+unit        = "m s^-1"
+default     = 0.1
+source      = "カード PH-05-078 §10 の検算例 v_die = 0.1 m/s"
+range       = [0.02, 1.0]
+propagation = ["direct"]
+terms       = ["PH-05-078"]
+
+# --- PH-05-082/083/086 分散相 ---
+[fluid.existing_s05_c.bubble_radius]
+label       = "気泡の半径（実験室の設定）"
+unit        = "m"
+default     = 20.0e-6
+source      = "カード PH-05-082 §10 の検算例 r = 20 um（空気泡、水）"
+range       = [5.0e-6, 40.0e-6]
+propagation = ["direct"]
+terms       = ["PH-05-082"]
+
+[fluid.existing_s05_c.particle_diameter]
+label       = "粒子の直径（実験室の設定）"
+unit        = "m"
+default     = 10.0e-6
+source      = "カード PH-05-083 §10 の検算例 d = 10 um（石英粒子）"
+range       = [5.0e-6, 50.0e-6]
+propagation = ["direct"]
+terms       = ["PH-05-083"]
+
+[fluid.existing_s05_c.particle_density]
+label       = "粒子の密度（石英の代表値）"
+unit        = "kg m^-3"
+default     = 2650.0
+source      = "カード PH-05-083 §4 の例 約 2650 kg m^-3（石英、本文未照合）"
+range       = [2000.0, 3500.0]
+propagation = ["direct"]
+terms       = ["PH-05-083"]
+
+[fluid.existing_s05_c.raindrop_diameter]
+label       = "雨滴の直径（実験室の設定）"
+unit        = "m"
+default     = 2.0e-3
+source      = "カード PH-05-086 §10 の検算例 D = 2 mm"
+range       = [0.5e-3, 5.8e-3]
+propagation = ["direct"]
+terms       = ["PH-05-086"]
+
+[fluid.existing_s05_c.raindrop_speed]
+label       = "雨滴の落下速度（実験室の設定）"
+unit        = "m s^-1"
+default     = 6.5
+source      = "カード PH-05-086 §10 の検算例 U = 6.5 m/s（直径 2 mm）"
+range       = [1.0, 9.1]
+propagation = ["direct"]
+terms       = ["PH-05-086"]
+
+[fluid.existing_s05_c.weber_critical]
+label       = "雨滴の分裂臨界ウェーバー数 We_c（仮の文献値）"
+unit        = "1"
+default     = 12.0
+source      = "カード PH-05-086 §4 の仮の値 12（文献により 6–20、未照合）"
+range       = [6.0, 20.0]
+propagation = ["direct"]
+terms       = ["PH-05-086"]
+
+# --- PH-05-063/085 薄膜・ワインの涙 ---
+[fluid.existing_s05_c.film_thickness]
+label       = "薄膜の厚さ（実験室の設定）"
+unit        = "m"
+default     = 1.0e-4
+source      = "カード PH-05-085 §10 の検算例 h = 0.1 mm"
+range       = [5.0e-5, 2.0e-4]
+propagation = ["direct"]
+terms       = ["PH-05-063", "PH-05-085"]
+
+[fluid.existing_s05_c.film_inclination]
+label       = "薄膜の面の傾斜角（水平から、実験室の設定）"
+unit        = "rad"
+default     = 0.5235987755982988
+source      = "カード PH-05-085 §10 の検算例 theta = 30 deg"
+range       = [0.1, 1.3]
+propagation = ["direct"]
+terms       = ["PH-05-085"]
+
+[fluid.existing_s05_c.marangoni_gradient]
+label       = "表面張力の勾配 G = d sigma / dx（実験室の設定）"
+unit        = "Pa"
+default     = 0.1
+source      = "実験室の設定（0.1 Pa の表面張力勾配、カード PH-05-061・063 のオーダー見積もり）"
+range       = [0.01, 0.5]
+propagation = ["direct"]
+terms       = ["PH-05-063"]
+
+[fluid.existing_s05_c.current_volume]
+label       = "水平面上の薄膜の断面積 V（単位幅あたり、実験室の設定）"
+unit        = "m^2"
+default     = 1.0e-5
+source      = "カード PH-05-085 のテスト例 V = 1e-5 m^2"
+range       = [2.0e-6, 5.0e-5]
+propagation = ["direct"]
+terms       = ["PH-05-085"]
+
+[fluid.existing_s05_c.current_time]
+label       = "重力流の観測時刻（実験室の設定）"
+unit        = "s"
+default     = 1.0
+source      = "カード PH-05-085 のテスト例 t = 1 s"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-05-085"]
+
+[fluid.existing_s05_c.current_length]
+label       = "重力流の領域長さ（実験室の設定）"
+unit        = "m"
+default     = 0.12
+source      = "カード PH-05-085 のテスト例 L = 12 cm"
+range       = [0.05, 0.25]
+propagation = ["direct"]
+terms       = ["PH-05-085"]
+
+# --- PH-05-067/068 開水路・跳水 ---
+[fluid.existing_s05_c.manning_n]
+label       = "Manning の粗度係数 n（コンクリート水路の代表値）"
+unit        = "1"
+default     = 0.013
+source      = "カード PH-05-068 §4 のコンクリート水路 0.012–0.013（Chow 1959 の表、未照合）"
+range       = [0.010, 0.03]
+propagation = ["direct"]
+terms       = ["PH-05-068"]
+
+[fluid.existing_s05_c.bed_slope]
+label       = "水路の底勾配 S_0（実験室の設定）"
+unit        = "1"
+default     = 0.001
+source      = "カード PH-05-068 §10 の検算例 S = 1e-3"
+range       = [0.0002, 0.005]
+propagation = ["direct"]
+terms       = ["PH-05-068"]
+
+[fluid.existing_s05_c.unit_discharge]
+label       = "単位幅流量 q（実験室の設定）"
+unit        = "m^2 s^-1"
+default     = 1.0
+source      = "カード PH-05-068 §10 の検算例 q = 1 m^2/s"
+range       = [0.1, 5.0]
+propagation = ["direct"]
+terms       = ["PH-05-068"]
+
+[fluid.existing_s05_c.jump_froude]
+label       = "跳水前のフルード数 Fr_1（実験室の設定）"
+unit        = "1"
+default     = 3.0
+source      = "カード PH-05-067 §10 の検算例 Fr_1 = 3"
+range       = [1.2, 8.0]
+propagation = ["direct"]
+terms       = ["PH-05-067"]
+
+[fluid.existing_s05_c.jump_depth]
+label       = "跳水前の水深 y_1（実験室の設定）"
+unit        = "m"
+default     = 0.1
+source      = "カード PH-05-067 §10 の検算例 y_1 = 0.1 m"
+range       = [0.05, 0.5]
+propagation = ["direct"]
+terms       = ["PH-05-067"]
+
+[fluid.existing_s05_c.dissipation_scale]
+label       = "跳水のエネルギー損失の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は現実の損失式（カード PH-05-067 §9）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+terms       = ["PH-05-067"]
