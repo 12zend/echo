@@ -1,1 +1,13 @@
 # T-0412: echo-observer の実験室 recording のパラメータ。既定値は現実の値（出典付き）。
+
+[observer.recording]
+exposure = { label = "露光時間", unit = "s", default = 0.01, source = "1/100 秒", range = [0.0005, 0.03], propagation = ["direct"], terms = ["PH-28-002"] }
+spin = { label = "プロペラの回転数", unit = "Hz", default = 20.0, source = "小型機の始動時の程度", range = [2.0, 40.0], propagation = ["direct"], terms = ["PH-28-003", "PH-28-002"] }
+row_time = { label = "1行の読み出し時間", unit = "s", default = 6e-05, source = "256 行を約 15 ms で読むセンサーの程度", range = [0.0, 0.0002], propagation = ["direct"], terms = ["PH-28-003"] }
+lamp_charge = { label = "強い光が1画素に作る電荷（飽和量に対する比）", unit = "1", default = 300.0, source = "夜の街灯の程度（未照合）", range = [0.5, 2000.0], propagation = ["direct"], terms = ["PH-28-005"] }
+transfer_time = { label = "CCD の1行の転送時間", unit = "s", default = 1e-06, source = "フレーム転送 CCD の程度（未照合）", range = [0.0, 1e-05], propagation = ["direct"], terms = ["PH-28-005"] }
+pupil_radius = { label = "絞りの半径", unit = "m", default = 0.002, source = "焦点距離 100 mm の F25", range = [0.001, 0.004], propagation = ["direct"], terms = ["PH-28-006"] }
+coating = { label = "レンズ面の反射防止膜が残す反射の割合", unit = "1", default = 1.0, source = "膜なし", range = [0.05, 1.0], propagation = ["direct"], terms = ["PH-28-006"] }
+quality = { label = "圧縮の品質（1–100）", unit = "1", default = 20.0, source = "JPEG の低い品質の例", range = [3.0, 95.0], propagation = ["direct"], terms = ["PH-28-011"] }
+pwm_frequency = { label = "画面の明滅の周波数", unit = "Hz", default = 240.0, source = "調光に PWM を使う画面の例（機種による）", range = [60.0, 1000.0], propagation = ["direct"], terms = ["PH-28-012"] }
+screen_exposure = { label = "画面を撮る露光時間", unit = "s", default = 0.001, source = "1/1000 秒", range = [0.0002, 0.008], propagation = ["direct"], terms = ["PH-28-012"] }

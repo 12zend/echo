@@ -3,7 +3,6 @@
 //! 担当分野: §20 計測、§28 撮像装置（`docs/01_architecture.md` §11）。
 
 pub mod labs;
-pub mod recording;
 
 pub mod camera;
 pub mod lens;
