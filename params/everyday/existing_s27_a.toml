@@ -1,1 +1,9 @@
 # T-0450: echo-everyday の実験室 existing_s27_a のパラメータ。既定値は現実の値（出典付き）。
+
+[everyday.existing_s27_a]
+egg_temperature = { label = "卵白を温める湯の温度", unit = "K", default = 341.15, source = "68 ℃、温泉卵の湯", range = [330.0, 372.0], propagation = ["direct"], terms = ["PH-27-001"] }
+toaster = { label = "パンの表面の温度", unit = "K", default = 453.15, source = "180 ℃", range = [400.0, 520.0], propagation = ["direct"], terms = ["PH-27-004", "PH-27-005", "PH-27-007"] }
+fry_time = { label = "揚げる時間", unit = "s", default = 180.0, source = "フライドポテトの程度", range = [20.0, 600.0], propagation = ["direct"], terms = ["PH-27-009"] }
+room_dryness = { label = "洗濯物を干す部屋の相対湿度", unit = "1", default = 0.5, source = "室内の例", range = [0.1, 0.95], propagation = ["direct"], terms = ["PH-27-012"] }
+rust_years = { label = "雨のかかる鉄の時間", unit = "s", default = 63115200.0, source = "2 年", range = [2000000.0, 600000000.0], propagation = ["direct"], terms = ["PH-27-017"] }
+sun_hours = { label = "布に日光が当たった時間", unit = "s", default = 360000.0, source = "100 時間", range = [36000.0, 36000000.0], propagation = ["direct"], terms = ["PH-27-018"] }

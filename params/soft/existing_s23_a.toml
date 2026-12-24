@@ -1,1 +1,8 @@
 # T-0449: echo-soft の実験室 existing_s23_a のパラメータ。既定値は現実の値（出典付き）。
+
+[soft.existing_s23_a]
+particle = { label = "粒の半径", unit = "m", default = 1e-07, source = "牛乳や塗料の粒の程度", range = [2e-08, 2e-06], propagation = ["direct"], terms = ["PH-23-001", "PH-23-002", "PH-23-003"] }
+salt = { label = "塩の濃度", unit = "mol m^-3", default = 10.0, source = "0.01 mol/L", range = [0.1, 600.0], propagation = ["direct"], terms = ["PH-23-002", "PH-23-015"] }
+surface_volts = { label = "粒の表面の電位", unit = "V", default = 0.03, source = "安定な分散の程度", range = [0.005, 0.1], propagation = ["direct"], terms = ["PH-23-002", "PH-23-014"] }
+stirring = { label = "かきまぜの強さ（質量あたりの仕事）", unit = "W kg^-1", default = 1000.0, source = "高速ミキサーの程度（未照合）", range = [1.0, 1000000.0], propagation = ["direct"], terms = ["PH-23-006", "PH-23-007"] }
+wetting = { label = "油水の境目の粒の接触角", unit = "rad", default = 1.5707963267948966, source = "ちょうど半分ずつぬれる粒", range = [0.2, 2.9], propagation = ["direct"], terms = ["PH-23-008"] }

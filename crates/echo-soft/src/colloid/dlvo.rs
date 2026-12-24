@@ -103,6 +103,34 @@ pub fn electrostatic_repulsion_energy(
     Ok(Energy::new(energy))
 }
 
+/// Repulsion between two spheres for any surface potential: the linearised formula of
+/// [`electrostatic_repulsion_energy`] with the effective potential
+/// `4 (k_B T / e) tanh(e psi_0 / 4 k_B T)` of the Gouy-Chapman layer far from the wall.
+/// Valid for separations beyond about one Debye length and `kappa a >> 1`; for small potentials
+/// it joins the linearised formula.
+///
+/// Terms: PH-23-002, PH-23-015
+pub fn strong_repulsion_energy(
+    separation: Length,
+    parameters: &DlvoParameters,
+) -> ColloidResult<Energy> {
+    let h = require_non_negative(separation.value(), "separation")?;
+    let a = require_positive(parameters.particle_radius.value(), "particle radius")?;
+    let eps_r = require_positive(parameters.relative_permittivity, "relative permittivity")?;
+    let psi0 = require_finite(parameters.surface_potential.value(), "surface potential")?;
+    let kappa = require_positive(
+        parameters.inverse_debye_length.value(),
+        "inverse Debye length",
+    )?;
+    let t = require_positive(parameters.temperature.value(), "temperature")?;
+    let unit = BOLTZMANN * t / ELEMENTARY_CHARGE;
+    let effective = 4.0 * unit * (0.25 * psi0 / unit).tanh();
+    let eps = eps_r * VACUUM_PERMITTIVITY;
+    Ok(Energy::new(
+        2.0 * PI * eps * a * effective * effective * (1.0 + (-kappa * h).exp()).ln(),
+    ))
+}
+
 /// DLVO pair potential `U(h) = U_A(h) + U_R(h)` for the given parameters.
 ///
 /// Terms: PH-23-001

@@ -1,1 +1,14 @@
 # T-0448: echo-observer の実験室 existing_s20_a のパラメータ。既定値は現実の値（出典付き）。
+
+[observer.existing_s20_a]
+reading_noise = { label = "1 回の読みのばらつき", unit = "1", default = 0.1, source = "測定の例", range = [0.005, 1.0], propagation = ["direct"], terms = ["PH-20-002", "PH-20-011"] }
+aging = { label = "目盛りがずれていく速さ（1 日あたり）", unit = "1", default = 0.01, source = "安価なセンサーの程度（未照合）", range = [0.0, 0.1], propagation = ["direct"], terms = ["PH-20-012"] }
+lag = { label = "測定器の応答の時定数", unit = "s", default = 2.0, source = "体温計の先の程度", range = [0.1, 20.0], propagation = ["direct"], terms = ["PH-20-013"] }
+flicker = { label = "遅いゆらぎの指数（0 で白色、1 で 1/f）", unit = "1", default = 1.0, source = "電子部品の 1/f ノイズ", range = [0.0, 2.0], propagation = ["direct"], terms = ["PH-20-016", "PH-20-021"] }
+event_rate = { label = "検出器に来る粒子の数", unit = "s^-1", default = 20000.0, source = "ガイガー計数管が数え落とす強さ", range = [100.0, 200000.0], propagation = ["direct"], terms = ["PH-20-004", "PH-20-014"] }
+cable = { label = "信号を運ぶ線の長さ", unit = "m", default = 1000.0, source = "例", range = [10.0, 5000.0], propagation = ["direct"], terms = ["PH-20-006", "PH-20-007", "PH-20-008"] }
+light = { label = "画面の白い所の明るさ", unit = "1", default = 400.0, source = "1 画素あたり 400 個の光電子、うす暗い室内", range = [5.0, 60000.0], propagation = ["direct"], terms = ["PH-28-001", "PH-28-004", "PH-28-008", "PH-20-015"] }
+field = { label = "画面の端の画角", unit = "rad", default = 0.6, source = "35 mm 判の 28 mm レンズの程度", range = [0.05, 1.0], propagation = ["direct"], terms = ["PH-28-007"] }
+lamp = { label = "照明の色温度", unit = "K", default = 2800.0, source = "電球", range = [2000.0, 12000.0], propagation = ["direct"], terms = ["PH-28-009"] }
+stripes = { label = "縞の細かさ（1 画素あたりの本数）", unit = "1", default = 0.42, source = "細かい布の柄の例", range = [0.05, 0.49], propagation = ["direct"], terms = ["PH-28-010"] }
+window = { label = "窓の外の明るさ（室内に対する比）", unit = "1", default = 100.0, source = "晴れた日の窓と室内", range = [2.0, 1000.0], propagation = ["direct"], terms = ["PH-28-013"] }
