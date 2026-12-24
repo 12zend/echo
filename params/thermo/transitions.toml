@@ -1,1 +1,406 @@
 # T-0348: echo-thermo の実験室 transitions のパラメータ。既定値は現実の値（出典付き）。
+
+# --- PH-06-027 ガラス転移 ---
+[thermo.glass.a]
+label       = "VFT の A"
+unit        = "1"
+default     = -2.6
+source      = "ソーダ石灰ガラスの代表的な VFT 表彰（原典未照合）"
+range       = [-4.0, -1.5]
+propagation = ["direct"]
+terms       = ["PH-06-027"]
+
+[thermo.glass.b]
+label       = "VFT の B"
+unit        = "K"
+default     = 4200.0
+source      = "ソーダ石灰ガラスの代表的な VFT 表彰（原典未照合）"
+range       = [3000.0, 6000.0]
+propagation = ["direct"]
+terms       = ["PH-06-027"]
+
+[thermo.glass.t0]
+label       = "VFT の T0"
+unit        = "K"
+default     = 500.0
+source      = "ソーダ石灰ガラスの代表的な VFT 表彰（原典未照合）"
+range       = [400.0, 600.0]
+propagation = ["direct"]
+terms       = ["PH-06-027"]
+
+[thermo.glass.relaxation_scale]
+label       = "構造緩和時間の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は VFT の既定値（PH-06-027 カードの反事実パラメータ）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-06-027"]
+
+[thermo.glass.cooling_rate]
+label       = "冷却速度"
+unit        = "K s^-1"
+default     = 1.0
+source      = "実験室の基準冷却速度（例示、未照合）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-06-027"]
+
+[thermo.glass.initial_temperature]
+label       = "冷却開始温度"
+unit        = "K"
+default     = 1400.0
+source      = "ソーダ石灰ガラスの作業温度域の例（未照合）"
+range       = [1100.0, 1800.0]
+propagation = ["direct"]
+terms       = ["PH-06-027"]
+
+# --- PH-06-028 拡散相転移 ---
+[thermo.diffusion.jmak_k]
+label       = "JMAK の速度定数 k"
+unit        = "s^-3"
+default     = 1.0e-3
+source      = "n = 3 の JMAK の例示値（未照合）"
+range       = [1.0e-4, 1.0e-2]
+propagation = ["direct"]
+terms       = ["PH-06-028"]
+
+[thermo.diffusion.jmak_n]
+label       = "JMAK の指数 n"
+unit        = "1"
+default     = 3.0
+source      = "拡散律速の古典値 n = 3（Avrami、原典未照合）"
+range       = [1.5, 4.0]
+propagation = ["direct"]
+terms       = ["PH-06-028"]
+
+[thermo.diffusion.lsw_rate]
+label       = "LSW の粗大化速度定数 K"
+unit        = "m^3 s^-1"
+default     = 1.0e-26
+source      = "ナノ粒子の粗大化の例示値（未照合）"
+range       = [1.0e-27, 1.0e-25]
+propagation = ["direct"]
+terms       = ["PH-06-028"]
+
+[thermo.diffusion.initial_radius]
+label       = "LSW の初期平均半径 r0"
+unit        = "m"
+default     = 1.0e-8
+source      = "ナノ粒子の初期半径の例示値（未照合）"
+range       = [5.0e-9, 2.0e-8]
+propagation = ["direct"]
+terms       = ["PH-06-028"]
+
+[thermo.diffusion.interface_scale]
+label       = "界面勾配係数 κ の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は Cahn–Hilliard の値 κ = 1/32（実験室の設定、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-06-028"]
+
+# --- PH-06-029 磁気相転移 ---
+[thermo.magnetic.coordination]
+label       = "最近接の配位数 z"
+unit        = "1"
+default     = 8.0
+source      = "体心立方格子の最近接数 8（未照合）"
+range       = [4.0, 12.0]
+propagation = ["direct"]
+terms       = ["PH-06-029"]
+
+[thermo.magnetic.exchange]
+label       = "交換相互作用 J"
+unit        = "J"
+default     = 1.8e-21
+source      = "鉄の実効交換相互作用の代表値（未照合）"
+range       = [1.0e-21, 3.0e-21]
+propagation = ["direct"]
+terms       = ["PH-06-029"]
+
+[thermo.magnetic.tc_scale]
+label       = "キュリー温度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は zJ/k_B（PH-06-029 カードの反事実パラメータ）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+terms       = ["PH-06-029"]
+
+# --- PH-06-030 超伝導 ---
+[thermo.superconducting.tc]
+label       = "臨界温度 T_c"
+unit        = "K"
+default     = 9.2
+source      = "ニオブの臨界温度の文献値（原典未照合）"
+range       = [4.0, 15.0]
+propagation = ["direct"]
+terms       = ["PH-06-030"]
+
+[thermo.superconducting.penetration_depth]
+label       = "零温の侵入深さ λ_L(0)"
+unit        = "m"
+default     = 39.0e-9
+source      = "ニオブの侵入深さの文献値（原典未照合）"
+range       = [20.0e-9, 80.0e-9]
+propagation = ["direct"]
+terms       = ["PH-06-030"]
+
+[thermo.superconducting.carrier_density]
+label       = "超伝導電子対の数密度 n_s"
+unit        = "m^-3"
+default     = 1.0e28
+source      = "金属の伝導電子密度の桁の代表値（未照合）"
+range       = [3.0e27, 3.0e28]
+propagation = ["direct"]
+terms       = ["PH-06-030"]
+
+[thermo.superconducting.b0]
+label       = "零温の熱力学臨界磁場 B_c(0)"
+unit        = "T"
+default     = 0.2
+source      = "ニオブの臨界磁場の文献値（原典未照合）"
+range       = [0.05, 0.5]
+propagation = ["direct"]
+terms       = ["PH-06-030"]
+
+# --- PH-06-031 超流動 ---
+[thermo.superfluid.lambda_temperature]
+label       = "ラムダ転移温度 T_λ"
+unit        = "K"
+default     = 2.17
+source      = "飽和蒸気圧下の He-4 の T_λ（Donnelly & Barenghi 1998、原典未照合）"
+range       = [1.5, 2.5]
+propagation = ["direct"]
+terms       = ["PH-06-031"]
+
+[thermo.superfluid.molar_mass]
+label       = "He-4 のモル質量"
+unit        = "kg mol^-1"
+default     = 4.002602e-3
+source      = "IUPAC 標準原子量 4.002602（原典未照合）"
+range       = [3.9e-3, 4.1e-3]
+propagation = ["direct"]
+terms       = ["PH-06-031"]
+
+[thermo.superfluid.exponent]
+label       = "二流体モデルの正常成分指数 p"
+unit        = "1"
+default     = 4.0
+source      = "Gorter–Casimir の経験近似 p = 4（原典未照合）"
+range       = [2.5, 5.0]
+propagation = ["direct"]
+terms       = ["PH-06-031"]
+
+# --- PH-06-032 ボース・アインシュタイン凝縮 ---
+[thermo.bec.number_density]
+label       = "原子気体の数密度 n"
+unit        = "m^-3"
+default     = 1.0e20
+source      = "希薄原子気体の代表的な数密度（未照合）"
+range       = [1.0e19, 1.0e21]
+propagation = ["direct"]
+terms       = ["PH-06-032"]
+
+[thermo.bec.molar_mass]
+label       = "原子のモル質量"
+unit        = "kg mol^-1"
+default     = 86.909e-3
+source      = "Rb-87 のモル質量（原典未照合）"
+range       = [80.0e-3, 95.0e-3]
+propagation = ["direct"]
+terms       = ["PH-06-032"]
+
+[thermo.bec.scattering_length]
+label       = "s 波散乱長 a_s"
+unit        = "m"
+default     = 5.3e-9
+source      = "Rb-87 の散乱長の文献値（原典未照合）"
+range       = [2.0e-9, 10.0e-9]
+propagation = ["direct"]
+terms       = ["PH-06-032"]
+
+[thermo.bec.trap_frequency]
+label       = "調和トラップの周波数"
+unit        = "Hz"
+default     = 100.0
+source      = "調和トラップの典型的な周波数（未照合）"
+range       = [50.0, 200.0]
+propagation = ["direct"]
+terms       = ["PH-06-032"]
+
+[thermo.bec.atom_number]
+label       = "原子数 N"
+unit        = "1"
+default     = 1.0e5
+source      = "原子気体 BEC 実験の代表的な原子数（未照合）"
+range       = [1.0e4, 1.0e6]
+propagation = ["direct"]
+terms       = ["PH-06-032"]
+
+# --- PH-06-046 吸着 / PH-06-047 脱着 ---
+[thermo.adsorption.temperature]
+label       = "温度"
+unit        = "K"
+default     = 300.0
+source      = "室温の代表値（未照合）"
+range       = [270.0, 350.0]
+propagation = ["direct"]
+terms       = ["PH-06-046", "PH-06-047"]
+
+[thermo.adsorption.langmuir_k0]
+label       = "吸着平衡定数の前指数因子 K0"
+unit        = "Pa^-1"
+default     = 1.0e-10
+source      = "例示の値（未照合）"
+range       = [1.0e-11, 1.0e-9]
+propagation = ["direct"]
+terms       = ["PH-06-046"]
+
+[thermo.adsorption.heat]
+label       = "吸着熱 Q"
+unit        = "J mol^-1"
+default     = 4.4e4
+source      = "水分子の水素結合エネルギー程度の代表値（未照合）"
+range       = [3.0e4, 6.0e4]
+propagation = ["direct"]
+terms       = ["PH-06-046"]
+
+[thermo.adsorption.monolayer]
+label       = "単分子層の飽和吸着量 n_m"
+unit        = "mol m^-2"
+default     = 1.0e-5
+source      = "表面サイト密度の桁の例示値（未照合）"
+range       = [5.0e-6, 2.0e-5]
+propagation = ["direct"]
+terms       = ["PH-06-046"]
+
+[thermo.adsorption.desorption_energy]
+label       = "脱着の活性化エネルギー E_d"
+unit        = "J mol^-1"
+default     = 6.0e4
+source      = "物理吸着の脱着エネルギーの例示値（未照合）"
+range       = [5.0e4, 9.0e4]
+propagation = ["direct"]
+terms       = ["PH-06-047"]
+
+[thermo.adsorption.frequency_factor]
+label       = "脱着の頻度因子 ν"
+unit        = "s^-1"
+default     = 1.0e13
+source      = "表面振動の周波数の標準的な桁（未照合）"
+range       = [1.0e12, 1.0e15]
+propagation = ["direct"]
+terms       = ["PH-06-047"]
+
+[thermo.adsorption.order]
+label       = "脱着の次数 n"
+unit        = "1"
+default     = 1.0
+source      = "一次脱着の代表値（カードは材料依存とする、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-06-047"]
+
+# --- PH-06-050 共晶凝固 ---
+[thermo.eutectic.eutectic_composition]
+label       = "共晶組成 C_E"
+unit        = "1"
+default     = 0.126
+source      = "Al-Si 系の共晶組成 12.6 wt%（原典未照合）"
+range       = [0.10, 0.15]
+propagation = ["direct"]
+terms       = ["PH-06-050"]
+
+[thermo.eutectic.alpha_composition]
+label       = "α 相の組成 C_α"
+unit        = "1"
+default     = 0.0165
+source      = "Al-Si 系の共晶温度での固溶限 1.65 wt%（原典未照合）"
+range       = [0.005, 0.03]
+propagation = ["direct"]
+terms       = ["PH-06-050"]
+
+[thermo.eutectic.beta_composition]
+label       = "β 相の組成 C_β"
+unit        = "1"
+default     = 1.0
+source      = "純 Si 相（原典未照合）"
+range       = [0.9, 1.0]
+propagation = ["direct"]
+terms       = ["PH-06-050"]
+
+[thermo.eutectic.composition]
+label       = "合金の平均組成 C0"
+unit        = "1"
+default     = 0.08
+source      = "亜共晶 Al-Si 合金の例（未照合）"
+range       = [0.02, 0.12]
+propagation = ["direct"]
+terms       = ["PH-06-050"]
+
+[thermo.eutectic.growth_velocity]
+label       = "成長速度 V"
+unit        = "m s^-1"
+default     = 1.0e-5
+source      = "一方向凝固の例示速度（未照合）"
+range       = [1.0e-6, 1.0e-4]
+propagation = ["direct"]
+terms       = ["PH-06-050"]
+
+[thermo.eutectic.jackson_hunt_k]
+label       = "Jackson–Hunt の定数 K"
+unit        = "m^3 s^-1"
+default     = 1.0e-15
+source      = "層間隔 10 µm・成長速度 10 µm/s から見積もった例（未照合）"
+range       = [1.0e-16, 1.0e-14]
+propagation = ["direct"]
+terms       = ["PH-06-050"]
+
+[thermo.eutectic.spacing_scale]
+label       = "層間隔の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は Jackson–Hunt の既定値（PH-06-050 カードの反事実パラメータ）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-06-050"]
+
+# --- PH-06-053 液晶相転移 ---
+[thermo.lc.transition_temperature]
+label       = "ネマチック–等方転移温度 T_NI"
+unit        = "K"
+default     = 308.0
+source      = "5CB の転移温度（約 308 K、原典未照合）"
+range       = [300.0, 320.0]
+propagation = ["direct"]
+terms       = ["PH-06-053"]
+
+[thermo.lc.temperature]
+label       = "温度"
+unit        = "K"
+default     = 300.0
+source      = "室温の代表値（未照合）"
+range       = [280.0, 340.0]
+propagation = ["direct"]
+terms       = ["PH-06-053"]
+
+[thermo.lc.delta_n_max]
+label       = "複屈折の飽和値 Δn_max"
+unit        = "1"
+default     = 0.18
+source      = "5CB の複屈折の文献値（原典未照合）"
+range       = [0.05, 0.3]
+propagation = ["direct"]
+terms       = ["PH-06-053"]
+
+[thermo.lc.cell_thickness]
+label       = "液晶セルの厚さ"
+unit        = "m"
+default     = 1.0e-5
+source      = "液晶セルの代表的な厚さ（未照合）"
+range       = [5.0e-6, 2.0e-5]
+propagation = ["direct"]
+terms       = ["PH-06-053"]
