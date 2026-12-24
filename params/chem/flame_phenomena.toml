@@ -61,6 +61,7 @@ default     = 1.0
 source      = "倍率 1（標準重力 9.80665 m s^-2, CGPM 1901）"
 range       = [0.001, 2.0]
 propagation = ["direct"]
+derived     = { "env.planet.surface_gravity" = 1.0 }
 terms       = ["PH-12-019", "PH-12-020"]
 
 [chem.flame.buoyancy_scale]
@@ -196,6 +197,7 @@ default     = 101325.0
 source      = "101325 Pa（大気圧、定義値）"
 range       = [50000.0, 500000.0]
 propagation = ["direct"]
+derived     = { "env.atmos.surface_pressure" = 1.0 }
 terms       = ["PH-12-029"]
 
 [chem.flame.nox_temperature]

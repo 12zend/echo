@@ -223,6 +223,11 @@ pub struct AtmosphereModel {
     pub radius_m: f64,
     /// CO₂ volume fraction used in the refractive index, the King factor and the molar mass.
     pub co2_fraction: f64,
+    /// `phenom.rayleigh_scattering.strength`: factor of the molecular scattering (1 in reality).
+    pub rayleigh_strength: f64,
+    /// `law.rayleigh.wavelength_exponent`: 4 in reality. The cross section is multiplied by
+    /// `(λ / 550 nm)^(4 - x)`, so it is unchanged at 550 nm.
+    pub rayleigh_exponent: f64,
 }
 
 /// Builds the atmosphere model from the parameters in effect.
@@ -258,6 +263,12 @@ pub fn atmosphere_model(params: &ParamSet) -> Result<AtmosphereModel, CliError> 
         profile,
         radius_m,
         co2_fraction,
+        rayleigh_strength: params
+            .get_f64("phenom.rayleigh_scattering.strength")
+            .map_err(err)?,
+        rayleigh_exponent: params
+            .get_f64("law.rayleigh.wavelength_exponent")
+            .map_err(err)?,
     })
 }
 
@@ -293,7 +304,11 @@ pub fn spectral_atmosphere(
     let p_ref = Pressure::new(REFERENCE_PRESSURE_PA);
     let n_ref = refractive_index(lambda, t_ref, p_ref, 0.0, model.co2_fraction * 1.0e6);
     let king = king_factor_air(lambda, model.co2_fraction);
-    let sigma_r = cross_section(lambda, n_ref, number_density(p_ref, t_ref), king);
+    let mut sigma_r = cross_section(lambda, n_ref, number_density(p_ref, t_ref), king);
+    if (model.rayleigh_strength, model.rayleigh_exponent) != (1.0, 4.0) {
+        let law = (lambda_m / 550.0e-9).powf(4.0 - model.rayleigh_exponent);
+        sigma_r = echo_core::units::Area::new(sigma_r.value() * model.rayleigh_strength * law);
+    }
     let nodes: Vec<AtmosphereNode> = model
         .profile
         .nodes()

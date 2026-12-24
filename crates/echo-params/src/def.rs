@@ -32,7 +32,7 @@ impl Propagation {
         }
     }
 
-    fn parse(text: &str) -> Option<Self> {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         match text {
             "consistent" => Some(Propagation::Consistent),
             "local" => Some(Propagation::Local),
@@ -73,13 +73,21 @@ pub struct ParamDef {
     pub propagation: Vec<Propagation>,
     /// Ids or id patterns this parameter affects (recorded only).
     pub affects: Vec<String>,
+    /// The law that gives this parameter from others: `(input id, power)`.
+    ///
+    /// The value scales as the product of `(input / its default)^power`. It is applied when an
+    /// input changes in the [`Propagation::Consistent`] mode. Empty for a free parameter.
+    pub derived: Vec<(String, f64)>,
+    /// Quantities that depend on this parameter in nature but are kept at their real values
+    /// (measured tables and the like). Listed as warnings in the consistent mode.
+    pub not_recomputed: Vec<String>,
     /// Whether the parameter may be animated with keyframes.
     pub keyframable: bool,
     /// Term ids (`PH-xx-yyy`) this parameter is used by.
     pub terms: Vec<String>,
 }
 
-const KNOWN_KEYS: [&str; 10] = [
+const KNOWN_KEYS: [&str; 12] = [
     "label",
     "unit",
     "default",
@@ -88,6 +96,8 @@ const KNOWN_KEYS: [&str; 10] = [
     "range",
     "propagation",
     "affects",
+    "derived",
+    "not_recomputed",
     "keyframable",
     "terms",
 ];
@@ -168,6 +178,20 @@ pub(crate) fn parse_def(file: &str, id: &str, table: &toml::Table) -> Result<Par
         modes
     };
 
+    let derived = match table.get("derived") {
+        None => Vec::new(),
+        Some(Value::Table(t)) => t
+            .iter()
+            .map(|(input, power)| match as_f64(power) {
+                Some(p) if p.is_finite() && p != 0.0 => Ok((input.clone(), p)),
+                _ => Err(schema(format!(
+                    "`derived` power of `{input}` must be a finite nonzero number"
+                ))),
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        Some(_) => return Err(schema("`derived` must be a table `{ id = power }`".into())),
+    };
+
     Ok(ParamDef {
         id: id.to_string(),
         label,
@@ -179,6 +203,8 @@ pub(crate) fn parse_def(file: &str, id: &str, table: &toml::Table) -> Result<Par
         range,
         propagation,
         affects: opt_str_array(table, "affects").map_err(schema)?,
+        derived,
+        not_recomputed: opt_str_array(table, "not_recomputed").map_err(schema)?,
         keyframable: match table.get("keyframable") {
             None => false,
             Some(Value::Boolean(b)) => *b,

@@ -1,0 +1,5 @@
+label       = "長い波長ほど散る空"
+description = "散乱の波長の指数を 4 から 0 にする。空の色が太陽の色に近づく。"
+
+[params]
+"law.rayleigh.wavelength_exponent" = 0.0

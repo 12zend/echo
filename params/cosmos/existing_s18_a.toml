@@ -37,6 +37,7 @@ default     = 3.844e8
 source      = "地球–月の平均距離 384400 km（JPL sats/elem、DE405/LE405、未照合）"
 range       = [3.0e8, 4.5e8]
 propagation = ["local"]
+derived     = { "astro.moon.semi_major_axis" = 1.0 }
 terms       = ["PH-18-004"]
 
 [cosmos.existing_s18_a.tide_source_gm]
@@ -46,6 +47,7 @@ default     = 4.902800118e12
 source      = "月の GM 4902.800118 km^3 s^-2（JPL astro_par、DE440、未照合）"
 range       = [4.0e12, 5.5e12]
 propagation = ["local"]
+derived     = { "astro.moon.gm" = 1.0 }
 terms       = ["PH-18-004"]
 
 [cosmos.existing_s18_a.black_hole_mass]

@@ -7,6 +7,7 @@ default     = 6.371e6
 source      = "IUGG (1980) の平均半径 6371 km（未照合）"
 range       = [5.0e6, 8.0e6]
 propagation = ["direct"]
+derived     = { "env.planet.mean_radius" = 1.0 }
 terms       = ["PH-13-001", "PH-13-021"]
 
 [geo.tectonics.plate_angular_rate]
@@ -133,6 +134,7 @@ default     = 9.8
 source      = "PH-13-003 §4 の惑星表面重力 9.8 m s^-2（未照合）"
 range       = [5.0, 20.0]
 propagation = ["direct"]
+derived     = { "env.planet.surface_gravity" = 1.0 }
 terms       = ["PH-13-003", "PH-13-006", "PH-13-023", "PH-13-024"]
 
 [geo.tectonics.mantle_viscosity]

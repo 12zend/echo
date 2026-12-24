@@ -127,6 +127,8 @@ fn si_planck() -> PlanckConstants {
         h: Action::new(6.626_070_15e-34),
         c: Velocity::new(299_792_458.0),
         k_b: BoltzmannConstant::new(1.380_649e-23),
+        rayleigh_jeans: false,
+        spd_exponent: 0.0,
     }
 }
 

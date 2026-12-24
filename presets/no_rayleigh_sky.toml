@@ -1,0 +1,5 @@
+label       = "空気が光を散らさない空"
+description = "分子による散乱を消す。空は昼も暗く、太陽は白く見える。空気の屈折は現実のまま。"
+
+[params]
+"phenom.rayleigh_scattering.strength" = 0.0

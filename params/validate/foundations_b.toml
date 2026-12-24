@@ -64,6 +64,7 @@ default     = 7.292115e-5
 source      = "IERS Conventions (2010) の地球の自転角速度 7.292115e-5 rad/s（未照合）"
 range       = [7.292115e-6, 7.292115e-4]
 propagation = ["direct"]
+derived     = { "env.planet.angular_velocity" = 1.0 }
 terms       = ["PH-01-037"]
 
 [validate.foundations_b.frame_speed]
@@ -92,6 +93,7 @@ default     = 9.80665
 source      = "標準重力加速度 g_n = 9.80665 m/s^2（CGPM 1901）"
 range       = [1.0, 30.0]
 propagation = ["direct"]
+derived     = { "env.planet.surface_gravity" = 1.0 }
 terms       = ["PH-01-041"]
 
 # --- ゲージ不変性 (PH-01-035) ---

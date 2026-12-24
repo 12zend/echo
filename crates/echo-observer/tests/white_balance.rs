@@ -76,6 +76,8 @@ fn planck_constants() -> PlanckConstants {
         h: Action::new(param_default("core/constants.toml", "const.h")),
         c: Velocity::new(param_default("core/constants.toml", "const.c")),
         k_b: BoltzmannConstant::new(param_default("core/constants.toml", "const.k_B")),
+        rayleigh_jeans: false,
+        spd_exponent: 0.0,
     }
 }
 

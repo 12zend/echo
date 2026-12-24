@@ -23,8 +23,9 @@ uncertainty = 0.0  # 2019 SI 厳密値
 source      = "SI 2019 定義値（BIPM SI Brochure 9th ed.）; CODATA 2022 (NIST) https://physics.nist.gov/cuu/Constants/"
 range       = [2.99792458e7, 2.99792458e9]
 propagation = ["consistent", "local", "direct"]
+not_recomputed = ["物質の屈折率と吸収スペクトル（測定データ）", "原子のエネルギー準位の相対論補正"]
 affects     = []
-keyframable = false
+keyframable = true
 terms       = ["PH-01-039"]
 
 [const.h]
@@ -35,8 +36,9 @@ uncertainty = 0.0  # 2019 SI 厳密値
 source      = "SI 2019 定義値（BIPM SI Brochure 9th ed.）; CODATA 2022 (NIST) https://physics.nist.gov/cuu/Constants/"
 range       = [6.62607015e-35, 6.62607015e-33]
 propagation = ["consistent", "local", "direct"]
+not_recomputed = ["原子・分子のエネルギー準位、化学結合、物質の密度・弾性・融点（測定データ）", "物質の屈折率と吸収スペクトル（測定データ）"]
 affects     = []
-keyframable = false
+keyframable = true
 terms       = ["PH-01-039"]
 
 [const.hbar]
@@ -47,8 +49,9 @@ uncertainty = 0.0  # h / 2π（厳密値からの導出）
 source      = "CODATA 2022 導出値（h/2π, 厳密）; https://physics.nist.gov/cuu/Constants/"
 range       = [1.054571817646156e-35, 1.054571817646156e-33]
 propagation = ["consistent", "local", "direct"]
+derived     = { "const.h" = 1.0 }
 affects     = []
-keyframable = false
+keyframable = true
 terms       = ["PH-01-039"]
 
 [const.e]
@@ -59,8 +62,9 @@ uncertainty = 0.0  # 2019 SI 厳密値
 source      = "SI 2019 定義値（BIPM SI Brochure 9th ed.）; CODATA 2022 (NIST) https://physics.nist.gov/cuu/Constants/"
 range       = [1.602176634e-20, 1.602176634e-18]
 propagation = ["consistent", "local", "direct"]
+not_recomputed = ["原子・分子のエネルギー準位、化学結合、物質の密度・弾性・融点（測定データ）", "物質の屈折率と吸収スペクトル（測定データ）", "電気伝導率と誘電率の測定値"]
 affects     = []
-keyframable = false
+keyframable = true
 terms       = ["PH-01-039"]
 
 [const.k_B]
@@ -71,8 +75,9 @@ uncertainty = 0.0  # 2019 SI 厳密値
 source      = "SI 2019 定義値（BIPM SI Brochure 9th ed.）; CODATA 2022 (NIST) https://physics.nist.gov/cuu/Constants/"
 range       = [1.380649e-24, 1.380649e-22]
 propagation = ["consistent", "local", "direct"]
+not_recomputed = ["熱容量・粘度・蒸気圧の測定式（温度の関数）"]
 affects     = []
-keyframable = false
+keyframable = true
 terms       = ["PH-01-039"]
 
 [const.N_A]
@@ -83,8 +88,9 @@ uncertainty = 0.0  # 2019 SI 厳密値
 source      = "SI 2019 定義値（BIPM SI Brochure 9th ed.）; CODATA 2022 (NIST) https://physics.nist.gov/cuu/Constants/"
 range       = [6.02214076e22, 6.02214076e24]
 propagation = ["consistent", "local", "direct"]
+not_recomputed = ["モル質量と密度の測定値"]
 affects     = []
-keyframable = false
+keyframable = true
 terms       = ["PH-01-039"]
 
 [const.sigma_SB]
@@ -95,8 +101,9 @@ uncertainty = 0.0  # 2π^5 k_B^4 / (15 h^3 c^2)（厳密値からの導出）
 source      = "CODATA 2022 導出値（厳密値から計算）; https://physics.nist.gov/cuu/Constants/"
 range       = [5.670374419184e-9, 5.670374419184e-7]
 propagation = ["consistent", "local", "direct"]
+derived     = { "const.k_B" = 4.0, "const.h" = -3.0, "const.c" = -2.0 }
 affects     = []
-keyframable = false
+keyframable = true
 terms       = ["PH-01-039"]
 
 [const.epsilon_0]
@@ -107,8 +114,9 @@ uncertainty = 1.4e-21
 source      = "CODATA 2022 (NIST, 2024 年公開) https://physics.nist.gov/cuu/Constants/ 表 allascii.txt"
 range       = [8.8541878188e-13, 8.8541878188e-11]
 propagation = ["consistent", "local", "direct"]
+not_recomputed = ["原子・分子のエネルギー準位、化学結合、物質の密度・弾性・融点（測定データ）", "物質の屈折率と吸収スペクトル（測定データ）"]
 affects     = []
-keyframable = false
+keyframable = true
 terms       = ["PH-01-039"]
 
 [const.mu_0]
@@ -119,8 +127,9 @@ uncertainty = 2.0e-16
 source      = "CODATA 2022 (NIST, 2024 年公開) https://physics.nist.gov/cuu/Constants/ 表 allascii.txt"
 range       = [1.25663706127e-7, 1.25663706127e-5]
 propagation = ["consistent", "local", "direct"]
+derived     = { "const.epsilon_0" = -1.0, "const.c" = -2.0 }
 affects     = []
-keyframable = false
+keyframable = true
 terms       = ["PH-01-039"]
 
 [const.G]
@@ -131,6 +140,7 @@ uncertainty = 1.5e-15
 source      = "CODATA 2022 (NIST, 2024 年公開) https://physics.nist.gov/cuu/Constants/ 表 allascii.txt"
 range       = [6.67430e-12, 6.67430e-10]
 propagation = ["consistent", "local", "direct"]
+not_recomputed = ["恒星の温度と光度（構造を解き直さない）", "軌道の長半径と周期の初期値", "惑星の密度と半径"]
 affects     = []
 keyframable = true  # lead decision (docs/04 example): G may be animated
 terms       = ["PH-01-039"]
@@ -143,8 +153,9 @@ uncertainty = 2.8e-40
 source      = "CODATA 2022 (NIST, 2024 年公開) https://physics.nist.gov/cuu/Constants/ 表 allascii.txt"
 range       = [9.1093837139e-32, 9.1093837139e-30]
 propagation = ["consistent", "local", "direct"]
+not_recomputed = ["原子・分子のエネルギー準位、化学結合、物質の密度・弾性・融点（測定データ）", "物質の屈折率と吸収スペクトル（測定データ）"]
 affects     = []
-keyframable = false
+keyframable = true
 terms       = ["PH-01-039"]
 
 [const.m_p]
@@ -155,8 +166,9 @@ uncertainty = 5.2e-37
 source      = "CODATA 2022 (NIST, 2024 年公開) https://physics.nist.gov/cuu/Constants/ 表 allascii.txt"
 range       = [1.67262192595e-28, 1.67262192595e-26]
 propagation = ["consistent", "local", "direct"]
+not_recomputed = ["物質の密度と音速（測定データ）", "恒星の構造"]
 affects     = []
-keyframable = false
+keyframable = true
 terms       = ["PH-01-039"]
 
 [const.m_n]
@@ -168,7 +180,7 @@ source      = "CODATA 2022 (NIST, 2024 年公開) https://physics.nist.gov/cuu/C
 range       = [1.67492750056e-28, 1.67492750056e-26]
 propagation = ["consistent", "local", "direct"]
 affects     = []
-keyframable = false
+keyframable = true
 terms       = ["PH-01-039"]
 
 [const.alpha]
@@ -179,6 +191,7 @@ uncertainty = 1.1e-12
 source      = "CODATA 2022 (NIST, 2024 年公開) https://physics.nist.gov/cuu/Constants/ 表 allascii.txt（α^-1 = 137.035 999 177(21)）"
 range       = [7.2973525643e-4, 7.2973525643e-2]
 propagation = ["consistent", "local", "direct"]
+derived     = { "const.e" = 2.0, "const.epsilon_0" = -1.0, "const.h" = -1.0, "const.c" = -1.0 }
 affects     = []
-keyframable = false
+keyframable = true
 terms       = ["PH-01-039"]

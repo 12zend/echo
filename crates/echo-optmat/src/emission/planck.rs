@@ -36,7 +36,16 @@ pub struct PlanckConstants {
     pub c: Velocity,
     /// Boltzmann constant k_B (J K^-1).
     pub k_b: BoltzmannConstant,
+    /// `law.blackbody.model`: the classical Rayleigh–Jeans law in place of Planck's (off in
+    /// reality).
+    pub rayleigh_jeans: bool,
+    /// `light.global_spd.exponent`: every thermal spectrum is multiplied by `(λ / 560 nm)^x`
+    /// (0 in reality).
+    pub spd_exponent: f64,
 }
+
+/// Pivot wavelength (m) of `light.global_spd.exponent`: the emission there is unchanged.
+pub const SPD_PIVOT_M: f64 = 560.0e-9;
 
 impl PlanckConstants {
     /// Reads `const.h`, `const.c` and `const.k_B` from `params`, so overridden values are used.
@@ -49,7 +58,17 @@ impl PlanckConstants {
             h: params.get::<Action>("const.h")?,
             c: params.get::<Velocity>("const.c")?,
             k_b: params.get::<BoltzmannConstant>("const.k_B")?,
+            rayleigh_jeans: or_real(params.get_f64("law.blackbody.model"), 0.0)? >= 0.5,
+            spd_exponent: or_real(params.get_f64("light.global_spd.exponent"), 0.0)?,
         })
+    }
+}
+
+/// A counterfactual parameter that a small test registry may leave out: absent means reality.
+fn or_real(value: Result<f64, ParamError>, real: f64) -> Result<f64, ParamError> {
+    match value {
+        Err(ParamError::UnknownId(_)) => Ok(real),
+        other => other,
     }
 }
 
@@ -75,5 +94,15 @@ pub fn spectral_radiance(
 
     let exponent = h * speed / (lambda * k_b * temperature);
     let prefactor = 2.0 * h * speed * speed / lambda.powi(5);
-    SpectralRadiance::new(prefactor / exponent.exp_m1())
+    let occupation = if constants.rayleigh_jeans {
+        1.0 / exponent
+    } else {
+        1.0 / exponent.exp_m1()
+    };
+    let filter = if constants.spd_exponent == 0.0 {
+        1.0
+    } else {
+        (lambda / SPD_PIVOT_M).powf(constants.spd_exponent)
+    };
+    SpectralRadiance::new(prefactor * occupation * filter)
 }

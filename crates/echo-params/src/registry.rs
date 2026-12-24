@@ -47,6 +47,9 @@ impl<D: Dimension> ParamQuantity for Quantity<D, f64> {
 #[derive(Debug, Clone)]
 pub struct Registry {
     defs: Arc<BTreeMap<String, ParamDef>>,
+    /// Derived parameters, inputs before outputs.
+    order: Arc<Vec<String>>,
+    locked: bool,
 }
 
 impl Registry {
@@ -108,8 +111,11 @@ impl Registry {
                 defs.insert(id, def);
             }
         }
+        let order = derivation_order(&defs, &origin)?;
         Ok(Self {
             defs: Arc::new(defs),
+            order: Arc::new(order),
+            locked: false,
         })
     }
 
@@ -165,7 +171,41 @@ impl Registry {
     /// Fails for unknown ids, non-finite or out-of-range values, and propagation
     /// modes the parameter does not declare.
     pub fn with_overrides(&self, overrides: &Overrides) -> Result<ParamSet, ParamError> {
-        ParamSet::new(Arc::clone(&self.defs), overrides)
+        let set = ParamSet::new(Arc::clone(&self.defs), &self.order, overrides)?;
+        if self.locked {
+            if let Some(first) = set.non_default().iter().find(|n| n.derived_from.is_empty()) {
+                return Err(ParamError::Locked(first.id.clone()));
+            }
+        }
+        Ok(set)
+    }
+
+    /// The same registry, locked to reality: [`Registry::with_overrides`] then rejects every
+    /// override that departs from a default (`docs/04` §8).
+    ///
+    /// Terms: PH-30-037
+    pub fn locked(mut self) -> Self {
+        self.locked = true;
+        self
+    }
+
+    /// Whether the registry is locked to reality.
+    pub fn is_locked(&self) -> bool {
+        self.locked
+    }
+
+    /// Every parameter that follows from `id` through the declared derivations, inputs before
+    /// outputs.
+    pub fn dependents<'a>(&'a self, id: &'a str) -> Vec<&'a str> {
+        let mut reached = vec![id];
+        for d in self.order.iter() {
+            let inputs = &self.defs[d].derived;
+            if inputs.iter().any(|(i, _)| reached.contains(&i.as_str())) {
+                reached.push(d);
+            }
+        }
+        reached.remove(0);
+        reached
     }
 }
 
@@ -254,4 +294,46 @@ fn collect_params(
         }
     }
     Ok(())
+}
+
+/// Orders the derived parameters so that inputs come first. Fails on unknown inputs and cycles.
+fn derivation_order(
+    defs: &BTreeMap<String, ParamDef>,
+    origin: &BTreeMap<String, String>,
+) -> Result<Vec<String>, ParamError> {
+    let schema = |id: &str, message: String| ParamError::Schema {
+        file: origin[id].clone(),
+        id: id.to_string(),
+        message,
+    };
+    let mut pending: Vec<&ParamDef> = defs.values().filter(|d| !d.derived.is_empty()).collect();
+    for def in &pending {
+        for (input, _) in &def.derived {
+            match defs.get(input) {
+                None => {
+                    let message = format!("`derived` names the unknown parameter `{input}`");
+                    return Err(schema(&def.id, message));
+                }
+                Some(d) if d.default == 0.0 => {
+                    let message = format!("`derived` input `{input}` has the default 0");
+                    return Err(schema(&def.id, message));
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    let mut order: Vec<String> = Vec::with_capacity(pending.len());
+    while !pending.is_empty() {
+        let (ready, waiting): (Vec<&ParamDef>, Vec<&ParamDef>) = pending.iter().partition(|d| {
+            d.derived
+                .iter()
+                .all(|(i, _)| defs[i].derived.is_empty() || order.contains(i))
+        });
+        if ready.is_empty() {
+            return Err(schema(&waiting[0].id, "`derived` forms a cycle".into()));
+        }
+        order.extend(ready.iter().map(|d| d.id.clone()));
+        pending = waiting;
+    }
+    Ok(order)
 }

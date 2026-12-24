@@ -112,4 +112,23 @@ pub enum ParamError {
         /// The modes the parameter declares, comma-separated.
         allowed: String,
     },
+
+    /// The registry is locked to reality and an override departs from a default.
+    #[error("the project is locked to reality, but `{0}` departs from its default")]
+    Locked(String),
+
+    /// A derived value cannot be computed from the overridden inputs.
+    #[error("parameter `{id}` cannot be derived from {inputs}: the result is {value}")]
+    NotDerivable {
+        /// The derived parameter.
+        id: String,
+        /// The inputs, comma-separated.
+        inputs: String,
+        /// The non-finite result.
+        value: f64,
+    },
+
+    /// A keyframe track, a preset or a comparison request is malformed.
+    #[error("{0}")]
+    Invalid(String),
 }

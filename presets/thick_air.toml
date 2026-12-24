@@ -1,0 +1,5 @@
+label       = "5 気圧近い大気"
+description = "地表の気圧を 4.9×10⁵ Pa にする。空は白っぽく、低い太陽は赤くなる。"
+
+[params]
+"env.atmos.surface_pressure" = 490000.0

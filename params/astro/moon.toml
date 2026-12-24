@@ -22,6 +22,7 @@ uncertainty = 1.0e9  # ±0.001 km³ s⁻²（JPL sats/phys_par）
 source      = "JPL astro_par (DE440, Park et al. 2021 AJ 161 105) Moon GM 4902.800118 km3 s-2; https://ssd.jpl.nasa.gov/astro_par.html。不確かさは JPL sats/phys_par の ±0.001 km3 s-2"
 range       = [4.902800118e11, 4.902800118e13]
 propagation = ["consistent", "local", "direct"]
+derived     = { "const.G" = 1.0 }
 affects     = []
 keyframable = false
 terms       = ["PH-18-002", "PH-18-052"]

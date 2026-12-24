@@ -153,6 +153,7 @@ default     = 6371008.4
 source      = "地球の平均半径（params/env/planet.toml の env.planet.mean_radius と同じ JPL phys_par 値）"
 range       = [6.3710084e5, 6.3710084e7]
 propagation = ["direct"]
+derived     = { "env.planet.mean_radius" = 1.0 }
 terms       = ["PH-03-033"]
 
 # --- 転がり・慣性モーメント・トルク（PH-03-037, PH-03-038, PH-03-039） ------

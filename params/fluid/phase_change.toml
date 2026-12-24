@@ -8,6 +8,7 @@ default     = 101325.0
 source      = "標準大気の海面気圧（U.S. Standard Atmosphere 1976, Table 2。params/env/atmos.toml の env.atmos.surface_pressure と同じ値）"
 range       = [20000.0, 300000.0]
 propagation = ["direct"]
+derived     = { "env.atmos.surface_pressure" = 1.0 }
 terms       = ["PH-05-018"]
 
 [fluid.phase_change.leidenfrost_superheat_scale]

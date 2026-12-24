@@ -211,6 +211,7 @@ default     = 101325.0
 source      = "標準大気圧 101325 Pa（SI の定義値）"
 range       = [1000.0, 200000.0]
 propagation = ["direct"]
+derived     = { "env.atmos.surface_pressure" = 1.0 }
 terms       = ["PH-05-087"]
 
 [fluid.jets_plumes.rarefied_temperature]

@@ -14,8 +14,9 @@ default     = 101325.0
 source      = "U.S. Standard Atmosphere 1976, Table 2 の海面気圧 P0 = 1.013250 × 10^5 Pa（data/atmos/us1976/constants.toml の p0_pa と同じ）"
 range       = [5.0e3, 5.0e5]
 propagation = ["consistent", "local", "direct"]
+derived     = { "env.planet.surface_gravity" = 1.0 }
 affects     = ["env.atmos.profile"]
-keyframable = false
+keyframable = true
 terms       = ["PH-09-001", "PH-08-024"]
 
 [env.atmos.ozone.column.scale]
@@ -26,7 +27,7 @@ source      = "U.S. Standard Atmosphere 1976, Table 18 の中緯度のオゾン�
 range       = [0.0, 3.0]
 propagation = ["consistent", "local", "direct"]
 affects     = ["env.atmos.profile", "env.atmos.sky"]
-keyframable = false
+keyframable = true
 terms       = ["PH-08-024", "PH-08-110"]
 
 [env.atmos.temperature_offset]
@@ -37,7 +38,7 @@ source      = "U.S. Standard Atmosphere 1976 の気温（ずれ 0 K が標準）
 range       = [-30.0, 30.0]
 propagation = ["consistent", "direct"]
 affects     = ["env.atmos.profile", "env.atmos.sky"]
-keyframable = false
+keyframable = true
 terms       = ["PH-08-024", "PH-08-093"]
 
 [env.atmos.co2_mole_fraction]
@@ -49,5 +50,5 @@ source      = "NOAA GML Trends in CO2, Mauna Loa 月平均 2026 年 11 月 429.1
 range       = [2.0e-4, 2.0e-3]
 propagation = ["consistent", "local", "direct"]
 affects     = ["env.atmos.profile", "env.atmos.sky"]
-keyframable = false
+keyframable = true
 terms       = ["PH-08-024", "PH-08-119"]

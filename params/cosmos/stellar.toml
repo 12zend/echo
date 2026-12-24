@@ -34,6 +34,7 @@ default     = 3.828e26
 source      = "IAU 2015 Resolution B3 公称値 L☉^N = 3.828e26 W（params/astro/sun.toml と同じ）"
 range       = [3.828e25, 3.828e27]
 propagation = ["direct"]
+derived     = { "astro.sun.luminosity" = 1.0 }
 terms       = ["PH-18-015"]
 
 [cosmos.stellar.sun_mass]

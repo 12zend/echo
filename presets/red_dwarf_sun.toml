@@ -1,0 +1,5 @@
+label       = "赤色矮星の太陽"
+description = "太陽の表面温度を 3000 K にする。大きさと距離は太陽と地球のまま。光度は温度の 4 乗で下がる。"
+
+[params]
+"astro.sun.effective_temperature" = 3000.0

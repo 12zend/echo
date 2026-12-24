@@ -332,6 +332,7 @@ default     = 1361.0
 source      = "太陽定数の公称値 1361 W m^-2（カード PH-09-065、未照合）"
 range       = [1200.0, 1500.0]
 propagation = ["direct"]
+derived     = { "astro.sun.luminosity" = 1.0, "astro.earth.semi_major_axis" = -2.0 }
 terms       = ["PH-09-065"]
 
 [atmos.global_circulation.ice_olr_a]

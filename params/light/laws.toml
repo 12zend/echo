@@ -1,0 +1,48 @@
+# 光の法則と現象の強さ（docs/04 §2、§7 の law・phenom・light）。
+#
+# 既定値は現実（効果なし）。どれも反事実のためだけにあり、既定では計算に何も加えない。
+
+[law.rayleigh.wavelength_exponent]
+label       = "レイリー散乱の波長依存の指数（反事実）"
+unit        = "1"
+default     = 4.0
+source      = "レイリー散乱の断面積は λ^-4 に比例する（Rayleigh 1871）。既定では空気の屈折率と King 係数から求めた断面積をそのまま使う。変えると 550 nm の値を保って傾きだけが変わる"
+range       = [0.0, 8.0]
+propagation = ["consistent", "direct"]
+affects     = ["env.atmos.sky"]
+keyframable = true
+terms       = ["PH-08-013", "PH-08-024"]
+
+[law.blackbody.model]
+label       = "熱放射の法則（0：プランクの法則、1：レイリー・ジーンズの法則）"
+unit        = "1"
+default     = 0.0
+source      = "プランクの法則（Planck 1901）。1 は量子化のない古典論の式 2 c k_B T / λ^4 で、短い波長で発散する（紫外破綻）"
+range       = [0.0, 1.0]
+propagation = ["consistent", "direct"]
+affects     = ["env.atmos.sky"]
+not_recomputed = ["ステファン・ボルツマン定数と太陽光度（古典論では総放射が発散し、値が定まらない）"]
+terms       = ["PH-08-059"]
+
+[light.global_spd.exponent]
+label       = "全ての熱放射のスペクトルに掛ける傾き (λ / 560 nm)^x の x"
+unit        = "1"
+default     = 0.0
+source      = "0 は恒等（現実）。docs/04 §7 の light.global_spd_filter を、1 つの数で表した形"
+range       = [-8.0, 8.0]
+propagation = ["direct"]
+affects     = ["env.atmos.sky"]
+keyframable = true
+terms       = ["PH-08-059"]
+
+[phenom.rayleigh_scattering.strength]
+label       = "空気の分子による散乱の強さ（0：散乱なし）"
+unit        = "1"
+default     = 1.0
+source      = "1 は現実。断面積は空気の屈折率（Ciddor 1996）と King 係数（Bodhaine et al. 1999）から求める"
+range       = [0.0, 10.0]
+propagation = ["consistent", "direct"]
+affects     = ["env.atmos.sky"]
+not_recomputed = ["空気の屈折率（散乱と同じ分極率から決まるが、大気差は現実のまま）"]
+keyframable = true
+terms       = ["PH-08-013", "PH-08-024"]

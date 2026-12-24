@@ -6,9 +6,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
-use echo_cli::{CliError, err, load_registry, output, render, setup};
+use echo_cli::world::{self, World};
+use echo_cli::{CliError, err, output, render, setup};
 
-const USAGE: &str = "usage: echo-cli render <scene.toml> --out <dir> [--params <dir>] [--threads <n>]\n       echo-cli sky-dome <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli moon-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli planet-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli lab list|verify [--params <dir>]\n       echo-cli lab run <id> --out <dir> [--set <param>=<SI value>]... [--params <dir>]";
+const USAGE: &str = "usage: echo-cli render <scene.toml> --out <dir> [--params <dir>] [--threads <n>]\n       echo-cli sky-dome <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli moon-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli planet-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli lab list|verify [--params <dir>]\n       echo-cli lab run <id> --out <dir> [--params <dir>]";
 
 struct RenderArgs {
     scene: PathBuf,
@@ -57,14 +58,16 @@ fn next_value<'a>(
         .ok_or_else(|| CliError(format!("{flag} needs a value")))
 }
 
-fn run_render(args: &[String]) -> Result<(), CliError> {
+fn run_render(args: &[String], world: &World) -> Result<(), CliError> {
     let a = parse_render_args(args)?;
     let text = std::fs::read_to_string(&a.scene)
         .map_err(|e| CliError(format!("cannot read {}: {e}", a.scene.display())))?;
     let base = a.scene.parent().unwrap_or(std::path::Path::new("."));
-    let registry = load_registry(&a.params)?;
+    let registry = world.registry(&a.params)?;
     let started = Instant::now();
-    let setup = setup::build(&text, base, &registry)?;
+    let extra = world.overrides(&a.params, &registry)?;
+    let (setup, in_effect) = setup::build_in_world(&text, base, &registry, &extra)?;
+    world::record(&a.out, &in_effect)?;
     let frame = render::render(&setup, a.threads)?;
     output::write_outputs(&a.out, &setup, &frame)?;
     eprintln!(
@@ -81,7 +84,7 @@ fn run_render(args: &[String]) -> Result<(), CliError> {
 
 /// `echo-cli sky-dome <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]`
 /// (T-0078): the physical sky of the scene's place, drawn as a fisheye dome.
-fn run_sky_dome(args: &[String]) -> Result<(), CliError> {
+fn run_sky_dome(args: &[String], world: &World) -> Result<(), CliError> {
     let mut scene = None;
     let mut out = None;
     let mut params = PathBuf::from("params");
@@ -107,8 +110,11 @@ fn run_sky_dome(args: &[String]) -> Result<(), CliError> {
     let text = std::fs::read_to_string(&scene)
         .map_err(|e| CliError(format!("cannot read {}: {e}", scene.display())))?;
     let file: echo_cli::dome::DomeFile = toml::from_str(&text).map_err(err)?;
-    let registry = load_registry(&params)?;
-    let defaults = echo_cli::default_params(&registry)?;
+    let registry = world.registry(&params)?;
+    let defaults = registry
+        .with_overrides(&world.overrides(&params, &registry)?)
+        .map_err(err)?;
+    world::record(&out, &defaults)?;
     let started = Instant::now();
     let report = echo_cli::dome::render_dome(&defaults, &file, utc.as_deref(), &out)?;
     eprintln!(
@@ -128,7 +134,7 @@ fn run_sky_dome(args: &[String]) -> Result<(), CliError> {
 
 /// `echo-cli moon-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]`
 /// (T-0098): the Moon of the scene's place, drawn through a narrow field.
-fn run_moon_view(args: &[String]) -> Result<(), CliError> {
+fn run_moon_view(args: &[String], world: &World) -> Result<(), CliError> {
     let mut scene = None;
     let mut out = None;
     let mut params = PathBuf::from("params");
@@ -154,8 +160,11 @@ fn run_moon_view(args: &[String]) -> Result<(), CliError> {
     let text = std::fs::read_to_string(&scene)
         .map_err(|e| CliError(format!("cannot read {}: {e}", scene.display())))?;
     let file: echo_cli::moon::MoonFile = toml::from_str(&text).map_err(err)?;
-    let registry = load_registry(&params)?;
-    let defaults = echo_cli::default_params(&registry)?;
+    let registry = world.registry(&params)?;
+    let defaults = registry
+        .with_overrides(&world.overrides(&params, &registry)?)
+        .map_err(err)?;
+    world::record(&out, &defaults)?;
     let started = Instant::now();
     let report = echo_cli::moon::render_moon(&defaults, &file, utc.as_deref(), &out)?;
     let g = &report.geometry;
@@ -172,23 +181,15 @@ fn run_moon_view(args: &[String]) -> Result<(), CliError> {
 }
 
 /// `echo-cli lab ...` (ADR-0008): lists, runs or verifies the phenomenon labs.
-fn run_lab_command(args: &[String]) -> Result<(), CliError> {
+fn run_lab_command(args: &[String], world: &World) -> Result<(), CliError> {
     let mut words = Vec::new();
     let mut out = None;
     let mut params = PathBuf::from("params");
-    let mut overrides = echo_params::Overrides::new();
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--out" => out = Some(PathBuf::from(next_value(&mut it, "--out")?)),
             "--params" => params = PathBuf::from(next_value(&mut it, "--params")?),
-            "--set" => {
-                let text = next_value(&mut it, "--set")?;
-                let (id, value) = text
-                    .split_once('=')
-                    .ok_or_else(|| CliError(format!("--set needs <param>=<value>: {text}")))?;
-                overrides.set(id, value.parse().map_err(err)?);
-            }
             other if other.starts_with("--") => {
                 return Err(CliError(format!("unknown option: {other}\n{USAGE}")));
             }
@@ -204,7 +205,7 @@ fn run_lab_command(args: &[String]) -> Result<(), CliError> {
         }
         ["verify"] => {
             let labs = echo_cli::lab::all_labs();
-            let problems = echo_lab::verify::verify_labs(&labs, &load_registry(&params)?);
+            let problems = echo_lab::verify::verify_labs(&labs, &world.registry(&params)?);
             println!("{} labs, {} problems", labs.len(), problems.len());
             if problems.is_empty() {
                 Ok(())
@@ -214,7 +215,9 @@ fn run_lab_command(args: &[String]) -> Result<(), CliError> {
         }
         ["run", id] => {
             let out = out.ok_or_else(|| CliError(format!("missing --out <dir>\n{USAGE}")))?;
-            let result = echo_cli::lab::run_lab(id, &overrides, &load_registry(&params)?, &out)?;
+            let registry = world.registry(&params)?;
+            let overrides = world.overrides(&params, &registry)?;
+            let result = echo_cli::lab::run_lab(id, &overrides, &registry, &out)?;
             for c in &result.checks {
                 println!(
                     "{} {}: {:.6e} (expected {:.6e} ± {:.2e}, {})",
@@ -235,7 +238,7 @@ fn run_lab_command(args: &[String]) -> Result<(), CliError> {
 
 /// `echo-cli planet-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]`
 /// (T-0100): the planet seen from space, with its sea, land and atmosphere.
-fn run_planet_view(args: &[String]) -> Result<(), CliError> {
+fn run_planet_view(args: &[String], world: &World) -> Result<(), CliError> {
     let mut scene = None;
     let mut out = None;
     let mut params = PathBuf::from("params");
@@ -261,8 +264,11 @@ fn run_planet_view(args: &[String]) -> Result<(), CliError> {
     let text = std::fs::read_to_string(&scene)
         .map_err(|e| CliError(format!("cannot read {}: {e}", scene.display())))?;
     let file: echo_cli::planet_view::PlanetFile = toml::from_str(&text).map_err(err)?;
-    let registry = load_registry(&params)?;
-    let defaults = echo_cli::default_params(&registry)?;
+    let registry = world.registry(&params)?;
+    let defaults = registry
+        .with_overrides(&world.overrides(&params, &registry)?)
+        .map_err(err)?;
+    world::record(&out, &defaults)?;
     let started = Instant::now();
     let report = echo_cli::planet_view::render_planet_view(&defaults, &file, utc.as_deref(), &out)?;
     eprintln!(
@@ -280,7 +286,7 @@ fn run_planet_view(args: &[String]) -> Result<(), CliError> {
 
 /// `echo-cli rainbow <scene.toml> --out <dir> ...` (T-0227): the sky of the scene's place seen
 /// through a thin rain curtain, with the primary and the secondary rainbow.
-fn run_rainbow(args: &[String]) -> Result<(), CliError> {
+fn run_rainbow(args: &[String], world: &World) -> Result<(), CliError> {
     use echo_cli::rainbow::{Camera, Curtain};
     let mut scene = None;
     let mut out = None;
@@ -332,8 +338,11 @@ fn run_rainbow(args: &[String]) -> Result<(), CliError> {
     let text = std::fs::read_to_string(&scene)
         .map_err(|e| CliError(format!("cannot read {}: {e}", scene.display())))?;
     let file = echo_cli::rainbow::parse_scene(&text)?;
-    let registry = load_registry(&params)?;
-    let defaults = echo_cli::default_params(&registry)?;
+    let registry = world.registry(&params)?;
+    let defaults = registry
+        .with_overrides(&world.overrides(&params, &registry)?)
+        .map_err(err)?;
+    world::record(&out, &defaults)?;
     let curtain = Curtain {
         rate_mm_h: rate,
         distance_m: distance,
@@ -372,18 +381,99 @@ fn run_rainbow(args: &[String]) -> Result<(), CliError> {
     Ok(())
 }
 
+fn dispatch(command: &str, args: &[String], world: &World) -> Result<(), CliError> {
+    match command {
+        "render" => run_render(args, world),
+        "sky-dome" => run_sky_dome(args, world),
+        "rainbow" => run_rainbow(args, world),
+        "moon-view" => run_moon_view(args, world),
+        "planet-view" => run_planet_view(args, world),
+        "lab" => run_lab_command(args, world),
+        _ => Err(CliError(format!("{USAGE}\n{}", world::WORLD_USAGE))),
+    }
+}
+
+/// The value of `flag` in `args`, or `default`.
+fn flag_path(args: &[String], flag: &str, default: Option<&str>) -> Result<PathBuf, CliError> {
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str)
+        .or(default)
+        .map(PathBuf::from)
+        .ok_or_else(|| CliError(format!("missing {flag} <dir>\n{USAGE}")))
+}
+
+/// `args` with the value of `--out` replaced.
+fn with_out(args: &[String], out: &std::path::Path) -> Vec<String> {
+    let mut args = args.to_vec();
+    if let Some(i) = args.iter().position(|a| a == "--out") {
+        if let Some(v) = args.get_mut(i + 1) {
+            *v = out.display().to_string();
+        }
+    }
+    args
+}
+
+/// Runs one command, once or once per frame of the keyframes.
+fn run_world(command: &str, args: &[String], world: &World) -> Result<(), CliError> {
+    let params = flag_path(args, "--params", Some("params"))?;
+    let Some(times) = world.frame_times(&params)? else {
+        return dispatch(command, args, world);
+    };
+    let out = flag_path(args, "--out", None)?;
+    for (i, &time) in times.iter().enumerate() {
+        let frame = World {
+            time: Some(time),
+            frames: None,
+            ..world.clone()
+        };
+        eprintln!("frame {i}: t = {time} s");
+        let args = with_out(args, &out.join(format!("frame_{i:04}")));
+        dispatch(command, &args, &frame)?;
+    }
+    Ok(())
+}
+
+/// `echo-cli compare <command ...>`: the same command in reality and in the changed world.
+fn run_compare(args: &[String], world: &World) -> Result<(), CliError> {
+    let (command, args) = args
+        .split_first()
+        .ok_or_else(|| CliError(world::WORLD_USAGE.to_string()))?;
+    if world.frames.is_some() {
+        return Err(CliError("compare draws one time: use --time".into()));
+    }
+    let out = flag_path(args, "--out", None)?;
+    let (reality, changed) = (out.join("reality"), out.join("counterfactual"));
+    dispatch(command, &with_out(args, &reality), &World::default())?;
+    dispatch(command, &with_out(args, &changed), world)?;
+    for (name, mean) in world::compare_dirs(&reality, &changed, &out)? {
+        println!("{name}: mean difference {:.2} / 255", mean * 255.0);
+    }
+    Ok(())
+}
+
+fn run_presets(args: &[String]) -> Result<(), CliError> {
+    let params = flag_path(args, "--params", Some("params"))?;
+    for p in world::load_presets(&params)? {
+        println!("{}\t{}\t{}", p.name, p.label, p.description);
+    }
+    Ok(())
+}
+
+fn run(args: &[String]) -> Result<(), CliError> {
+    let (world, args) = World::split(args)?;
+    match args.split_first() {
+        Some((c, rest)) if c == "compare" => run_compare(rest, &world),
+        Some((c, rest)) if c == "presets" => run_presets(rest),
+        Some((c, rest)) => run_world(c, rest, &world),
+        None => Err(CliError(format!("{USAGE}\n{}", world::WORLD_USAGE))),
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let result = match args.first().map(String::as_str) {
-        Some("render") => run_render(&args[1..]),
-        Some("sky-dome") => run_sky_dome(&args[1..]),
-        Some("rainbow") => run_rainbow(&args[1..]),
-        Some("moon-view") => run_moon_view(&args[1..]),
-        Some("planet-view") => run_planet_view(&args[1..]),
-        Some("lab") => run_lab_command(&args[1..]),
-        _ => Err(CliError(USAGE.to_string())),
-    };
-    match result {
+    match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");

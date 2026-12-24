@@ -82,7 +82,7 @@ pub fn run_lab(
         .map(|n| {
             serde_json::json!({
                 "id": n.id, "unit": n.unit, "default": n.default, "value": n.value,
-                "propagation": n.propagation.as_str(),
+                "propagation": n.propagation.as_str(), "derived_from": n.derived_from,
                 "read_by_this_lab": lab.params.contains(&n.id.as_str()),
             })
         })
@@ -93,6 +93,8 @@ pub fn run_lab(
         "terms": lab.terms,
         "counterfactual": !changed.is_empty(),
         "non_default": changed,
+        "divergence_score": params.divergence_score(),
+        "not_recomputed": params.warnings(),
         "defaults_hash": params.defaults_hash(),
         "warnings": result.warnings,
         "images": result.images.iter().map(|i| serde_json::json!({

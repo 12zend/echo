@@ -1,0 +1,6 @@
+label       = "滑りやすい世界"
+description = "摩擦係数を登録された範囲の下限（動摩擦 1/10、静止摩擦 1/2）まで下げる。"
+
+[params]
+"mech.friction.kinetic.scale" = 0.1
+"mech.friction.static.scale" = 0.5

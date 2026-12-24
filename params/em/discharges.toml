@@ -10,6 +10,7 @@ default     = 101325.0
 source      = "標準大気 101325 Pa（ISO 2533 の標準大気、版は未照合）"
 range       = [10000.0, 300000.0]
 propagation = ["direct"]
+derived     = { "env.atmos.surface_pressure" = 1.0 }
 affects     = []
 keyframable = false
 terms       = ["PH-07-048", "PH-07-051", "PH-07-052"]

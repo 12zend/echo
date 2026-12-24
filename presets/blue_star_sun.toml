@@ -1,0 +1,5 @@
+label       = "青白い太陽"
+description = "太陽の表面温度を 9000 K にする。大きさと距離は太陽と地球のまま。"
+
+[params]
+"astro.sun.effective_temperature" = 9000.0

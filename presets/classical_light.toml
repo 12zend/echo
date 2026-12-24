@@ -1,0 +1,5 @@
+label       = "量子のない光"
+description = "熱放射をレイリー・ジーンズの法則にする。短い波長ほど明るくなり、紫外破綻の世界になる。"
+
+[params]
+"law.blackbody.model" = 1.0

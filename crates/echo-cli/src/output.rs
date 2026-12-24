@@ -132,6 +132,7 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
                 "default": d.default,
                 "value": d.value,
                 "propagation": d.propagation.to_string(),
+                "derived_from": d.derived_from,
             })
         })
         .collect();

@@ -40,6 +40,54 @@ pub fn encode(image: &LabImage) -> Vec<u8> {
     out
 }
 
+/// Decodes an 8-bit RGB PNG written with stored blocks and no filter, as [`encode`] does.
+/// Returns `(width, height, RGB bytes)`, or `None` for any other PNG.
+pub fn decode_stored(bytes: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
+    let u32_at = |i: usize| -> Option<usize> {
+        let b: [u8; 4] = bytes.get(i..i + 4)?.try_into().ok()?;
+        Some(u32::from_be_bytes(b) as usize)
+    };
+    let (mut at, mut size, mut z) = (8, None, Vec::new());
+    while let Some(len) = u32_at(at) {
+        let data = bytes.get(at + 8..at + 8 + len)?;
+        match bytes.get(at + 4..at + 8)? {
+            b"IHDR" if data.get(8..)? == [8, 2, 0, 0, 0] => {
+                size = Some((u32_at(at + 8)?, u32_at(at + 12)?));
+            }
+            b"IHDR" => return None,
+            b"IDAT" => z.extend_from_slice(data),
+            _ => {}
+        }
+        at += 12 + len;
+    }
+    let (width, height) = size?;
+    let mut raw = Vec::with_capacity(height * (1 + 3 * width));
+    let mut at = 2;
+    loop {
+        let head = z.get(at..at + 5)?;
+        if head[0] > 1 {
+            return None;
+        }
+        let len = usize::from(u16::from_le_bytes([head[1], head[2]]));
+        raw.extend_from_slice(z.get(at + 5..at + 5 + len)?);
+        at += 5 + len;
+        if head[0] == 1 {
+            break;
+        }
+    }
+    if raw.len() != height * (1 + 3 * width) {
+        return None;
+    }
+    let mut rgb = Vec::with_capacity(3 * width * height);
+    for row in raw.chunks_exact(1 + 3 * width) {
+        if row[0] != 0 {
+            return None;
+        }
+        rgb.extend_from_slice(&row[1..]);
+    }
+    Some((width, height, rgb))
+}
+
 fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend((data.len() as u32).to_be_bytes());
     let start = out.len();

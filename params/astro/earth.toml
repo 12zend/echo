@@ -29,6 +29,7 @@ default     = 3.98600435507e14
 source      = "JPL astro_par (DE440, Park et al. 2021 AJ 161 105) Earth GM 398600.435507 km3 s-2; https://ssd.jpl.nasa.gov/astro_par.html（不確かさ未記載）"
 range       = [3.98600435507e13, 3.98600435507e15]
 propagation = ["consistent", "local", "direct"]
+derived     = { "const.G" = 1.0 }
 affects     = []
 keyframable = false
 terms       = ["PH-18-002"]

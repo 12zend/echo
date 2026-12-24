@@ -1,0 +1,5 @@
+label       = "オゾンのない空"
+description = "オゾンの吸収をなくす。日の入り後の天頂の青が弱まる。"
+
+[params]
+"env.atmos.ozone.column.scale" = 0.0

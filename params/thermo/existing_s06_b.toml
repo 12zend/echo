@@ -17,6 +17,7 @@ default     = 101325.0
 source      = "標準大気圧（ISO 2533、未照合）"
 range       = [10000.0, 200000.0]
 propagation = ["direct"]
+derived     = { "env.atmos.surface_pressure" = 1.0 }
 terms       = ["PH-06-037"]
 
 [thermo.gas.diameter]
@@ -109,6 +110,7 @@ default     = 101325.0
 source      = "標準大気圧（ISO 2533、未照合）"
 range       = [80000.0, 110000.0]
 propagation = ["direct"]
+derived     = { "env.atmos.surface_pressure" = 1.0 }
 terms       = ["PH-06-039"]
 
 [thermo.evap.droplet_radius]
@@ -347,6 +349,7 @@ default     = 101325.0
 source      = "標準大気圧（ISO 2533、未照合）"
 range       = [80000.0, 110000.0]
 propagation = ["direct"]
+derived     = { "env.atmos.surface_pressure" = 1.0 }
 terms       = ["PH-06-044", "PH-06-045"]
 
 [thermo.humid.inner_temperature]
@@ -466,6 +469,7 @@ default     = 101325.0
 source      = "標準大気圧（ISO 2533、未照合）"
 range       = [50000.0, 200000.0]
 propagation = ["direct"]
+derived     = { "env.atmos.surface_pressure" = 1.0 }
 terms       = ["PH-06-054"]
 
 [thermo.water_anomaly.temperature]

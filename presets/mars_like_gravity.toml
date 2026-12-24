@@ -1,0 +1,5 @@
+label       = "火星並みの重力"
+description = "地表の重力を 3.71 m/s² にし、重力を読む全ての量へ伝える。大気の質量は保つので、気圧も同じ比で下がる。"
+
+[params]
+"env.planet.surface_gravity" = 3.71

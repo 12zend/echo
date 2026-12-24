@@ -70,6 +70,7 @@ default     = 9.80665
 source      = "標準重力加速度 g_n（ISO 80000-3、第 3 回 CGPM 1901 の定義値）"
 range       = [1.0, 30.0]
 propagation = ["direct"]
+derived     = { "env.planet.surface_gravity" = 1.0 }
 terms       = ["PH-30-006"]
 
 [validate.numerics_a.representative_length]

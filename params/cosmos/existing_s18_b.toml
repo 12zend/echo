@@ -11,4 +11,4 @@ hole_spin = { label = "ブラックホールの自転（最大に対する比）
 dust_column = { label = "星の手前のちりによる減光（等級、可視光）", unit = "1", default = 1.5, source = "銀河面の数千光年先の程度", range = [0.1, 8.0], propagation = ["direct"], terms = ["PH-18-049"] }
 moon_age = { label = "新月からの時間", unit = "s", default = 604800.0, source = "7 日（上弦のころ）", range = [0.0, 2500000.0], propagation = ["direct"], terms = ["PH-18-053"] }
 shadow_miss = { label = "地球の影の中心から月までの最小の距離", unit = "m", default = 2000000.0, source = "深い皆既月食の例", range = [0.0, 8000000.0], propagation = ["direct"], terms = ["PH-18-052"] }
-obliquity = { label = "地軸の傾き", unit = "rad", default = 0.4090926, source = "地球、23.44 度", range = [0.0, 1.2], propagation = ["direct"], terms = ["PH-18-054"] }
+obliquity = { label = "地軸の傾き", unit = "rad", default = 0.4090926, source = "地球、23.44 度", range = [0.0, 1.2], propagation = ["direct"], terms = ["PH-18-054"], derived = { "env.planet.axial_tilt" = 1.0 } }

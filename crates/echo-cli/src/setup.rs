@@ -27,7 +27,7 @@ use echo_optmat::emission::planck::PlanckConstants;
 use echo_optmat::emission::sun::SunModel;
 use echo_optmat::metal::MetalIor;
 use echo_optmat::transparent::{IceOptics, WaterOptics};
-use echo_params::{NonDefault, Overrides, Registry};
+use echo_params::{NonDefault, Overrides, ParamSet, Registry};
 
 use crate::caustics::bounding_sphere_with_points;
 use crate::config::{CameraSection, InteriorSection, SceneFile};
@@ -222,7 +222,28 @@ pub fn build_from_file(
     base_dir: &Path,
     registry: &Registry,
 ) -> Result<RenderSetup, CliError> {
-    build_inner(file, base_dir, registry, None)
+    build_inner(file, base_dir, registry, None, &Overrides::new())
+}
+
+/// Builds the setup from the text of a scene file, with `extra` applied over the scene's own
+/// parameters. Returns the parameters in effect too.
+///
+/// Terms: PH-01-039, PH-28-004
+pub fn build_in_world(
+    text: &str,
+    base_dir: &Path,
+    registry: &Registry,
+    extra: &Overrides,
+) -> Result<(RenderSetup, ParamSet), CliError> {
+    let file: SceneFile = toml::from_str(text).map_err(err)?;
+    let setup = build_inner(&file, base_dir, registry, None, extra)?;
+    let mut overrides = Overrides::new();
+    for (id, &value) in &file.params {
+        overrides.set(id.clone(), value);
+    }
+    overrides.merge(extra);
+    let params = registry.with_overrides(&overrides).map_err(err)?;
+    Ok((setup, params))
 }
 
 /// Builds the setup of a `model = "lens"` scene with `lens` in place of the prescription named
@@ -235,7 +256,7 @@ pub fn build_from_file_with_lens(
     registry: &Registry,
     lens: Lens,
 ) -> Result<RenderSetup, CliError> {
-    build_inner(file, base_dir, registry, Some(lens))
+    build_inner(file, base_dir, registry, Some(lens), &Overrides::new())
 }
 
 fn build_inner(
@@ -243,11 +264,13 @@ fn build_inner(
     base_dir: &Path,
     registry: &Registry,
     lens_override: Option<Lens>,
+    extra: &Overrides,
 ) -> Result<RenderSetup, CliError> {
     let mut overrides = Overrides::new();
     for (id, &value) in &file.params {
         overrides.set(id.clone(), value);
     }
+    overrides.merge(extra);
     let params = registry.with_overrides(&overrides).map_err(err)?;
 
     let r = &file.render;

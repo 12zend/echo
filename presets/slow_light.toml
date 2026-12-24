@@ -1,0 +1,5 @@
+label       = "遅い光"
+description = "光速を 1/5 にする。光速を読む箇所だけを変え、微細構造定数などは現実のまま。"
+
+[params]
+"const.c" = { value = 60000000.0, propagation = "direct" }

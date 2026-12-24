@@ -1,0 +1,5 @@
+label       = "傾かない惑星"
+description = "自転軸の傾きをなくす。季節が消え、昼の長さが一年中同じになる。"
+
+[params]
+"env.planet.axial_tilt" = 0.0

@@ -34,6 +34,7 @@ default     = 9.80665
 source      = "標準重力加速度 g_n（ISO 80000-3、第 3 回 CGPM 1901 の定義値）"
 range       = [1.0, 30.0]
 propagation = ["direct"]
+derived     = { "env.planet.surface_gravity" = 1.0 }
 terms       = ["PH-01-009"]
 
 [validate.foundations_a.launch_speed]
@@ -61,6 +62,7 @@ default     = 101325.0
 source      = "ISO 2533:1975 標準大気圧 101325 Pa（カード PH-01-017 の記載、未照合）"
 range       = [50000.0, 200000.0]
 propagation = ["direct"]
+derived     = { "env.atmos.surface_pressure" = 1.0 }
 terms       = ["PH-01-016", "PH-01-017", "PH-01-018", "PH-01-029"]
 
 [validate.foundations_a.gas_molar_mass]

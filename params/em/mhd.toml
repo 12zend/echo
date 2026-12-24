@@ -125,6 +125,7 @@ default     = 9.80665
 source      = "標準重力 g_n（CGPM 1901）"
 range       = [1.0, 30.0]
 propagation = ["direct"]
+derived     = { "env.planet.surface_gravity" = 1.0 }
 terms       = ["PH-21-011"]
 
 [em.instability.wavenumber]

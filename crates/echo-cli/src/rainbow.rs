@@ -1243,7 +1243,15 @@ pub fn render_rainbow(
     fs::create_dir_all(dir)
         .map_err(|e| CliError(format!("cannot create {}: {e}", dir.display())))?;
     let utc_text = utc.unwrap_or(&file.place_time.utc);
-    let key = sky_cache_key(scene_text, utc_text, params_dir)?;
+    let mut key = sky_cache_key(scene_text, utc_text, params_dir)?;
+    for n in params.non_default() {
+        // A changed world has its own sky.
+        key = fnv1a(&[
+            &key.to_le_bytes(),
+            n.id.as_bytes(),
+            &n.value.to_bits().to_le_bytes(),
+        ]);
+    }
     let numerics = Numerics::default();
     let (scene, timing) = build_scene(
         params,

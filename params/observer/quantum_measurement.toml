@@ -1,7 +1,7 @@
 # T-0401: echo-observer の実験室 quantum_measurement のパラメータ。既定値は現実の値（出典付き）。
 
 [observer.quantum_measurement]
-probe_irradiance = { label = "観測に使う光の強さ", unit = "W m^-2", default = 1361.0, source = "地球の位置での太陽光（太陽定数、Kopp and Lean 2011）", range = [100.0, 10000.0], propagation = ["direct"], terms = ["PH-20-001"] }
+probe_irradiance = { label = "観測に使う光の強さ", unit = "W m^-2", default = 1361.0, source = "地球の位置での太陽光（太陽定数、Kopp and Lean 2011）", range = [100.0, 10000.0], propagation = ["direct"], terms = ["PH-20-001"], derived = { "astro.sun.luminosity" = 1.0, "astro.earth.semi_major_axis" = -2.0 } }
 probe_heat_capacity = { label = "温度計の熱容量", unit = "J K^-1", default = 2.0, source = "小さな温度計の程度（未照合）", range = [0.1, 40.0], propagation = ["direct"], terms = ["PH-20-022"] }
 state_angle = { label = "量子ビットの傾きの角 θ", unit = "rad", default = 1.0472, source = "状態の例（60°）", range = [0.2, 2.9], propagation = ["direct"], terms = ["PH-20-005"] }
 drive_angle = { label = "観測の間に加える回転の合計", unit = "rad", default = 3.14159265358979, source = "π パルス", range = [0.5, 3.2], propagation = ["direct"], terms = ["PH-20-019", "PH-20-018"] }
