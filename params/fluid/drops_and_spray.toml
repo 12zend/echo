@@ -1,1 +1,359 @@
 # T-0345: echo-fluid の実験室 drops_and_spray のパラメータ。既定値は現実の値（出典付き）。
+
+# --- PH-05-041 液滴分裂 / PH-05-042 液滴合体 ---
+[fluid.drops_and_spray.breakup_diameter]
+label       = "液滴の直径 D"
+unit        = "m"
+default     = 0.002
+source      = "雨滴の代表例 2 mm（PH-05-041 カードの毛管時間の例）"
+range       = [0.0005, 0.005]
+propagation = ["direct"]
+terms       = ["PH-05-041", "PH-05-042"]
+
+[fluid.drops_and_spray.breakup_relative_speed]
+label       = "気流との相対速度 U_rel"
+unit        = "m s^-1"
+default     = 30.0
+source      = "強風中の雨滴の実験室条件（30 m/s、シーン入力）"
+range       = [15.0, 60.0]
+propagation = ["direct"]
+terms       = ["PH-05-041"]
+
+[fluid.drops_and_spray.breakup_gas_density]
+label       = "気体の密度 ρ_g"
+unit        = "kg m^-3"
+default     = 1.204
+source      = "空気 20 °C・101.325 kPa の理想気体値（PH-05-041 カード、原典未照合）"
+range       = [0.8, 1.6]
+propagation = ["direct"]
+terms       = ["PH-05-041"]
+
+[fluid.drops_and_spray.breakup_surface_tension]
+label       = "表面張力 σ"
+unit        = "N m^-1"
+default     = 0.0728
+source      = "水・空気界面 20 °C（PH-05-041 カード、IAPWS 原典未照合）"
+range       = [0.04, 0.09]
+propagation = ["direct"]
+terms       = ["PH-05-041", "PH-05-042"]
+
+[fluid.drops_and_spray.breakup_liquid_density]
+label       = "液体の密度 ρ_l"
+unit        = "kg m^-3"
+default     = 998.0
+source      = "水 20 °C（PH-05-041 カード、原典未照合）"
+range       = [900.0, 1100.0]
+propagation = ["direct"]
+terms       = ["PH-05-041", "PH-05-042"]
+
+[fluid.drops_and_spray.breakup_liquid_viscosity]
+label       = "液体の粘度 μ_l"
+unit        = "Pa s"
+default     = 0.001002
+source      = "水 20 °C（Kestin ら 1978 としてカードに記載、原典未照合）"
+range       = [0.0005, 0.002]
+propagation = ["direct"]
+terms       = ["PH-05-041", "PH-05-042"]
+
+[fluid.drops_and_spray.breakup_weber_critical]
+label       = "臨界ウェーバー数 We_c"
+unit        = "1"
+default     = 12.0
+source      = "破砕の目安として使われる代表値 12（Pilch & Erdman 1987 の表は未照合）"
+range       = [6.0, 20.0]
+propagation = ["local"]
+terms       = ["PH-05-041"]
+
+[fluid.drops_and_spray.coalescence_r1]
+label       = "合体する液滴 1 の半径 R1"
+unit        = "m"
+default     = 0.001
+source      = "液滴合体の実験室条件（1 mm、シーン入力）"
+range       = [0.0005, 0.002]
+propagation = ["direct"]
+terms       = ["PH-05-042"]
+
+[fluid.drops_and_spray.coalescence_r2]
+label       = "合体する液滴 2 の半径 R2"
+unit        = "m"
+default     = 0.0015
+source      = "液滴合体の実験室条件（1.5 mm、シーン入力）"
+range       = [0.0008, 0.0025]
+propagation = ["direct"]
+terms       = ["PH-05-042"]
+
+[fluid.drops_and_spray.coalescence_force]
+label       = "液膜を押し付ける力 F"
+unit        = "N"
+default     = 1.0e-6
+source      = "実験室の合体条件（1 µN、シーン入力）"
+range       = [2.0e-7, 5.0e-6]
+propagation = ["direct"]
+terms       = ["PH-05-042"]
+
+# --- PH-05-043 噴霧 ---
+[fluid.drops_and_spray.spray_X]
+label       = "Rosin–Rammler の特性径 X"
+unit        = "m"
+default     = 5.0e-5
+source      = "噴霧ノズルの実験室条件（50 µm、シーン入力。カードは既定値を持たない）"
+range       = [1.0e-5, 2.0e-4]
+propagation = ["direct"]
+terms       = ["PH-05-043"]
+
+[fluid.drops_and_spray.spray_q]
+label       = "Rosin–Rammler の広がり q"
+unit        = "1"
+default     = 2.0
+source      = "噴霧の分布の例（q=2、シーン入力。カードは既定値を持たない）"
+range       = [1.5, 4.0]
+propagation = ["direct"]
+terms       = ["PH-05-043"]
+
+[fluid.drops_and_spray.spray_spread_angle]
+label       = "噴霧の広がり半角 θ"
+unit        = "rad"
+default     = 0.18
+source      = "噴霧の実験室条件（約 10°、シーン入力）"
+range       = [0.08, 0.35]
+propagation = ["direct"]
+terms       = ["PH-05-043"]
+
+[fluid.drops_and_spray.spray_drag_scale]
+label       = "液滴の抗力係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は Schiller–Naumann の抗力式（PH-05-043 カード、原典未照合）"
+range       = [0.5, 2.0]
+propagation = ["local"]
+terms       = ["PH-05-043"]
+
+# --- PH-05-048 浸透 ---
+[fluid.drops_and_spray.imbibition_radius]
+label       = "毛管の半径 r"
+unit        = "m"
+default     = 1.0e-5
+source      = "PH-05-048 カードの検算例（10 µm）"
+range       = [2.0e-6, 5.0e-5]
+propagation = ["direct"]
+terms       = ["PH-05-048"]
+
+[fluid.drops_and_spray.imbibition_time]
+label       = "浸透の観測時間 t"
+unit        = "s"
+default     = 1.0
+source      = "PH-05-048 カードの検算例（1 s）"
+range       = [0.25, 2.0]
+propagation = ["direct"]
+terms       = ["PH-05-048"]
+
+[fluid.drops_and_spray.imbibition_contact_angle]
+label       = "接触角 θ"
+unit        = "rad"
+default     = 0.0
+source      = "清浄なガラス・水の検算例（θ=0、PH-05-048 カード）"
+range       = [0.0, 1.2]
+propagation = ["direct"]
+terms       = ["PH-05-048"]
+
+[fluid.drops_and_spray.imbibition_rate_scale]
+label       = "しみ込み速度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は Washburn の式（PH-05-048 カード、原典未照合）"
+range       = [0.5, 2.0]
+propagation = ["local"]
+terms       = ["PH-05-048"]
+
+# --- PH-05-049 ストークス流れ ---
+[fluid.drops_and_spray.stokes_particle_radius]
+label       = "粒子の半径 a"
+unit        = "m"
+default     = 1.0e-6
+source      = "PH-05-049 カードの検算例（1 µm）"
+range       = [2.0e-7, 5.0e-6]
+propagation = ["direct"]
+terms       = ["PH-05-049"]
+
+[fluid.drops_and_spray.stokes_delta_density]
+label       = "粒子と流体の密度差 Δρ"
+unit        = "kg m^-3"
+default     = 1000.0
+source      = "PH-05-049 カードの検算例（1000 kg/m^3）"
+range       = [200.0, 3000.0]
+propagation = ["direct"]
+terms       = ["PH-05-049"]
+
+[fluid.drops_and_spray.stokes_speed]
+label       = "相対速度 U"
+unit        = "m s^-1"
+default     = 1.0e-3
+source      = "PH-05-049 カードの検算例（1 mm/s）"
+range       = [1.0e-4, 1.0e-2]
+propagation = ["direct"]
+terms       = ["PH-05-049"]
+
+[fluid.drops_and_spray.stokes_viscosity]
+label       = "流体の粘度 μ"
+unit        = "Pa s"
+default     = 0.001002
+source      = "水 20 °C（Kestin ら 1978 としてカードに記載、原典未照合）"
+range       = [0.0005, 0.002]
+propagation = ["direct"]
+terms       = ["PH-05-049"]
+
+# --- PH-05-062 コーヒーリング効果 ---
+[fluid.drops_and_spray.coffee_radius]
+label       = "ピン留めされた液滴の半径 R"
+unit        = "m"
+default     = 0.003
+source      = "コーヒー滴の代表例（半径 3 mm、シーン入力）"
+range       = [0.002, 0.005]
+propagation = ["direct"]
+terms       = ["PH-05-062"]
+
+[fluid.drops_and_spray.coffee_center_height]
+label       = "液滴中心の初期膜厚 h0"
+unit        = "m"
+default     = 0.0005
+source      = "コーヒー滴の代表例（0.5 mm、シーン入力）"
+range       = [0.0002, 0.001]
+propagation = ["direct"]
+terms       = ["PH-05-062"]
+
+[fluid.drops_and_spray.coffee_evaporation_rate]
+label       = "基準蒸発流束 J0（体積換算）"
+unit        = "m s^-1"
+default     = 1.0e-7
+source      = "液滴乾燥の実験室条件（0.36 mm/h、シーン入力。カードの J0 は未確定）"
+range       = [3.0e-8, 3.0e-7]
+propagation = ["direct"]
+terms       = ["PH-05-062"]
+
+[fluid.drops_and_spray.coffee_lambda]
+label       = "蒸発流束の指数 λ"
+unit        = "1"
+default     = 0.5
+source      = "小さい接触角の極限 λ=1/2（Deegan ら 2000 としてカードに記載、原典未照合）"
+range       = [0.0, 0.8]
+propagation = ["direct"]
+terms       = ["PH-05-062"]
+
+[fluid.drops_and_spray.coffee_pinning]
+label       = "接触線のピン留めの強さ"
+unit        = "1"
+default     = 1.0
+source      = "1 はピン留め（PH-05-062 カードの提案、0 で滑る）"
+range       = [0.0, 1.0]
+propagation = ["local"]
+terms       = ["PH-05-062"]
+
+# --- PH-05-065 液滴衝突・スプラッシュ ---
+[fluid.drops_and_spray.impact_diameter]
+label       = "衝突前の液滴直径 D"
+unit        = "m"
+default     = 0.002
+source      = "PH-05-065 カードの検算例（2 mm）"
+range       = [0.0005, 0.004]
+propagation = ["direct"]
+terms       = ["PH-05-065"]
+
+[fluid.drops_and_spray.impact_speed]
+label       = "衝突速度 v"
+unit        = "m s^-1"
+default     = 1.0
+source      = "PH-05-065 カードの検算例（1 m/s）"
+range       = [0.5, 3.0]
+propagation = ["direct"]
+terms       = ["PH-05-065"]
+
+[fluid.drops_and_spray.impact_contact_angle]
+label       = "静的な接触角 θ"
+unit        = "rad"
+default     = 1.5707963267948966
+source      = "PH-05-065 カードの検算例（θ=90°）"
+range       = [0.6, 2.2]
+propagation = ["direct"]
+terms       = ["PH-05-065"]
+
+[fluid.drops_and_spray.impact_surface_tension]
+label       = "表面張力 σ"
+unit        = "N m^-1"
+default     = 0.0728
+source      = "水 20 °C（PH-05-065 カード、原典未照合）"
+range       = [0.04, 0.09]
+propagation = ["direct"]
+terms       = ["PH-05-065"]
+
+[fluid.drops_and_spray.impact_viscosity]
+label       = "液体の粘度 μ"
+unit        = "Pa s"
+default     = 0.001
+source      = "水 20 °C の目安（PH-05-065 カード、原典未照合）"
+range       = [0.0005, 0.002]
+propagation = ["direct"]
+terms       = ["PH-05-065"]
+
+[fluid.drops_and_spray.impact_splash_threshold_scale]
+label       = "スプラッシュ閾値 K_c の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は K_c=57.7（Mundo ら 1995 としてカードに記載、原典未照合）"
+range       = [0.3, 2.0]
+propagation = ["local"]
+terms       = ["PH-05-065"]
+
+# --- PH-05-084 懸濁 ---
+[fluid.drops_and_spray.suspension_viscosity]
+label       = "流体の粘度 μ"
+unit        = "Pa s"
+default     = 0.001
+source      = "水 20 °C の目安（PH-05-084 カード、原典未照合）"
+range       = [0.0005, 0.002]
+propagation = ["direct"]
+terms       = ["PH-05-084"]
+
+[fluid.drops_and_spray.suspension_particle_radius]
+label       = "粒子の半径 a"
+unit        = "m"
+default     = 5.0e-7
+source      = "PH-05-084 カードの検算例（直径 1 µm の粒子）"
+range       = [1.0e-7, 2.0e-6]
+propagation = ["direct"]
+terms       = ["PH-05-084"]
+
+[fluid.drops_and_spray.suspension_density_diff]
+label       = "粒子と流体の密度差 Δρ"
+unit        = "kg m^-3"
+default     = 50.0
+source      = "ポリスチレン粒子と水の差の目安 50 kg/m^3（PH-05-084 カード、原典未照合）"
+range       = [10.0, 200.0]
+propagation = ["direct"]
+terms       = ["PH-05-084"]
+
+[fluid.drops_and_spray.suspension_volume_fraction]
+label       = "粒子の体積分率 φ"
+unit        = "1"
+default     = 0.01
+source      = "希薄懸濁の実験室条件（1 %、シーン入力）"
+range       = [0.002, 0.04]
+propagation = ["direct"]
+terms       = ["PH-05-084"]
+
+[fluid.drops_and_spray.suspension_einstein_scale]
+label       = "Einstein 係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は 2.5（Einstein 1906 としてカードに記載、原典未照合）"
+range       = [0.5, 1.5]
+propagation = ["local"]
+terms       = ["PH-05-084"]
+
+[fluid.drops_and_spray.suspension_brownian_scale]
+label       = "ブラウン拡散の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1 は Stokes–Einstein の拡散係数（PH-05-084 カード、原典未照合）"
+range       = [0.5, 2.0]
+propagation = ["local"]
+terms       = ["PH-05-084"]
