@@ -1,1 +1,331 @@
 # T-0428: echo-em の実験室 existing_s07_a のパラメータ。既定値は現実の値（出典付き）。
+
+[em.existing_s07_a.charge]
+label       = "導体面の上の点電荷"
+unit        = "C"
+default     = 1.0e-9
+source      = "カード PH-07-004 §10 の検証例 q = 1 nC（未照合）"
+range       = [1.0e-10, 1.0e-8]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-004"]
+
+[em.existing_s07_a.height]
+label       = "点電荷と接地平面の距離"
+unit        = "m"
+default     = 0.1
+source      = "カード PH-07-004 §10 の検証例 d = 0.1 m（未照合）"
+range       = [0.02, 0.5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-004"]
+
+[em.existing_s07_a.current]
+label       = "導線を流れる電流"
+unit        = "A"
+default     = 1.0
+source      = "カード PH-07-006 §10 の検証例 I = 1 A（未照合）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-006"]
+
+[em.existing_s07_a.wire_length]
+label       = "銅線の長さ"
+unit        = "m"
+default     = 10.0
+source      = "カード PH-07-007 §10 の検証例 L = 10 m（未照合）"
+range       = [1.0, 100.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-007"]
+
+[em.existing_s07_a.wire_area]
+label       = "銅線の断面積"
+unit        = "m^2"
+default     = 1.0e-6
+source      = "カード PH-07-007 §10 の検証例 A = 1.0 mm²（未照合）"
+range       = [1.0e-7, 1.0e-5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-006", "PH-07-007"]
+
+[em.existing_s07_a.copper_density]
+label       = "銅の電子密度"
+unit        = "m^-3"
+default     = 8.49e28
+source      = "カード PH-07-006 §10 の銅のキャリア密度 n = 8.49×10²⁸ m⁻³（未照合）"
+range       = [5.0e28, 1.2e29]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-006", "PH-07-008"]
+
+[em.existing_s07_a.copper_conductivity]
+label       = "銅の電気伝導度"
+unit        = "S m^-1"
+default     = 5.96e7
+source      = "カード PH-07-008 §10 の銅の σ = 5.96×10⁷ S m⁻¹（未照合）"
+range       = [3.0e7, 1.0e8]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-007", "PH-07-008"]
+
+[em.existing_s07_a.temperature]
+label       = "導線の温度"
+unit        = "K"
+default     = 293.15
+source      = "20 °C = 293.15 K（カード PH-07-007 §2 の基準温度、未照合）"
+range       = [220.0, 373.15]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-007"]
+
+[em.existing_s07_a.inductance]
+label       = "コイルの自己インダクタンス"
+unit        = "H"
+default     = 2.513e-3
+source      = "カード PH-07-013 §10 の長いソレノイド例 L = 2.513×10⁻³ H（未照合）"
+range       = [5.0e-4, 1.0e-2]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-013", "PH-07-014", "PH-07-015"]
+
+[em.existing_s07_a.resistance]
+label       = "回路の抵抗"
+unit        = "ohm"
+default     = 10.0
+source      = "カード PH-07-013 §10 の RL 回路例 R = 10 Ω（未照合）"
+range       = [2.0, 100.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-014"]
+
+[em.existing_s07_a.source_voltage]
+label       = "電源電圧"
+unit        = "V"
+default     = 10.0
+source      = "カード PH-07-013 §10 の RL 回路例 V = 10 V（未照合）"
+range       = [1.0, 100.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-013", "PH-07-014", "PH-07-015"]
+
+[em.existing_s07_a.mutual_coupling]
+label       = "相互結合係数 k"
+unit        = "1"
+default     = 1.0
+source      = "同じ芯に重ねて巻いた 2 つのコイル（カード PH-07-013 §10 の例 k = 1、未照合）"
+range       = [0.1, 1.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-013", "PH-07-015"]
+
+[em.existing_s07_a.frequency]
+label       = "交流電源の周波数"
+unit        = "Hz"
+default     = 1.0e3
+source      = "実験室の設定（1 kHz の交流、未照合）"
+range       = [100.0, 1.0e5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-013", "PH-07-015"]
+
+[em.existing_s07_a.eddy_conductivity]
+label       = "渦電流を流す導体の電気伝導度"
+unit        = "S m^-1"
+default     = 5.80e7
+source      = "焼なまし銅 100 % IACS σ = 5.80×10⁷ S m⁻¹（IEC 60028、未照合）"
+range       = [1.0e7, 1.0e8]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-016"]
+
+[em.existing_s07_a.eddy_frequency]
+label       = "渦電流を励起する交流磁場の周波数"
+unit        = "Hz"
+default     = 1.0e4
+source      = "カード PH-07-036 §10 の数値例 10 kHz（未照合）"
+range       = [1.0e3, 1.0e5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-016"]
+
+[em.existing_s07_a.eddy_field]
+label       = "導体表面の接線磁場の振幅 H0"
+unit        = "A m^-1"
+default     = 1.0e4
+source      = "カード PH-07-036 §10 の数値例 H0 = 1.0×10⁴ A m⁻¹（未照合）"
+range       = [1.0e3, 1.0e5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-016"]
+
+[em.existing_s07_a.half_thickness]
+label       = "板の半厚さ"
+unit        = "m"
+default     = 5.0e-3
+source      = "実験室の設定（厚さ 1 cm の銅板、10 kHz の表皮深さより十分厚い; 未照合）"
+range       = [1.0e-3, 2.0e-2]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-016"]
+
+[em.existing_s07_a.wire_current]
+label       = "直線電流の電流"
+unit        = "A"
+default     = 10.0
+source      = "カード PH-07-012 §10 の検証例 I = 10 A（未照合）"
+range       = [1.0, 100.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-012"]
+
+[em.existing_s07_a.wire_radius]
+label       = "直線電流からの評価距離"
+unit        = "m"
+default     = 0.1
+source      = "カード PH-07-012 §10 の検証例 r = 0.1 m（未照合）"
+range       = [0.02, 1.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-012"]
+
+[em.existing_s07_a.site_density]
+label       = "磁性サイトの数密度"
+unit        = "m^-3"
+default     = 8.5e28
+source      = "鉄の原子数密度の代表値 8.5×10²⁸ m⁻³（未照合）"
+range       = [2.0e28, 1.0e29]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-017", "PH-07-018", "PH-07-019", "PH-07-020"]
+
+[em.existing_s07_a.weiss_alpha]
+label       = "Weiss 平均場の結合係数 α"
+unit        = "1"
+default     = 1567.0
+source      = "鉄の Tc ≈ 1043 K を再現するよう逆算した検証用の値（物理的な材料定数ではない; 未照合）"
+range       = [800.0, 3000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-018", "PH-07-019"]
+
+[em.existing_s07_a.material_temperature]
+label       = "磁性体の温度"
+unit        = "K"
+default     = 300.0
+source      = "室温 300 K（実験室の設定、未照合）"
+range       = [50.0, 1200.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-017", "PH-07-018", "PH-07-019", "PH-07-020"]
+
+[em.existing_s07_a.saturation_magnetization]
+label       = "Jiles–Atherton の飽和磁化 M_s"
+unit        = "A m^-1"
+default     = 1.0e6
+source      = "カード PH-07-022 の検証用の例 M_s = 1.0×10⁶ A m⁻¹（未照合）"
+range       = [3.0e5, 2.0e6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-022"]
+
+[em.existing_s07_a.anisotropy_field]
+label       = "Jiles–Atherton の形状パラメータ a"
+unit        = "A m^-1"
+default     = 1000.0
+source      = "Jiles–Atherton の検証用の例 a = 1000 A m⁻¹（未照合）"
+range       = [500.0, 2000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-022"]
+
+[em.existing_s07_a.pinning_field]
+label       = "Jiles–Atherton のピンニング係数 k"
+unit        = "A m^-1"
+default     = 500.0
+source      = "Jiles–Atherton の検証用の例 k = 500 A m⁻¹（未照合）"
+range       = [100.0, 1000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-022"]
+
+[em.existing_s07_a.reversibility]
+label       = "Jiles–Atherton の可逆性係数 c"
+unit        = "1"
+default     = 0.2
+source      = "Jiles–Atherton の検証用の例 c = 0.2（未照合）"
+range       = [0.05, 0.5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-022"]
+
+[em.existing_s07_a.max_field]
+label       = "ヒステリシス掃引の最大磁場 H_max"
+unit        = "A m^-1"
+default     = 5000.0
+source      = "Jiles–Atherton の検証用の例 H_max = 5000 A m⁻¹（未照合）"
+range       = [1000.0, 10000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-022"]
+
+[em.existing_s07_a.susceptibility]
+label       = "反磁性体の体積磁化率 χ"
+unit        = "1"
+default     = -1.66e-4
+source      = "ビスマスの体積磁化率 χ = −1.66×10⁻⁴（カード PH-07-021 の例、未照合）"
+range       = [-3.0e-4, -5.0e-5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-021"]
+
+[em.existing_s07_a.material_density]
+label       = "反磁性体の密度 ρ"
+unit        = "kg m^-3"
+default     = 9.78e3
+source      = "ビスマスの密度 9.78×10³ kg m⁻³（未照合）"
+range       = [5.0e3, 1.5e4]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-021"]
+
+[em.existing_s07_a.volume]
+label       = "反磁性体の体積 V"
+unit        = "m^3"
+default     = 1.0e-6
+source      = "実験室の設定（1 cm³ の小片、未照合）"
+range       = [1.0e-7, 1.0e-5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-021"]
