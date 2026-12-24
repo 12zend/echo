@@ -1,1 +1,10 @@
 # T-0392: echo-perception の実験室 hearing のパラメータ。既定値は現実の値（出典付き）。
+
+[perception.hearing]
+cochlea_length = { label = "蝸牛の基底膜の長さ", unit = "m", default = 0.035, source = "成人の代表値 35 mm（Greenwood 1990、未照合）", range = [0.02, 0.05], propagation = ["direct"], terms = ["PH-16-038"] }
+head_radius = { label = "頭の半径", unit = "m", default = 0.0875, source = "球形頭部モデルの標準値 8.75 cm（未照合）", range = [0.05, 0.2], propagation = ["direct"], terms = ["PH-16-046", "PH-16-047", "PH-16-051"] }
+masker_frequency = { label = "マスキングする純音の周波数", unit = "Hz", default = 1000.0, source = "実験室の設定", range = [300.0, 5000.0], propagation = ["direct"], terms = ["PH-16-048"] }
+loudness_doubling = { label = "大きさが 2 倍になるレベル差（dB）", unit = "1", default = 10.0, source = "ソーンの定義（Stevens 1955、未照合）", range = [5.0, 20.0], propagation = ["direct"], terms = ["PH-16-049"] }
+fundamental = { label = "欠けた基本周波数", unit = "Hz", default = 200.0, source = "実験室の設定", range = [80.0, 400.0], propagation = ["direct"], terms = ["PH-16-050"] }
+adaptation_time = { label = "聴神経の速い順応の時定数", unit = "s", default = 0.06, source = "短期順応の代表値（Smith 1977、未照合）", range = [0.02, 0.3], propagation = ["direct"], terms = ["PH-16-052"] }
+hearing_loss = { label = "4 kHz を中心とする聴力低下（dB）", unit = "1", default = 40.0, source = "実験室の設定（中等度の騒音性難聴）", range = [0.0, 80.0], propagation = ["direct"], terms = ["PH-16-053"] }

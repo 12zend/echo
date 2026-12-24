@@ -1,1 +1,10 @@
 # T-0395: echo-acoustics の実験室 structure_sound のパラメータ。既定値は現実の値（出典付き）。
+
+[acoustics.structure_sound]
+bar_length = { label = "打たれる鋼の棒の長さ", unit = "m", default = 0.3, source = "実験室の設定", range = [0.1, 1.0], propagation = ["direct"], terms = ["PH-17-023", "PH-17-043", "PH-17-048"] }
+poisson = { label = "固体のポアソン比", unit = "1", default = 0.29, source = "鋼の代表値（未照合）", range = [0.1, 0.45], propagation = ["direct"], terms = ["PH-17-049", "PH-17-050"] }
+plate_thickness = { label = "板の厚さ", unit = "m", default = 0.002, source = "実験室の設定", range = [0.0005, 0.01], propagation = ["direct"], terms = ["PH-17-050"] }
+wind_speed = { label = "電線に当たる風の速さ", unit = "m s^-1", default = 10.0, source = "実験室の設定（強めの風）", range = [2.0, 40.0], propagation = ["direct"], terms = ["PH-17-040", "PH-17-041"] }
+jet_speed = { label = "エッジに当たる噴流の速さ", unit = "m s^-1", default = 20.0, source = "実験室の設定（笛の吹き込みの桁）", range = [5.0, 40.0], propagation = ["direct"], terms = ["PH-17-034"] }
+belt_speed = { label = "こすれる面の相対速度", unit = "m s^-1", default = 0.02, source = "実験室の設定（ゆっくり開く扉）", range = [0.002, 0.2], propagation = ["direct"], terms = ["PH-17-042"] }
+loop_gain = { label = "マイクとスピーカーの一巡の利得", unit = "1", default = 1.1, source = "実験室の設定（ハウリングが始まる側）", range = [0.5, 2.0], propagation = ["direct"], terms = ["PH-17-044"] }
