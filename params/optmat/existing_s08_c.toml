@@ -1,1 +1,189 @@
 # T-0433: echo-optmat の実験室 existing_s08_c のパラメータ。既定値は現実の値（出典付き）。
+
+[optmat.s08_c.thermal_temperature]
+label       = "熱放射体の温度"
+unit        = "K"
+default     = 5772.0
+source      = "IAU 2015 Resolution B3 名目太陽有効温度 5772 K（未照合）"
+range       = [3000.0, 6500.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-058", "PH-08-059"]
+
+[optmat.s08_c.thermal_emissivity]
+label       = "灰色体の分光放射率"
+unit        = "1"
+default     = 0.85
+source      = "酸化した鉄表面の全半球放射率の代表値 0.85（未照合）"
+range       = [0.2, 1.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-058"]
+
+[optmat.s08_c.halo_ice_index]
+label       = "氷の可視屈折率"
+unit        = "1"
+default     = 1.31
+source      = "氷の可視屈折率 n≈1.31（Warren 1984、カード PH-08-054、未照合）"
+range       = [1.28, 1.34]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-054"]
+
+[optmat.s08_c.corona_drop_radius]
+label       = "雲粒の代表半径"
+unit        = "m"
+default     = 2.0e-5
+source      = "雲粒半径の代表値 20 µm（未照合）"
+range       = [8.0e-6, 50.0e-6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-055"]
+
+[optmat.s08_c.corona_spread]
+label       = "粒径分布の対数標準偏差"
+unit        = "1"
+default     = 0.03
+source      = "粒径のそろった雲粒分布の対数標準偏差 0.03（幾何標準偏差 1.03、未照合）"
+range       = [0.01, 0.20]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-055"]
+
+[optmat.s08_c.ior_scale]
+label       = "界面屈折率の倍率（反事実）"
+unit        = "1"
+default     = 1.0
+source      = "既定 1（現実の屈折率を使う反事実パラメータ）"
+range       = [0.9, 1.15]
+propagation = ["consistent"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-078", "PH-08-079", "PH-08-080"]
+
+[optmat.s08_c.design_wavelength]
+label       = "多層膜の設計波長"
+unit        = "m"
+default     = 550.0e-9
+source      = "実験室の設定（緑の構造色、設計波長 550 nm）"
+range       = [420.0e-9, 680.0e-9]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-077", "PH-08-091"]
+
+[optmat.s08_c.layer_pairs]
+label       = "多層膜の高／低屈折率ペア数"
+unit        = "1"
+default     = 8.0
+source      = "実験室の設定（周期 8 ペア）"
+range       = [3.0, 16.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-077", "PH-08-091"]
+
+[optmat.s08_c.alpha_x]
+label       = "異方性 GGX 粗さ（溝方向 x）"
+unit        = "1"
+default     = 0.08
+source      = "ブラシ研磨金属の異方性粗さの代表値（未照合）"
+range       = [0.02, 0.4]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-083", "PH-08-084"]
+
+[optmat.s08_c.alpha_y]
+label       = "異方性 GGX 粗さ（溝に垂直 y）"
+unit        = "1"
+default     = 0.32
+source      = "ブラシ研磨金属の異方性粗さの代表値（未照合）"
+range       = [0.02, 0.4]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-083", "PH-08-084"]
+
+[optmat.s08_c.wall_reflectance]
+label       = "赤い壁の赤域反射率"
+unit        = "1"
+default     = 0.70
+source      = "赤色塗装面の可視反射率の代表値（未照合）"
+range       = [0.3, 0.95]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-085", "PH-08-086"]
+
+[optmat.s08_c.floor_reflectance]
+label       = "白い床の反射率"
+unit        = "1"
+default     = 0.80
+source      = "白い塗装床の可視反射率の代表値（未照合）"
+range       = [0.3, 0.95]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-085", "PH-08-086"]
+
+[optmat.s08_c.sun_angular_diameter]
+label       = "太陽の視直径"
+unit        = "rad"
+default     = 0.00930
+source      = "太陽の平均視直径 31.99 分 = 0.00930 rad（天文学の標準値、未照合）"
+range       = [0.004, 0.02]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-087"]
+
+[optmat.s08_c.occluder_distance]
+label       = "遮蔽物から投影面までの距離"
+unit        = "m"
+default     = 1.0
+source      = "実験室の設定（遮蔽物の 1 m 後ろの面）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-087"]
+
+[optmat.s08_c.wet_water_index]
+label       = "水の可視屈折率"
+unit        = "1"
+default     = 1.333
+source      = "水の屈折率 589 nm, 20 °C = 1.333（Hale & Querry 1973、カード PH-08-055、未照合）"
+range       = [1.30, 1.40]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-089"]
+
+[optmat.s08_c.wet_fraction]
+label       = "砂表面の水による置換率"
+unit        = "1"
+default     = 1.0
+source      = "実験室の設定（完全に濡れた砂）"
+range       = [0.0, 1.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-089"]
+
+[optmat.s08_c.whiteness_albedo]
+label       = "散乱体の単一散乱アルベド"
+unit        = "1"
+default     = 0.98
+source      = "雪の可視単一散乱アルベド ≈0.98（未照合）"
+range       = [0.5, 1.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-090"]
+
