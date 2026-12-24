@@ -192,6 +192,18 @@ impl Solver {
         }
     }
 
+    /// Set the Darcy resistance K (1/s) of every cell from a flat array in `Grid::cell_index`
+    /// order. Used when the resistance changes each step (the mushy zone of a melting material).
+    ///
+    /// # Panics
+    /// Panics if `values` does not have one entry per cell.
+    ///
+    /// Terms: PH-05-047
+    pub fn set_darcy_values(&mut self, values: &[f64]) {
+        assert_eq!(values.len(), self.darcy.len(), "one resistance per cell");
+        self.darcy.copy_from_slice(values);
+    }
+
     /// Set a spatially varying body acceleration on the faces of component `c`, in addition to the
     /// constant body acceleration.
     ///
@@ -205,6 +217,33 @@ impl Solver {
             *slot = f([Length::new(x[0]), Length::new(x[1]), Length::new(x[2])]).value();
         }
         self.body_field[c] = v;
+    }
+
+    /// Set a per-face body acceleration (m/s²) on the faces of component `c`, in the flat order of
+    /// [`Solver::component_values`], in addition to the constant and field terms. Used for buoyancy,
+    /// which depends on the temperature at each face. Values on faces that are not unknowns are
+    /// ignored.
+    ///
+    /// # Panics
+    /// Panics if `values` does not have one entry per face of component `c`.
+    ///
+    /// Terms: PH-05-029
+    pub fn set_body_values(&mut self, c: usize, values: Vec<f64>) {
+        assert_eq!(
+            values.len(),
+            self.u[c].len(),
+            "one value per face of component {c}"
+        );
+        self.body_field[c] = values;
+    }
+
+    /// Set the relative residual tolerance of the pressure solve (default 1e-13). Looser values
+    /// speed up long runs; the divergence after a step is then about this tolerance times the size
+    /// of the projection right-hand side.
+    ///
+    /// Terms: PH-05-013
+    pub fn set_pressure_tolerance(&mut self, rtol: f64) {
+        self.cg_rtol = rtol;
     }
 
     /// Set the solid mask (`true` = solid cell). Velocities on faces touching solid cells become 0.

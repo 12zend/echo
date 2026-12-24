@@ -144,7 +144,7 @@ impl EnthalpySolver {
             let v = values.get(m).ok_or_else(|| {
                 SolveError::InvalidInput(format!("material index {m} out of range"))
             })?;
-            props.push(*v);
+            props.push(v.clone());
         }
         for (c, v) in props.iter().enumerate() {
             if !(v.rho > 0.0 && v.cs > 0.0 && v.cl > 0.0 && v.ks > 0.0 && v.kl > 0.0 && v.lh >= 0.0)
@@ -352,7 +352,7 @@ impl EnthalpySolver {
             let (t, phi, d) = p.state(h[c]);
             temperature[c] = t;
             d_t_d_h[c] = d;
-            cond[c] = p.conductivity(phi);
+            cond[c] = p.conductivity(t, phi);
         }
         // Harmonic mean of conductivities across the face, times the geometric factor.
         let face_g = self

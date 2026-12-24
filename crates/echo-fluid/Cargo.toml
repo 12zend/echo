@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 echo-core.workspace = true
+echo-thermo = { path = "../echo-thermo" }
 typenum.workspace = true
 rayon.workspace = true
 
