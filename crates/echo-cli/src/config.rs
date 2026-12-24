@@ -338,6 +338,11 @@ pub struct CupSection {
     pub bottom_thickness_m: f64,
     /// Rim rounding radius (m).
     pub rim_radius_m: f64,
+    /// Radius of the rounded outer edge between the wall and the base (m). Absent or `0` keeps
+    /// the sharp edge. At most the base thickness and the wall thickness (see
+    /// `CupSpec::surfaces_rounded`).
+    #[serde(default)]
+    pub base_round_m: f64,
     /// Glass file of the wall, relative to the scene file's directory (N-BK7 in the repository;
     /// the soda-lime glass of a real cup has no sourced data, see the scene comments).
     pub glass_file: String,

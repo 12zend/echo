@@ -264,7 +264,8 @@ impl CupSpec {
     ///
     /// Unlike [`CupSpec::glass_mesh`], the faces are analytic (cylinders, annuli and torus
     /// segments), so the refraction at the glass is not affected by facets. The glass
-    /// profile is the one of [`CupSpec::glass_profile`]. The bottom edge is sharp.
+    /// profile is the one of [`CupSpec::glass_profile`]. The bottom edge is sharp; use
+    /// [`CupSpec::surfaces_rounded`] for a rounded outer bottom edge.
     ///
     /// The glass/water interface is one face per area: the inner wall below the water line is
     /// a single face with glass inside and water outside, and the inner base is one disc. The
@@ -273,6 +274,25 @@ impl CupSpec {
     ///
     /// Terms: PH-08-002
     pub fn surfaces(&self, fill_height: Option<f64>) -> Result<CupSurfaces, MeshError> {
+        self.surfaces_rounded(fill_height, 0.0)
+    }
+
+    /// As [`CupSpec::surfaces`], with the outer edge between the wall and the base rounded by a
+    /// quarter circle of radius `base_round` (a meridian arc of the glass, in the same torus
+    /// form as the rim). `base_round = 0` gives exactly the faces of [`CupSpec::surfaces`].
+    ///
+    /// The arc is centred at `(ro - base_round, base_round)` in the `(r, z)` plane. The outer
+    /// wall starts at `z = base_round` and the outer base is the disc of radius
+    /// `ro - base_round`. The water and the inner faces are unchanged. `base_round` must not
+    /// exceed the bottom thickness or the wall thickness, so the arc stays inside the solid
+    /// base and the wall; this keeps the arc away from the cavity and from the water.
+    ///
+    /// Terms: PH-08-002, PH-08-051
+    pub fn surfaces_rounded(
+        &self,
+        fill_height: Option<f64>,
+        base_round: f64,
+    ) -> Result<CupSurfaces, MeshError> {
         self.validate()?;
         let (ro, ri, h, t, rho) = (
             self.outer_radius,
@@ -281,6 +301,10 @@ impl CupSpec {
             self.bottom_thickness,
             self.rim_radius,
         );
+        let rb = base_round;
+        if rb.is_nan() || rb < 0.0 || rb > t.min(ro - ri) {
+            return Err(MeshError::InvalidParameter);
+        }
         let top_wall = h - rho;
         if let Some(f) = fill_height {
             if f.is_nan() || f <= t || f > top_wall {
@@ -307,10 +331,31 @@ impl CupSpec {
         };
         // Outer wall, from the base to the start of the outer rounding.
         push(
-            Shape::Cylinder(Cylinder::new(origin, z, ro, top_wall, Orientation::Outward)),
+            Shape::Cylinder(Cylinder::new(
+                Vec3::new(0.0, 0.0, rb),
+                z,
+                ro,
+                top_wall - rb,
+                Orientation::Outward,
+            )),
             glass,
             air,
         );
+        if rb > 0.0 {
+            // Outer bottom edge: quarter tube from the outer equator down to the base.
+            push(
+                Shape::Torus(Torus::new(
+                    Vec3::new(0.0, 0.0, rb),
+                    z,
+                    ro - rb,
+                    rb,
+                    (-std::f64::consts::FRAC_PI_2, 0.0),
+                    Orientation::Outward,
+                )),
+                glass,
+                air,
+            );
+        }
         if rho > 0.0 {
             // Outer rim: quarter tube from the outer equator up to the top.
             push(
@@ -380,9 +425,9 @@ impl CupSpec {
             glass,
             below_region,
         );
-        // Outer base, facing down.
+        // Outer base, facing down, up to the start of the rounded edge.
         push(
-            Shape::Annulus(Annulus::new(origin, -z, 0.0, ro)),
+            Shape::Annulus(Annulus::new(origin, -z, 0.0, ro - rb)),
             glass,
             air,
         );
