@@ -1,1 +1,264 @@
 # T-0334: echo-micro の実験室 particles のパラメータ。既定値は現実の値（出典付き）。
+# 自分で原典を開いて照合していない値には (未照合) と書く。
+# SI 基本単位で書く（eV・MeV など接頭辞付き単位は使わない）。
+
+# --- 相互作用・ゲージ粒子 (PH-02-001, 002, 004, 007) ---
+
+[law.gravity.exponent]
+label       = "重力の距離指数（反事実）"
+unit        = "1"
+default     = 2.0
+source      = "ニュートンの逆二乗則（カード PH-02-001 T0、既定は現実）"
+range       = [1.5, 2.5]
+propagation = ["direct"]
+terms       = ["PH-02-001"]
+
+[law.coulomb.exponent]
+label       = "クーロン力の距離指数（反事実）"
+unit        = "1"
+default     = 2.0
+source      = "クーロン則の逆二乗（カード PH-02-002 T0、既定は現実）"
+range       = [1.5, 2.5]
+propagation = ["direct"]
+terms       = ["PH-02-002"]
+
+[law.photon.mass]
+label       = "光子の質量エネルギー（反事実）"
+unit        = "J"
+default     = 0.0
+source      = "標準模型の光子質量 0（実験上限は PDG、未照合）。既定 0 は現実"
+range       = [0.0, 1.0e-30]
+propagation = ["direct"]
+terms       = ["PH-02-007"]
+
+[micro.weak.g_f]
+label       = "フェルミ結合定数 G_F"
+unit        = "J^-2"
+default     = 4.543795662612159e14
+source      = "PDG 2020 G_F = 1.1663787e-5 GeV^-2 を J^-2 に換算（未照合）"
+range       = [3.0e14, 6.0e14]
+propagation = ["direct"]
+terms       = ["PH-02-004", "PH-02-008"]
+
+[micro.fermion.m_mu]
+label       = "μ粒子の質量"
+unit        = "kg"
+default     = 1.8835316270491198e-28
+source      = "CODATA 2018 105.6583755 MeV c^-2 を kg に換算（未照合）"
+range       = [1.5e-28, 2.3e-28]
+propagation = ["direct"]
+terms       = ["PH-02-004", "PH-02-006"]
+
+[micro.fermion.m_tau]
+label       = "τ粒子の質量"
+unit        = "kg"
+default     = 3.1675406620637455e-27
+source      = "PDG 2022 1776.86 MeV c^-2 を kg に換算（未照合）"
+range       = [2.6e-27, 3.8e-27]
+propagation = ["direct"]
+terms       = ["PH-02-006"]
+
+[micro.gauge.mw]
+label       = "Wボソンの質量"
+unit        = "kg"
+default     = 1.4328501727468553e-25
+source      = "PDG 2022 M_W = 80.377 GeV c^-2 を kg に換算（未照合）"
+range       = [1.30e-25, 1.58e-25]
+propagation = ["direct"]
+terms       = ["PH-02-007"]
+
+[micro.gauge.mz]
+label       = "Zボソンの質量"
+unit        = "kg"
+default     = 1.6255666224463608e-25
+source      = "PDG 2022 M_Z = 91.1876 GeV c^-2 を kg に換算（未照合）"
+range       = [1.48e-25, 1.78e-25]
+propagation = ["direct"]
+terms       = ["PH-02-007", "PH-02-032"]
+
+[micro.pion.mass_charged]
+label       = "荷電π中間子の質量"
+unit        = "kg"
+default     = 2.4880681963975513e-28
+source      = "PDG 2022 m_π± = 139.57039 MeV c^-2 を kg に換算（未照合）"
+range       = [2.35e-28, 2.63e-28]
+propagation = ["direct"]
+terms       = ["PH-02-003"]
+
+[micro.strong.potential.scale]
+label       = "湯川型核力ポテンシャルの強さの倍率（反事実）"
+unit        = "1"
+default     = 1.0
+source      = "現象論的ポテンシャルの倍率（既定 1、カード PH-02-003）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-02-003"]
+
+# --- 核結合 (PH-02-022) ---
+
+[micro.nuclear.m_d]
+label       = "重陽子の質量"
+unit        = "kg"
+default     = 3.343583772441014e-27
+source      = "CODATA 2018 m_d = 2.013553212745 u（1 u = 1.66053906660e-26 kg、未照合）"
+range       = [3.335e-27, 3.352e-27]
+propagation = ["direct"]
+terms       = ["PH-02-022"]
+
+# --- クォーク・ハドロン化・QGP (PH-02-005, 033, 034) ---
+
+[micro.quark.m_u]
+label       = "uクォークの質量（MS-bar 2 GeV）"
+unit        = "kg"
+default     = 3.8505497507162585e-30
+source      = "PDG 2022 u 質量 2.16 MeV c^-2 を kg に換算（未照合）"
+range       = [1.5e-30, 6.0e-30]
+propagation = ["direct"]
+terms       = ["PH-02-005"]
+
+[micro.quark.m_d]
+label       = "dクォークの質量（MS-bar 2 GeV）"
+unit        = "kg"
+default     = 8.325031174002282e-30
+source      = "PDG 2022 d 質量 4.67 MeV c^-2 を kg に換算（未照合）"
+range       = [4.0e-30, 1.4e-29]
+propagation = ["direct"]
+terms       = ["PH-02-005"]
+
+[micro.quark.m_s]
+label       = "sクォークの質量（MS-bar 2 GeV）"
+unit        = "kg"
+default     = 1.657875587113945e-28
+source      = "PDG 2022 s 質量 93 MeV c^-2 を kg に換算（未照合）"
+range       = [1.0e-28, 2.5e-28]
+propagation = ["direct"]
+terms       = ["PH-02-005"]
+
+[micro.lund.a]
+label       = "Lund 断片化関数の a"
+unit        = "1"
+default     = 0.68
+source      = "PYTHIA 系の既定値 a = 0.68（Sjöstrand ほか 2001、カード PH-02-033、未照合）"
+range       = [0.3, 1.2]
+propagation = ["direct"]
+terms       = ["PH-02-033"]
+
+[micro.lund.b]
+label       = "Lund 断片化関数の b"
+unit        = "J^-2"
+default     = 3.817730681604453e19
+source      = "PYTHIA 系の既定値 b = 0.98 GeV^-2 を J^-2 に換算（Sjöstrand ほか 2001、未照合）"
+range       = [1.0e19, 1.0e20]
+propagation = ["direct"]
+terms       = ["PH-02-033"]
+
+[micro.lund.m_perp]
+label       = "断片の横質量エネルギー m_⊥ c^2"
+unit        = "J"
+default     = 8.010883169999999e-11
+source      = "m_⊥ = 0.5 GeV（カード PH-02-033 の数値例、未照合）"
+range       = [4.0e-11, 1.3e-10]
+propagation = ["direct"]
+terms       = ["PH-02-033"]
+
+[micro.qgp.tc]
+label       = "QGP 臨界温度 T_c"
+unit        = "J"
+default     = 2.4833737826999998e-11
+source      = "格子 QCD の T_c = 155 MeV（Aoki ほか 2006、カード PH-02-034、未照合）"
+range       = [1.6e-11, 3.5e-11]
+propagation = ["direct"]
+terms       = ["PH-02-034"]
+
+[micro.qgp.dof]
+label       = "QGP の有効自由度 g"
+unit        = "1"
+default     = 47.5
+source      = "グルーオン 16 + クォーク 3 味 36×(7/8) の数え上げ（カード PH-02-034）"
+range       = [30.0, 60.0]
+propagation = ["direct"]
+terms       = ["PH-02-034"]
+
+# --- 色の閉じ込め・漸近的自由性 (PH-02-031, 032) ---
+
+[micro.confinement.sigma]
+label       = "弦の張力 σ"
+unit        = "N"
+default     = 146149.19533493754
+source      = "0.18 GeV^2（格子 QCD、Bali 2001、カード PH-02-031、未照合）を N に換算"
+range       = [8.0e4, 2.5e5]
+propagation = ["direct"]
+terms       = ["PH-02-031"]
+
+[micro.confinement.alpha_s]
+label       = "重いクォーク対の距離領域の α_s"
+unit        = "1"
+default     = 0.3
+source      = "距離領域の格子・フィット値の概算（カード PH-02-031、未照合）"
+range       = [0.1, 0.6]
+propagation = ["direct"]
+terms       = ["PH-02-031"]
+
+[micro.qcd.alpha_s_mz]
+label       = "強い結合定数 α_s(M_Z)"
+unit        = "1"
+default     = 0.118
+source      = "PDG 2024 の QCD 総説 α_s(M_Z) = 0.118（カード PH-02-032、未照合）"
+range       = [0.10, 0.135]
+propagation = ["direct"]
+terms       = ["PH-02-032"]
+
+# --- ヒッグス機構 (PH-02-008) ---
+
+[micro.higgs.lambda]
+label       = "ヒッグス場の4点結合 λ"
+unit        = "1"
+default     = 0.12886785753149213
+source      = "m_H = 125.0 GeV、v = 246.22 GeV から λ = m_H^2/(2v^2)（カード PH-02-008、PDG は未照合）"
+range       = [0.10, 0.16]
+propagation = ["direct"]
+terms       = ["PH-02-008"]
+
+# --- 反物質・対消滅・対生成 (PH-02-009, 010, 011) ---
+
+[micro.antimatter.cpt.mass_asymmetry]
+label       = "粒子と反粒子の質量非対称 (m_反粒子 - m)/m（反事実）"
+unit        = "1"
+default     = 0.0
+source      = "CPT 対称性（質量差は実験上限以下、既定 0、未照合）"
+range       = [-1.0e-3, 1.0e-3]
+propagation = ["direct"]
+terms       = ["PH-02-009", "PH-02-011"]
+
+# --- カシミール効果 (PH-02-037) ---
+
+[micro.casimir.scale]
+label       = "カシミール力の強さの倍率（反事実）"
+unit        = "1"
+default     = 1.0
+source      = "理想導体の平行板の式に対する反事実の倍率（既定 1、カード PH-02-037）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-02-037"]
+
+# --- ラムシフト (PH-02-038) ---
+
+[micro.qed.lamb_shift_frequency]
+label       = "水素 2S1/2 - 2P1/2 のラムシフト周波数"
+unit        = "Hz"
+default     = 1.057845e9
+source      = "Lundeen・Pipkin (1981) の測定 1057.845 MHz（カード PH-02-038、未照合）"
+range       = [8.5e8, 1.3e9]
+propagation = ["direct"]
+terms       = ["PH-02-038"]
+
+# --- CP対称性の破れ (PH-02-039) ---
+
+[micro.cp.phase.scale]
+label       = "CKM の CP 位相（η̄）の倍率（反事実）"
+unit        = "1"
+default     = 1.0
+source      = "既定 1 = PDG の CKM 位相（カード PH-02-039、未照合）"
+range       = [0.0, 2.0]
+propagation = ["direct"]
+terms       = ["PH-02-039"]
