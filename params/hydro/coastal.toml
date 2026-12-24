@@ -1,1 +1,379 @@
 # T-0363: echo-hydro の実験室 coastal のパラメータ。既定値は現実の値（出典付き）。
+
+[hydro.coastal.wave_peak_period]
+label       = "風浪スペクトルのピーク周期"
+unit        = "s"
+default     = 10.0
+source      = "カード PH-10-008 の数値例（T = 10 s、代表値）"
+range       = [4.0, 20.0]
+propagation = ["local"]
+terms       = ["PH-10-008"]
+
+[hydro.coastal.wave_alpha]
+label       = "JONSWAP の Phillips 定数 alpha"
+unit        = "1"
+default     = 0.0081
+source      = "Hasselmann et al. (1973) の標準値（未照合）"
+range       = [0.002, 0.03]
+propagation = ["local"]
+terms       = ["PH-10-008"]
+
+[hydro.coastal.wave_gamma]
+label       = "JONSWAP のピーク増幅 gamma"
+unit        = "1"
+default     = 3.3
+source      = "Hasselmann et al. (1973) の標準値（未照合）"
+range       = [1.0, 7.0]
+propagation = ["local"]
+terms       = ["PH-10-008"]
+
+[hydro.coastal.swell_period]
+label       = "うねりの周期"
+unit        = "s"
+default     = 14.0
+source      = "カード PH-10-009 の数値例（T = 14 s）"
+range       = [8.0, 22.0]
+propagation = ["local"]
+terms       = ["PH-10-009"]
+
+[hydro.coastal.swell_distance]
+label       = "発生域から海岸までの距離"
+unit        = "m"
+default     = 5.0e6
+source      = "カード PH-10-009 の数値例（5000 km）"
+range       = [1.0e6, 1.0e7]
+propagation = ["local"]
+terms       = ["PH-10-009"]
+
+[hydro.coastal.surge_pressure_drop]
+label       = "低気圧の中心の気圧降下"
+unit        = "Pa"
+default     = 1000.0
+source      = "カード PH-10-010 の数値例（10 hPa）"
+range       = [300.0, 5000.0]
+propagation = ["local"]
+terms       = ["PH-10-010"]
+
+[hydro.coastal.surge_stress]
+label       = "岸向きの風応力"
+unit        = "Pa"
+default     = 1.0
+source      = "カード PH-10-010 の数値例（tau = 1.0 Pa）"
+range       = [0.2, 5.0]
+propagation = ["local"]
+terms       = ["PH-10-010"]
+
+[hydro.coastal.surge_depth]
+label       = "海岸の水深"
+unit        = "m"
+default     = 20.0
+source      = "カード PH-10-010 の数値例（h = 20 m）"
+range       = [5.0, 100.0]
+propagation = ["local"]
+terms       = ["PH-10-010"]
+
+[hydro.coastal.surge_fetch]
+label       = "吹送距離"
+unit        = "m"
+default     = 1.0e5
+source      = "カード PH-10-010 の数値例（L = 100 km）"
+range       = [2.0e4, 5.0e5]
+propagation = ["local"]
+terms       = ["PH-10-010"]
+
+[hydro.coastal.drift_wind_forcing]
+label       = "氷盤に働く風の加速度（tau_a / m）"
+unit        = "m s^-2"
+default     = 3.4e-4
+source      = "風速 10 m s^-1、rho_a = 1.3 kg m^-3、C_a = 1.2e-3、氷厚 0.5 m、rho_i = 917 kg m^-3 からの見積もり（未照合）"
+range       = [1.0e-4, 1.0e-3]
+propagation = ["local"]
+terms       = ["PH-10-013"]
+
+[hydro.coastal.drift_drag_rate]
+label       = "海氷の線形抗力の減衰率 r"
+unit        = "s^-1"
+default     = 2.4e-4
+source      = "回転角 tan(theta) = f / r が約 30 度になるよう北緯 75 度の f から逆算した値（未照合）"
+range       = [5.0e-5, 1.0e-3]
+propagation = ["local"]
+terms       = ["PH-10-013"]
+
+[hydro.coastal.drift_latitude]
+label       = "氷盤の漂流する緯度"
+unit       = "rad"
+default     = 1.3089969389957472
+source      = "カード PH-10-013 の数値例（北緯 75 度）"
+range       = [0.0, 1.5533430342749532]
+propagation = ["local"]
+terms       = ["PH-10-013"]
+
+[hydro.coastal.rip_setup_difference]
+label       = "岸沿いの水位差 Delta eta"
+unit        = "m"
+default     = 0.05
+source      = "カード PH-10-020 の数値例（Delta eta = 0.05 m、仮定値）"
+range       = [0.01, 0.2]
+propagation = ["local"]
+terms       = ["PH-10-020"]
+
+[hydro.coastal.rip_drag_rate]
+label       = "離岸流の線形底面抵抗の係数 r"
+unit        = "s^-1"
+default     = 0.02
+source      = "実験室の設定（浅水の底摩擦のオーダー、未照合）"
+range       = [0.005, 0.1]
+propagation = ["local"]
+terms       = ["PH-10-020"]
+
+[hydro.coastal.longshore_breaker_depth]
+label       = "沿岸流の碎波点の水深"
+unit        = "m"
+default     = 1.5
+source      = "カード PH-10-021 の数値例（h_b = 1.5 m）"
+range       = [0.5, 3.0]
+propagation = ["local"]
+terms       = ["PH-10-021"]
+
+[hydro.coastal.longshore_angle]
+label       = "沖の波の入射角"
+unit        = "rad"
+default     = 0.5235987755982988
+source      = "カード PH-10-021 の数値例（30 度）"
+range       = [-0.9, 0.9]
+propagation = ["local"]
+terms       = ["PH-10-021"]
+
+[hydro.coastal.longshore_friction]
+label       = "沿岸流の底面摩擦係数 C_f"
+unit        = "1"
+default     = 0.01
+source      = "底面摩擦係数の代表値（未照合、カードは既定値を決めないとしている）"
+range       = [0.002, 0.05]
+propagation = ["local"]
+terms       = ["PH-10-021"]
+
+[hydro.coastal.longshore_period]
+label       = "沿岸流を駆動する波の周期"
+unit        = "s"
+default     = 8.0
+source      = "カード PH-10-021 の数値例（T = 8 s）"
+range       = [4.0, 14.0]
+propagation = ["local"]
+terms       = ["PH-10-021"]
+
+[hydro.coastal.bore_upstream_depth]
+label       = "潮汐ボアの前の水深"
+unit        = "m"
+default     = 2.0
+source      = "カード PH-10-023 の数値例（d_1 = 2.0 m）"
+range       = [0.5, 5.0]
+propagation = ["local"]
+terms       = ["PH-10-023"]
+
+[hydro.coastal.bore_froude]
+label       = "潮汐ボアの前のフルード数"
+unit        = "1"
+default     = 1.5
+source      = "カード PH-10-023 の数値例（Fr_1 = 1.5、仮定値）"
+range       = [1.15, 3.0]
+propagation = ["local"]
+terms       = ["PH-10-023"]
+
+[hydro.coastal.bore_channel_length]
+label       = "潮汐ボアを解く水路の長さ"
+unit        = "m"
+default     = 400.0
+source      = "実験室の設定（1 km の遡上を切り出した計算領域、未照合）"
+range       = [100.0, 1000.0]
+propagation = ["local"]
+terms       = ["PH-10-023"]
+
+[hydro.coastal.eddy_viscosity]
+label       = "渦の水平渦粘性"
+unit        = "m^2 s^-1"
+default     = 2.0
+source      = "実験室の設定（小さい渦の拡散のオーダー、未照合）"
+range       = [0.5, 10.0]
+propagation = ["local"]
+terms       = ["PH-10-024"]
+
+[hydro.coastal.eddy_circulation]
+label       = "渦の循環 Gamma"
+unit        = "m^2 s^-1"
+default     = 5000.0
+source      = "流速 3 m s^-1、半径 500 m の渦からの見積もり Gamma ~ 2 pi r v（未照合）"
+range       = [1000.0, 20000.0]
+propagation = ["local"]
+terms       = ["PH-10-024"]
+
+[hydro.coastal.eddy_duration]
+label       = "渦の拡散を積分する時間"
+unit        = "s"
+default     = 1000.0
+source      = "カード PH-10-024 の数値例の時間の目安（W / U = 167 s）より長い観察時間（未照合）"
+range       = [200.0, 4000.0]
+propagation = ["local"]
+terms       = ["PH-10-024"]
+
+[hydro.coastal.eddy_strouhal]
+label       = "障害物の背後の渦放出のストローハル数"
+unit        = "1"
+default     = 0.2
+source      = "Roshko (1954) の円柱の値を引用したカード PH-10-024 の値（未照合）"
+range       = [0.1, 0.4]
+propagation = ["local"]
+terms       = ["PH-10-024"]
+
+[hydro.coastal.eddy_speed]
+label       = "海峡の流速"
+unit        = "m s^-1"
+default     = 3.0
+source      = "カード PH-10-024 の数値例（U = 3.0 m s^-1）"
+range       = [0.5, 6.0]
+propagation = ["local"]
+terms       = ["PH-10-024"]
+
+[hydro.coastal.eddy_length]
+label       = "岬や障害物の代表長さ"
+unit        = "m"
+default     = 500.0
+source      = "カード PH-10-024 の数値例（D = 500 m）"
+range       = [100.0, 1500.0]
+propagation = ["local"]
+terms       = ["PH-10-024"]
+
+[hydro.coastal.freak_steepness]
+label       = "キャリア波の傾斜 k a"
+unit        = "1"
+default     = 0.10
+source      = "実験室の設定（砕波限界 0.142 より小さい値、未照合）"
+range       = [0.03, 0.20]
+propagation = ["local"]
+terms       = ["PH-10-025"]
+
+[hydro.coastal.freak_period]
+label       = "キャリア波の周期"
+unit        = "s"
+default     = 8.0
+source      = "カード PH-10-025 の特性時間の例（T = 8 s）"
+range       = [5.0, 14.0]
+propagation = ["local"]
+terms       = ["PH-10-025"]
+
+[hydro.coastal.freak_duration]
+label       = "NLS を積分する時間"
+unit        = "s"
+default     = 2000.0
+source      = "最大成長率の e-folding 時間（約 250 s）の数倍（実験室の設定）"
+range       = [800.0, 4000.0]
+propagation = ["local"]
+terms       = ["PH-10-025"]
+
+[hydro.coastal.freak_nonlinear_scale]
+label       = "NLS の三次非線形項の倍率（カードの候補パラメータ）"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-10-025 の候補 hydro.wave.nonlinear_coupling.scale の既定値 1（現実）"
+range       = [0.0, 2.0]
+propagation = ["local"]
+terms       = ["PH-10-025"]
+
+[hydro.coastal.ocean_pco2_air]
+label       = "大気の CO2 分圧"
+unit        = "Pa"
+default     = 42.0
+source      = "約 415 ppm（実際の観測の代表値、params/env/atmos.toml の 429 ppm に近い仮の値、未照合）"
+range       = [20.0, 100.0]
+propagation = ["local"]
+terms       = ["PH-10-026"]
+
+[hydro.coastal.ocean_wind_speed]
+label       = "海上の風速"
+unit        = "m s^-1"
+default     = 6.0
+source      = "実験室の設定（中程度の風、未照合）"
+range       = [1.0, 15.0]
+propagation = ["local"]
+terms       = ["PH-10-026"]
+
+[hydro.coastal.ocean_dic]
+label       = "表層の溶存無機炭素 DIC"
+unit        = "mol m^-3"
+default     = 2.10
+source      = "外洋表層の代表値（約 2000 umol kg^-1 を水の密度で換算、未照合）"
+range       = [1.6, 2.5]
+propagation = ["local"]
+terms       = ["PH-10-026"]
+
+[hydro.coastal.ocean_ta]
+label       = "表層の総アルカリ度 TA"
+unit        = "mol m^-3"
+default     = 2.35
+source      = "外洋表層の代表値（約 2300 umol kg^-1 を水の密度で換算、未照合）"
+range       = [1.9, 2.7]
+propagation = ["local"]
+terms       = ["PH-10-026"]
+
+[hydro.coastal.ocean_gas_exchange_scale]
+label       = "ガス交換係数の倍率（カードの候補パラメータ）"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-10-026 の候補 hydro.carbonate.gas_exchange.scale の既定値 1（現実）"
+range       = [0.0, 2.0]
+propagation = ["local"]
+terms       = ["PH-10-026"]
+
+[hydro.coastal.ocean_mixed_layer_depth]
+label       = "表層混合層の厚さ"
+unit        = "m"
+default     = 50.0
+source      = "表層混合層の代表値（数十 m、未照合）"
+range       = [10.0, 100.0]
+propagation = ["local"]
+terms       = ["PH-10-026"]
+
+[hydro.coastal.jam_discharge]
+label       = "アイスジャム時の河道流量"
+unit        = "m^3 s^-1"
+default     = 50.0
+source      = "実験室の設定（中小河川の増水、未照合）"
+range       = [10.0, 200.0]
+propagation = ["local"]
+terms       = ["PH-10-032"]
+
+[hydro.coastal.jam_width]
+label       = "河道の幅"
+unit        = "m"
+default     = 30.0
+source      = "カード PH-10-032 の特性長さの範囲（河幅 10〜100 m）の中央付近"
+range       = [10.0, 100.0]
+propagation = ["local"]
+terms       = ["PH-10-032"]
+
+[hydro.coastal.jam_ice_thickness]
+label       = "詰まった氷の厚さ"
+unit        = "m"
+default     = 0.5
+source      = "実験室の設定（板氷の代表値、未照合）"
+range       = [0.1, 2.0]
+propagation = ["local"]
+terms       = ["PH-10-032"]
+
+[hydro.coastal.jam_slope]
+label       = "河床勾配"
+unit        = "1"
+default     = 0.001
+source      = "実験室の設定（河川の代表的な勾配、未照合）"
+range       = [0.0002, 0.005]
+propagation = ["local"]
+terms       = ["PH-10-032"]
+
+[hydro.coastal.jam_roughness]
+label       = "氷に覆われた河道の Manning 粗度係数（SI の s m^-1/3 の数値）"
+unit        = "1"
+default     = 0.035
+source      = "Chow (1959) の河道の粗度の範囲を引用したカード PH-10-032 の値（未照合）"
+range       = [0.02, 0.08]
+propagation = ["local"]
+terms       = ["PH-10-032"]
