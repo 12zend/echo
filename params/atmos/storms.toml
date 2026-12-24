@@ -1,1 +1,371 @@
 # T-0360: echo-atmos の実験室 storms のパラメータ。既定値は現実の値（出典付き）。
+# 「未照合」は原典を開いて確認していない値。
+
+[atmos.storms.tornado_vmax]
+label       = "竜巻の最大接線風速"
+unit        = "m s^-1"
+default     = 100.0
+source      = "Enhanced Fujita スケールの強風域の代表値 100 m s^-1（EF スケールの区分値は未照合）"
+range       = [50.0, 150.0]
+propagation = ["direct"]
+terms       = ["PH-09-028"]
+
+[atmos.storms.tornado_core_radius]
+label       = "竜巻のコア半径 R"
+unit        = "m"
+default     = 100.0
+source      = "竜巻のコア半径の観測代表値 100 m（数十〜数百 m の範囲、未照合）"
+range       = [30.0, 300.0]
+propagation = ["direct"]
+terms       = ["PH-09-028"]
+
+[atmos.storms.tornado_air_density]
+label       = "海面付近の空気の密度"
+unit        = "kg m^-3"
+default     = 1.2
+source      = "標準状態の海面付近の空気密度 1.2 kg m^-3（カード PH-09-028 の値、未照合）"
+range       = [0.8, 1.5]
+propagation = ["direct"]
+terms       = ["PH-09-028"]
+
+[atmos.storms.cyclone_pressure_deficit]
+label       = "熱帯低気圧の中心気圧低下量 Δp"
+unit        = "Pa"
+default     = 5000.0
+source      = "カード PH-09-029 の数値例 Δp = 5000 Pa（典型的な台風の中心気圧低下、未照合）"
+range       = [1000.0, 12000.0]
+propagation = ["direct"]
+terms       = ["PH-09-029"]
+
+[atmos.storms.cyclone_shape_b]
+label       = "Holland の形状パラメータ B"
+unit        = "1"
+default     = 1.5
+source      = "Holland (1980) の B = 1〜2.5 の中央値 1.5（カード PH-09-029、原典未照合）"
+range       = [1.0, 2.5]
+propagation = ["direct"]
+terms       = ["PH-09-029"]
+
+[atmos.storms.cyclone_radius_max]
+label       = "最大風速半径 R"
+unit        = "m"
+default     = 40000.0
+source      = "カード PH-09-029 の数値例 R = 40 km（未照合）"
+range       = [20000.0, 80000.0]
+propagation = ["direct"]
+terms       = ["PH-09-029"]
+
+[atmos.storms.cyclone_air_density]
+label       = "熱帯低気圧の海面付近の空気密度"
+unit        = "kg m^-3"
+default     = 1.15
+source      = "カード PH-09-029 の値 1.15 kg m^-3（海面付近の標準値、未照合）"
+range       = [0.9, 1.4]
+propagation = ["direct"]
+terms       = ["PH-09-029"]
+
+[atmos.storms.cyclone_latitude]
+label       = "熱帯低気圧の緯度"
+unit        = "rad"
+default     = 0.3490658503988659
+source      = "カード PH-09-029 の数値例 北緯 20°（0.34907 rad）"
+range       = [0.08726646259971647, 0.7853981633974483]
+propagation = ["direct"]
+terms       = ["PH-09-029"]
+
+[atmos.storms.eady_coriolis]
+label       = "Eady 模型のコリオリ・パラメータ f"
+unit        = "s^-1"
+default     = 0.0001
+source      = "北緯 45° の代表値 1.0e-4 s^-1（カード PH-09-030 の数値例、未照合）"
+range       = [5.0e-5, 2.0e-4]
+propagation = ["direct"]
+terms       = ["PH-09-030"]
+
+[atmos.storms.eady_shear]
+label       = "Eady 模型の鉛直シア Λ = ∂U/∂z"
+unit        = "s^-1"
+default     = 0.005
+source      = "対流圏のジェットの鉛直シアの代表値 5e-3 s^-1（カード PH-09-030 の数値例、未照合）"
+range       = [0.001, 0.015]
+propagation = ["direct"]
+terms       = ["PH-09-030"]
+
+[atmos.storms.eady_buoyancy_frequency]
+label       = "浮力振動数 N"
+unit        = "s^-1"
+default     = 0.01
+source      = "乾燥安定成層の浮力振動数 N = 0.01 s^-1（カード PH-09-030 の値、未照合）"
+range       = [0.005, 0.02]
+propagation = ["direct"]
+terms       = ["PH-09-030"]
+
+[atmos.storms.front_deformation]
+label       = "変形の速さ D"
+unit        = "s^-1"
+default     = 1.0e-5
+source      = "中緯度の変形場の桁 1e-5 s^-1（カード PH-09-031 の桁評価、未照合）"
+range       = [2.0e-6, 5.0e-5]
+propagation = ["direct"]
+terms       = ["PH-09-031"]
+
+[atmos.storms.front_initial_gradient]
+label       = "前線帯の初期の温位傾度 |∇θ|"
+unit        = "K m^-1"
+default     = 5.0e-6
+source      = "5 K / 1000 km = 5e-6 K m^-1（カード PH-09-031 の数値例）"
+range       = [1.0e-6, 1.5e-5]
+propagation = ["direct"]
+terms       = ["PH-09-031"]
+
+[atmos.storms.theta_bar]
+label       = "基準の温位 θ̄"
+unit        = "K"
+default     = 280.0
+source      = "対流圏の代表温位 280 K（カード PH-09-031 の数値例、未照合）"
+range       = [250.0, 310.0]
+propagation = ["direct"]
+terms       = ["PH-09-030", "PH-09-031"]
+
+[atmos.storms.latitude]
+label       = "温度風を評価する緯度"
+unit        = "rad"
+default     = 0.7853981633974483
+source      = "北緯 45°（0.7854 rad、カード PH-09-031 の数値例）"
+range       = [0.3490658503988659, 1.2217304763960306]
+propagation = ["direct"]
+terms       = ["PH-09-031"]
+
+[atmos.storms.downburst_theta_perturbation]
+label       = "ダウンバーストの温位の偏差 θ'"
+unit        = "K"
+default     = -3.0
+source      = "カード PH-09-043 の数値例 θ' = -3 K（蒸発冷却による冷気、未照合）"
+range       = [-8.0, -1.0]
+propagation = ["direct"]
+terms       = ["PH-09-043"]
+
+[atmos.storms.downburst_depth]
+label       = "ダウンバーストの負の浮力の層の厚さ h"
+unit        = "m"
+default     = 3000.0
+source      = "カード PH-09-043 の数値例 h = 3000 m（雲底から地表まで、未照合）"
+range       = [1000.0, 5000.0]
+propagation = ["direct"]
+terms       = ["PH-09-043"]
+
+[atmos.storms.evaporation_mixing_ratio]
+label       = "雨が蒸発する水蒸気混合比の差 Δq"
+unit        = "1"
+default     = 0.005
+source      = "カード PH-09-043 の数値例 Δq = 5 g kg^-1（未照合）"
+range       = [0.002, 0.01]
+propagation = ["direct"]
+terms       = ["PH-09-043"]
+
+[atmos.storms.cold_pool_theta_deficit]
+label       = "ガストフロントの周囲との温位差 θa - θc"
+unit        = "K"
+default     = 3.0
+source      = "カード PH-09-044 の数値例 3 K（冷気の流出、未照合）"
+range       = [1.0, 8.0]
+propagation = ["direct"]
+terms       = ["PH-09-044"]
+
+[atmos.storms.gust_front_depth]
+label       = "ガストフロントの冷気の深さ h"
+unit        = "m"
+default     = 500.0
+source      = "カード PH-09-044 の数値例 h = 500 m（未照合）"
+range       = [200.0, 1000.0]
+propagation = ["direct"]
+terms       = ["PH-09-044"]
+
+[atmos.storms.gust_froude]
+label       = "重力流の Froude 数 Fr"
+unit        = "1"
+default     = 0.7
+source      = "Benjamin の理論の h/H = 1/2 の値 1/√2 ≈ 0.71 を丸めた 0.7（カード PH-09-044、原典未照合）"
+range       = [0.3, 1.0]
+propagation = ["direct"]
+terms       = ["PH-09-044"]
+
+[atmos.storms.supercell_cape]
+label       = "スーパーセルの CAPE"
+unit        = "J kg^-1"
+default     = 2500.0
+source      = "カード PH-09-045 の数値例 CAPE = 2500 J kg^-1（強い対流の代表値、未照合）"
+range       = [500.0, 5000.0]
+propagation = ["direct"]
+terms       = ["PH-09-045"]
+
+[atmos.storms.supercell_wind_amplitude]
+label       = "ホドグラフの東西風の振幅 U0"
+unit        = "m s^-1"
+default     = 15.0
+source      = "スーパーセルのホドグラフの東西風振幅の代表値 15 m s^-1（実験室の設定、未照合）"
+range       = [5.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-09-045"]
+
+[atmos.storms.supercell_north_amplitude]
+label       = "ホドグラフの南北風の振幅 V0"
+unit        = "m s^-1"
+default     = 10.0
+source      = "スーパーセルのホドグラフの南北風振幅の代表値 10 m s^-1（実験室の設定、未照合）"
+range       = [4.0, 20.0]
+propagation = ["direct"]
+terms       = ["PH-09-045"]
+
+[atmos.storms.supercell_shear_scale]
+label       = "スーパーセルの風のシアの倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（現実の基準のホドグラフ）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-09-045"]
+
+[atmos.storms.blowing_snow_wind_speed]
+label       = "地吹雪の 10 m 高の風速"
+unit        = "m s^-1"
+default     = 10.0
+source      = "カード PH-09-050 の数値例 u(10 m) = 10 m s^-1（未照合）"
+range       = [4.0, 20.0]
+propagation = ["direct"]
+terms       = ["PH-09-050"]
+
+[atmos.storms.blowing_snow_roughness]
+label       = "雪面の粗度長 z0"
+unit        = "m"
+default     = 0.001
+source      = "雪面の粗度長の代表値 1e-3 m（カード PH-09-050、未照合）"
+range       = [0.0002, 0.005]
+propagation = ["direct"]
+terms       = ["PH-09-050"]
+
+[atmos.storms.blowing_snow_threshold]
+label       = "地吹雪の閾値摩擦速度 u*t"
+unit        = "m s^-1"
+default     = 0.25
+source      = "雪面の移動閾値の代表値 0.25 m s^-1（0.1〜0.4 の範囲、未照合）"
+range       = [0.1, 0.4]
+propagation = ["direct"]
+terms       = ["PH-09-050"]
+
+[atmos.storms.blowing_snow_saltation_coefficient]
+label       = "跳躍流量の経験係数 C"
+unit        = "1"
+default     = 1.0
+source      = "Pomeroy & Gray (1990) 型の係数の代表値 1（原典未照合）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-09-050"]
+
+[atmos.storms.dust_wind_speed]
+label       = "砂塵嵐の 10 m 高の風速"
+unit        = "m s^-1"
+default     = 12.0
+source      = "砂塵嵐の強風の代表値 12 m s^-1（未照合）"
+range       = [4.0, 25.0]
+propagation = ["direct"]
+terms       = ["PH-09-051"]
+
+[atmos.storms.dust_roughness]
+label       = "砂地の粗度長 z0"
+unit        = "m"
+default     = 0.001
+source      = "砂地の粗度長の代表値 1e-3 m（未照合）"
+range       = [0.0002, 0.005]
+propagation = ["direct"]
+terms       = ["PH-09-051"]
+
+[atmos.storms.dust_grain_diameter]
+label       = "砂粒の粒径 D"
+unit        = "m"
+default     = 0.0001
+source      = "飛躍する砂粒の代表粒径 100 µm（カード PH-09-051、未照合）"
+range       = [5.0e-5, 2.0e-4]
+propagation = ["direct"]
+terms       = ["PH-09-051"]
+
+[atmos.storms.dust_threshold_coefficient]
+label       = "閾値摩擦速度の係数 A（Bagnold）"
+unit        = "1"
+default     = 0.1
+source      = "Bagnold (1941) の A の代表値 0.1（原典未照合）"
+range       = [0.08, 0.15]
+propagation = ["direct"]
+terms       = ["PH-09-051"]
+
+[atmos.storms.dust_emission_coefficient]
+label       = "飛躍フラックスの係数 C"
+unit        = "1"
+default     = 1.0
+source      = "Marticorena & Bergametti (1995) 型の係数の代表値 1（原典未照合）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-09-051"]
+
+[atmos.storms.wet_snow_liquid_fraction]
+label       = "湿り雪の液体の水の割合"
+unit        = "1"
+default     = 0.15
+source      = "0 ℃ 付近の湿り雪の液体の水の割合の代表値 0.15（未照合）"
+range       = [0.02, 0.35]
+propagation = ["direct"]
+terms       = ["PH-09-049"]
+
+[atmos.storms.wet_snow_liquid_threshold]
+label       = "付着効率が零になる液体の水の割合の閾値"
+unit        = "1"
+default     = 0.05
+source      = "Kuroiwa (1965) 型の閾値の代表値 0.05（原典未照合）"
+range       = [0.0, 0.2]
+propagation = ["direct"]
+terms       = ["PH-09-049"]
+
+[atmos.storms.wet_snow_adhesion_scale]
+label       = "付着効率の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（Kuroiwa 型の付着効率の基準値）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-09-049"]
+
+[atmos.storms.wet_snow_density_scale]
+label       = "着雪の密度の倍率（基準 200 kg m^-3）"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の着雪密度 200 kg m^-3 はカード PH-09-049 の仮定値、未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-09-049"]
+
+[atmos.storms.wet_snow_wire_diameter]
+label       = "電線の直径 d"
+unit        = "m"
+default     = 0.02
+source      = "カード PH-09-049 の数値例 d = 0.02 m（未照合）"
+range       = [0.005, 0.04]
+propagation = ["direct"]
+terms       = ["PH-09-049"]
+
+[atmos.storms.wet_snow_concentration]
+label       = "降雪の質量濃度 w_s"
+unit        = "kg m^-3"
+default     = 0.001
+source      = "カード PH-09-049 の数値例 w_s = 1e-3 kg m^-3（未照合）"
+range       = [0.0002, 0.003]
+propagation = ["direct"]
+terms       = ["PH-09-049"]
+
+[atmos.storms.wet_snow_wind_speed]
+label       = "電線に直交する風速 U"
+unit        = "m s^-1"
+default     = 2.0
+source      = "カード PH-09-049 の数値例 v_rel = 2 m s^-1（未照合）"
+range       = [0.0, 10.0]
+propagation = ["direct"]
+terms       = ["PH-09-049"]
