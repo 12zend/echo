@@ -1,1 +1,107 @@
 # T-0388: echo-perception の実験室 photoreception のパラメータ。既定値は現実の値（出典付き）。
+
+# --- PH-16-011 桿体応答 ---
+[percept.rod.half_saturation]
+label       = "桿体応答の半飽和の強さ I_half"
+unit        = "s^-1"
+default     = 1000.0
+source      = "カードの数値は未確認（PH-16-011 では順応で変わる値として要確認、代表値は未照合）"
+range       = [100.0, 10000.0]
+propagation = ["direct"]
+terms       = ["PH-16-011"]
+
+[percept.rod.peak_wavelength]
+label       = "桿体の光色素の吸収のピーク波長 λmax"
+unit        = "m"
+default     = 498.0e-9
+source      = "Dartnall の吸収曲線の代表値（PH-16-011 カード、原典未照合）"
+range       = [480.0e-9, 515.0e-9]
+propagation = ["direct"]
+terms       = ["PH-16-011"]
+
+# --- PH-16-012 錐体応答 ---
+[percept.cone.half_saturation]
+label       = "錐体応答の半飽和の強さ（実験室の相対強度）"
+unit        = "1"
+default     = 1.0
+source      = "相対強度の基準値（PH-16-012 カード、原典未照合）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-16-012"]
+
+# --- PH-16-017 暗順応 / PH-16-018 明順応 ---
+[percept.adaptation.recovery_rate]
+label       = "光色素の再生速度定数 k_r"
+unit        = "s^-1"
+default     = 0.003
+source      = "暗順応の時定数の目安 数分の逆数（PH-16-017 カード、Dowling 1987 は未照合）"
+range       = [0.0005, 0.02]
+propagation = ["direct"]
+terms       = ["PH-16-017"]
+
+[percept.adaptation.bleach_rate]
+label       = "光色素の漂白の係数 k_b（基準の光の強さに対する値）"
+unit        = "s^-1"
+default     = 0.001
+source      = "実験室の基準輝度に対する目安（PH-16-017 カード、原典未照合）"
+range       = [0.0001, 0.01]
+propagation = ["direct"]
+terms       = ["PH-16-017", "PH-16-018"]
+
+# --- PH-16-019 色順応 ---
+[percept.color_adaptation.strength]
+label       = "フォン・クリース順応の程度 D"
+unit        = "1"
+default     = 1.0
+source      = "完全順応の既定 D = 1（PH-16-019 カード、CIE 159:2004 は未照合）"
+range       = [0.0, 1.0]
+propagation = ["direct"]
+terms       = ["PH-16-019"]
+
+# --- PH-16-015 薄明視 ---
+[percept.mesopic.lower_luminance]
+label       = "薄明視の下限の輝度"
+unit        = "cd m^-2"
+default     = 0.005
+source      = "CIE 191:2010 の区分の目安（PH-16-015 カード、版未照合）"
+range       = [0.001, 0.02]
+propagation = ["direct"]
+terms       = ["PH-16-015"]
+
+[percept.mesopic.upper_luminance]
+label       = "薄明視の上限の輝度"
+unit        = "cd m^-2"
+default     = 5.0
+source      = "CIE 191:2010 の区分の目安（PH-16-015 カード、版未照合）"
+range       = [1.0, 10.0]
+propagation = ["direct"]
+terms       = ["PH-16-015"]
+
+# --- PH-16-072 プルキンエ現象 ---
+[percept.scotopic.peak_wavelength]
+label       = "暗所視比視感度 V' のピーク波長"
+unit        = "m"
+default     = 507.0e-9
+source      = "CIE 1951 V'(λ) のピーク 507 nm（PH-16-016/072 カード、原典未照合）"
+range       = [490.0e-9, 520.0e-9]
+propagation = ["direct"]
+terms       = ["PH-16-016", "PH-16-072"]
+
+# --- PH-16-071 メタメリズム ---
+[percept.metamer.d65_kelvin]
+label       = "昼光光源 D65 の相関色温度"
+unit        = "K"
+default     = 6504.0
+source      = "CIE 標準光源 D65 の公称色温度 6504 K（CIE 015:2018、版未照合）"
+range       = [5000.0, 7500.0]
+propagation = ["direct"]
+terms       = ["PH-16-071"]
+
+[percept.metamer.second_illuminant_kelvin]
+label       = "等色が崩れることを示す第2の光源の色温度"
+unit        = "K"
+default     = 2856.0
+source      = "CIE 標準光源 A の公称色温度 2856 K（CIE 015:2018、版未照合）"
+range       = [2000.0, 5000.0]
+propagation = ["direct"]
+terms       = ["PH-16-071"]
