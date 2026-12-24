@@ -1,1 +1,166 @@
 # T-0358: echo-light の実験室 appearance のパラメータ。既定値は現実の値（出典付き）。
+
+[light.appearance.film_thickness]
+label       = "石けん膜の厚さ（膜厚分布の基準値）"
+unit        = "m"
+default     = 5.0e-7
+source      = "薄膜の例示値（石けん膜は数十〜千 nm 程度、代表 500 nm）。未照合"
+range       = [1.0e-7, 1.5e-6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-003"]
+
+[light.appearance.grating_pitch]
+label       = "回折格子の格子間隔"
+unit        = "m"
+default     = 1.6666666666666667e-6
+source      = "600 本/mm の回折格子の逆数 1/600 mm ≈ 1.667 µm。未照合"
+range       = [8.0e-7, 4.0e-6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-003"]
+
+[light.appearance.skin_scatter]
+label       = "皮膚の換算散乱係数 μ_s'"
+unit        = "m^-1"
+default     = 1500.0
+source      = "皮膚の換算散乱係数 ≈ 1.5 mm^-1 の目安（Jacques 2013, Phys. Med. Biol. 58 R37; 本文未照合）"
+range       = [150.0, 15000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-081"]
+
+[light.appearance.skin_absorption]
+label       = "皮膚の吸収係数 μ_a"
+unit        = "m^-1"
+default     = 20.0
+source      = "皮膚の吸収係数 ≈ 0.02 mm^-1 の目安（Jacques 2013; 本文未照合）"
+range       = [2.0, 200.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-081"]
+
+[light.appearance.skin_index]
+label       = "生体組織の屈折率"
+unit        = "1"
+default     = 1.4
+source      = "生体組織の屈折率 n ≈ 1.4（Jacques 2013; 本文未照合）"
+range       = [1.05, 1.8]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-081"]
+
+[light.appearance.retro_lobe_width]
+label       = "再帰反射の戻りローブ幅"
+unit        = "rad"
+default     = 0.02
+source      = "再帰反射シートの戻りローブ幅 ≈ 1° の目安（CIE 54.2 の測定値は未照合）"
+range       = [0.003, 0.1]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-082"]
+
+[light.appearance.bead_index]
+label       = "ガラスビーズの屈折率"
+unit        = "1"
+default     = 1.5
+source      = "ソーダ石灰ガラスビーズの屈折率 n ≈ 1.5（代表値、未照合）"
+range       = [1.2, 2.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-082"]
+
+[light.appearance.ao_occluder_radius]
+label       = "環境遮蔽の球の半径"
+unit        = "m"
+default     = 0.5
+source      = "実験室の設定（半径 0.5 m の球を床に置く）"
+range       = [0.1, 2.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-088"]
+
+[light.appearance.ao_occluder_gap]
+label       = "環境遮蔽の球と床の隙間"
+unit        = "m"
+default     = 0.0
+source      = "実験室の設定（球と床の隙間 0 m）"
+range       = [0.0, 0.5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-088"]
+
+[light.appearance.haze_scattering]
+label       = "霞の散乱係数"
+unit        = "m^-1"
+default     = 0.01
+source      = "濃い霞の散乱係数 ≈ 0.01 m^-1（視程 ~100 m の目安）。未照合"
+range       = [0.002, 0.05]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-111"]
+
+[light.appearance.aerosol_radius]
+label       = "エアロゾル粒子の半径"
+unit        = "m"
+default     = 2.0e-7
+source      = "大気エアロゾルの代表半径 ≈ 0.2 µm（蓄積モードの目安）。未照合"
+range       = [5.0e-8, 1.0e-6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-111"]
+
+[light.appearance.aerosol_index]
+label       = "エアロゾル粒子の実屈折率"
+unit        = "1"
+default     = 1.5
+source      = "鉱物性エアロゾルの実屈折率 ≈ 1.5（代表値）。未照合"
+range       = [1.3, 1.7]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-111"]
+
+[light.appearance.earth_albedo]
+label       = "地球の Bond アルベド"
+unit        = "1"
+default     = 0.294
+source      = "NASA Earth Fact Sheet の Bond albedo 0.294（本文未照合）"
+range       = [0.1, 0.6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-116"]
+
+[light.appearance.moon_albedo_scale]
+label       = "月面単一散乱アルベドの倍率"
+unit        = "1"
+default     = 1.0
+source      = "既定 1 = Helfenstein & Veverka (1987) Table 1 の w = 0.21（data/optics/regolith/hapke_moon_hv1987.toml）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-116"]
+
+[light.appearance.moon_roughness_scale]
+label       = "月面 Hapke 粗さ θ̄ の倍率"
+unit        = "1"
+default     = 1.0
+source      = "既定 1 = Helfenstein & Veverka (1987) Table 1 の θ̄ = 20°（data/optics/regolith/hapke_moon_hv1987.toml）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-116"]
