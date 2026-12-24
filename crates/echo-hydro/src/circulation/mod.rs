@@ -7,8 +7,9 @@
 //!   transport `M = (tau_y, -tau_x) / (rho_0 f)` (NH sign convention).
 //! - `geostrophic`: the geostrophic balance `f u = -g d(eta)/dy`, `f v = g d(eta)/dx`.
 //! - `sverdrup`: the Sverdrup (1947) interior transport `V = curl(tau) / (rho_0 beta)`.
-//! - `stommel`: the Stommel (1948) wind-driven gyre in the wide-basin limit, with the
-//!   western boundary layer of width `delta = r / beta`.
+//! - `stommel`: the exact separable solution of the Stommel (1948) gyre for a sinusoidal
+//!   wind curl, with the western boundary layer of width `delta = r / beta`. The
+//!   Sverdrup interior is recovered only when `r -> 0`.
 //! - `upwelling`: the Ekman pumping velocity `w_E = curl(tau) / (rho_0 f)`.
 //! - `beta_plane`: the linear shallow-water dispersion on an f-plane and the
 //!   quasi-geostrophic Rossby wave on a beta-plane, and the Kelvin wave decay scale.
