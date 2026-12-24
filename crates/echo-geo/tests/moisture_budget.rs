@@ -338,3 +338,64 @@ fn invalid_inputs_and_parameters_are_refused() {
         solve_steady_budget(&short, &MoistureParams::provisional(), radius());
     assert!(r.is_err());
 }
+
+/// Refining the longitude grid of the equatorial row (one latitude row, the sphere's own cell
+/// lengths `R Δλ`) converges to the continuum coast solution at second order. The land
+/// precipitation one decay length inland is compared with the analytic cell average of the
+/// exponential, whose error relative to the cell-centre sample is `sinh(h/2)/(h/2) − 1` with
+/// `h = Δs/L`. Halving the cell must divide the error by four.
+#[test]
+fn longitude_refinement_converges_at_second_order_on_the_sphere() {
+    let tau = MoistureParams::provisional().residence_time.value();
+    let u = 5.0;
+    let len = u * tau; // residence length L = |u| τ (m)
+    let s0 = 1.0e-4;
+    let errors: Vec<f64> = [360_usize, 720, 1440]
+        .iter()
+        .map(|&nlon| {
+            // One row at the equator, sea on the first half of the ring, land on the second.
+            let sea: Vec<bool> = (0..nlon).map(|j| j < nlon / 2).collect();
+            let elevation = vec![0.0; nlon];
+            let potential_evaporation: Vec<MassFlux> = (0..nlon)
+                .map(|j| MassFlux::new(if j < nlon / 2 { s0 } else { 0.0 }))
+                .collect();
+            let input = MoistureInput {
+                nlat: 1,
+                nlon,
+                sea,
+                elevation: elevation.into_iter().map(Length::new).collect(),
+                potential_evaporation,
+                wind: vec![Velocity::new(u)],
+            };
+            let params = MoistureParams {
+                land_reevaporation: 0.0,
+                ..MoistureParams::provisional()
+            };
+            let field = solve_steady_budget(&input, &params, radius()).expect("solve");
+            let ds = EARTH_RADIUS_M * (2.0 * PI / nlon as f64);
+            // Coast value from the ring: sea and land each a half circumference.
+            let half = PI * EARTH_RADIUS_M;
+            let w_c = s0 * tau * (1.0 - (-half / len).exp()) / (1.0 - (-(2.0 * half) / len).exp());
+            // The cell that contains one decay length inland.
+            let m = (len / ds).floor() as usize;
+            let k = nlon / 2 + m;
+            let x_centre = (m as f64 + 0.5) * ds;
+            let sample = (w_c / tau) * (-x_centre / len).exp();
+            let h = ds / len;
+            let expected_ratio = (h / 2.0).sinh() / (h / 2.0);
+            let got = field.precipitation[k].value();
+            // The discrete cell value is the sinh form times the continuum sample (exact).
+            let residual_to_sinh = (got / sample) / expected_ratio - 1.0;
+            assert!(
+                residual_to_sinh.abs() < 1e-6,
+                "not the cell average: {residual_to_sinh}"
+            );
+            // The error against the continuum sample at the cell centre: h²/24 to leading order.
+            got / sample - 1.0
+        })
+        .collect();
+    let (e0, e1, e2) = (errors[0], errors[1], errors[2]);
+    assert!(e0 > 0.0 && e1 > 0.0 && e2 > 0.0);
+    assert!((e0 / e1 - 4.0).abs() < 0.05, "360→720 ratio {}", e0 / e1);
+    assert!((e1 / e2 - 4.0).abs() < 0.05, "720→1440 ratio {}", e1 / e2);
+}
