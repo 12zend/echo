@@ -14,9 +14,13 @@
 //!
 //! Terms: PH-11-007
 
+pub mod chain;
 pub mod equilibrium;
+pub mod gibbs;
 pub mod mechanism;
 pub mod ode;
+pub mod photo;
+pub mod reactor;
 
 /// Errors for inputs outside the validity range of a model, invalid inputs, and solver failures.
 ///

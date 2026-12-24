@@ -192,7 +192,7 @@ where
 }
 
 /// LU factorisation with partial pivoting of a row-major `n × n` matrix, in place.
-fn lu_factor(a: &mut [f64], piv: &mut [usize], n: usize) -> KineticsResult<()> {
+pub(crate) fn lu_factor(a: &mut [f64], piv: &mut [usize], n: usize) -> KineticsResult<()> {
     for (k, pivot) in piv.iter_mut().enumerate().take(n) {
         let mut p = k;
         for i in k + 1..n {
@@ -221,7 +221,7 @@ fn lu_factor(a: &mut [f64], piv: &mut [usize], n: usize) -> KineticsResult<()> {
 }
 
 /// Solves `A x = b` in place for a matrix factorised by [`lu_factor`].
-fn lu_solve(lu: &[f64], piv: &[usize], b: &mut [f64], n: usize) {
+pub(crate) fn lu_solve(lu: &[f64], piv: &[usize], b: &mut [f64], n: usize) {
     for (k, &p) in piv.iter().enumerate().take(n) {
         b.swap(k, p);
     }

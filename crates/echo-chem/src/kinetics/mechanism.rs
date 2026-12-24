@@ -14,9 +14,10 @@
 
 use echo_core::units::{Temperature, Time};
 
+use super::gibbs::MolarEntropy;
 use super::ode::{self, Solution, StepOptions};
 use super::{KineticsError, KineticsResult};
-use crate::electrochemistry::constants::GAS_CONSTANT;
+use crate::electrochemistry::constants::{BOLTZMANN, GAS_CONSTANT};
 use crate::electrochemistry::units::{Concentration, MolarEnergy};
 
 /// Rate-constant law of one reaction.
@@ -33,7 +34,20 @@ pub enum RateLaw {
         /// Activation energy `E_a` per mole, J mol⁻¹ (positive for a barrier).
         activation_energy: MolarEnergy,
     },
+    /// Eyring transition-state rate `k(T) = (k_B T/h) exp(ΔS‡/R) exp(−ΔH‡/(RT))`
+    /// (Eyring, *J. Chem. Phys.* 3, 107 (1935); source text unverified). The result is in s⁻¹
+    /// for a unimolecular step; for other molecularities the caller applies the standard
+    /// concentration factor. Its apparent activation energy is `E_a = ΔH‡ + RT`.
+    Eyring {
+        /// Activation enthalpy `ΔH‡`, J mol⁻¹.
+        delta_h: MolarEnergy,
+        /// Activation entropy `ΔS‡`, J mol⁻¹ K⁻¹.
+        delta_s: MolarEntropy,
+    },
 }
+
+/// Planck constant, J s (SI definition, exact).
+const PLANCK: f64 = 6.626_070_15e-34;
 
 impl RateLaw {
     /// Rate constant at temperature `t`.
@@ -49,6 +63,12 @@ impl RateLaw {
             } => {
                 let exponent = -activation_energy.value() / (GAS_CONSTANT.value() * t.value());
                 pre_exponential * exponent.exp()
+            }
+            Self::Eyring { delta_h, delta_s } => {
+                let prefactor = BOLTZMANN * t.value() / PLANCK;
+                let entropy = (delta_s.value() / GAS_CONSTANT.value()).exp();
+                let enthalpy = (-delta_h.value() / (GAS_CONSTANT.value() * t.value())).exp();
+                prefactor * entropy * enthalpy
             }
         }
     }
@@ -163,6 +183,9 @@ impl Mechanism {
                     pre_exponential.is_finite()
                         && pre_exponential >= 0.0
                         && activation_energy.value().is_finite()
+                }
+                RateLaw::Eyring { delta_h, delta_s } => {
+                    delta_h.value().is_finite() && delta_s.value().is_finite()
                 }
             };
             if !finite {

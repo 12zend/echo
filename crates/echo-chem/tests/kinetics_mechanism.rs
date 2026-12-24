@@ -119,3 +119,35 @@ fn mechanism_k_ratio(a_f: f64, ea_f: f64, a_b: f64, ea_b: f64, t: f64) -> f64 {
     let r = GAS_CONSTANT.value();
     (a_f / a_b) * (-(ea_f - ea_b) / (r * t)).exp()
 }
+
+#[test]
+fn eyring_apparent_activation_energy_is_delta_h_plus_rt() {
+    // ln k = ln T + c − ΔH‡/(RT), so E_a,app = −R d(ln k)/d(1/T) = ΔH‡ + RT (analytic).
+    use echo_chem::kinetics::mechanism::RateLaw as RL;
+    let delta_h = MolarEnergy::new(60_000.0);
+    let delta_s = echo_chem::kinetics::gibbs::MolarEntropy::new(-20.0);
+    let law = RL::Eyring { delta_h, delta_s };
+    let r = GAS_CONSTANT.value();
+    let t = 320.0_f64;
+    let dt = 1.0e-3;
+    let ln_k = |t: f64| law.value(Temperature::new(t)).ln();
+    // d ln k / d(1/T) by central differences in x = 1/T.
+    let x = 1.0 / t;
+    let xp = 1.0 / (t + dt);
+    let xm = 1.0 / (t - dt);
+    let slope = (ln_k(1.0 / xp) - ln_k(1.0 / xm)) / (xp - xm);
+    let ea_apparent = -r * slope;
+    let expected = delta_h.value() + r * t;
+    assert!(
+        (ea_apparent - expected).abs() / expected < 1.0e-7,
+        "Ea {ea_apparent} vs {expected}"
+    );
+    let _ = x;
+    // The Eyring prefactor k_B T/h gives k ≈ 6e12 s⁻¹ at 300 K for ΔH‡ = 0, ΔS‡ = 0 (k_B T/h).
+    let k0 = RL::Eyring {
+        delta_h: MolarEnergy::new(0.0),
+        delta_s: echo_chem::kinetics::gibbs::MolarEntropy::new(0.0),
+    }
+    .value(Temperature::new(300.0));
+    assert!((k0 / 6.25e12 - 1.0).abs() < 0.01, "k_B T/h = {k0}");
+}
