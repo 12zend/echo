@@ -1,1 +1,353 @@
 # T-0361: echo-atmos の実験室 global_circulation のパラメータ。既定値は現実の値（出典付き）。
+# 「未照合」は原典を開いて確認していない値。
+
+[atmos.global_circulation.jet_temperature]
+label       = "ジェット気流の温度 T"
+unit        = "K"
+default     = 250.0
+source      = "カード PH-09-008 の数値例 T = 250 K（対流圏上層、未照合）"
+range       = [200.0, 290.0]
+propagation = ["direct"]
+terms       = ["PH-09-008"]
+
+[atmos.global_circulation.jet_temperature_gradient]
+label       = "南北の気温傾度 ∂T/∂y"
+unit        = "K m^-1"
+default     = -1.0e-5
+source      = "カード PH-09-008 の数値例 10 K / 1000 km（極側が冷たいので負、未照合）"
+range       = [-2.0e-5, 2.0e-5]
+propagation = ["direct"]
+terms       = ["PH-09-008"]
+
+[atmos.global_circulation.jet_latitude]
+label       = "ジェットを評価する緯度"
+unit        = "rad"
+default     = 0.7853981633974483
+source      = "北緯 45°（カード PH-09-008 の数値例）"
+range       = [0.3490658503988659, 1.2217304763960306]
+propagation = ["direct"]
+terms       = ["PH-09-008"]
+
+[atmos.global_circulation.wave_wavelength]
+label       = "惑星規模の波の波長"
+unit        = "m"
+default     = 5000000.0
+source      = "カード PH-09-032 の数値例 5000 km"
+range       = [2000000.0, 8000000.0]
+propagation = ["direct"]
+terms       = ["PH-09-032"]
+
+[atmos.global_circulation.wave_latitude]
+label       = "大気波動を評価する緯度"
+unit        = "rad"
+default     = 0.7853981633974483
+source      = "北緯 45°（カード PH-09-032 の数値例）"
+range       = [0.3490658503988659, 1.0471975511965976]
+propagation = ["direct"]
+terms       = ["PH-09-032"]
+
+[atmos.global_circulation.wave_buoyancy_frequency]
+label       = "ブラント・ヴァイサラ振動数 N"
+unit        = "s^-1"
+default     = 0.01
+source      = "対流圏の N の代表値 0.01 s^-1（カード PH-09-032、未照合）"
+range       = [0.005, 0.02]
+propagation = ["direct"]
+terms       = ["PH-09-032"]
+
+[atmos.global_circulation.wave_deformation_radius]
+label       = "ロスビー変形半径 L_R"
+unit        = "m"
+default     = 970000.0
+source      = "N H / f = 0.01 * 10 km / f(45°) ≈ 970 km（カード PH-09-032 の検算値、未照合）"
+range       = [500000.0, 3000000.0]
+propagation = ["direct"]
+terms       = ["PH-09-032"]
+
+[atmos.global_circulation.enso_alpha]
+label       = "ENSO の線形成長係数 alpha"
+unit        = "s^-1"
+default     = 1.426e-8
+source      = "観測の周期 2〜7 年と振幅に合わせた実験室の模型値 0.45 yr^-1（カード PH-09-033 は原典照合まで値を置かないと注記、未照合）"
+range       = [5.0e-9, 2.5e-8]
+propagation = ["direct"]
+terms       = ["PH-09-033"]
+
+[atmos.global_circulation.enso_beta]
+label       = "ENSO の温水層結合係数 beta"
+unit        = "K m^-1 s^-1"
+default     = 1.0e-8
+source      = "観測の周期 2〜7 年に合わせた実験室の模型値（カード PH-09-033 の注記どおり未照合）"
+range       = [4.0e-9, 2.5e-8]
+propagation = ["direct"]
+terms       = ["PH-09-033"]
+
+[atmos.global_circulation.enso_gamma]
+label       = "ENSO の三次の減衰係数 gamma"
+unit        = "K^-2 s^-1"
+default     = 2.0e-9
+source      = "振幅 2 K 程度に飽和させる実験室の模型値（未照合）"
+range       = [5.0e-10, 6.0e-9]
+propagation = ["direct"]
+terms       = ["PH-09-033"]
+
+[atmos.global_circulation.enso_rho]
+label       = "ENSO の Sverdrup 結合係数 rho"
+unit        = "m s^-1 K^-1"
+default     = 2.48e-7
+source      = "観測の周期 2〜7 年に合わせた実験室の模型値（未照合）"
+range       = [1.0e-7, 6.0e-7]
+propagation = ["direct"]
+terms       = ["PH-09-033"]
+
+[atmos.global_circulation.enso_r]
+label       = "ENSO の温水層の減衰係数 r"
+unit        = "s^-1"
+default     = 1.2677e-8
+source      = "温水層の減衰 0.4 yr^-1（実験室の模型値、未照合）"
+range       = [4.0e-9, 2.0e-8]
+propagation = ["direct"]
+terms       = ["PH-09-033"]
+
+[atmos.global_circulation.enso_coupling_scale]
+label       = "ENSO の海洋・大気結合の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（現実の結合の強さ）"
+range       = [0.0, 1.8]
+propagation = ["direct"]
+terms       = ["PH-09-033"]
+
+[atmos.global_circulation.aerosol_optical_depth]
+label       = "エアロゾルの光学的厚さ τ_a（550 nm）"
+unit        = "1"
+default     = 0.15
+source      = "全球平均の AOD の代表値 0.15（AERONET の全球平均の桁、未照合）"
+range       = [0.02, 1.0]
+propagation = ["direct"]
+terms       = ["PH-09-037"]
+
+[atmos.global_circulation.aerosol_asymmetry]
+label       = "エアロゾルの非対称因子 g"
+unit        = "1"
+default     = 0.75
+source      = "硫酸塩・塵の非対称因子の代表値 0.75（カード PH-09-037 は雲水滴 0.85 を例示、未照合）"
+range       = [0.5, 0.9]
+propagation = ["direct"]
+terms       = ["PH-09-037"]
+
+[atmos.global_circulation.aerosol_single_scattering_albedo]
+label       = "エアロゾルの単散乱アルベド ω0"
+unit        = "1"
+default     = 0.9
+source      = "吸収性エアロゾルの代表値 0.9（硫酸塩は 1 に近く黒色炭素は小さい、未照合）"
+range       = [0.7, 1.0]
+propagation = ["direct"]
+terms       = ["PH-09-037"]
+
+[atmos.global_circulation.aerosol_surface_albedo]
+label       = "エアロゾル層の下の地表面アルベド"
+unit        = "1"
+default     = 0.3
+source      = "地球の全球平均アルベドの代表値 0.3（未照合）"
+range       = [0.1, 0.8]
+propagation = ["direct"]
+terms       = ["PH-09-037"]
+
+[atmos.global_circulation.aerosol_insolation]
+label       = "太陽入射の全球平均 Q = S/4"
+unit        = "W m^-2"
+default     = 340.25
+source      = "S = 1361 W m^-2 の 1/4（カード PH-09-037 と PH-09-065、未照合）"
+range       = [200.0, 400.0]
+propagation = ["direct"]
+terms       = ["PH-09-037", "PH-09-065"]
+
+[atmos.global_circulation.cloud_droplet_number_scale]
+label       = "雲粒数濃度 N_d の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の N_d に対する倍率）"
+range       = [0.3, 3.0]
+propagation = ["direct"]
+terms       = ["PH-09-037"]
+
+[atmos.global_circulation.cloud_optical_depth_reference]
+label       = "基準の雲の光学的厚さ τ_c"
+unit        = "1"
+default     = 10.0
+source      = "基準の雲の光学的厚さ 10（雲光学の代表値、未照合）"
+range       = [3.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-09-037"]
+
+[atmos.global_circulation.hadley_cell_width]
+label       = "ハドレー循環の緯度の幅"
+unit        = "rad"
+default     = 0.5235987755982988
+source      = "亜熱帯の境界 30°（カード PH-09-040 の教科書の模式、未照合）"
+range       = [0.3490658503988659, 0.7853981633974483]
+propagation = ["direct"]
+terms       = ["PH-09-040"]
+
+[atmos.global_circulation.hadley_streamfunction_amplitude]
+label       = "ハドレー循環の質量流れ関数の振幅 psi0"
+unit        = "kg s^-1"
+default     = 1.0e10
+source      = "ハドレー循環の質量流束の桁 1e10 kg s^-1（教科書の代表値、未照合）"
+range       = [2.0e9, 2.0e10]
+propagation = ["direct"]
+terms       = ["PH-09-040"]
+
+[atmos.global_circulation.monsoon_heating_scale]
+label       = "モンスーンの陸海加熱差の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（現実の季節加熱差）"
+range       = [0.0, 2.0]
+propagation = ["direct"]
+terms       = ["PH-09-041"]
+
+[atmos.global_circulation.monsoon_base_gradient]
+label       = "モンスーンの基準の温度傾度"
+unit        = "K m^-1"
+default     = 1.0e-6
+source      = "カード PH-09-041 の数値例 1 K / 1000 km = 1e-6 K m^-1"
+range       = [5.0e-7, 2.0e-6]
+propagation = ["direct"]
+terms       = ["PH-09-041"]
+
+[atmos.global_circulation.monsoon_mean_temperature]
+label       = "モンスーンの平均温度 θ̄"
+unit        = "K"
+default     = 300.0
+source      = "カード PH-09-041 の数値例 θ̄ = 300 K"
+range       = [280.0, 310.0]
+propagation = ["direct"]
+terms       = ["PH-09-041"]
+
+[atmos.global_circulation.monsoon_depth]
+label       = "モンスーンの風を評価する鉛直の深さ"
+unit        = "m"
+default     = 10000.0
+source      = "対流圏の深さ 10 km（カード PH-09-041 の数値例の桁、未照合）"
+range       = [5000.0, 15000.0]
+propagation = ["direct"]
+terms       = ["PH-09-041"]
+
+[atmos.global_circulation.monsoon_latitude]
+label       = "モンスーンを評価する緯度"
+unit        = "rad"
+default     = 0.5235987755982988
+source      = "北緯 30°（カード PH-09-041 の数値例）"
+range       = [0.08726646259971647, 0.7853981633974483]
+propagation = ["direct"]
+terms       = ["PH-09-041"]
+
+[atmos.global_circulation.meander_jet_speed]
+label       = "偏西風の平均風速 U"
+unit        = "m s^-1"
+default     = 20.0
+source      = "カード PH-09-042 の数値例 U = 20 m s^-1"
+range       = [8.0, 35.0]
+propagation = ["direct"]
+terms       = ["PH-09-042"]
+
+[atmos.global_circulation.meander_latitude]
+label       = "偏西風の蛇行を評価する緯度"
+unit        = "rad"
+default     = 0.7853981633974483
+source      = "北緯 45°（カード PH-09-042 の数値例）"
+range       = [0.4363323129985824, 1.1344640137963142]
+propagation = ["direct"]
+terms       = ["PH-09-042"]
+
+[atmos.global_circulation.tide_heating_forcing]
+label       = "大気潮汐の熱的な強制の振幅"
+unit        = "Pa s^-2"
+default     = 0.0001
+source      = "地表気圧の S1/S2 振幅が数十〜百 Pa になる実験室の強制値（未照合）"
+range       = [2.0e-5, 2.0e-4]
+propagation = ["direct"]
+terms       = ["PH-09-061"]
+
+[atmos.global_circulation.tide_damping]
+label       = "大気潮汐の散逸率（減衰の速さ）"
+unit        = "s^-1"
+default     = 3.8e-6
+source      = "数日の緩和時間の代表値（未照合）"
+range       = [1.0e-6, 5.0e-5]
+propagation = ["direct"]
+terms       = ["PH-09-061"]
+
+[atmos.global_circulation.ice_albedo_ocean]
+label       = "海・植生のアルベド alpha_ocean"
+unit        = "1"
+default     = 0.1
+source      = "海面のアルベドの代表値 0.1（カード PH-09-065 は要確認）"
+range       = [0.05, 0.2]
+propagation = ["direct"]
+terms       = ["PH-09-065"]
+
+[atmos.global_circulation.ice_albedo_snow]
+label       = "雪・氷のアルベド alpha_snow"
+unit        = "1"
+default     = 0.6
+source      = "雪・氷のアルベドの代表値 0.6（カード PH-09-065 は要確認）"
+range       = [0.45, 0.75]
+propagation = ["direct"]
+terms       = ["PH-09-065"]
+
+[atmos.global_circulation.ice_albedo_slope]
+label       = "アルベドの温度感度の最大値 |d alpha/dT|"
+unit       = "K^-1"
+default     = 0.0015
+source      = "カード PH-09-065 の数値例 0.001 K^-1 の桁（未照合）"
+range       = [0.0005, 0.003]
+propagation = ["direct"]
+terms       = ["PH-09-065"]
+
+[atmos.global_circulation.ice_transition_temperature]
+label       = "アルベド遷移の中心温度"
+unit        = "K"
+default     = 270.0
+source      = "雪線の代表温度 -3 ℃ = 270 K（カード PH-09-065 の初期条件、未照合）"
+range       = [250.0, 273.0]
+propagation = ["direct"]
+terms       = ["PH-09-065"]
+
+[atmos.global_circulation.ice_feedback_scale]
+label       = "アイス・アルベドフィードバックの倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（現実のフィードバックの強さ）"
+range       = [0.0, 10.0]
+propagation = ["direct"]
+terms       = ["PH-09-065"]
+
+[atmos.global_circulation.ice_solar_constant]
+label       = "太陽定数 S"
+unit        = "W m^-2"
+default     = 1361.0
+source      = "太陽定数の公称値 1361 W m^-2（カード PH-09-065、未照合）"
+range       = [1200.0, 1500.0]
+propagation = ["direct"]
+terms       = ["PH-09-065"]
+
+[atmos.global_circulation.ice_olr_a]
+label       = "Budyko 型の放射損失の切片 A"
+unit        = "W m^-2"
+default     = 203.3
+source      = "Budyko (1969) の A ≈ 203 W m^-2（カード PH-09-065、原典未照合）"
+range       = [180.0, 230.0]
+propagation = ["direct"]
+terms       = ["PH-09-065"]
+
+[atmos.global_circulation.ice_olr_b]
+label       = "Budyko 型の放射損失の傾き B"
+unit        = "W m^-2 K^-1"
+default     = 2.09
+source      = "Budyko (1969) の B ≈ 2.09 W m^-2 K^-1（カード PH-09-065、原典未照合）"
+range       = [1.8, 2.5]
+propagation = ["direct"]
+terms       = ["PH-09-065"]
