@@ -1,1 +1,559 @@
 # T-0436: echo-atmos の実験室 existing_s09_b のパラメータ。既定値は現実の値（出典付き）。
+
+[atmos.s09b.haze_beta_dry]
+label       = "乾いたエアロゾルの消散係数 beta_dry"
+unit        = "m^-1"
+default     = 1.0e-4
+source      = "カード PH-09-023 の数値例（0.1 km^-1 = 1e-4 m^-1）"
+range       = [1.0e-5, 1.0e-3]
+propagation = ["local"]
+terms       = ["PH-09-023"]
+
+[atmos.s09b.haze_gamma]
+label       = "吸湿成長の指数 gamma"
+unit        = "1"
+default     = 0.5
+source      = "Hänel 型の経験式の指数（代表値、未照合）"
+range       = [0.1, 1.5]
+propagation = ["local"]
+terms       = ["PH-09-023"]
+
+[atmos.s09b.haze_rh]
+label       = "相対湿度 RH"
+unit        = "1"
+default     = 0.8
+source      = "湿った靄の代表値（0.8、未照合）"
+range       = [0.0, 0.95]
+propagation = ["local"]
+terms       = ["PH-09-023"]
+
+[atmos.s09b.charge_reversal_temp]
+label       = "電荷の反転温度 T_rev"
+unit        = "K"
+default     = 263.15
+source      = "試験の値（-10 °C、未照合）"
+range       = [250.0, 275.0]
+propagation = ["local"]
+terms       = ["PH-09-024"]
+
+[atmos.s09b.charge_scale]
+label       = "1 回の衝突で移る電荷の飽和値"
+unit        = "C"
+default     = 1.0e-12
+source      = "試験の値（1 pC、未照合）"
+range       = [1.0e-13, 1.0e-11]
+propagation = ["local"]
+terms       = ["PH-09-024"]
+
+[atmos.s09b.charge_updraft]
+label       = "上昇流の速度"
+unit        = "m s^-1"
+default     = 6.0
+source      = "雷雲内の上昇流の代表値（未照合）"
+range       = [2.0, 12.0]
+propagation = ["local"]
+terms       = ["PH-09-024"]
+
+[atmos.s09b.charge_kernel]
+label       = "衝突カーネル"
+unit        = "m^3 s^-1"
+default     = 1.0e-9
+source      = "試験の値（未照合）"
+range       = [1.0e-10, 1.0e-8]
+propagation = ["local"]
+terms       = ["PH-09-024"]
+
+[atmos.s09b.discharge_eta]
+label       = "DBM の電界指数 eta"
+unit        = "1"
+default     = 1.0
+source      = "Niemeyer et al. (1984) の DLA 極限（eta = 1、未照合）"
+range       = [0.0, 2.0]
+propagation = ["local"]
+terms       = ["PH-09-025"]
+
+[atmos.s09b.discharge_seed]
+label       = "DBM の乱数シード"
+unit        = "1"
+default     = 7.0
+source      = "実験室の設定"
+range       = [1.0, 100.0]
+propagation = ["local"]
+terms       = ["PH-09-025"]
+
+[atmos.s09b.discharge_sites]
+label       = "DBM の成長サイト数"
+unit        = "1"
+default     = 40.0
+source      = "実験室の設定（小さい格子で計算する）"
+range       = [10.0, 80.0]
+propagation = ["local"]
+terms       = ["PH-09-025"]
+
+[atmos.s09b.emission_temperature]
+label       = "稲妻チャネルの温度"
+unit        = "K"
+default     = 30000.0
+source      = "カード PH-09-026 の数値例（30000 K）"
+range       = [10000.0, 50000.0]
+propagation = ["local"]
+terms       = ["PH-09-026"]
+
+[atmos.s09b.emission_radius]
+label       = "稲妻チャネルの半径"
+unit        = "m"
+default     = 0.01
+source      = "稲妻チャネルの代表的な半径（1 cm、未照合）"
+range       = [0.002, 0.05]
+propagation = ["local"]
+terms       = ["PH-09-026"]
+
+[atmos.s09b.emission_optical_depth]
+label       = "光学的に薄いチャネルの光学的厚さ tau"
+unit        = "1"
+default     = 0.05
+source      = "薄い極限の範囲（0 < tau <= 0.1）の試験値"
+range       = [0.01, 0.1]
+propagation = ["local"]
+terms       = ["PH-09-026"]
+
+[atmos.s09b.thunder_energy_per_length]
+label       = "雷鳴の単位長さあたりの音響エネルギー"
+unit        = "J m^-1"
+default     = 1.0e4
+source      = "試験の値（1e4 J m^-1、未照合）"
+range       = [1.0e3, 1.0e5]
+propagation = ["local"]
+terms       = ["PH-09-027"]
+
+[atmos.s09b.thunder_duration]
+label       = "局所の N 波の継続時間"
+unit        = "s"
+default     = 0.05
+source      = "試験の値（0.05 s、未照合）"
+range       = [0.01, 0.2]
+propagation = ["local"]
+terms       = ["PH-09-027"]
+
+[atmos.s09b.thunder_channel_length]
+label       = "雷鳴のチャネルの長さ"
+unit        = "m"
+default     = 1000.0
+source      = "試験の値（1 km、未照合）"
+range       = [500.0, 2000.0]
+propagation = ["local"]
+terms       = ["PH-09-027"]
+
+[atmos.s09b.thunder_observer_distance]
+label       = "観測者からチャネル下端までの水平距離"
+unit        = "m"
+default     = 500.0
+source      = "試験の値（500 m、未照合）"
+range       = [100.0, 1000.0]
+propagation = ["local"]
+terms       = ["PH-09-027"]
+
+[atmos.s09b.thunder_segments]
+label       = "雷鳴の線源の分割数"
+unit        = "1"
+default     = 60.0
+source      = "実験室の設定（計算量を抑える）"
+range       = [20.0, 120.0]
+propagation = ["local"]
+terms       = ["PH-09-027"]
+
+[atmos.s09b.greenhouse_solar]
+label       = "太陽定数 S"
+unit        = "W m^-2"
+default     = 1361.0
+source      = "カード PH-09-034 の数値例（S = 1361 W m^-2）"
+range       = [1000.0, 2000.0]
+propagation = ["local"]
+terms       = ["PH-09-034"]
+
+[atmos.s09b.greenhouse_albedo]
+label       = "全球平均アルベド A"
+unit        = "1"
+default     = 0.30
+source      = "カード PH-09-034 の数値例（A = 0.30、未照合）"
+range       = [0.1, 0.6]
+propagation = ["local"]
+terms       = ["PH-09-034"]
+
+[atmos.s09b.greenhouse_emissivity]
+label       = "単層大気の射出率 eps"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-09-034 の完全吸収の単層（eps = 1）"
+range       = [0.5, 1.0]
+propagation = ["local"]
+terms       = ["PH-09-034"]
+
+[atmos.s09b.greenhouse_co2_ratio]
+label       = "CO2 濃度比 C / C0"
+unit        = "1"
+default     = 2.0
+source      = "カード PH-09-034 の数値例（C = 2 C0）"
+range       = [1.0, 4.0]
+propagation = ["local"]
+terms       = ["PH-09-034"]
+
+[atmos.s09b.budget_solar]
+label       = "放射収支の太陽定数"
+unit        = "W m^-2"
+default     = 1361.0
+source      = "カード PH-09-035 の値（S = 1361 W m^-2）"
+range       = [1000.0, 2000.0]
+propagation = ["local"]
+terms       = ["PH-09-035"]
+
+[atmos.s09b.budget_albedo]
+label       = "放射収支の惑星アルベド"
+unit        = "1"
+default     = 0.30
+source      = "カード PH-09-035 の値（A = 0.30、未照合）"
+range       = [0.1, 0.6]
+propagation = ["local"]
+terms       = ["PH-09-035"]
+
+[atmos.s09b.budget_sw_tau]
+label       = "短波の消散光学的厚さ"
+unit        = "1"
+default     = 0.5
+source      = "実験室の設定（未照合）"
+range       = [0.05, 3.0]
+propagation = ["local"]
+terms       = ["PH-09-035"]
+
+[atmos.s09b.budget_sw_ssa]
+label       = "短波の単一散乱アルベド"
+unit        = "1"
+default     = 0.9
+source      = "雲粒の代表値（未照合）"
+range       = [0.5, 1.0]
+propagation = ["local"]
+terms       = ["PH-09-035"]
+
+[atmos.s09b.budget_surface_albedo]
+label       = "地表の短波アルベド"
+unit        = "1"
+default     = 0.2
+source      = "地表の代表値（未照合）"
+range       = [0.05, 0.6]
+propagation = ["local"]
+terms       = ["PH-09-035"]
+
+[atmos.s09b.cloud_fraction]
+label       = "雲量 f_c"
+unit        = "1"
+default     = 0.5
+source      = "カード PH-09-036 の数値例（f_c = 0.5）"
+range       = [0.1, 1.0]
+propagation = ["local"]
+terms       = ["PH-09-036"]
+
+[atmos.s09b.cloud_tau]
+label       = "雲の短波光学的厚さ tau_c"
+unit        = "1"
+default     = 5.0
+source      = "雲の代表値（未照合）"
+range       = [0.5, 20.0]
+propagation = ["local"]
+terms       = ["PH-09-036"]
+
+[atmos.s09b.cloud_temperature]
+label       = "雲頂の温度 T_c"
+unit        = "K"
+default     = 250.0
+source      = "雲頂の代表値（未照合）"
+range       = [210.0, 280.0]
+propagation = ["local"]
+terms       = ["PH-09-036"]
+
+[atmos.s09b.cloud_lw_tau]
+label       = "雲の長波吸収の光学的厚さ"
+unit       = "1"
+default     = 2.0
+source      = "雲の代表値（未照合）"
+range       = [0.2, 10.0]
+propagation = ["local"]
+terms       = ["PH-09-036"]
+
+[atmos.s09b.cloud_solar]
+label       = "雲放射効果の太陽定数"
+unit        = "W m^-2"
+default     = 1361.0
+source      = "カード PH-09-036 の S = 1361.17 W m^-2 に近い値"
+range       = [1000.0, 2000.0]
+propagation = ["local"]
+terms       = ["PH-09-036"]
+
+[atmos.s09b.lapse_rate]
+label       = "放射対流平衡の気温減率 Gamma"
+unit        = "K m^-1"
+default     = 0.0065
+source      = "標準大気の対流圏の減率（6.5 K km^-1、未照合）"
+range       = [0.004, 0.01]
+propagation = ["local"]
+terms       = ["PH-09-038"]
+
+[atmos.s09b.lapse_solar]
+label       = "気温減率の実験の太陽定数"
+unit        = "W m^-2"
+default     = 1361.0
+source      = "カード PH-09-035 の値"
+range       = [1000.0, 2000.0]
+propagation = ["local"]
+terms       = ["PH-09-038"]
+
+[atmos.s09b.lapse_albedo]
+label       = "気温減率の実験のアルベド"
+unit        = "1"
+default     = 0.30
+source      = "代表値（未照合）"
+range       = [0.1, 0.6]
+propagation = ["local"]
+terms       = ["PH-09-038"]
+
+[atmos.s09b.lapse_absorption]
+label       = "灰色大気の長波吸収係数"
+unit        = "m^-1"
+default     = 1.0e-4
+source      = "実験室の設定（未照合）"
+range       = [1.0e-5, 1.0e-3]
+propagation = ["local"]
+terms       = ["PH-09-038"]
+
+[atmos.s09b.adiabatic_temperature]
+label       = "湿潤断熱減率を評価する気温"
+unit        = "K"
+default     = 288.0
+source      = "カード PH-09-039 の数値例（T = 288 K）"
+range       = [260.0, 310.0]
+propagation = ["local"]
+terms       = ["PH-09-039"]
+
+[atmos.s09b.adiabatic_pressure]
+label       = "湿潤断熱減率を評価する気圧"
+unit        = "Pa"
+default     = 100000.0
+source      = "カード PH-09-039 の数値例の標準的な気圧（1000 hPa）"
+range       = [70000.0, 105000.0]
+propagation = ["local"]
+terms       = ["PH-09-039"]
+
+[atmos.s09b.adiabatic_latent_heat]
+label       = "水の蒸発潜熱 L_v"
+unit        = "J kg^-1"
+default     = 2.5e6
+source      = "カード PH-09-039 の数値例（L_v = 2.5e6 J kg^-1）"
+range       = [2.2e6, 2.8e6]
+propagation = ["local"]
+terms       = ["PH-09-039"]
+
+[atmos.s09b.hail_radius]
+label       = "雹の半径"
+unit        = "m"
+default     = 0.005
+source      = "カード PH-09-046 の数値例（直径 1 cm、半径 5 mm）"
+range       = [0.001, 0.02]
+propagation = ["local"]
+terms       = ["PH-09-046"]
+
+[atmos.s09b.hail_density]
+label       = "雹の密度"
+unit        = "kg m^-3"
+default     = 917.0
+source      = "カード PH-09-046 の数値例（917 kg m^-3）"
+range       = [500.0, 950.0]
+propagation = ["local"]
+terms       = ["PH-09-046"]
+
+[atmos.s09b.hail_terminal_speed]
+label       = "雹の終端速度"
+unit        = "m s^-1"
+default     = 20.0
+source      = "カード PH-09-046 の数値例（20 m s^-1）"
+range       = [5.0, 40.0]
+propagation = ["local"]
+terms       = ["PH-09-046"]
+
+[atmos.s09b.hail_lwc]
+label       = "過冷却水の液水含有量 L_w"
+unit        = "kg m^-3"
+default     = 0.002
+source      = "カード PH-09-046 の数値例（2.0e-3 kg m^-3）"
+range       = [0.0005, 0.01]
+propagation = ["local"]
+terms       = ["PH-09-046"]
+
+[atmos.s09b.hail_duration]
+label       = "雹の成長時間"
+unit        = "s"
+default     = 10.0
+source      = "実験室の設定（10 s）"
+range       = [1.0, 60.0]
+propagation = ["local"]
+terms       = ["PH-09-046"]
+
+[atmos.s09b.hail_air_temp]
+label       = "雹の周囲の気温"
+unit        = "K"
+default     = 263.15
+source      = "試験の値（-10 °C、未照合）"
+range       = [243.15, 272.15]
+propagation = ["local"]
+terms       = ["PH-09-046"]
+
+[atmos.s09b.riming_radius]
+label       = "あられの有効半径"
+unit        = "m"
+default     = 0.0005
+source      = "雪粒・あられの代表値（0.5 mm、未照合）"
+range       = [0.0001, 0.002]
+propagation = ["local"]
+terms       = ["PH-09-047"]
+
+[atmos.s09b.riming_particle_speed]
+label       = "あられの落下速度"
+unit        = "m s^-1"
+default     = 1.5
+source      = "あられの代表値（未照合）"
+range       = [0.3, 5.0]
+propagation = ["local"]
+terms       = ["PH-09-047"]
+
+[atmos.s09b.riming_droplet_speed]
+label       = "雲粒の落下速度"
+unit        = "m s^-1"
+default     = 0.01
+source      = "雲粒の代表値（未照合）"
+range       = [0.001, 0.1]
+propagation = ["local"]
+terms       = ["PH-09-047"]
+
+[atmos.s09b.riming_lwc]
+label       = "あられの周囲の液水含有量"
+unit        = "kg m^-3"
+default     = 0.0005
+source      = "雲内の代表値（未照合）"
+range       = [0.0001, 0.005]
+propagation = ["local"]
+terms       = ["PH-09-047"]
+
+[atmos.s09b.riming_efficiency]
+label       = "あられの捕集効率"
+unit        = "1"
+default     = 0.8
+source      = "代表値（未照合）"
+range       = [0.1, 1.0]
+propagation = ["local"]
+terms       = ["PH-09-047"]
+
+[atmos.s09b.riming_fraction]
+label       = "あられのライム質量分率"
+unit        = "1"
+default     = 0.6
+source      = "カード PH-09-047 のしきい値 0.5 の近くの値"
+range       = [0.1, 0.95]
+propagation = ["local"]
+terms       = ["PH-09-047"]
+
+[atmos.s09b.freezing_rain_rate]
+label       = "着氷性の雨の降水強度（液体換算）"
+unit        = "m s^-1"
+default     = 5.0e-6
+source      = "18 mm h^-1 に相当する降水（未照合）"
+range       = [1.0e-6, 2.0e-5]
+propagation = ["local"]
+terms       = ["PH-09-048"]
+
+[atmos.s09b.freezing_rain_fraction]
+label       = "雨滴の凍結分率"
+unit        = "1"
+default     = 0.8
+source      = "実験室の設定（0.8、未照合）"
+range       = [0.1, 1.0]
+propagation = ["local"]
+terms       = ["PH-09-048"]
+
+[atmos.s09b.freezing_rain_duration]
+label       = "雨氷の成長時間"
+unit        = "s"
+default     = 3600.0
+source      = "実験室の設定（1 時間）"
+range       = [600.0, 21600.0]
+propagation = ["local"]
+terms       = ["PH-09-048"]
+
+[atmos.s09b.freezing_rain_surface_temp]
+label       = "地表の気温"
+unit        = "K"
+default     = 271.15
+source      = "試験の値（-2 °C、未照合）"
+range       = [258.15, 275.15]
+propagation = ["local"]
+terms       = ["PH-09-048"]
+
+[atmos.s09b.freezing_rain_warm_layer]
+label       = "上空の暖気層の気温"
+unit        = "K"
+default     = 273.5
+source      = "試験の値（地表面より上の薄い暖気層、未照合）"
+range       = [265.0, 282.0]
+propagation = ["local"]
+terms       = ["PH-09-048"]
+
+[atmos.s09b.wind_friction_velocity]
+label       = "摩擦速度 u*"
+unit        = "m s^-1"
+default     = 0.3
+source      = "試験の値（0.3 m s^-1、未照合）"
+range       = [0.1, 1.0]
+propagation = ["local"]
+terms       = ["PH-09-067"]
+
+[atmos.s09b.wind_roughness]
+label       = "粗度長 z0"
+unit        = "m"
+default     = 0.03
+source      = "草地の代表値（未照合）"
+range       = [0.001, 0.5]
+propagation = ["local"]
+terms       = ["PH-09-067"]
+
+[atmos.s09b.wind_height]
+label       = "風速を評価する高さ z"
+unit        = "m"
+default     = 10.0
+source      = "気象観測の標準的な高さ（10 m）"
+range       = [1.0, 100.0]
+propagation = ["local"]
+terms       = ["PH-09-067"]
+
+[atmos.s09b.wind_von_karman]
+label       = "カルマン定数 kappa"
+unit        = "1"
+default     = 0.4
+source      = "標準的な値（0.4、未照合）"
+range       = [0.35, 0.45]
+propagation = ["local"]
+terms       = ["PH-09-067"]
+
+[atmos.s09b.wind_power_alpha]
+label       = "べき則の指数 alpha"
+unit        = "1"
+default     = 0.14
+source      = "中立大気の代表値（1/7、未照合）"
+range       = [0.05, 0.3]
+propagation = ["local"]
+terms       = ["PH-09-067"]
+
+[atmos.s09b.wind_obukhov]
+label       = "オブホフ長 L"
+unit        = "m"
+default     = -50.0
+source      = "不安定成層の代表値（未照合）"
+range       = [-200.0, -5.0]
+propagation = ["local"]
+terms       = ["PH-09-067"]
