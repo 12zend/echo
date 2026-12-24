@@ -1,1 +1,127 @@
 # T-0414: echo-validate の実験室 numerics_a のパラメータ。既定値は現実の値（出典付き）。
+
+[validate.numerics_a.diffusivity]
+label       = "温度拡散率（拡散方程式の係数）"
+unit        = "m^2 s^-1"
+default     = 2.2e-5
+source      = "20 °C、1 atm の乾燥空気の温度拡散率 ~2.2×10^-5 m^2 s^-1（教科書値、未照合）"
+range       = [1.0e-5, 6.0e-5]
+propagation = ["direct"]
+terms       = ["PH-30-001"]
+
+[validate.numerics_a.gaussian_width]
+label       = "初期ガウス分布の幅 σ"
+unit        = "m"
+default     = 0.04
+source      = "実験室の設定（1 m の領域に幅 4 cm の初期分布）"
+range       = [0.02, 0.08]
+propagation = ["direct"]
+terms       = ["PH-30-002"]
+
+[validate.numerics_a.sphere_radius]
+label       = "境界形状（球）の半径"
+unit        = "m"
+default     = 1.0
+source      = "実験室の設定（半径 1 m の球）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-30-003"]
+
+[validate.numerics_a.boundary_temperature]
+label       = "Dirichlet 境界の温度"
+unit        = "K"
+default     = 300.0
+source      = "実験室の設定（室温 300 K の境界）"
+range       = [250.0, 350.0]
+propagation = ["direct"]
+terms       = ["PH-30-004"]
+
+[validate.numerics_a.initial_temperature]
+label       = "初期温度（一様場）"
+unit        = "K"
+default     = 350.0
+source      = "実験室の設定（温度 350 K の一様な初期状態）"
+range       = [310.0, 450.0]
+propagation = ["direct"]
+terms       = ["PH-30-004"]
+
+[validate.numerics_a.steel_youngs_modulus]
+label       = "縦弾性係数（鋼の弾性構成則の係数）"
+unit        = "Pa"
+default     = 200.0e9
+source      = "炭素鋼の縦弾性係数 ~200 GPa（教科書値、未照合）"
+range       = [50.0e9, 400.0e9]
+propagation = ["direct"]
+terms       = ["PH-30-005", "PH-30-007"]
+
+[validate.numerics_a.water_viscosity]
+label       = "動粘度（水の粘性構成則の係数）"
+unit        = "Pa s"
+default     = 1.002e-3
+source      = "20 °C の水の粘性率 1.002 mPa s（教科書値、未照合）"
+range       = [1.0e-4, 5.0e-3]
+propagation = ["direct"]
+terms       = ["PH-30-007"]
+
+[validate.numerics_a.gravity]
+label       = "重力加速度（一様な外場）"
+unit        = "m s^-2"
+default     = 9.80665
+source      = "標準重力加速度 g_n（ISO 80000-3、第 3 回 CGPM 1901 の定義値）"
+range       = [1.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-30-006"]
+
+[validate.numerics_a.representative_length]
+label       = "代表長さ（尺度選択とカメラ相対変換の試験）"
+unit        = "m"
+default     = 1.0e-3
+source      = "実験室の設定（1 AU の階層座標で 1 mm の分離を保つ試験）"
+range       = [1.0e-3, 1.0]
+propagation = ["direct"]
+terms       = ["PH-30-008"]
+
+[validate.numerics_a.wavenumber]
+label       = "正弦関数の波数（差分の試験）"
+unit        = "rad m^-1"
+default     = 1.0
+source      = "実験室の設定（波数 1 rad/m の正弦関数）"
+range       = [0.5, 5.0]
+propagation = ["direct"]
+terms       = ["PH-30-009"]
+
+[validate.numerics_a.time_step]
+label       = "時間積分の刻み幅"
+unit        = "s"
+default     = 0.01
+source      = "実験室の設定（角振動数 2π rad/s の振動子に 10 ms 刻み）"
+range       = [0.002, 0.02]
+propagation = ["direct"]
+terms       = ["PH-30-010", "PH-30-011"]
+
+[validate.numerics_a.courant]
+label       = "クーラン数（一次風上移流の設定）"
+unit        = "1"
+default     = 0.5
+source      = "実験室の設定（クーラン数 0.5）"
+range       = [0.2, 0.8]
+propagation = ["direct"]
+terms       = ["PH-30-012"]
+
+[validate.numerics_a.signal_frequency]
+label       = "標本化する余弦波の周波数"
+unit        = "Hz"
+default     = 160.0
+source      = "実験室の設定（標本化 128 Hz に対する 160 Hz の信号）"
+range       = [80.0, 240.0]
+propagation = ["direct"]
+terms       = ["PH-30-013"]
+
+[validate.numerics_a.function_rate]
+label       = "指数関数 exp(k x) の係数 k"
+unit        = "m^-1"
+default     = 1.0
+source      = "実験室の設定（k = 1 m^-1 の指数関数）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-30-014"]
