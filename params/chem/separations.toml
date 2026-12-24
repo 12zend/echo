@@ -1,1 +1,100 @@
 # T-0367: echo-chem の実験室 separations のパラメータ。既定値は現実の値（出典付き）。
+
+[chem.separations.diffusivity_scale]
+label       = "拡散係数 D の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（水中の小分子の D ≈ 1e-9 m^2 s^-1、PH-11-029 カード、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-11-029", "PH-11-048"]
+
+[chem.separations.reaction_rate_scale]
+label       = "一次反応速度定数 k の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 k = 4e-4 s^-1 は実験室の模型値、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-11-029"]
+
+[chem.separations.mass_transfer_scale]
+label       = "物質移動係数 k_m の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 k_m = 1e-4 m s^-1 は実験室の模型値、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-11-049"]
+
+[chem.separations.surface_reaction_scale]
+label       = "表面反応係数 k_s の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 k_s = 1e-6 m s^-1 は実験室の模型値、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-11-049"]
+
+[chem.separations.partition_coefficient]
+label       = "分配係数 D"
+unit        = "1"
+default     = 5.0
+source      = "5（PH-11-045 カードの数値例、成分と溶媒の組み合わせごとの模型値、未照合）"
+range       = [0.5, 20.0]
+propagation = ["direct"]
+terms       = ["PH-11-045"]
+
+[chem.separations.extraction_stages]
+label       = "多回抽出の回数 n"
+unit        = "1"
+default     = 2.0
+source      = "2 回（PH-11-045 カードの数値例）"
+range       = [1.0, 10.0]
+propagation = ["direct"]
+terms       = ["PH-11-045"]
+
+[chem.separations.exchange_selectivity]
+label       = "イオン交換の選択係数 K_A/B"
+unit        = "1"
+default     = 2.0
+source      = "2.0（イオンの組み合わせごとの文献値の模型値、未照合）"
+range       = [0.2, 10.0]
+propagation = ["direct"]
+terms       = ["PH-11-040"]
+
+[chem.separations.exchange_capacity]
+label       = "イオン交換容量 Q（懸濁液単位体積あたり）"
+unit        = "mol m^-3"
+default     = 1.0
+source      = "1.0 eq L^-1 = 1.0 mol m^-3 の模型値（強酸性樹脂は乾燥質量あたり約 4–5 meq g^-1、未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-11-040"]
+
+[chem.separations.distillation_alpha]
+label       = "比揮発度 α"
+unit        = "1"
+default     = 2.5
+source      = "2.5（ベンゼン‐トルエン 1 気圧の目安、PH-11-046 カード、未照合）"
+range       = [1.5, 5.0]
+propagation = ["direct"]
+terms       = ["PH-11-046"]
+
+[chem.separations.azeotrope_pressure]
+label       = "蒸留の圧力"
+unit        = "Pa"
+default     = 101325.0
+source      = "101325 Pa（1 気圧、PH-11-047 カードの既定）"
+range       = [50000.0, 202650.0]
+propagation = ["direct"]
+terms       = ["PH-11-046", "PH-11-047"]
+
+[chem.separations.margules_scale]
+label       = "Margules 相互作用パラメータの倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（エタノール‐水の A12=1.232, A21=1.002 は共沸組成約 0.895・78.15 °C に合わせた模型値、未照合）"
+range       = [0.0, 1.5]
+propagation = ["direct"]
+terms       = ["PH-11-047"]
