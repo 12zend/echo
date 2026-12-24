@@ -1,0 +1,30 @@
+[package]
+name = "echo-studio"
+description = "Desktop application for film production on top of the echo renderer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version = "1.95" # egui 0.38
+publish = false
+
+[dependencies]
+echo-core.workspace = true
+echo-params.workspace = true
+echo-optmat.workspace = true
+echo-light.workspace = true
+echo-observer.workspace = true
+echo-cosmos = { path = "../echo-cosmos" }
+echo-cli = { path = "../echo-cli" }
+serde.workspace = true
+serde_json.workspace = true
+bytemuck.workspace = true
+rayon.workspace = true
+glam = { version = "0.30", features = ["serde", "bytemuck"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "hdr", "exr", "tiff", "webp", "tga", "bmp"] }
+gltf = { version = "1.4", default-features = false, features = ["utils", "import", "names", "extensions", "KHR_lights_punctual", "KHR_materials_emissive_strength", "KHR_materials_ior", "KHR_materials_pbrSpecularGlossiness", "KHR_materials_specular", "KHR_materials_transmission", "KHR_materials_unlit", "KHR_materials_volume", "KHR_texture_transform"] }
+base64 = "0.22"
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "system_fonts", "wgpu"] }
+rfd = "0.18"
+
+[lints]
+workspace = true
