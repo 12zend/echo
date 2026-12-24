@@ -1,1 +1,243 @@
 # T-0434: echo-optmat の実験室 existing_s08_d のパラメータ。既定値は現実の値（出典付き）。
+
+[optmat.s08_d.solution_concentration]
+label       = "吸光色素溶液のモル濃度"
+unit        = "mol m^-3"
+default     = 0.01
+source      = "実験室の設定（0.01 mol m^-3 の色素溶液）"
+range       = [0.002, 0.05]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-093"]
+
+[optmat.s08_d.cell_path_length]
+label       = "吸収セルの光路長"
+unit        = "m"
+default     = 0.01
+source      = "実験室の設定（光路長 10 mm のセル）"
+range       = [0.002, 0.05]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-093"]
+
+[optmat.s08_d.hydrogen_n_max]
+label       = "水素 Balmer 系列の上限主量子数"
+unit        = "1"
+default     = 6.0
+source      = "実験室の設定（Hα..Hδ まで、n=3..6）"
+range       = [3.0, 30.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-094"]
+
+[optmat.s08_d.speckle_scatterers]
+label       = "スペックルを作る散乱体の数"
+unit        = "1"
+default     = 24.0
+source      = "実験室の設定（24 個のランダム位相散乱体）"
+range       = [6.0, 128.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-103"]
+
+[optmat.s08_d.moire_second_period]
+label       = "モアレの第 2 格子の周期"
+unit        = "m"
+default     = 0.44e-3
+source      = "実験室の設定（0.44 mm 周期の第 2 格子）"
+range       = [0.30e-3, 0.80e-3]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-104"]
+
+[optmat.s08_d.newton_radius]
+label       = "ニュートンリングのレンズ曲率半径"
+unit        = "m"
+default     = 1.0
+source      = "実験室の設定（曲率半径 1 m の平凸レンズ）"
+range       = [0.3, 3.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-105"]
+
+[optmat.s08_d.film_thickness]
+label       = "薄膜（シャボン膜）の厚さ"
+unit        = "m"
+default     = 300.0e-9
+source      = "実験室の設定（厚さ 300 nm のシャボン膜、未照合）"
+range       = [150.0e-9, 600.0e-9]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-092"]
+
+[optmat.s08_d.film_index]
+label       = "薄膜の屈折率"
+unit        = "1"
+default     = 1.33
+source      = "水膜・シャボン膜の可視屈折率 ≈1.33（未照合）"
+range       = [1.25, 1.60]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-092"]
+
+[optmat.s08_d.sky_depolarization]
+label       = "空気分子のレイリー散乱の偏光解消度"
+unit        = "1"
+default     = 0.028
+source      = "乾燥空気の偏光解消度 ≈0.028（Bodhaine et al. 1999 系、未照合）"
+range       = [0.0, 0.08]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-106"]
+
+[optmat.s08_d.sky_sun_elevation]
+label       = "天空偏光を描く太陽高度"
+unit        = "rad"
+default     = 0.3
+source      = "実験室の設定（太陽高度 17°）"
+range       = [0.1, 1.3]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-106"]
+
+[optmat.s08_d.mirage_ground_temperature]
+label       = "蜃気楼を生む地表面温度"
+unit        = "K"
+default     = 323.15
+source      = "真夏のアスファルト表面温度 50 °C（未照合）"
+range       = [300.0, 350.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-107", "PH-08-119"]
+
+[optmat.s08_d.mirage_air_temperature]
+label       = "蜃気楼を生む上空の気温"
+unit        = "K"
+default     = 293.15
+source      = "気温 20 °C（実験室の設定）"
+range       = [278.0, 308.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-107", "PH-08-119"]
+
+[optmat.s08_d.shimmer_cn2]
+label       = "陽炎の屈折率構造定数 C_n^2（m^-2/3 の数値。整数でない次元は登録簿が扱えない）"
+unit        = "1"
+default     = 1.0e-12
+source      = "日中の熱い地面のすぐ上の強い乱流の桁（未照合）"
+range       = [1.0e-16, 1.0e-11]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-108"]
+
+[optmat.s08_d.green_flash_airmass]
+label       = "グリーンフラッシュを見る大気路程（エアマス）"
+unit        = "1"
+default     = 30.0
+source      = "地平線付近の太陽のエアマス ≈30（実験室の設定）"
+range       = [10.0, 50.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-110"]
+
+[optmat.s08_d.green_flash_sun_elevation]
+label       = "グリーンフラッシュの太陽幾何中心高度"
+unit        = "rad"
+default     = -0.0143
+source      = "実験室の設定（沈みかけの太陽の上縁付近、-0.82°）"
+range       = [-0.0157, -0.0122]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-110"]
+
+[optmat.s08_d.cloud_drop_radius]
+label       = "光冠を生む雲粒の代表半径"
+unit        = "m"
+default     = 8.0e-6
+source      = "雲粒半径の代表値 8 µm（未照合）"
+range       = [4.0e-6, 20.0e-6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-112"]
+
+[optmat.s08_d.cloud_drop_spread]
+label       = "光冠の雲粒分布の対数標準偏差"
+unit        = "1"
+default     = 0.04
+source      = "粒径のそろった雲粒分布の対数標準偏差 0.04（未照合）"
+range       = [0.015, 0.2]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-112"]
+
+[optmat.s08_d.ice_index]
+label       = "氷の可視屈折率"
+unit        = "1"
+default     = 1.31
+source      = "氷の可視屈折率 n≈1.31（Warren 1984、未照合）"
+range       = [1.28, 1.34]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-113", "PH-08-114", "PH-08-115"]
+
+[optmat.s08_d.parhelion_sun_elevation]
+label       = "幻日を見る太陽高度"
+unit        = "rad"
+default     = 0.17453292519943295
+source      = "実験室の設定（太陽高度 10°）"
+range       = [0.0, 0.6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-113"]
+
+[optmat.s08_d.pillar_sun_elevation]
+label       = "太陽柱を見る太陽高度"
+unit        = "rad"
+default     = 0.17453292519943295
+source      = "実験室の設定（太陽高度 10°）"
+range       = [0.05, 0.4]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-114"]
+
+[optmat.s08_d.pillar_tilt_kappa]
+label       = "太陽柱の板状氷晶の傾き集中度 κ"
+unit        = "1"
+default     = 200.0
+source      = "板状氷晶の水平配向の集中度 κ=200（rms 傾き ≈5.7°、未照合）"
+range       = [50.0, 1000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-114"]
+
+[optmat.s08_d.circumzenith_sun_elevation]
+label       = "環天頂アークを見る太陽高度"
+unit        = "rad"
+default     = 0.3490658503988659
+source      = "実験室の設定（太陽高度 20°）"
+range       = [0.1, 0.6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-115"]

@@ -1,1 +1,188 @@
 # T-0356: echo-optmat の実験室 crystals_plasmon のパラメータ。既定値は現実の値（出典付き）。
+
+[optmat.crystals.delta_n]
+label       = "方解石の複屈折 Δn = n_e − n_o（589 nm）"
+unit        = "1"
+default     = -0.172
+source      = "方解石 n_o=1.6584, n_e=1.4864 の差 −0.172（CRC Handbook、カード PH-08-034・未照合）"
+range       = [-0.25, -0.05]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-034"]
+
+[optmat.crystals.thickness]
+label       = "複屈折板の厚さ（くさびの最大厚）"
+unit        = "m"
+default     = 6.0e-6
+source      = "実験室の設定（6 µm の複屈折くさび）"
+range       = [2.0e-6, 12.0e-6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-034"]
+
+[optmat.crystals.analyzer_angle]
+label       = "偏光子と検光子の間の結晶軸の角度"
+unit        = "rad"
+default     = 0.7853981633974483
+source      = "実験室の設定（45°）"
+range       = [0.1, 1.4707963267948965]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-034"]
+
+[optmat.crystals.specific_rotation]
+label       = "ショ糖の比旋光度 [α]_D^20"
+unit        = "rad m^2 kg^-1"
+default     = 0.011606441
+source      = "ショ糖の比旋光度 +66.5（589 nm, 20 °C; The Merck Index、カード PH-08-035・未照合）"
+range       = [0.00698, 0.01571]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-035"]
+
+[optmat.crystals.concentration]
+label       = "ショ糖溶液の濃度"
+unit        = "kg m^-3"
+default     = 400.0
+source      = "実験室の設定（0.4 g/mL のショ糖水溶液）"
+range       = [50.0, 800.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-035"]
+
+[optmat.crystals.path_length]
+label       = "旋光計の光路長"
+unit        = "m"
+default     = 0.4
+source      = "実験室の設定（40 cm のセル）"
+range       = [0.1, 0.8]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-035"]
+
+[optmat.crystals.photoelastic_coefficient]
+label       = "応力光学係数 C"
+unit        = "Pa^-1"
+default     = 1.0e-10
+source      = "透明樹脂の応力光学係数の代表値 1e-10 Pa^-1（Frocht 系、カード PH-08-099・未照合）"
+range       = [1.0e-11, 5.0e-10]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-099"]
+
+[optmat.crystals.photoelastic_thickness]
+label       = "光弾性試料の厚さ"
+unit        = "m"
+default     = 0.01
+source      = "実験室の設定（10 mm の透明樹脂はり）"
+range       = [0.002, 0.02]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-099"]
+
+[optmat.crystals.photoelastic_stress]
+label       = "曲げによる縁の最大応力"
+unit        = "Pa"
+default     = 1.0e6
+source      = "実験室の設定（縁の曲げ応力 1 MPa）"
+range       = [1.0e5, 5.0e6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-099"]
+
+[optmat.crystals.spr_film_thickness]
+label       = "金薄膜の厚さ"
+unit        = "m"
+default     = 50.0e-9
+source      = "Kretschmann 配置の金薄膜の代表値 50 nm（未照合）"
+range       = [20.0e-9, 100.0e-9]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-100"]
+
+[optmat.crystals.spr_damping_scale]
+label       = "金のプラズモン減衰 γ の倍率"
+unit        = "1"
+default     = 1.0
+source      = "実験室の設定（Drude 減衰の倍率、既定 1）"
+range       = [0.3, 3.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-100"]
+
+[optmat.crystals.spr_prism_index]
+label       = "プリズムの屈折率"
+unit        = "1"
+default     = 1.5
+source      = "BK7 プリズムの屈折率 ≈ 1.5（未照合）"
+range       = [1.4, 1.7]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-100"]
+
+[optmat.crystals.lspr_radius]
+label       = "金ナノ粒子の半径"
+unit        = "m"
+default     = 15.0e-9
+source      = "実験室の設定（半径 15 nm の金コロイド、未照合）"
+range       = [5.0e-9, 35.0e-9]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-101"]
+
+[optmat.crystals.lspr_number_density]
+label       = "金／銀コロイドの粒子数密度"
+unit        = "m^-3"
+default     = 5.0e18
+source      = "実験室の設定（5e18 m^-3 のコロイド、未照合）"
+range       = [1.0e18, 1.0e19]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-101"]
+
+[optmat.crystals.fiber_delta_n]
+label       = "コアとクラッドの屈折率差"
+unit        = "1"
+default     = 0.005
+source      = "石英ファイバの比屈折率差の代表値 0.005（カード PH-08-118・未照合）"
+range       = [0.001, 0.02]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-118"]
+
+[optmat.crystals.fiber_core_radius]
+label       = "ファイバのコア半径"
+unit        = "m"
+default     = 4.5e-6
+source      = "シングルモード石英ファイバのコア半径の代表値 4.5 µm（未照合）"
+range       = [1.0e-6, 25.0e-6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-118"]
+
+[optmat.crystals.fiber_attenuation]
+label       = "光ファイバの伝送損失"
+unit        = "m^-1"
+default     = 4.6052e-5
+source      = "石英ファイバの 1550 nm の損失代表値 0.2 dB/km（カード PH-08-118・未照合）"
+range       = [1.1513e-5, 4.6052e-4]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-08-118"]
