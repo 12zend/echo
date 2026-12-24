@@ -1,1 +1,182 @@
 # T-0384: echo-body の実験室 skin_optics のパラメータ。既定値は現実の値（出典付き）。
+# 自分で原典を開いて確かめていない値は source に「（未照合）」と記す。
+
+[body.wound.healing.rate.scale]
+label       = "創傷閉鎖の速さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-033 §9 の候補パラメータ（基準値 1、臨床の速さは未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-15-033"]
+
+[body.bruise.resorption.rate.scale]
+label       = "あざの血液吸収の速さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-034 §9 の候補パラメータ（基準値 1、段階の時間は未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-15-034"]
+
+[body.capillary.filtration.scale]
+label       = "毛細血管の濾過係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-035 §9 の候補パラメータ（基準値 1、濾過係数は未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-15-035"]
+
+[body.capillary.hydrostatic_pressure]
+label       = "毛細血管の静水圧（代表値）"
+unit        = "Pa"
+default     = 3333.05
+source      = "Guyton & Hall, Textbook of Medical Physiology の代表値 25 mmHg（版・頁は未照合）"
+range       = [2000.0, 5000.0]
+propagation = ["direct"]
+terms       = ["PH-15-035"]
+
+[body.dehydration.water_fraction]
+label       = "体水分量の体重に対する割合"
+unit        = "1"
+default     = 0.6
+source      = "Watson et al. (1980) の成人男性の代表値 0.6（版・頁は未照合）"
+range       = [0.45, 0.75]
+propagation = ["direct"]
+terms       = ["PH-15-036"]
+
+[body.skin.erythema.threshold.scale]
+label       = "最小紅斑線量の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-038 §9 の候補パラメータ（基準値 1、H_MED は未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-15-038"]
+
+[body.skin.melanin.production.scale]
+label       = "メラニン生成感度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-038 §9 の候補パラメータ（基準値 1、感度は未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-15-038"]
+
+[body.skin.perfusion.scale]
+label       = "皮膚血流・血管拡張の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-039 §9 の候補パラメータ（基準値 1、安静時血流は未照合）"
+range       = [0.3, 4.0]
+propagation = ["direct"]
+terms       = ["PH-15-039"]
+
+[body.skin.baseline_blood_fraction]
+label       = "皮膚の血液体積分率（安静時）"
+unit        = "1"
+default     = 0.03
+source      = "皮膚血流の文献の範囲 0.02〜0.05 の中央値（文献の版は未照合）"
+range       = [0.015, 0.06]
+propagation = ["direct"]
+terms       = ["PH-15-039"]
+
+[body.piloerection.response.scale]
+label       = "立毛の強さ（最大傾き角）の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-040 §9 の候補パラメータ（基準値 1、最大傾き角は未照合）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-15-040"]
+
+[body.piloerection.follicle_height.scale]
+label       = "毛包の隆起の高さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-040 §9 の候補パラメータ（基準値 1、隆起の高さは未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-15-040"]
+
+[body.expression.muscle_force.scale]
+label       = "表情筋の最大張力の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-041 §9 の候補パラメータ（基準値 1、最大張力は未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-15-041"]
+
+[body.expression.skin_stiffness.scale]
+label       = "皮膚の弾性率の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-041 §9 の候補パラメータ（基準値 1、皮膚の弾性率は未照合）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-15-041"]
+
+[body.skin.stiffness_contrast.scale]
+label       = "表皮と真皮の弾性率の比の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-042 §9 の候補パラメータ（基準値 1、弾性率は未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-15-042"]
+
+[body.skin.tension_lines.scale]
+label       = "皮膚の張力線の強さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-042 §9 の候補パラメータ（基準値 1、張力線の向きは未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-15-042"]
+
+[body.hair.growth_rate]
+label       = "頭髪の成長速度"
+unit        = "m s^-1"
+default     = 4.050925925925926e-9
+source      = "頭髪の一般的な成長速度 0.35 mm day^-1（カード PH-15-043 のテスト用の値、書誌は未照合）"
+range       = [1.0e-9, 1.5e-8]
+propagation = ["direct"]
+terms       = ["PH-15-043"]
+
+[body.nail.growth_rate]
+label       = "爪の成長速度"
+unit        = "m s^-1"
+default     = 1.1574074074074074e-9
+source      = "爪の一般的な成長速度 0.1 mm day^-1（カード PH-15-043 は要確認、書誌は未照合）"
+range       = [3.0e-10, 4.0e-9]
+propagation = ["direct"]
+terms       = ["PH-15-043"]
+
+[body.aging.skin_elasticity.scale]
+label       = "皮膚の弾性率の年齢依存の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-051 §9 の候補パラメータ（基準値 1、τ_E は未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-15-051"]
+
+[body.aging.hair_graying.scale]
+label       = "白髪化の速さの倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-051 §9 の候補パラメータ（基準値 1、白髪化の時間は未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-15-051"]
+
+[body.aging.arterial_stiffness.scale]
+label       = "大動脈の硬さの年齢依存の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード PH-15-051 §9 の候補パラメータ（基準値 1、血管の硬さは未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-15-051"]
