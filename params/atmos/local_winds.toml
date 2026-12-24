@@ -1,1 +1,515 @@
 # T-0359: echo-atmos の実験室 local_winds のパラメータ。既定値は現実の値（出典付き）。
+# 出典を本文で開いて確認していない値は「（未照合）」と記す。
+
+# --- PH-09-004 局地風・風速鉛直分布 / PH-09-053 山岳波 / PH-09-054 レンズ雲 ---
+
+[atmos.local_winds.friction_velocity]
+label       = "摩擦速度 u*（中立の草地の代表値）"
+unit        = "m s^-1"
+default     = 0.3
+source      = "カード PH-09-004 の L1 数値例 u* = 0.3 m s^-1（Stull 1988 の標準的な範囲、版は未照合）"
+range       = [0.05, 1.5]
+propagation = ["direct"]
+terms       = ["PH-09-004"]
+
+[atmos.local_winds.roughness_length]
+label       = "地表面の粗さ長さ z0（草地の代表値）"
+unit        = "m"
+default     = 0.1
+source      = "カード PH-09-004 の L1 数値例 z0 = 0.1 m（草地・農地の代表値、Stull 1988 の表は未照合）"
+range       = [0.001, 2.0]
+propagation = ["direct"]
+terms       = ["PH-09-004"]
+
+[atmos.local_winds.von_karman]
+label       = "カルマン定数 κ"
+unit        = "1"
+default     = 0.4
+source      = "カード PH-09-004 の提案値 0.4（Garratt 1992 の範囲 0.40〜0.41、版は未照合）"
+range       = [0.36, 0.44]
+propagation = ["direct"]
+terms       = ["PH-09-004"]
+
+[atmos.local_winds.wind_speed]
+label       = "山岳波の上流風速 U"
+unit        = "m s^-1"
+default     = 10.0
+source      = "カード PH-09-053 の数値例 U = 10 m s^-1（観測の代表値、出典は未照合）"
+range       = [2.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-09-053"]
+
+[atmos.local_winds.brunt_vaisala]
+label       = "浮力周波数 N（対流圏の代表値）"
+unit        = "s^-1"
+default     = 0.01
+source      = "カード PH-09-053 の数値例 N = 0.01 s^-1（対流圏の代表値、出典は未照合）"
+range       = [0.003, 0.03]
+propagation = ["direct"]
+terms       = ["PH-09-053"]
+
+[atmos.local_winds.mountain_height]
+label       = "テスト用の山の高さ h"
+unit        = "m"
+default     = 400.0
+source      = "実験室の設定（線形理論の範囲に入る中規模の山、d/λz 程度。実在の地形は使わない）"
+range       = [50.0, 1000.0]
+propagation = ["direct"]
+terms       = ["PH-09-053", "PH-09-054"]
+
+[atmos.local_winds.mountain_width]
+label       = "テスト用の山の半値幅 a"
+unit        = "m"
+default     = 2000.0
+source      = "実験室の設定（数 km の山、実在の地形は使わない）"
+range       = [500.0, 6000.0]
+propagation = ["direct"]
+terms       = ["PH-09-053"]
+
+[atmos.local_winds.dew_point_depression]
+label       = "気温と露点の差 T - T_d（レンズ雲の凝結高度）"
+unit        = "K"
+default     = 2.0
+source      = "カード PH-09-054 の試験範囲 2〜10 K の下限（代表的な値、出典は未照合）"
+range       = [0.5, 10.0]
+propagation = ["direct"]
+terms       = ["PH-09-054"]
+
+# --- PH-09-005 海陸風 ---
+
+[atmos.local_winds.land_heat_capacity]
+label       = "陸の有効面熱容量 C_l"
+unit        = "J m^-2 K^-1"
+default     = 1000000.0
+source      = "土壌の体積熱容量 1〜3 × 10^6 J m^-3 K^-1（カード PH-09-005、未照合）に有効深さ 0.5 m を掛けた換算値（未照合）"
+range       = [200000.0, 4000000.0]
+propagation = ["direct"]
+terms       = ["PH-09-005"]
+
+[atmos.local_winds.sea_heat_capacity]
+label       = "海の混合層の面熱容量 C_s"
+unit        = "J m^-2 K^-1"
+default     = 209500000.0
+source      = "水の体積熱容量 4.19 × 10^6 J m^-3 K^-1（カード PH-09-005、未照合）× 混合層の深さ 50 m（仮定、未照合）"
+range       = [40000000.0, 800000000.0]
+propagation = ["direct"]
+terms       = ["PH-09-005"]
+
+[atmos.local_winds.sea_breeze_relaxation]
+label       = "地表の線形な熱交換係数 λ"
+unit        = "W m^-2 K^-1"
+default     = 20.0
+source      = "海陸風の線形境界層モデルの代表値（顕熱と長波の線形化、未照合）"
+range       = [5.0, 60.0]
+propagation = ["direct"]
+terms       = ["PH-09-005"]
+
+[atmos.local_winds.sea_breeze_solar_flux]
+label       = "海陸風を駆動する日周期の正味熱フラックスの振幅 Q0"
+unit        = "W m^-2"
+default     = 300.0
+source      = "日射の日変化の振幅の代表値（未照合）"
+range       = [50.0, 600.0]
+propagation = ["direct"]
+terms       = ["PH-09-005"]
+
+[atmos.local_winds.coriolis_parameter]
+label       = "コリオリパラメータ f"
+unit        = "s^-1"
+default     = 0.0001
+source      = "中緯度（約 43°）の f = 2Ω sin φ（地球の自転 7.29 × 10^-5 s^-1 から、未照合）"
+range       = [-0.0002, 0.0002]
+propagation = ["direct"]
+terms       = ["PH-09-005"]
+
+[atmos.local_winds.sea_breeze_drag]
+label       = "海陸風の線形摩擦係数 r"
+unit        = "s^-1"
+default     = 0.0002
+source      = "境界層の線形摩擦の代表値（時間定数 1.4 時間程度、未照合）"
+range       = [0.00005, 0.001]
+propagation = ["direct"]
+terms       = ["PH-09-005"]
+
+# --- PH-09-006 山谷風 ---
+
+[atmos.local_winds.slope_angle]
+label       = "斜面の傾斜角 α"
+unit        = "rad"
+default     = 0.2
+source      = "実験室の設定（約 11.5° の緩やかな斜面、未照合）"
+range       = [0.0, 0.6]
+propagation = ["direct"]
+terms       = ["PH-09-006"]
+
+[atmos.local_winds.slope_aspect]
+label       = "斜面の向き（0 = 南向き、π = 北向き）"
+unit        = "rad"
+default     = 0.0
+source      = "実験室の設定（北半球の春分・秋分を想定。0 rad が南向き）"
+range       = [-3.141592653589793, 3.141592653589793]
+propagation = ["direct"]
+terms       = ["PH-09-006"]
+
+[atmos.local_winds.slope_solar_flux]
+label       = "斜面に垂直な晴天日射のピーク S0"
+unit        = "W m^-2"
+default     = 800.0
+source      = "晴天の地表日射の代表値（未照合）"
+range       = [200.0, 1200.0]
+propagation = ["direct"]
+terms       = ["PH-09-006"]
+
+[atmos.local_winds.slope_longwave_cooling]
+label       = "斜面の正味長波冷却 L0"
+unit        = "W m^-2"
+default     = 80.0
+source      = "夜間の正味長波冷却の代表値（未照合）"
+range       = [20.0, 200.0]
+propagation = ["direct"]
+terms       = ["PH-09-006"]
+
+[atmos.local_winds.slope_heat_capacity]
+label       = "斜面表層の面熱容量 C"
+unit        = "J m^-2 K^-1"
+default     = 300000.0
+source      = "土壌表層の換算値（体積熱容量 2 × 10^6 J m^-3 K^-1 × 有効深さ 0.15 m、未照合）"
+range       = [50000.0, 1000000.0]
+propagation = ["direct"]
+terms       = ["PH-09-006"]
+
+[atmos.local_winds.slope_relaxation]
+label       = "斜面の線形熱交換係数 λ"
+unit        = "W m^-2 K^-1"
+default     = 20.0
+source      = "斜面の顕熱と長波の線形化の代表値（未照合）"
+range       = [5.0, 60.0]
+propagation = ["direct"]
+terms       = ["PH-09-006"]
+
+[atmos.local_winds.slope_drag]
+label       = "斜面風の線形摩擦係数 r"
+unit        = "s^-1"
+default     = 0.005
+source      = "斜面風の線形バランスの摩擦係数の代表値（未照合）"
+range       = [0.001, 0.02]
+propagation = ["direct"]
+terms       = ["PH-09-006"]
+
+[atmos.local_winds.slope_air_temperature]
+label       = "斜面の周囲の気温 T_env"
+unit        = "K"
+default     = 290.0
+source      = "対流圏下層の代表気温（未照合）"
+range       = [250.0, 310.0]
+propagation = ["direct"]
+terms       = ["PH-09-006"]
+
+# --- PH-09-009 乱気流 / PH-09-066 突風・風の息 ---
+
+[atmos.local_winds.mean_wind]
+label       = "平均風速 U"
+unit        = "m s^-1"
+default     = 5.0
+source      = "地表付近の平均風速の代表値（未照合）"
+range       = [1.0, 15.0]
+propagation = ["direct"]
+terms       = ["PH-09-066"]
+
+[atmos.local_winds.gust_friction_velocity]
+label       = "突風の摩擦速度 u*"
+unit        = "m s^-1"
+default     = 0.3
+source      = "カード PH-09-066 の地表中立の代表的な u*（未照合）"
+range       = [0.05, 1.0]
+propagation = ["direct"]
+terms       = ["PH-09-066"]
+
+[atmos.local_winds.gust_height]
+label       = "突風の測定高度 z"
+unit        = "m"
+default     = 10.0
+source      = "カード PH-09-066 の地上風速計の代表高度 10 m（未照合）"
+range       = [2.0, 50.0]
+propagation = ["direct"]
+terms       = ["PH-09-066"]
+
+[atmos.local_winds.wind_direction]
+label       = "平均風の向き（x 軸から反時計回り）"
+unit        = "rad"
+default     = 0.6
+source      = "実験室の設定（向きを変えても統計が変わらないことの確認用）"
+range       = [-3.141592653589793, 3.141592653589793]
+propagation = ["direct"]
+terms       = ["PH-09-066"]
+
+[atmos.local_winds.wind_shear]
+label       = "風速の鉛直シア dU/dz"
+unit        = "s^-1"
+default     = 0.04
+source      = "カード PH-09-009 の L1 数値例 dU/dz = 0.04 s^-1（未照合）"
+range       = [0.005, 0.2]
+propagation = ["direct"]
+terms       = ["PH-09-009"]
+
+[atmos.local_winds.potential_temperature_gradient]
+label       = "温位の鉛直勾配 dθ/dz"
+unit       = "K m^-1"
+default     = 0.01
+source      = "カード PH-09-009 の L1 数値例 dθ/dz = 0.01 K m^-1（安定成層、未照合）"
+range       = [0.001, 0.05]
+propagation = ["direct"]
+terms       = ["PH-09-009"]
+
+[atmos.local_winds.kolmogorov_constant]
+label       = "3 次元 Kolmogorov 定数 C_K"
+unit        = "1"
+default     = 1.5
+source      = "カード PH-09-009 の C_K = 1.5（Pope 2000、版と節は未照合）"
+range       = [1.0, 2.0]
+propagation = ["direct"]
+terms       = ["PH-09-009"]
+
+# --- PH-09-011 温度逆転 ---
+
+[atmos.local_winds.surface_inversion_lapse]
+label       = "接地逆転層の温度勾配 dT/dz（厚さ 100 m）"
+unit        = "K m^-1"
+default     = 0.03
+source      = "夜間の接地逆転（厚さ 10〜数百 m、強さ数 K、カード PH-09-011）の代表設定（未照合）"
+range       = [0.005, 0.1]
+propagation = ["direct"]
+terms       = ["PH-09-011"]
+
+[atmos.local_winds.stratospheric_heating_scale]
+label       = "成層圏の逆転層の勾配の倍率"
+unit        = "1"
+default     = 1.0
+source      = "U.S. Standard Atmosphere 1976 の 20〜32 km の +1.0 K km^-1 を 1 とする（版と区間は未照合）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+terms       = ["PH-09-011"]
+
+[atmos.local_winds.inversion_surface_temperature]
+label       = "地表の気温 T_s"
+unit        = "K"
+default     = 288.15
+source      = "U.S. Standard Atmosphere 1976 の海面気温 288.15 K（未照合）"
+range       = [240.0, 310.0]
+propagation = ["direct"]
+terms       = ["PH-09-011"]
+
+[atmos.local_winds.inversion_surface_pressure]
+label       = "地表の気圧 p0"
+unit        = "Pa"
+default     = 101325.0
+source      = "U.S. Standard Atmosphere 1976 の海面気圧 101325 Pa（未照合）"
+range       = [50000.0, 110000.0]
+propagation = ["direct"]
+terms       = ["PH-09-011"]
+
+# --- PH-09-022 霧形成 ---
+
+[atmos.local_winds.fog_droplet_radius]
+label       = "霧の水滴半径 r"
+unit        = "m"
+default     = 0.00001
+source      = "霧の水滴半径の代表値 10 µm（カード PH-09-022 の数 µm〜数十 µm、出典は未照合）"
+range       = [0.000002, 0.00003]
+propagation = ["direct"]
+terms       = ["PH-09-022"]
+
+[atmos.local_winds.fog_liquid_water_content]
+label       = "霧の液水量 LWC"
+unit        = "kg m^-3"
+default     = 0.0001
+source      = "霧の液水量の代表値 0.1 g m^-3（霧の観測値のオーダー、出典は未照合）"
+range       = [0.00001, 0.001]
+propagation = ["direct"]
+terms       = ["PH-09-022"]
+
+[atmos.local_winds.fog_extinction_efficiency]
+label       = "水滴の消散効率 Q_ext"
+unit        = "1"
+default     = 2.0
+source      = "大きな水滴の幾何光学極限 Q_ext ≈ 2（未照合）"
+range       = [1.0, 2.5]
+propagation = ["direct"]
+terms       = ["PH-09-022"]
+
+[atmos.local_winds.fog_temperature]
+label       = "霧の気温 T"
+unit        = "K"
+default     = 293.15
+source      = "20 ℃（カード PH-09-022 の Köhler 係数の検算条件、未照合）"
+range       = [260.0, 310.0]
+propagation = ["direct"]
+terms       = ["PH-09-022"]
+
+[atmos.local_winds.fog_solute_b]
+label       = "雲凝結核の溶質パラメータ B（Köhler 曲線）"
+unit        = "m^3"
+default     = 1e-21
+source      = "実験室の代表値（臨界半径が約 1.7 µm になる CCN の例、未照合）"
+range       = [1e-22, 1e-19]
+propagation = ["direct"]
+terms       = ["PH-09-022"]
+
+# --- PH-09-056 露の形成 ---
+
+[atmos.local_winds.dew_emissivity]
+label       = "地表面の放射率 ε"
+unit        = "1"
+default     = 0.95
+source      = "草地・土壌の放射率の代表値（未照合、カード PH-09-056 は値を要確認としている）"
+range       = [0.7, 1.0]
+propagation = ["direct"]
+terms       = ["PH-09-056"]
+
+[atmos.local_winds.dew_sky_temperature]
+label       = "空の放射温度 T_sky"
+unit        = "K"
+default     = 270.0
+source      = "晴天夜間の実効的な空の放射温度の代表値（未照合）"
+range       = [220.0, 285.0]
+propagation = ["direct"]
+terms       = ["PH-09-056"]
+
+[atmos.local_winds.dew_heat_transfer]
+label       = "表面と大気の熱伝達係数 h"
+unit        = "W m^-2 K^-1"
+default     = 10.0
+source      = "弱風の夜間の表面熱伝達係数の代表値（未照合）"
+range       = [2.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-09-056"]
+
+[atmos.local_winds.dew_heat_capacity]
+label       = "表面の面熱容量 C"
+unit        = "J m^-2 K^-1"
+default     = 200000.0
+source      = "土壌表層の換算値（体積熱容量 2 × 10^6 J m^-3 K^-1 × 有効深さ 0.1 m、未照合）"
+range       = [50000.0, 1000000.0]
+propagation = ["direct"]
+terms       = ["PH-09-056"]
+
+[atmos.local_winds.dew_air_temperature]
+label       = "空気温度 T_a"
+unit        = "K"
+default     = 293.15
+source      = "実験室の設定（20 ℃、未照合）"
+range       = [270.0, 305.0]
+propagation = ["direct"]
+terms       = ["PH-09-056"]
+
+[atmos.local_winds.dew_relative_humidity]
+label       = "相対湿度 RH"
+unit        = "1"
+default     = 0.7
+source      = "実験室の設定（70%、露が出る条件。カード PH-09-056 の 40% と 90% の比較範囲内）"
+range       = [0.1, 0.99]
+propagation = ["direct"]
+terms       = ["PH-09-056"]
+
+[atmos.local_winds.dew_initial_temperature]
+label       = "表面の初期温度"
+unit        = "K"
+default     = 293.15
+source      = "実験室の設定（夕方に空気温度と同じ 20 ℃、未照合）"
+range       = [280.0, 305.0]
+propagation = ["direct"]
+terms       = ["PH-09-056"]
+
+# --- PH-09-052 塵旋風 ---
+
+[atmos.local_winds.vortex_circulation]
+label       = "渦の循環 Γ（v_R = 20 m s^-1、R = 10 m に相当）"
+unit        = "m^2 s^-1"
+default     = 1256.6370614359173
+source      = "カード PH-09-052 の数値例 v_R = 20 m s^-1 とコア半径 R = 10 m（R は仮の設定、未照合）から Γ = 2πRv_R"
+range       = [200.0, 4000.0]
+propagation = ["direct"]
+terms       = ["PH-09-052"]
+
+[atmos.local_winds.vortex_core_radius]
+label       = "渦のコア半径 R"
+unit        = "m"
+default     = 10.0
+source      = "実験室の設定（数 m〜数十 m の範囲、カード PH-09-052 は観測値を要確認としている）"
+range       = [2.0, 50.0]
+propagation = ["direct"]
+terms       = ["PH-09-052"]
+
+[atmos.local_winds.vortex_air_density]
+label       = "空気密度 ρ_a"
+unit        = "kg m^-3"
+default     = 1.225
+source      = "ISA 海面標準状態の空気密度 1.225 kg m^-3（カード PH-09-052、版は未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-09-052"]
+
+[atmos.local_winds.dust_column_height]
+label       = "塵の柱の高さスケール"
+unit        = "m"
+default     = 100.0
+source      = "実験室の設定（塵旋風の見た目の柱の高さ、観測値は未照合）"
+range       = [30.0, 300.0]
+propagation = ["direct"]
+terms       = ["PH-09-052"]
+
+# --- PH-09-057 ヒートアイランド ---
+
+[atmos.local_winds.urban_anthropogenic_heat]
+label       = "人工排熱 Q_F"
+unit        = "W m^-2"
+default     = 20.0
+source      = "都市の人工排熱の代表的なオーダー（カード PH-09-057 は都市ごとに大きく異なり観測は要確認としている。未照合）"
+range       = [0.0, 100.0]
+propagation = ["direct"]
+terms       = ["PH-09-057"]
+
+[atmos.local_winds.urban_albedo]
+label       = "都市の表面アルベド"
+unit        = "1"
+default     = 0.15
+source      = "アスファルト・コンクリートの代表的なアルベド（カード PH-09-057 は値を要確認としている。未照合）"
+range       = [0.05, 0.4]
+propagation = ["direct"]
+terms       = ["PH-09-057"]
+
+[atmos.local_winds.building_height]
+label       = "建物の高さ H（街路幅 W = 20 m）"
+unit        = "m"
+default     = 20.0
+source      = "実験室の設定（街路幅 20 m に対する中層建物、未照合）"
+range       = [5.0, 60.0]
+propagation = ["direct"]
+terms       = ["PH-09-057"]
+
+[atmos.local_winds.urban_storage_capacity]
+label       = "都市の面熱容量 C"
+unit        = "J m^-2 K^-1"
+default     = 500000.0
+source      = "建材の蓄熱を表す有効面熱容量の代表値（未照合）"
+range       = [100000.0, 1500000.0]
+propagation = ["direct"]
+terms       = ["PH-09-057"]
+
+[atmos.local_winds.rural_evaporative_fraction]
+label       = "郊外の蒸発の割合 β_r"
+unit        = "1"
+default     = 0.5
+source      = "郊外の植生の蒸発散の代表的割合（未照合）"
+range       = [0.1, 0.9]
+propagation = ["direct"]
+terms       = ["PH-09-057"]
+
+[atmos.local_winds.urban_solar_flux]
+label       = "ピーク日射 S0（都市と郊外の共通の駆動）"
+unit        = "W m^-2"
+default     = 600.0
+source      = "晴天の地表日射の代表値（未照合）"
+range       = [200.0, 1000.0]
+propagation = ["direct"]
+terms       = ["PH-09-057"]
