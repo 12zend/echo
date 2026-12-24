@@ -1,1 +1,16 @@
 # T-0443: echo-acoustics の実験室 existing_s17_b のパラメータ。既定値は現実の値（出典付き）。
+
+[acoustics.existing_s17_b]
+beat_gap = { label = "2 つの音の高さの差", unit = "Hz", default = 3.0, source = "調律で聞くうなりの例", range = [0.5, 12.0], propagation = ["direct"], terms = ["PH-17-025"] }
+string_thickness = { label = "弦の直径", unit = "m", default = 0.001, source = "ピアノの中音域の弦", range = [0.0003, 0.0015], propagation = ["direct"], terms = ["PH-17-035", "PH-17-038", "PH-17-039"] }
+plate_drive = { label = "板をゆらす周波数", unit = "Hz", default = 800.0, source = "クラドニ図形の実験の例", range = [100.0, 3000.0], propagation = ["direct"], terms = ["PH-17-037"] }
+drum_radius = { label = "太鼓の半径", unit = "m", default = 0.18, source = "スネアドラムの程度", range = [0.05, 0.5], propagation = ["direct"], terms = ["PH-17-036"] }
+bottle_volume = { label = "びんの空洞の体積", unit = "m^3", default = 0.0005, source = "500 mL のびん", range = [0.0001, 0.005], propagation = ["direct"], terms = ["PH-17-033"] }
+wall_gap = { label = "向かい合う硬い壁の間の距離", unit = "m", default = 5.0, source = "廊下の例", range = [2.0, 30.0], propagation = ["direct"], terms = ["PH-17-032"] }
+sonar = { label = "超音波の周波数", unit = "Hz", default = 40000.0, source = "車の距離センサー", range = [20000.0, 200000.0], propagation = ["direct"], terms = ["PH-17-018", "PH-17-027"] }
+jet_mach = { label = "飛行機の速さ（音速に対する比）", unit = "1", default = 1.5, source = "超音速機の例", range = [1.05, 3.0], propagation = ["direct"], terms = ["PH-17-026"] }
+air_gradient = { label = "上へ行くほど遅くなる音速の変わり方", unit = "s^-1", default = -0.1, source = "晴れた昼の地面の近く", range = [-0.5, -0.02], propagation = ["direct"], terms = ["PH-17-029"] }
+sea_angle = { label = "海の中で音を出す角度", unit = "rad", default = 0.1, source = "音の通り道に閉じこめられる角度", range = [0.02, 0.2], propagation = ["direct"], terms = ["PH-17-030"] }
+gallery = { label = "丸い壁の半径", unit = "m", default = 16.0, source = "ロンドンのセント・ポール大聖堂の回廊の程度", range = [3.0, 50.0], propagation = ["direct"], terms = ["PH-17-031"] }
+soft_ground = { label = "やわらかい地盤の厚さ", unit = "m", default = 30.0, source = "平野の堆積層の例", range = [5.0, 200.0], propagation = ["direct"], terms = ["PH-17-024"] }
+pane = { label = "仕切りの面積あたりの質量", unit = "kg m^-2", default = 10.0, source = "4 mm のガラス", range = [1.0, 200.0], propagation = ["direct"], terms = ["PH-17-051"] }

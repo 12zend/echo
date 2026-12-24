@@ -1,1 +1,9 @@
 # T-0442: echo-acoustics の実験室 existing_s17_a のパラメータ。既定値は現実の値（出典付き）。
+
+[acoustics.existing_s17_a]
+tone = { label = "音の高さ", unit = "Hz", default = 440.0, source = "標準音 A4（ISO 16）", range = [60.0, 4000.0], propagation = ["direct"], terms = ["PH-17-001", "PH-17-003", "PH-17-004", "PH-17-006", "PH-17-010", "PH-17-011"] }
+loudness = { label = "音圧の実効値", unit = "Pa", default = 0.02, source = "60 dB、ふつうの会話", range = [0.0002, 2.0], propagation = ["direct"], terms = ["PH-17-002", "PH-17-005"] }
+slit = { label = "すき間の幅", unit = "m", default = 0.5, source = "少し開いた戸の程度", range = [0.1, 2.0], propagation = ["direct"], terms = ["PH-17-007", "PH-17-008", "PH-17-009"] }
+absorption = { label = "壁が吸う音の割合", unit = "1", default = 0.1, source = "家具の少ない部屋の程度", range = [0.02, 0.8], propagation = ["direct"], terms = ["PH-17-012", "PH-17-013", "PH-17-015", "PH-17-016"] }
+wall_mass = { label = "壁の面積あたりの質量", unit = "kg m^-2", default = 10.0, source = "石こうボード 1 枚の程度", range = [2.0, 400.0], propagation = ["direct"], terms = ["PH-17-014"] }
+siren_speed = { label = "通りすぎる車の速さ", unit = "m s^-1", default = 20.0, source = "72 km/h", range = [2.0, 60.0], propagation = ["direct"], terms = ["PH-17-017"] }
