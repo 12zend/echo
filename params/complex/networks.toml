@@ -1,1 +1,14 @@
 # T-0400: echo-complex の実験室 networks のパラメータ。既定値は現実の値（出典付き）。
+
+[complex.networks]
+alignment_noise = { label = "向きのそろえ損ない（一周に対する幅）", unit = "1", default = 0.2, source = "Vicsek et al. (1995) の模型の量", range = [0.02, 0.9], propagation = ["direct"], terms = ["PH-19-004"] }
+road_density = { label = "道路の車の占有率", unit = "1", default = 0.4, source = "セルオートマトン規則184の模型の量", range = [0.1, 0.9], propagation = ["direct"], terms = ["PH-19-005"] }
+mixture = { label = "混合物の組成のかたより", unit = "1", default = 0.0, source = "等しい割合の混合物（模型の量）", range = [-0.4, 0.4], propagation = ["direct"], terms = ["PH-19-012"] }
+annealing_time = { label = "そろえる時間（無次元）", unit = "1", default = 30.0, source = "XY 模型の計算の量", range = [5.0, 60.0], propagation = ["direct"], terms = ["PH-19-034"] }
+ising_coupling = { label = "1次元スピンの結合の強さ J/kT", unit = "1", default = 1.0, source = "模型の量", range = [0.2, 2.5], propagation = ["direct"], terms = ["PH-19-035"] }
+fiber_load = { label = "繊維の束の1本あたりの荷重（最大強度に対する比）", unit = "1", default = 0.2, source = "等荷重分配の繊維束模型の量", range = [0.02, 0.24], propagation = ["direct"], terms = ["PH-19-036"] }
+crowd_density = { label = "歩行者の密度", unit = "m^-2", default = 1.75, source = "Weidmann (1993) の最大流量の密度（未照合）", range = [0.3, 5.0], propagation = ["direct"], terms = ["PH-19-037"] }
+crowd_push = { label = "最後尾の人が押す力", unit = "N", default = 300.0, source = "大人が両手で押す力の程度（未照合）", range = [50.0, 900.0], propagation = ["direct"], terms = ["PH-19-038"] }
+mean_contacts = { label = "1人あたりのつながりの数", unit = "1", default = 2.0, source = "ランダムグラフの模型の量", range = [0.5, 5.0], propagation = ["direct"], terms = ["PH-19-039"] }
+uniform_links = { label = "優先的でない新しいリンクの割合", unit = "1", default = 0.0, source = "Barabási and Albert (1999) の純粋な優先的選択", range = [0.0, 0.9], propagation = ["direct"], terms = ["PH-19-040"] }
+feedback_power = { label = "強化のべき（1 で壺の模型）", unit = "1", default = 1.0, source = "Pólya の壺の定義", range = [0.3, 1.8], propagation = ["direct"], terms = ["PH-19-041"] }
