@@ -1,1 +1,367 @@
-# T-0350: echo-em の実験室 discharges のパラメータ。既定値は現実の値（出典付き）。
+# T-0350: echo-em の実験室 discharges（絶縁破壊・放電・電子放出）のパラメータ。
+# 既定値は現実の値を基本とし、カードに本文の出典が無い検証用の設定値は
+# source に「（未照合）」または「検証用の例」と明記する。
+# 空気の A, B はカード §4 の cm/Torr 値を SI に換算した（1 Torr = 133.322368421 Pa）。
+
+[em.discharges.air_pressure]
+label       = "空気の圧力"
+unit        = "Pa"
+default     = 101325.0
+source      = "標準大気 101325 Pa（ISO 2533 の標準大気、版は未照合）"
+range       = [10000.0, 300000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-048", "PH-07-051", "PH-07-052"]
+
+[em.discharges.gap]
+label       = "電極間隔"
+unit        = "m"
+default     = 0.01
+source      = "実験室の設定（一様電場の電極間隔 1 cm、カード §4 の例）"
+range       = [0.001, 0.1]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-048", "PH-07-051"]
+
+[em.discharges.air_a]
+label       = "空気の電離係数 A"
+unit        = "m^-1 Pa^-1"
+default     = 11.250925240562546
+source      = "カード §4 の A = 15 cm^-1 Torr^-1 を SI に換算（Raether 1964; 版・頁は未照合）"
+range       = [5.625462620281273, 22.501850481125092]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-048", "PH-07-051", "PH-07-052"]
+
+[em.discharges.air_b]
+label       = "空気の電離係数 B"
+unit        = "V m^-1 Pa^-1"
+default     = 273.77251418702195
+source      = "カード §4 の B = 365 V cm^-1 Torr^-1 を SI に換算（Raether 1964; 版・頁は未照合）"
+range       = [136.88625709351098, 547.5450283740439]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-048", "PH-07-051", "PH-07-052"]
+
+[em.discharges.secondary_coefficient]
+label       = "二次電子放出係数 γ"
+unit        = "1"
+default     = 0.01
+source      = "カード §4 の例示値 γ = 0.01（電極表面に依存; 未照合）"
+range       = [0.001, 0.1]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-048", "PH-07-051", "PH-07-052"]
+
+[em.discharges.weibull_e0]
+label       = "Weibull の特性電界 E0"
+unit        = "V m^-1"
+default     = 100000000.0
+source      = "カード §10 の検証用の例 E0 = 100 MV m^-1（材料値ではない; 未照合）"
+range       = [50000000.0, 200000000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-048"]
+
+[em.discharges.weibull_beta]
+label       = "Weibull の形状係数 β"
+unit        = "1"
+default     = 10.0
+source      = "カード §10 の検証用の例 β = 10（材料値ではない; 未照合）"
+range       = [4.0, 20.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-048"]
+
+[em.discharges.spark_voltage]
+label       = "コンデンサの初期電圧"
+unit        = "V"
+default     = 35000.0
+source      = "実験室の設定（1 cm 空気ギャップの Paschen 破壊電圧のオーダー、カード §2 の数値例）"
+range       = [10000.0, 60000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-051"]
+
+[em.discharges.spark_capacitance]
+label       = "放電回路の静電容量"
+unit        = "F"
+default     = 1e-9
+source      = "実験室の設定（検証用の小さなコンデンサ; 未照合）"
+range       = [1e-10, 1e-8]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-051"]
+
+[em.discharges.spark_resistance]
+label       = "火花路の抵抗"
+unit        = "ohm"
+default     = 10.0
+source      = "実験室の設定（火花路の抵抗の代表値; 未照合）"
+range       = [1.0, 100.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-051"]
+
+[em.discharges.spark_inductance]
+label       = "放電回路のインダクタンス"
+unit        = "H"
+default     = 1e-6
+source      = "実験室の設定（放電路のインダクタンスの代表値; 未照合）"
+range       = [1e-7, 1e-5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-051"]
+
+[em.discharges.glow_radius]
+label       = "グロー管の半径"
+unit        = "m"
+default     = 0.01
+source      = "実験室の設定（低圧グロー管の半径 1 cm; 未照合）"
+range       = [0.002, 0.05]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-052"]
+
+[em.discharges.glow_diffusion]
+label       = "両極性拡散係数"
+unit        = "m^2 s^-1"
+default     = 0.05
+source      = "低温プラズマの代表値（D_a ~ 0.05 m^2 s^-1; 未照合）"
+range       = [0.01, 0.2]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-052"]
+
+[em.discharges.corona_radius]
+label       = "コロナ電極の半径"
+unit        = "m"
+default     = 0.0001
+source      = "実験室の設定（細線電極の半径 0.1 mm、カード §6 の範囲）"
+range       = [0.00002, 0.001]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-049"]
+
+[em.discharges.corona_air_density]
+label       = "相対空気密度 δ"
+unit        = "1"
+default     = 1.0
+source      = "標準状態の相対空気密度 δ = 1（カード §4、状態方程式から計算; 未照合）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-049"]
+
+[em.discharges.corona_mobility]
+label       = "イオンの移動度"
+unit        = "m^2 V^-1 s^-1"
+default     = 0.0002
+source      = "カード §4 の検証用の例 μ = 2e-4 m^2 V^-1 s^-1（実際の気体の値は未照合）"
+range       = [0.0001, 0.0005]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-049"]
+
+[em.discharges.corona_voltage]
+label       = "コロナ電極の電圧"
+unit        = "V"
+default     = 10000.0
+source      = "カード §4 の検証用の例 V = 10 kV"
+range       = [2000.0, 30000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-049"]
+
+[em.discharges.corona_gap]
+label       = "コロナの電極間隔"
+unit        = "m"
+default     = 0.01
+source      = "カード §4 の検証用の例 d = 1 cm"
+range       = [0.002, 0.05]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-049"]
+
+[em.discharges.arc_conductivity]
+label       = "アーク柱の電気伝導率"
+unit        = "S m^-1"
+default     = 10000.0
+source      = "カード §4・§10 の検証用の例 σ = 1e4 S m^-1（実アークの値ではない; 未照合）"
+range       = [2000.0, 50000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-050"]
+
+[em.discharges.arc_field]
+label       = "アーク柱の軸方向電場"
+unit        = "V m^-1"
+default     = 1000.0
+source      = "カード §4・§10 の検証用の例 E = 1e3 V m^-1（実アークの値ではない; 未照合）"
+range       = [200.0, 3000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-050"]
+
+[em.discharges.arc_kappa]
+label       = "アーク柱の熱伝導率"
+unit        = "W m^-1 K^-1"
+default     = 1.0
+source      = "カード §4・§10 の検証用の例 κ = 1 W m^-1 K^-1（実アークの値ではない; 未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-050"]
+
+[em.discharges.arc_radius]
+label       = "アーク柱の半径"
+unit        = "m"
+default     = 0.001
+source      = "カード §4・§10 の検証用の例 R = 1 mm（実アークの値ではない; 未照合）"
+range       = [0.0002, 0.005]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-050"]
+
+[em.discharges.arc_wall_temperature]
+label       = "アーク柱の外周温度"
+unit        = "K"
+default     = 300.0
+source      = "冷却壁の温度（室温 300 K、実験室の設定）"
+range       = [250.0, 1000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-050"]
+
+[em.discharges.arc_radiation_coefficient]
+label       = "放射損失の線形係数"
+unit        = "W m^-3 K^-1"
+default     = 1000000.0
+source      = "放射損失 P_rad を g (T - T_w) と線形化した検証用の設定値（カード §4 は P_rad(T) の値を与えない; 未照合）"
+range       = [100000.0, 10000000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-050"]
+
+[em.discharges.arc_radiation_scale]
+label       = "放射損失の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード §9 の反事実パラメータ（既定 1 = 現実）"
+range       = [0.1, 4.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-050"]
+
+[em.discharges.emission_work_function]
+label       = "陰極の仕事関数"
+unit        = "J"
+default     = 7.209794853e-19
+source      = "タングステン相当 4.5 eV（カード §4・§10、Lide CRC Handbook 版・頁は未照合）"
+range       = [5.607618219e-19, 8.811971487e-19]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-053", "PH-07-054"]
+
+[em.discharges.emission_temperature]
+label       = "陰極の温度"
+unit        = "K"
+default     = 2500.0
+source      = "カード §2・§10 の数値例 T = 2500 K（タングステン相当の例示値; 未照合）"
+range       = [1500.0, 3000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-053"]
+
+[em.discharges.thermionic_work_function_scale]
+label       = "熱電子放出の仕事関数倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード §9 の反事実パラメータ（既定 1 = 材料の値そのまま）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-053"]
+
+[em.discharges.emission_field]
+label       = "電界放出の表面電場"
+unit        = "V m^-1"
+default     = 5000000000.0
+source      = "カード §2 の数値例 F = 5.0 V nm^-1 = 5e9 V m^-1（未照合）"
+range       = [1000000000.0, 8000000000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-054"]
+
+[em.discharges.field_work_function_scale]
+label       = "電界放出の仕事関数倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード §9 の反事実パラメータ（既定 1 = 材料の値そのまま）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-054"]
+
+[em.discharges.secondary_max_yield]
+label       = "二次電子収率のピーク値 δ_max"
+unit        = "1"
+default     = 1.5
+source      = "カード §4 の例示値 δ_max = 1.5（Dekker 1958; 版・頁は未照合）"
+range       = [0.5, 3.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-055"]
+
+[em.discharges.secondary_e_max]
+label       = "二次電子収率がピークとなる入射エネルギー E_max"
+unit        = "J"
+default     = 8.01088317e-17
+source      = "カード §4 は要確認のため検証用の 500 eV を置く（未照合）"
+range       = [3.204353268e-17, 1.602176634e-16]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-055"]
+
+[em.discharges.secondary_max_yield_scale]
+label       = "二次電子収率の倍率"
+unit        = "1"
+default     = 1.0
+source      = "カード §9 の反事実パラメータ（既定 1 = 材料の値そのまま）"
+range       = [0.5, 1.5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-055"]
