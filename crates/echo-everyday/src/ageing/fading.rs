@@ -18,13 +18,15 @@
 //! `K = ln(10) ε C`. Source: Kubelka and Munk (1931, *Z. Tech. Phys.* 12, 593–601;
 //! page range unverified).
 //!
-//! Not implemented here: the optically thick layer (PH-27-018 acceptance item
-//! "厚い層のロバート関数の解"). The definition of the Robert function was not
-//! identified in the card or the sources available to this worker.
+//! Thick layer (the dye is the only absorber, depth-resolved): the closed form
+//! `c/c₀ = 1 / (1 + e^{−α₀z}(e^{κt} − 1))` and `I/I₀ = 1 / (1 + e^{−κt}(e^{α₀z} − 1))`,
+//! see [`thick_layer_concentration`] and [`thick_layer_intensity`]. Here `κ` is the
+//! bleaching rate at full intensity (s⁻¹) and `α₀` the absorption coefficient at the
+//! initial concentration (m⁻¹).
 //!
 //! Terms: PH-27-018
 
-use echo_core::units::{Dimensionless, Energy, Frequency, InverseLength, Length, Time};
+use echo_core::units::{Dimensionless, Energy, Frequency, InverseLength, Length, Time, Velocity};
 
 use super::AgeingError;
 use super::AgeingResult;
@@ -195,6 +197,97 @@ pub fn kubelka_munk_k_over_s(reflectance: Dimensionless) -> AgeingResult<Dimensi
         return Err(AgeingError::InvalidInput("reflectance must be in (0, 1]"));
     }
     Ok(Dimensionless::new((1.0 - r) * (1.0 - r) / (2.0 * r)))
+}
+
+/// Thick-layer fading, dye concentration (PH-27-018, the optically thick case).
+///
+/// Dimensionless model with the dye as the only absorber:
+/// `∂c/∂t = −κ (I/I₀) c`, `∂I/∂z = −α₀ (c/c₀) I`, `c(z,0) = c₀`, `I(0,t) = I₀`.
+/// Closed form (verified by substitution; see the tests):
+/// `c/c₀ = 1 / (1 + e^{−α₀z} (e^{κt} − 1))`.
+/// The intensity is `I/I₀ = 1 / (1 + e^{−κt} (e^{α₀z} − 1))`, see [`thick_layer_intensity`].
+///
+/// Limits: at `z → 0` the value is `e^{−κt}` (thin-layer first order); for `α₀z ≫ 1`
+/// the bleached region is separated from the dye by a front moving at `κ/α₀`
+/// (see [`front_speed`]).
+///
+/// Terms: PH-27-018
+///
+/// # Errors
+/// `InvalidInput` for negative `κ`, `α₀`, depth or time.
+pub fn thick_layer_concentration(
+    kappa: Frequency,
+    alpha0: InverseLength,
+    depth: Length,
+    duration: Time,
+) -> AgeingResult<Dimensionless> {
+    let (k, a, z, t) = thick_args(kappa, alpha0, depth, duration)?;
+    Ok(Dimensionless::new(
+        1.0 / (1.0 + (-a * z).exp() * (k * t).exp_m1()),
+    ))
+}
+
+/// Thick-layer light intensity relative to the incident one, `I/I₀ = 1 / (1 + e^{−κt}(e^{α₀z} − 1))`.
+///
+/// Terms: PH-27-018
+///
+/// # Errors
+/// `InvalidInput` for negative `κ`, `α₀`, depth or time.
+pub fn thick_layer_intensity(
+    kappa: Frequency,
+    alpha0: InverseLength,
+    depth: Length,
+    duration: Time,
+) -> AgeingResult<Dimensionless> {
+    let (k, a, z, t) = thick_args(kappa, alpha0, depth, duration)?;
+    Ok(Dimensionless::new(
+        1.0 / (1.0 + (-k * t).exp() * (a * z).exp_m1()),
+    ))
+}
+
+/// Depth where the dye falls to half of its initial concentration, `z_½ = ln(e^{κt} − 1) / α₀`.
+///
+/// Negative values mean the surface is already below one half.
+///
+/// Terms: PH-27-018
+///
+/// # Errors
+/// `InvalidInput` if `κ` or `α₀` is not positive, or `t` is negative.
+pub fn front_position(
+    kappa: Frequency,
+    alpha0: InverseLength,
+    duration: Time,
+) -> AgeingResult<Length> {
+    let k = positive(kappa.value())?;
+    let a = positive(alpha0.value())?;
+    let t = non_negative(duration.value())?;
+    Ok(Length::new((k * t).exp_m1().ln() / a))
+}
+
+/// Speed of the bleaching front in the thick-layer limit, `v = κ / α₀` (m s⁻¹).
+///
+/// Terms: PH-27-018
+///
+/// # Errors
+/// `InvalidInput` if `κ` is negative or `α₀` is not positive.
+pub fn front_speed(kappa: Frequency, alpha0: InverseLength) -> AgeingResult<Velocity> {
+    let k = non_negative(kappa.value())?;
+    let a = positive(alpha0.value())?;
+    Ok(Velocity::new(k / a))
+}
+
+fn thick_args(
+    kappa: Frequency,
+    alpha0: InverseLength,
+    depth: Length,
+    duration: Time,
+) -> AgeingResult<(f64, f64, f64, f64)> {
+    Ok((
+        non_negative(kappa.value())?,
+        non_negative(alpha0.value())?,
+        non_negative(depth.value())?,
+        non_negative(duration.value())?,
+    ))
 }
 
 /// Optical input of a faded surface layer for the optics bridge: thickness, absorption

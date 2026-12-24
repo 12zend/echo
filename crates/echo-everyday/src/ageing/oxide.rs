@@ -2,8 +2,9 @@
 //! stoichiometric mass balance of rust formation (PH-27-017, PH-11-012, PH-11-050).
 //!
 //! Growth laws (thickness `x`, time `t`):
-//! - Parabolic (diffusion-limited, thick films): `x² = x_0² + k_p t`, so
-//!   `dx/dt = k_p / (2 x)`. Source: Wagner's oxidation theory (1933), textbook form.
+//! - Parabolic (diffusion-limited, thick films; PH-11-012 applies to this law only):
+//!   `x² = x_0² + k_p t`, so `dx/dt = k_p / (2 x)`. Source: Wagner's oxidation
+//!   theory (1933), textbook form.
 //! - Logarithmic (thin passive films, Cabrera–Mott type, PH-11-050):
 //!   `dx/dt = A exp(−x / a)`, which integrates to `x(t) = a ln(1 + t / τ)` with
 //!   `τ = a / A`. Source: Cabrera and Mott (1949, *Rep. Prog. Phys.*; edition and
