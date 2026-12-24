@@ -200,8 +200,8 @@ pub struct WorldIce {
     pub above: ClipHalfSpace,
 }
 
-/// Adds the faces of one cup, filled to `fill` (or empty), to `scene`. The water surface and the
-/// glass faces are excluded inside each ice cube, so no interface exists where the ice is.
+/// Adds the faces of one cup with a sharp outer base edge, filled to `fill` (or empty), to
+/// `scene`. See [`add_cup_rounded`].
 ///
 /// Terms: PH-08-002, PH-08-051
 pub fn add_cup(
@@ -212,8 +212,26 @@ pub fn add_cup(
     optics: &CupOptics,
     ice: &[WorldIce],
 ) -> Result<(), CliError> {
+    add_cup_rounded(scene, frame, spec, 0.0, fill, optics, ice)
+}
+
+/// Adds the faces of one cup, filled to `fill` (or empty), to `scene`, with the outer edge
+/// between the wall and the base rounded by `base_round` (`0` for a sharp edge). The water
+/// surface and the glass faces are excluded inside each ice cube, so no interface exists where
+/// the ice is.
+///
+/// Terms: PH-08-002, PH-08-051
+pub fn add_cup_rounded(
+    scene: &mut Scene,
+    frame: &CupFrame,
+    spec: &CupSpec,
+    base_round: f64,
+    fill: Option<f64>,
+    optics: &CupOptics,
+    ice: &[WorldIce],
+) -> Result<(), CliError> {
     let surfaces = spec
-        .surfaces(fill)
+        .surfaces_rounded(fill, base_round)
         .map_err(|e| CliError(format!("cup geometry: {e:?}")))?;
     for face in surfaces.faces {
         let shape = frame.shape(&face.shape)?;

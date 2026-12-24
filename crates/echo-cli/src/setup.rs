@@ -31,7 +31,7 @@ use echo_params::{NonDefault, Overrides, Registry};
 
 use crate::caustics::bounding_sphere_with_points;
 use crate::config::{CameraSection, InteriorSection, SceneFile};
-use crate::objects::{CupFrame, CupOptics, add_cup, bounding_points, cup_spec, world_ice};
+use crate::objects::{CupFrame, CupOptics, add_cup_rounded, bounding_points, cup_spec, world_ice};
 use crate::{CliError, err};
 use crate::{atmos, sky};
 use echo_cosmos::earth::EarthModel;
@@ -495,6 +495,12 @@ fn build_inner(
             c.bottom_thickness_m,
             c.rim_radius_m
         ));
+        if c.base_round_m > 0.0 {
+            materials.push(format!(
+                "cup: outer bottom edge rounded with radius {} m (test value, no source)",
+                c.base_round_m
+            ));
+        }
         let (optics, fill, ices) = match &c.water {
             None => {
                 if !c.ice.is_empty() {
@@ -561,7 +567,16 @@ fn build_inner(
                 )
             }
         };
-        add_cup(&mut scene, &frame, &spec, fill, &optics, &ices).map_err(err)?;
+        add_cup_rounded(
+            &mut scene,
+            &frame,
+            &spec,
+            c.base_round_m,
+            fill,
+            &optics,
+            &ices,
+        )
+        .map_err(err)?;
         cup_points.extend(bounding_points(&frame, c.outer_radius_m, c.height_m, &ices));
     }
 
