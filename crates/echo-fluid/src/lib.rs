@@ -5,8 +5,8 @@
 
 pub mod capillary;
 pub mod compressible;
-pub mod dispersed;
 pub mod convection;
+pub mod dispersed;
 pub mod incompressible;
 pub mod rheology;
 pub mod thin_film;
