@@ -1,1 +1,139 @@
 # T-0376: echo-bio の実験室 metabolism のパラメータ。既定値は現実の値（出典付き）。
+#
+# 倍率パラメータの既定は 1（現実の基準値に倍率を掛けない）。基準値そのものは
+# crates/echo-bio/src/metabolism/mod.rs に、出典（未照合を含む）付きで置く。
+
+[bio.metabolism.enzyme_kcat_scale]
+label       = "酵素の触媒定数 k_cat の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 k_cat = 10 s^-1 は実験室の模型値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-022"]
+
+[bio.metabolism.enzyme_km_scale]
+label       = "酵素のミカエリス定数 K_m の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 K_m = 0.5 mol m^-3 は実験室の模型値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-022"]
+
+[bio.metabolism.hb_p50_scale]
+label       = "ヘモグロビンの P50 の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 P50 = 26.8 mmHg、West, 未照合）"
+range       = [0.5, 2.0]
+propagation = ["direct"]
+terms       = ["PH-14-033"]
+
+[bio.metabolism.hb_concentration_scale]
+label       = "ヘモグロビン濃度 [Hb] の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 [Hb] = 15 g dL^-1、成人の標準値、未照合）"
+range       = [0.4, 2.0]
+propagation = ["direct"]
+terms       = ["PH-14-033"]
+
+[bio.metabolism.photosynthesis_vmax_scale]
+label       = "光合成の V_cmax の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 V_cmax = 60 umol m^-2 s^-1 は C3 植物の代表値、未照合）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-034"]
+
+[bio.metabolism.photosynthesis_quantum_yield_scale]
+label       = "光合成の電子伝達の量子収率の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 alpha = 0.30 mol e^- / mol photon、未照合）"
+range       = [0.2, 1.5]
+propagation = ["direct"]
+terms       = ["PH-14-034"]
+
+[bio.metabolism.chlorophyll_scale]
+label       = "葉のクロロフィル量の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の葉の反射スペクトル模型、未照合）"
+range       = [0.1, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-034"]
+
+[bio.metabolism.rate_scale]
+label       = "代謝の反応速度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の一次反応速度定数 k = 0.01 s^-1 は実験室の模型値）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-001", "PH-14-002", "PH-14-003"]
+
+[bio.metabolism.heat_fraction]
+label       = "燃焼熱のうち熱として放出される割合"
+unit        = "1"
+default     = 0.46
+source      = "ATP 捕捉率 52〜56%（Lehninger, Principles of Biochemistry 8th ed., 2021、未照合）の残り 44〜48% の中央値"
+range       = [0.1, 0.9]
+propagation = ["direct"]
+terms       = ["PH-14-001", "PH-14-003"]
+
+[bio.metabolism.homeostasis_gain_scale]
+label       = "恒常性の比例利得 K の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 K = 20 は PH-14-004 カードの数値例、出典未確認）"
+range       = [0.2, 3.0]
+propagation = ["direct"]
+terms       = ["PH-14-004"]
+
+[bio.metabolism.homeostasis_tau]
+label       = "体温調節の時定数"
+unit        = "s"
+default     = 7200.0
+source      = "体温調節の時定数の仮値 2 h（PH-14-004 カードの数値例、未確認）"
+range       = [600.0, 28800.0]
+propagation = ["direct"]
+terms       = ["PH-14-004"]
+
+[bio.metabolism.homeostasis_setpoint]
+label       = "体温の設定点"
+unit        = "K"
+default     = 310.15
+source      = "ヒトの体温 37 °C = 310.15 K（Guyton & Hall、版未照合）"
+range       = [300.0, 315.0]
+propagation = ["direct"]
+terms       = ["PH-14-004"]
+
+[bio.metabolism.respiration_rate_scale]
+label       = "細胞呼吸のグルコース消費速度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 V_max = 0.01 mol m^-3 s^-1、K_m = 0.5 mol m^-3 は実験室の模型値）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-035"]
+
+[bio.metabolism.respiration_atp_yield]
+label       = "グルコース 1 mol 当たりの ATP 収率"
+unit        = "1"
+default     = 31.0
+source      = "グルコース 1 mol 当たり ATP 30〜32 mol（Lehninger, Principles of Biochemistry 8th ed., 2021、未照合）。範囲は旧い教科書の 36 まで含む"
+range       = [24.0, 36.0]
+propagation = ["direct"]
+terms       = ["PH-14-035"]
+
+[bio.metabolism.fermentation_rate_scale]
+label       = "発酵の速度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準の一次反応速度定数 k = 0.01 s^-1 は実験室の模型値）"
+range       = [0.25, 4.0]
+propagation = ["direct"]
+terms       = ["PH-14-036"]
