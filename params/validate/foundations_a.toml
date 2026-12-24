@@ -1,1 +1,109 @@
 # T-0330: echo-validate の実験室 foundations_a のパラメータ。既定値は現実の値（出典付き）。
+
+[validate.foundations_a.wave_speed]
+label       = "空気中の音速（波の伝播速度）"
+unit        = "m s^-1"
+default     = 343.2
+source      = "20 °C、1 atm の乾燥空気中の音速 343.2 m/s（音響学の標準値、未照合）"
+range       = [150.0, 800.0]
+propagation = ["direct"]
+terms       = ["PH-01-004", "PH-01-005", "PH-01-010"]
+
+[validate.foundations_a.thermal_diffusivity]
+label       = "拡散係数（空気の温度拡散率の目安）"
+unit        = "m^2 s^-1"
+default     = 2.2e-5
+source      = "20 °C、1 atm の乾燥空気の温度拡散率 ~2.2×10^-5 m^2 s^-1（教科書値、未照合）"
+range       = [1.0e-5, 6.0e-5]
+propagation = ["direct"]
+terms       = ["PH-01-008", "PH-01-022", "PH-01-023", "PH-01-024", "PH-01-025", "PH-01-026", "PH-01-027"]
+
+[validate.foundations_a.gaussian_width]
+label       = "初期ガウス分布の幅 σ"
+unit        = "m"
+default     = 0.04
+source      = "実験室の設定（1 m の領域に幅 4 cm の初期分布）"
+range       = [0.02, 0.08]
+propagation = ["direct"]
+terms       = ["PH-01-008"]
+
+[validate.foundations_a.gravity]
+label       = "重力加速度"
+unit        = "m s^-2"
+default     = 9.80665
+source      = "標準重力加速度 g_n（ISO 80000-3、第 3 回 CGPM 1901 の定義値）"
+range       = [1.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-01-009"]
+
+[validate.foundations_a.launch_speed]
+label       = "粒子の鉛直初速"
+unit        = "m s^-1"
+default     = 15.0
+source      = "実験室の設定（鉛直初速 15 m/s）"
+range       = [5.0, 30.0]
+propagation = ["direct"]
+terms       = ["PH-01-009"]
+
+[validate.foundations_a.gas_temperature]
+label       = "理想気体の温度"
+unit        = "K"
+default     = 288.15
+source      = "ISO 2533:1975 標準大気の海面温度 288.15 K（カード PH-01-016 の記載、未照合）"
+range       = [200.0, 400.0]
+propagation = ["direct"]
+terms       = ["PH-01-016", "PH-01-017", "PH-01-018", "PH-01-029"]
+
+[validate.foundations_a.gas_pressure]
+label       = "理想気体の圧力"
+unit        = "Pa"
+default     = 101325.0
+source      = "ISO 2533:1975 標準大気圧 101325 Pa（カード PH-01-017 の記載、未照合）"
+range       = [50000.0, 200000.0]
+propagation = ["direct"]
+terms       = ["PH-01-016", "PH-01-017", "PH-01-018", "PH-01-029"]
+
+[validate.foundations_a.gas_molar_mass]
+label       = "気体のモル質量（乾燥空気）"
+unit        = "kg mol^-1"
+default     = 0.0289647
+source      = "乾燥空気の平均モル質量 28.9647 g mol^-1（US Standard Atmosphere 1976 の値、未照合）"
+range       = [0.020, 0.045]
+propagation = ["direct"]
+terms       = ["PH-01-016", "PH-01-017", "PH-01-018"]
+
+[validate.foundations_a.heat_amplitude]
+label       = "温度の初期摂動の振幅"
+unit        = "K"
+default     = 1.0
+source      = "実験室の設定（基準温度からの振幅 1 K）"
+range       = [0.1, 5.0]
+propagation = ["direct"]
+terms       = ["PH-01-024", "PH-01-025", "PH-01-026", "PH-01-027"]
+
+[validate.foundations_a.steel_youngs_modulus]
+label       = "炭素鋼の縦弾性係数"
+unit        = "Pa"
+default     = 2.0e11
+source      = "炭素鋼の縦弾性係数 200 GPa（材料便覧の代表値、未照合）"
+range       = [1.5e11, 2.5e11]
+propagation = ["direct"]
+terms       = ["PH-01-028"]
+
+[validate.foundations_a.steel_density]
+label       = "炭素鋼の密度"
+unit        = "kg m^-3"
+default     = 7850.0
+source      = "炭素鋼の密度 7850 kg m^-3（材料便覧の代表値、未照合）"
+range       = [6000.0, 9000.0]
+propagation = ["direct"]
+terms       = ["PH-01-028"]
+
+[validate.foundations_a.representative_length]
+label       = "代表長さ L"
+unit        = "m"
+default     = 1.0
+source      = "実験室の設定（代表長さ 1 m）"
+range       = [1.0e-7, 10.0]
+propagation = ["direct"]
+terms       = ["PH-01-029"]
