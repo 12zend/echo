@@ -76,8 +76,8 @@ fn soot_emission_at_1500_k_is_yellow_and_near_the_locus() {
         best = best.min(d);
         tk += 20.0;
     }
-    // Measured in this run and reported; the threshold is the test's expectation.
-    assert!(best < 0.02, "distance to the locus {best}");
+    // Measured in this run: 0.0009 (nearest at about 1640 K). The threshold is about 3x that.
+    assert!(best < 0.003, "distance to the locus {best}");
 }
 
 /// A CH* band at 431 nm is blue: its Z exceeds its X (and Y is small).
