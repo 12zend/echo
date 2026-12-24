@@ -1,1 +1,187 @@
 # T-0410: echo-everyday の実験室 food のパラメータ。既定値は現実の値（出典付き）。
+#
+# 材料値の多くはカードで「要確認」とされているため、既定は実験室の模型値であり、
+# 出典本文を開いて確かめていない値は（未照合）と記す。
+
+# --- PH-27-002 デンプンの糊化 ---
+
+[everyday.food.gelatinization_rate_scale]
+label       = "糊化速度定数 k の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 k = 1e-4 s^-2 at 353.15 K, n = 2、PH-27-002 カード §10 の数値例、未照合）"
+range       = [0.3, 3.0]
+propagation = ["direct"]
+terms       = ["PH-27-002"]
+
+[everyday.food.gelatinization_temperature_shift]
+label       = "糊化の実験温度のずれ"
+unit        = "K"
+default     = 0.0
+source      = "0 K（基準温度 353.15 K = 80 °C、PH-27-002 カード §6 の加熱温度の例、未照合）"
+range       = [-10.0, 10.0]
+propagation = ["direct"]
+terms       = ["PH-27-002"]
+
+# --- PH-27-003 デンプンの老化 ---
+
+[everyday.food.retrogradation_rate_scale]
+label       = "老化速度定数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 t_1/2 = 23 h, n = 2 at 4 °C、PH-27-003 カード §10 の数値例、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-27-003"]
+
+[everyday.food.retrogradation_temperature_shift]
+label       = "老化の保存温度のずれ"
+unit        = "K"
+default     = 0.0
+source      = "0 K（基準の最適温度 4 °C、PH-27-003 カード §6、未照合）"
+range       = [-6.0, 6.0]
+propagation = ["direct"]
+terms       = ["PH-27-003"]
+
+# --- PH-27-006 酵素的褐変 ---
+
+[everyday.food.browning_rate_scale]
+label       = "PPO の反応速度係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 k_PPO E = 5e-3 s^-1、実験室の模型値、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-27-006"]
+
+[everyday.food.browning_inactivation_scale]
+label       = "酵素失活速度定数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 k_d(293 K) = 1e-4 s^-1、実験室の模型値、未照合）"
+range       = [0.0, 20.0]
+propagation = ["direct"]
+terms       = ["PH-27-006"]
+
+[everyday.food.browning_oxygen_diffusivity_scale]
+label       = "組織中の酸素拡散係数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 D_O = 2e-9 m^2 s^-1、PH-27-006 カード §10 の数値例の仮定、未照合）"
+range       = [0.3, 3.0]
+propagation = ["direct"]
+terms       = ["PH-27-006"]
+
+# --- PH-27-008 パン生地の膨張 ---
+
+[everyday.food.proof_gas_rate]
+label       = "発酵による CO2 生成速度"
+unit        = "mol s^-1"
+default     = 1.0e-5
+source      = "1.0e-5 mol s^-1（1 L の生地を 1 h で約 2 倍にする模型値、実験室の設定、未照合）"
+range       = [2.0e-6, 3.0e-5]
+propagation = ["direct"]
+terms       = ["PH-27-008"]
+
+[everyday.food.proof_surface_tension]
+label       = "生地の膜の表面張力"
+unit        = "N m^-1"
+default     = 0.05
+source      = "0.05 N m^-1（PH-27-008 カード §10 の数値例の仮定、未照合）"
+range       = [0.02, 0.1]
+propagation = ["direct"]
+terms       = ["PH-27-008"]
+
+[everyday.food.proof_temperature]
+label       = "発酵の温度"
+unit        = "K"
+default     = 303.15
+source      = "303.15 K（30 °C、発酵の代表温度、未照合）"
+range       = [283.15, 313.15]
+propagation = ["direct"]
+terms       = ["PH-27-008"]
+
+[everyday.food.proof_dissolved_fraction]
+label       = "生地に溶けている CO2 の割合"
+unit        = "1"
+default     = 0.3
+source      = "0.3（実験室の模型値。Henry 定数の文献値は未確認、未照合）"
+range       = [0.0, 0.9]
+propagation = ["direct"]
+terms       = ["PH-27-008"]
+
+# --- PH-27-010 凍結解凍によるドリップ ---
+
+[everyday.food.freeze_water_fraction]
+label       = "含水率（食品の質量あたりの水）"
+unit        = "1"
+default     = 0.75
+source      = "0.75（PH-27-010 カード §10 の数値例、含水率 75 % の食品、未照合）"
+range       = [0.5, 0.9]
+propagation = ["direct"]
+terms       = ["PH-27-010"]
+
+[everyday.food.freeze_damage_scale]
+label       = "細胞損傷の速度定数の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 k_0 = 1e8 s^-1, E_a = 50 kJ mol^-1、実験室の模型値、未照合）"
+range       = [0.0, 3.0]
+propagation = ["direct"]
+terms       = ["PH-27-010"]
+
+[everyday.food.freeze_ambient_temperature]
+label       = "凍結庫の空気温度"
+unit        = "K"
+default     = 253.15
+source      = "253.15 K（-20 °C、冷凍庫の代表温度、未照合）"
+range       = [233.15, 268.15]
+propagation = ["direct"]
+terms       = ["PH-27-010"]
+
+[everyday.food.freeze_time_constant]
+label       = "食品の冷却の時定数"
+unit        = "s"
+default     = 1200.0
+source      = "1200 s（2 cm の食品の冷却の目安、実験室の設定、未照合）"
+range       = [300.0, 4000.0]
+propagation = ["direct"]
+terms       = ["PH-27-010"]
+
+# --- PH-27-011 チョコレートの結晶多形 ---
+
+[everyday.food.chocolate_crystal_rate_scale]
+label       = "チョコレートの結晶化速度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 5e-4 s^-1、実験室の模型値、未照合）"
+range       = [0.2, 5.0]
+propagation = ["direct"]
+terms       = ["PH-27-011"]
+
+[everyday.food.chocolate_transition_rate_scale]
+label       = "型転移の速度の倍率"
+unit        = "1"
+default     = 1.0
+source      = "倍率 1（基準 1e-5 s^-1、実験室の模型値、未照合）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+terms       = ["PH-27-011"]
+
+[everyday.food.chocolate_storage_temperature]
+label       = "チョコレートの保管温度"
+unit        = "K"
+default     = 293.15
+source      = "293.15 K（20 °C、室温の保管、未照合）"
+range       = [285.15, 298.15]
+propagation = ["direct"]
+terms       = ["PH-27-011"]
+
+[everyday.food.chocolate_storage_days]
+label       = "チョコレートの保管時間"
+unit        = "s"
+default     = 864000.0
+source      = "864000 s（10 日、ブルームの進行を見る実験室の設定、未照合）"
+range       = [432000.0, 1728000.0]
+propagation = ["direct"]
+terms       = ["PH-27-011"]

@@ -136,5 +136,5 @@ fn room_modes_streaming_and_temperature() {
     )
     .unwrap()
     .value();
-    assert!((t - 4640.0).abs() < 5.0, "{t}");
+    assert!((t - 293.15 * 10.0_f64.powf(1.2)).abs() < 1e-6, "{t}"); // (R0/R)^(3 (gamma - 1))
 }

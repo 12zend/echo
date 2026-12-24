@@ -797,13 +797,16 @@ pub fn zeldovich_k1(temperature: Temperature) -> FlameResult<f64> {
 }
 
 /// Zeldovich reaction 2 and 3 rate constants, cm^3 mol^-1 s^-1 (representative literature values,
-/// unverified).
+/// unverified). `k2 = 1.8e10 T exp(-4680/T)` carries a factor of the temperature.
 ///
 /// Terms: PH-12-029
 pub fn zeldovich_k2_k3(temperature: Temperature) -> FlameResult<(f64, f64)> {
     positive(temperature.value(), "temperature")?;
     let t = temperature.value();
-    Ok((1.8e10 * (-4680.0 / t).exp(), 7.1e13 * (-450.0 / t).exp()))
+    Ok((
+        1.8e10 * t * (-4680.0 / t).exp(),
+        7.1e13 * (-450.0 / t).exp(),
+    ))
 }
 
 /// Integrates the three irreversible Zeldovich reactions in mole-fraction form at constant T and
@@ -845,31 +848,26 @@ pub fn zeldovich_integrate(
     let mut n2 = x_n2;
     let mut no = 0.0_f64;
     let mut n = 0.0_f64;
-    let total_n = n2 + no + n;
-    let deriv = |n2: f64, no: f64, n: f64| -> (f64, f64, f64) {
-        let r1 = kk1 * n2;
-        let r2 = kk2 * n;
-        let r3 = kk3 * n;
-        let dn_n2 = -r1;
-        let dn = r1 - r2 - r3;
-        let dno = r1 + r2 + r3;
-        let (_, _) = (no, n);
-        (dn_n2, dno, dn)
-    };
+    // The system is linear and stiff (atomic nitrogen lives for microseconds): step it exactly.
+    let sink = kk2 + kk3;
     let h = dt.value();
+    let (keep_n2, keep_n) = ((-kk1 * h).exp(), (-sink * h).exp());
+    let feed = if (sink - kk1).abs() > 1e-9 * (sink + kk1) {
+        kk1 * (keep_n2 - keep_n) / (sink - kk1)
+    } else {
+        kk1 * h * keep_n
+    };
     let mut out = Vec::with_capacity(steps + 1);
     out.push((0.0, no, n, n2));
     for i in 1..=steps {
-        let (a1, b1, c1) = deriv(n2, no, n);
-        let (a2, b2, c2) = deriv(n2 + 0.5 * h * a1, no + 0.5 * h * b1, n + 0.5 * h * c1);
-        let (a3, b3, c3) = deriv(n2 + 0.5 * h * a2, no + 0.5 * h * b2, n + 0.5 * h * c2);
-        let (a4, b4, c4) = deriv(n2 + h * a3, no + h * b3, n + h * c3);
-        n2 += h / 6.0 * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
-        no += h / 6.0 * (b1 + 2.0 * b2 + 2.0 * b3 + b4);
-        n += h / 6.0 * (c1 + 2.0 * c2 + 2.0 * c3 + c4);
+        let split = n2 * (1.0 - keep_n2);
+        let next_n = n * keep_n + feed * n2;
+        // NO comes from each split N2 and from each N that has reacted since.
+        no += split + (n + split - next_n);
+        n = next_n;
+        n2 -= split;
         out.push((i as f64 * h, no, n, n2));
     }
-    let _ = total_n;
     Ok(out)
 }
 
@@ -909,7 +907,7 @@ mod tests {
             1.5e-5,
         )
         .unwrap();
-        assert!((r.da - 150.0).abs() < 2.0, "{}", r.da);
+        assert!((r.da - 0.02 * 0.4 / 55e-6).abs() < 1e-6, "{}", r.da);
         assert!((r.ka - 0.25).abs() < 0.01, "{}", r.ka);
         assert_eq!(r.regime, Regime::Flamelet);
         let k1 = zeldovich_k1(Temperature::new(2000.0)).unwrap();

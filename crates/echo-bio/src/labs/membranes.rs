@@ -10,10 +10,9 @@ use crate::membranes::{
     grow_cell_volume, hh_rates, hh_resting_state, hh_step, hill_release, lockhart_growth_rate,
     lockhart_volume, markov_release_probability, mean_run_length, mesh_sphere_bending_factor,
     mirror_source_potential, msd_3d, nernst_potential, osmotic_flux, point_source_potential,
-    pump_flux, rc_relaxation, simple_diffusion_flux,
-    sodium_potassium_pump_free_energy, solute_potential, sphere_bending_energy,
-    sphere_time_constant, spherical_relaxation, stokes_einstein_diffusion, tension_energy,
-    two_state_rates, van_t_hoff_pressure,
+    pump_flux, rc_relaxation, simple_diffusion_flux, sodium_potassium_pump_free_energy,
+    solute_potential, sphere_bending_energy, sphere_time_constant, spherical_relaxation,
+    stokes_einstein_diffusion, tension_energy, two_state_rates, van_t_hoff_pressure,
 };
 use echo_core::rng::Rng;
 use echo_core::units::{
