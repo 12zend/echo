@@ -24,6 +24,7 @@ pub mod quadrature;
 pub mod seismic;
 pub mod surface_climate;
 pub mod terrain;
+pub mod volcanic;
 
 pub use field::Field;
 pub use hypsometry::Hypsometry;
