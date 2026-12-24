@@ -1,1 +1,518 @@
 # T-0430: echo-em の実験室 existing_s07_c のパラメータ。既定値は現実の値（出典付き）。
+
+[em.existing_s07_c.debye_eps_static]
+label       = "Debye の静的比誘電率 ε_s"
+unit        = "1"
+default     = 78.4
+source      = "水の静的比誘電率 ≈ 78.4（カード PH-07-065 の例、未照合）"
+range       = [20.0, 90.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-065"]
+
+[em.existing_s07_c.debye_eps_infinite]
+label       = "高周波極限の比誘電率 ε∞"
+unit        = "1"
+default     = 5.2
+source      = "水の高周波極限 ≈ 5.2（カード PH-07-065 の例、未照合）"
+range       = [2.0, 10.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-065"]
+
+[em.existing_s07_c.debye_tau]
+label       = "Debye の緩和時間 τ"
+unit        = "s"
+default     = 8.3e-12
+source      = "水の誘電緩和時間 τ ≈ 8.3 ps（Kaatze 1989 の例、未照合）"
+range       = [2.0e-12, 3.0e-11]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-065"]
+
+[em.existing_s07_c.lc_inductance]
+label       = "インダクタンス L"
+unit        = "H"
+default     = 1.0e-6
+source      = "カード PH-07-066 §10 の例 L = 1 µH（未照合）"
+range       = [1.0e-7, 1.0e-5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-066"]
+
+[em.existing_s07_c.lc_capacitance]
+label       = "キャパシタンス C"
+unit        = "F"
+default     = 1.0e-10
+source      = "カード PH-07-066 §10 の例 C = 100 pF（未照合）"
+range       = [1.0e-11, 1.0e-9]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-066"]
+
+[em.existing_s07_c.lc_resistance]
+label       = "直列抵抗 R"
+unit        = "ohm"
+default     = 1.0
+source      = "カード PH-07-066 §10 の例 R = 1 Ω（未照合）"
+range       = [0.1, 100.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-066"]
+
+[em.existing_s07_c.lc_voltage]
+label       = "交流電源の電圧振幅"
+unit        = "V"
+default     = 1.0
+source      = "実験室の設定（1 V の交流源、未照合）"
+range       = [0.1, 10.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-066"]
+
+[em.existing_s07_c.plate_spacing]
+label       = "平行平板導波管の板間隔 b"
+unit        = "m"
+default     = 0.026
+source      = "X バンド導波管の板間隔 26 mm（既存試験 waves_waveguide と同じ、未照合）"
+range       = [0.01, 0.05]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-067"]
+
+[em.existing_s07_c.plate_frequency]
+label       = "導波管を伝わる電磁波の周波数"
+unit        = "Hz"
+default     = 7.5e9
+source      = "X バンド 7.5 GHz（既存試験の遮断周波数 5.77 GHz の 1.3 倍、未照合）"
+range       = [2.0e9, 1.5e10]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-067"]
+
+[em.existing_s07_c.noise_resistance]
+label       = "抵抗値 R"
+unit        = "ohm"
+default     = 1000.0
+source      = "カード PH-07-069 §10 の数値例 R = 1 kΩ（未照合）"
+range       = [100.0, 1.0e5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-069"]
+
+[em.existing_s07_c.noise_temperature]
+label       = "抵抗の温度 T"
+unit        = "K"
+default     = 300.0
+source      = "室温 300 K（カード PH-07-069 の例、未照合）"
+range       = [50.0, 1000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-069"]
+
+[em.existing_s07_c.noise_bandwidth]
+label       = "雑音を測る帯域幅 Δf"
+unit        = "Hz"
+default     = 1.0e6
+source      = "カード PH-07-069 §10 の数値例 Δf = 1 MHz（未照合）"
+range       = [1.0e5, 1.0e7]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-069"]
+
+[em.existing_s07_c.noise_sample_rate]
+label       = "時系列のサンプリング周波数 f_s"
+unit        = "Hz"
+default     = 2.0e6
+source      = "ナイキスト帯域 1 MHz を覆う 2 MHz サンプリング（実験室の設定、未照合）"
+range       = [1.0e6, 2.0e7]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-069"]
+
+[em.existing_s07_c.ferro_surface_tension]
+label       = "磁性流体の表面張力 σ"
+unit        = "N m^-1"
+default     = 0.03
+source      = "検証用の磁性流体の表面張力 0.03 N m⁻¹（既存試験 magnetism_levitation と同じ、未照合）"
+range       = [0.01, 0.07]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-071"]
+
+[em.existing_s07_c.ferro_density]
+label       = "磁性流体の密度 ρ"
+unit        = "kg m^-3"
+default     = 1200.0
+source      = "検証用の磁性流体の密度 1200 kg m⁻³（既存試験 magnetism_levitation と同じ、未照合）"
+range       = [900.0, 2000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-071"]
+
+[em.existing_s07_c.ferro_r0]
+label       = "Rosensweig の透磁率比 r0"
+unit        = "1"
+default     = 2.0
+source      = "Cowley–Rosensweig の検証例 r0 = 2.0（既存試験、未照合）"
+range       = [1.0, 5.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-071"]
+
+[em.existing_s07_c.ferro_saturation]
+label       = "磁性流体の飽和磁化 M_s"
+unit        = "A m^-1"
+default     = 5.0e4
+source      = "検証用の磁性流体の飽和磁化 5×10⁴ A m⁻¹（既存試験の n m から、未照合）"
+range       = [1.0e4, 1.0e5]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-071"]
+
+[em.existing_s07_c.ferro_particle_moment]
+label       = "磁性粒子 1 個の磁気モーメント m"
+unit        = "A m^2"
+default     = 1.0e-18
+source      = "検証用の磁性ナノ粒子の磁気モーメント 1×10⁻¹⁸ A m²（既存試験、未照合）"
+range       = [1.0e-19, 1.0e-17]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-071"]
+
+[em.existing_s07_c.ferro_temperature]
+label       = "磁性流体の温度 T"
+unit        = "K"
+default     = 300.0
+source      = "室温 300 K（既存試験、未照合）"
+range       = [250.0, 400.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-071"]
+
+[em.existing_s07_c.ferro_field]
+label       = "表面に垂直な印加磁場 H"
+unit        = "A m^-1"
+default     = 2000.0
+source      = "臨界磁化より上の検証用印加磁場 2 kA m⁻¹（未照合）"
+range       = [100.0, 1.0e4]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-07-071"]
+
+[em.existing_s07_c.gas_density]
+label       = "気体の総数密度 N"
+unit        = "m^-3"
+default     = 1.0e22
+source      = "カード PH-21-001 §2 の数値例 n_0 = 1×10²² m⁻³（未照合）"
+range       = [1.0e20, 1.0e24]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-001", "PH-21-002"]
+
+[em.existing_s07_c.gas_temperature]
+label       = "気体の温度 T"
+unit        = "K"
+default     = 10000.0
+source      = "カード PH-21-001 §2 の数値例 T = 10 000 K（未照合）"
+range       = [3000.0, 30000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-001", "PH-21-002"]
+
+[em.existing_s07_c.ionization_energy]
+label       = "水素の電離エネルギー U"
+unit        = "J"
+default     = 2.178967742e-18
+source      = "13.6 eV（水素基底状態、NIST Atomic Spectra Database、未照合）"
+range       = [1.0e-18, 3.0e-18]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-001"]
+
+[em.existing_s07_c.ionization_rate]
+label       = "電子衝突電離の速度係数 S"
+unit        = "m^3 s^-1"
+default     = 1.0e-15
+source      = "検証用の例 S = 1×10⁻¹⁵ m³ s⁻¹（特定の気体の測定値ではない、未照合）"
+range       = [1.0e-17, 1.0e-13]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-001"]
+
+[em.existing_s07_c.recombination_rate]
+label       = "放射再結合の速度係数 α_rec"
+unit        = "m^3 s^-1"
+default     = 1.0e-19
+source      = "カード PH-21-002 §2 の検証用の仮値 α = 1×10⁻¹⁹ m³ s⁻¹（未照合）"
+range       = [1.0e-21, 1.0e-16]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-002"]
+
+[em.existing_s07_c.plasma_density]
+label       = "電子密度 n_e"
+unit        = "m^-3"
+default     = 1.0e18
+source      = "カード PH-21-003 / PH-21-004 §2 の数値例 n_e = 1×10¹⁸ m⁻³（未照合）"
+range       = [1.0e16, 1.0e20]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-003", "PH-21-004"]
+
+[em.existing_s07_c.plasma_temperature]
+label       = "電子温度 T_e (10 eV)"
+unit        = "K"
+default     = 116045.18
+source      = "10 eV ≈ 1.16×10⁵ K（カード PH-21-004 §2 の数値例、未照合）"
+range       = [11604.518, 1.1604518e6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-003", "PH-21-004"]
+
+[em.existing_s07_c.plasma_wavenumber]
+label       = "Langmuir 波の波数 k"
+unit        = "m^-1"
+default     = 100.0
+source      = "実験室の設定（k = 100 m⁻¹、未照合）"
+range       = [10.0, 1000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-003"]
+
+[em.existing_s07_c.cyclotron_field]
+label       = "サイクロトロン運動の磁束密度 B"
+unit        = "T"
+default     = 1.0
+source      = "カード PH-21-005 §2 の数値例 B = 1 T（未照合）"
+range       = [0.1, 5.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-005"]
+
+[em.existing_s07_c.mirror_field]
+label       = "磁気ミラー中央の磁束密度 B0"
+unit        = "T"
+default     = 0.05
+source      = "実験室の設定（B0 = 0.05 T、未照合）"
+range       = [0.01, 0.2]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-006"]
+
+[em.existing_s07_c.mirror_length]
+label       = "磁気ミラーの長さスケール L"
+unit        = "m"
+default     = 0.05
+source      = "実験室の設定（L = 0.05 m、未照合）"
+range       = [0.01, 0.2]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-006"]
+
+[em.existing_s07_c.mirror_ratio]
+label       = "磁気ミラーの最大磁場比 B_max/B0"
+unit        = "1"
+default     = 4.0
+source      = "実験室の設定（最大磁場比 4、損失錐 α_c = 30°、未照合）"
+range       = [1.5, 8.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-006"]
+
+[em.existing_s07_c.mirror_pitch]
+label       = "中央でのピッチ角 α"
+unit        = "rad"
+default     = 0.7853981633974483
+source      = "実験室の設定（45° のピッチ角、未照合）"
+range       = [0.3, 1.4]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-006"]
+
+[em.existing_s07_c.alfven_field]
+label       = "アルヴェーン波の背景磁束密度 B0"
+unit        = "T"
+default     = 1.0e-3
+source      = "既存試験 plasma_waves の検証例 B0 = 1 mT（未照合）"
+range       = [1.0e-4, 1.0e-2]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-008"]
+
+[em.existing_s07_c.alfven_density]
+label       = "プラズマの質量密度 ρ"
+unit        = "kg m^-3"
+default     = 1.0e-8
+source      = "既存試験 plasma_waves の検証例 ρ = 1×10⁻⁸ kg m⁻³（未照合）"
+range       = [1.0e-9, 1.0e-7]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-008"]
+
+[em.existing_s07_c.alfven_length]
+label       = "周期領域の長さ L"
+unit        = "m"
+default     = 1.0
+source      = "既存試験 plasma_waves の検証例 L = 1 m（未照合）"
+range       = [0.2, 2.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-008"]
+
+[em.existing_s07_c.sheath_density]
+label       = "シース端のプラズマ密度 n_e"
+unit        = "m^-3"
+default     = 1.0e16
+source      = "既存試験 plasma_sheath の検証例 n = 1×10¹⁶ m⁻³（未照合）"
+range       = [1.0e14, 1.0e18]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-013"]
+
+[em.existing_s07_c.sheath_temperature]
+label       = "電子温度 T_e (2 eV)"
+unit        = "K"
+default     = 23209.036
+source      = "2 eV ≈ 2.32×10⁴ K（既存試験 plasma_sheath の検証例、未照合）"
+range       = [5802.259, 116045.18]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-013"]
+
+[em.existing_s07_c.sheath_voltage]
+label       = "表面とプラズマの電位差 V"
+unit        = "V"
+default     = 100.0
+source      = "既存試験 plasma_sheath の検証例 V = 100 V（未照合）"
+range       = [10.0, 1000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-013"]
+
+[em.existing_s07_c.sheath_thickness]
+label       = "シースの厚さ s"
+unit        = "m"
+default     = 1.0e-3
+source      = "既存試験 plasma_sheath の検証例 s = 1 mm（未照合）"
+range       = [2.0e-4, 5.0e-3]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-013"]
+
+[em.existing_s07_c.emission_temperature]
+label       = "放電管内の気体温度 T"
+unit        = "K"
+default     = 500.0
+source      = "ネオン放電管の気体温度の例 500 K（未照合）"
+range       = [100.0, 2000.0]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-015"]
+
+[em.existing_s07_c.emission_lifetime]
+label       = "励起準位の寿命 τ"
+unit        = "s"
+default     = 1.0e-8
+source      = "励起準位の寿命の例 10 ns（未照合）"
+range       = [1.0e-9, 1.0e-6]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-015"]
+
+[em.existing_s07_c.iono_peak_density]
+label       = "電離層の最大電子密度 n_e"
+unit        = "m^-3"
+default     = 1.0e12
+source      = "カード PH-21-016 §10 の数値例 n_e = 10¹² m⁻³（f_p = 8.98 MHz、未照合）"
+range       = [1.0e11, 1.0e13]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-016"]
+
+[em.existing_s07_c.iono_layer_height]
+label       = "電離層のピーク高度 h_m"
+unit        = "m"
+default     = 300.0e3
+source      = "既存試験 plasma_waves の検証例 h_m = 300 km（未照合）"
+range       = [150.0e3, 500.0e3]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-016"]
+
+[em.existing_s07_c.iono_layer_halfwidth]
+label       = "放物型電子密度分布の半幅 y"
+unit        = "m"
+default     = 100.0e3
+source      = "既存試験 plasma_waves の検証例 y = 100 km（未照合）"
+range       = [30.0e3, 200.0e3]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-016"]
+
+[em.existing_s07_c.iono_zenith_angle]
+label       = "電波の地表からの天頂角 θ"
+unit        = "rad"
+default     = 0.6
+source      = "実験室の設定（天頂角 0.6 rad、未照合）"
+range       = [0.0, 1.2]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-016"]
+
+[em.existing_s07_c.iono_wave_frequency]
+label       = "入射電波の周波数 f"
+unit        = "Hz"
+default     = 5.0e6
+source      = "短波 5 MHz（実験室の設定、未照合）"
+range       = [1.0e6, 2.0e7]
+propagation = ["direct"]
+affects     = []
+keyframable = false
+terms       = ["PH-21-016"]
