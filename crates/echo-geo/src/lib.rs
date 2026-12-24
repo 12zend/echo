@@ -19,6 +19,7 @@ pub mod hypsometry;
 pub mod legendre;
 pub mod pchip;
 pub mod quadrature;
+pub mod slope;
 pub mod surface_climate;
 pub mod terrain;
 
