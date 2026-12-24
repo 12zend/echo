@@ -1,1 +1,13 @@
 # T-0420: echo-mech の実験室 existing_s03_c のパラメータ。既定値は現実の値（出典付き）。
+
+[mech.existing_s03_c]
+pumping = { label = "長さを変える幅（パラメータ励振の強さ）", unit = "1", default = 0.2, source = "ぶらんこをこぐ程度", range = [0.02, 0.6], propagation = ["direct"], terms = ["PH-03-047"] }
+hardening = { label = "振れ幅が大きいほど硬くなる度合い（無次元）", unit = "1", default = 0.5, source = "模型の量", range = [0.02, 3.0], propagation = ["direct"], terms = ["PH-03-048"] }
+tilt = { label = "最初の回転軸のずれ", unit = "rad", default = 0.01, source = "手で投げ上げた例", range = [0.0005, 0.3], propagation = ["direct"], terms = ["PH-03-049", "PH-03-050"] }
+rubbing_speed = { label = "こする速さ", unit = "m s^-1", default = 0.05, source = "弓でこする程度", range = [0.01, 0.3], propagation = ["direct"], terms = ["PH-03-052"] }
+coupling = { label = "ばねのつなぎの強さ（本体のばねに対する比）", unit = "1", default = 0.1, source = "弱いつなぎの例", range = [0.01, 1.0], propagation = ["direct"], terms = ["PH-03-057"] }
+knock_speed = { label = "ならんだ球の列に当てる球の速さ", unit = "m s^-1", default = 1.0, source = "カチカチ玉の程度", range = [0.1, 5.0], propagation = ["direct"], terms = ["PH-03-055"] }
+load = { label = "接触の荷重", unit = "N", default = 10.0, source = "指で押す程度", range = [0.5, 500.0], propagation = ["direct"], terms = ["PH-25-001", "PH-25-002"] }
+sliding_speed = { label = "滑る速さ", unit = "m s^-1", default = 1.0, source = "例", range = [0.05, 30.0], propagation = ["direct"], terms = ["PH-25-003", "PH-25-009", "PH-25-012"] }
+rolling_speed = { label = "玉軸受の転がる速さ", unit = "m s^-1", default = 5.0, source = "回転する軸受の程度", range = [0.2, 50.0], propagation = ["direct"], terms = ["PH-25-004"] }
+tyre_pressure = { label = "タイヤの空気圧", unit = "Pa", default = 220000.0, source = "乗用車の指定空気圧の程度", range = [100000.0, 1000000.0], propagation = ["direct"], terms = ["PH-25-011"] }

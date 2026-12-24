@@ -235,3 +235,8 @@ pub fn at_pixels<T>(width: usize, height: usize, f: impl Fn(f64, f64) -> T) -> V
 pub fn luminance(p: [f32; 3]) -> f64 {
     0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2])
 }
+
+/// Turns any error of a model into a lab error; use as `.map_err(fail)`.
+pub fn fail(e: impl core::fmt::Debug) -> LabError {
+    LabError(format!("{e:?}"))
+}
