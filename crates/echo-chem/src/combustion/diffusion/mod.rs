@@ -9,7 +9,9 @@
 //!
 //! Terms: PH-12-004, PH-12-008, PH-12-009, PH-12-010
 
+pub mod buoyant;
 pub mod emission;
+pub mod hankel;
 pub mod mixture;
 pub mod radiation;
 pub mod soot;
