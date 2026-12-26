@@ -153,11 +153,9 @@ fn overriding_planck_constant_changes_radiance_and_scales_sigma_by_inverse_cube(
         .into_iter()
         .partition(|n| n.derived_from.is_empty());
     assert!(derived.iter().any(|n| n.id == "const.sigma_SB"));
-    assert!(
-        derived
-            .iter()
-            .all(|n| n.derived_from.iter().any(|d| d.starts_with("const.")))
-    );
+    // `derived_from` names only the direct inputs, so follow the declared graph back to h.
+    let followers = reg.dependents("const.h");
+    assert!(derived.iter().all(|n| followers.contains(&n.id.as_str())));
     assert_eq!(non_default.len(), 1);
     assert_eq!(non_default[0].id, "const.h");
 
