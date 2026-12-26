@@ -10,11 +10,11 @@ use echo_core::spectral::Spectrum;
 use echo_core::units::{Length, SpectralRadiance};
 
 use super::environment::EnvironmentMap;
-use super::extended::{Bender, Lights, Thermal, Volume};
+use super::extended::{Bender, Haze, Lights, Thermal, Volume};
 use super::sun::SunDisk;
 use super::surface::SpectralSurface;
 use super::texture::{Mask, SpectralMap};
-use crate::geometry::{ConvexSolid, Hit, Mesh, Ray, Shape};
+use crate::geometry::{ConvexSolid, Herd, Hit, Mesh, Ray, Shape};
 use crate::volume::MediumSpec;
 
 /// Surface attributes used by the path tracer.
@@ -194,6 +194,8 @@ pub enum PrimitiveShape {
     Analytic(Shape),
     /// Triangle mesh, shared between primitives.
     Mesh(Arc<Mesh>),
+    /// Many copies of a few meshes.
+    Many(Arc<Herd>),
 }
 
 impl PrimitiveShape {
@@ -204,6 +206,7 @@ impl PrimitiveShape {
         match self {
             Self::Analytic(shape) => shape.intersect(ray),
             Self::Mesh(mesh) => mesh.intersect(ray).map(|m| m.hit),
+            Self::Many(herd) => herd.intersect(ray),
         }
     }
 }
@@ -211,6 +214,12 @@ impl PrimitiveShape {
 impl From<Shape> for PrimitiveShape {
     fn from(shape: Shape) -> Self {
         Self::Analytic(shape)
+    }
+}
+
+impl From<Herd> for PrimitiveShape {
+    fn from(herd: Herd) -> Self {
+        Self::Many(Arc::new(herd))
     }
 }
 
@@ -243,6 +252,18 @@ pub struct Primitive {
 }
 
 impl Primitive {
+    /// Whether every hit of the shape stops a straight ray.
+    fn is_opaque(&self) -> bool {
+        self.clip.is_none()
+            && self.excluded.is_empty()
+            && self.masks.is_empty()
+            && match &self.material.surface {
+                SpectralSurface::Lambert { .. } | SpectralSurface::Conductor { .. } => true,
+                SpectralSurface::Dielectric { .. } => false,
+                SpectralSurface::Extended(e) => !e.is_straight(),
+            }
+    }
+
     /// Unclipped primitive. `shape` is an analytic [`Shape`] or a [`Mesh`].
     ///
     /// Terms: PH-08-002
@@ -401,6 +422,9 @@ pub struct Scene {
     portals: Vec<Portal>,
     volumes: Vec<Volume>,
     benders: Vec<Bender>,
+    haze: Option<Haze>,
+    /// Whether some surface lets a straight ray through.
+    clear: bool,
     /// Set by [`Self::use_extended`] or by the content.
     extended: bool,
     polarizing: bool,
@@ -433,6 +457,8 @@ impl Scene {
             portals: Vec::new(),
             volumes: Vec::new(),
             benders: Vec::new(),
+            haze: None,
+            clear: false,
             extended: false,
             polarizing: false,
             lights: Cache::default(),
@@ -466,6 +492,19 @@ impl Scene {
     /// The regions with curved rays.
     pub fn benders(&self) -> &[Bender] {
         &self.benders
+    }
+
+    /// Sets the air between things: see [`Haze`].
+    ///
+    /// Terms: PH-08-023, PH-09-023
+    pub fn set_haze(&mut self, haze: Haze) {
+        self.haze = Some(haze);
+        self.extended = true;
+    }
+
+    /// The air between things.
+    pub fn haze(&self) -> Option<&Haze> {
+        self.haze.as_ref()
     }
 
     /// Uses the tracer of [`super::extended`] even for ordinary content. It samples lamps directly,
@@ -608,6 +647,7 @@ impl Scene {
             &primitive.material.surface,
             SpectralSurface::Extended(e) if e.is_polarizing()
         );
+        self.clear |= !primitive.is_opaque();
         self.lights = Cache::default();
         self.primitives.push(primitive);
     }
@@ -671,6 +711,25 @@ impl Scene {
     pub fn intersect(&self, ray: &Ray) -> Option<(Hit, &Primitive)> {
         let (hit, i) = self.intersect_indexed(ray)?;
         Some((hit, &self.primitives[i]))
+    }
+
+    /// Whether an opaque surface is in the way of a ray. Stops at the first one.
+    ///
+    /// Terms: PH-08-087
+    pub(crate) fn is_blocked(&self, ray: &Ray) -> bool {
+        self.primitives
+            .iter()
+            .filter(|p| p.is_opaque())
+            .any(|p| match &p.shape {
+                PrimitiveShape::Mesh(m) => m.blocks(ray),
+                PrimitiveShape::Many(h) => h.blocks(ray),
+                PrimitiveShape::Analytic(s) => s.intersect(ray).is_some(),
+            })
+    }
+
+    /// Whether there are surfaces that are not [`Primitive::is_opaque`].
+    pub(crate) fn has_clear(&self) -> bool {
+        self.clear
     }
 
     /// As [`Self::intersect`], with the index of the primitive.

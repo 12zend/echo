@@ -23,7 +23,10 @@
 
 pub mod bend;
 pub mod field;
+pub mod grain;
+pub mod haze;
 mod lights;
+mod look;
 mod place;
 pub mod surface;
 #[cfg(test)]
@@ -38,6 +41,8 @@ use echo_optmat::emission::planck::{PlanckConstants, spectral_radiance};
 
 pub use bend::Bender;
 pub use field::{ScalarField, ToLocal};
+pub use haze::Haze;
+pub use look::{Look, look};
 pub use surface::Extended;
 pub use volume::{Phase, SpectralPhase, Volume, VolumeEmission};
 
@@ -289,7 +294,15 @@ fn shadow<'a, const N: usize, const POL: bool>(
     let mut left = limit;
     for _ in 0..MAX_CROSSINGS {
         ray.t_max = left;
-        let hit = scene.intersect(&ray);
+        if scene.is_blocked(&ray) {
+            return None;
+        }
+        // Nothing but clear surfaces can be left.
+        let hit = if scene.has_clear() {
+            scene.intersect(&ray)
+        } else {
+            None
+        };
         let d = hit.as_ref().map_or(left, |(h, _)| h.t);
         // What stops the ray for good comes before the costly walk through the volumes.
         let passed = match &hit {
@@ -690,13 +703,15 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
     let depolarizer = Mueller::ideal_depolarizer();
     let mut pieces = 0;
     // Sunlight into clear bodies is sampled at every diffuse vertex; paths that find the Sun by chance
-    // after leaving the body once are the same light. With the light tracer on, that has it.
-    let windows = !split
-        && config.sun_sampling != SunSampling::BsdfOnly
+    // after leaving the body once are the same light. With the light tracer on, that has it at the first
+    // vertex.
+    let windows = config.sun_sampling != SunSampling::BsdfOnly
         && scene.sun().is_some()
         && scene.primitives().iter().any(is_window);
     // 0: at a diffuse vertex, 1: left a clear body since, 2: anything else.
     let mut left_water = 2_u8;
+    // After the first matte vertex the fine detail of a surface only averages out.
+    let mut coarse = false;
 
     let mut depth = 0;
     let mut turned = true;
@@ -804,6 +819,20 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
         if beta.iter().all(|&b| b == 0.0) {
             break;
         }
+        // The air of a landscape on the way to what the ray meets.
+        let met = event
+            .as_ref()
+            .map(|e| e.0)
+            .or(hit_pair.as_ref().map(|(h, _)| h.t));
+        if let Some(air) = scene.haze()
+            && (met.is_some() || !coarse)
+        {
+            let (keep, gain) = air.along(scene, (ray.origin, ray.dir), met, &lambdas);
+            for i in 0..N {
+                add::<POL>(&mut out[i], &pending[i], beta[i] * gain[i]);
+                beta[i] *= keep[i];
+            }
+        }
 
         if let Some((t, matter)) = event {
             chain = 2;
@@ -847,6 +876,7 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
             };
             site.direct::<POL>(&respond, &|_| medium, &mut out, &mut draw);
             left_water = 0;
+            coarse = true;
             let p0 = phase(0, dir.dot(new_dir));
             if p0 <= 0.0 {
                 break;
@@ -951,6 +981,39 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
 
         if let SpectralSurface::Extended(e) = surface {
             chain = 2;
+            // Relief and smooth shading tilt the surface.
+            let local = match &**e {
+                Extended::Real(m) => Some(m.place(&primitive.shape, hit.point, hit.tag)),
+                _ => None,
+            };
+            let tilted = match (&**e, &local) {
+                (Extended::Real(m), Some(place)) => {
+                    let smooth = if hit.smooth.dot(hit.normal) > 0.0 {
+                        hit.smooth
+                    } else {
+                        hit.normal
+                    };
+                    // After the first matte surface only the mean slope would matter, which is none.
+                    let n = if !coarse {
+                        m.normal(place, smooth, hit.tag, hit.t)
+                    } else {
+                        smooth
+                    };
+                    let n = if front { n } else { -n };
+                    let c = n.dot(wo);
+                    // Seen from behind, the slope would hide itself: it is laid back to a grazing view.
+                    if c > 0.02 {
+                        n
+                    } else {
+                        (n + wo * (0.02 - c)).normalized()
+                    }
+                }
+                _ => normal,
+            };
+            let frame = ShadingFrame::new(tilted);
+            let wo_local = frame.to_local(wo);
+            // A direction that is above the tilted surface and below the real one goes into the body.
+            let open = |dir: Vec3<f64>, local: Vec3<f64>| dir.dot(normal) * local.z > 0.0;
             let tint = primitive
                 .material
                 .reflectance_map
@@ -966,6 +1029,9 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
                 wo: wo_local,
                 frame: &frame,
                 front,
+                tag: hit.tag,
+                local,
+                coarse,
             };
             match e.resolve(&at, &mut draw) {
                 Event::Absorbed => break,
@@ -1024,7 +1090,7 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
                     let respond = |dir: Vec3<f64>, _: Kind| {
                         let l = frame.to_local(dir);
                         let value: [f64; N] = std::array::from_fn(|i| {
-                            if beta[i] == 0.0 {
+                            if beta[i] == 0.0 || !open(dir, l) {
                                 0.0
                             } else {
                                 lobe.eval(i, l, wo_local) * l.z.abs()
@@ -1053,12 +1119,13 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
                     };
                     site.direct::<POL>(&respond, &|_| medium, &mut out, &mut draw);
                     left_water = 0;
+                    coarse = true;
                     let pdf = lobe.pdf(wi_local, wo_local);
-                    if pdf <= 0.0 {
+                    if pdf <= 0.0 || !open(wi, wi_local) {
                         break;
                     }
                     let f: [f64; N] = std::array::from_fn(|i| {
-                        lobe.eval(i, wi_local, wo_local) * wi_local.z / pdf
+                        lobe.eval(i, wi_local, wo_local) * wi_local.z.abs() / pdf
                     });
                     beta.iter_mut().zip(f).for_each(|(b, f)| *b *= f);
                     if POL {
@@ -1151,13 +1218,14 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
                 normal: Some(hit.normal),
                 wo,
                 portals: config.portal_sampling && !scene.portals().is_empty(),
-                windows,
+                windows: windows && !(split && chain == 1 && deltas == 0),
             };
             let side = |dir: Vec3<f64>| {
                 medium_after(scene, primitive, front, dir.dot(normal) < 0.0, medium)
             };
             site.direct::<POL>(&respond, &side, &mut out, &mut draw);
             left_water = 0;
+            coarse = true;
             partner = Some((s.pdf, hit.point));
         }
 

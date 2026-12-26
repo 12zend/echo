@@ -203,10 +203,32 @@ impl Bvh {
 
     /// Visits nodes near-first and updates `best` with the nearest triangle hit.
     pub(crate) fn traverse(&self, s: &RaySetup, mesh: &TriangleMesh, best: &mut Best) {
+        let limit = best.t;
+        self.visit(s, limit, |tri, _| {
+            let [a, b, c] = mesh.triangles[tri as usize];
+            let corners = [
+                mesh.vertices[a as usize],
+                mesh.vertices[b as usize],
+                mesh.vertices[c as usize],
+            ];
+            let (t, bary) = hit_triangle(s, &corners, best.t)?;
+            best.offer(t, tri, bary);
+            Some(best.t)
+        });
+    }
+
+    /// Visits nodes near-first. `meet(item, limit)` tests an item and returns the new limit of the ray
+    /// parameter when it was hit.
+    pub(crate) fn visit(
+        &self,
+        s: &RaySetup,
+        mut limit: f64,
+        mut meet: impl FnMut(u32, f64) -> Option<f64>,
+    ) {
         if self.nodes.is_empty() {
             return;
         }
-        let mut stack: Vec<u32> = Vec::with_capacity(64);
+        let mut stack = Stack::default();
         let mut current = 0u32;
         loop {
             match &self.nodes[current as usize] {
@@ -215,16 +237,10 @@ impl Bvh {
                     first,
                     count,
                 } => {
-                    if bounds.overlaps_ray(s, best.t) {
-                        for &tri in &self.order[*first as usize..(*first + *count) as usize] {
-                            let [a, b, c] = mesh.triangles[tri as usize];
-                            let corners = [
-                                mesh.vertices[a as usize],
-                                mesh.vertices[b as usize],
-                                mesh.vertices[c as usize],
-                            ];
-                            if let Some((t, bary)) = hit_triangle(s, &corners, best.t) {
-                                best.offer(t, tri, bary);
+                    if bounds.overlaps_ray(s, limit) {
+                        for &item in &self.order[*first as usize..(*first + *count) as usize] {
+                            if let Some(t) = meet(item, limit) {
+                                limit = t;
                             }
                         }
                     }
@@ -238,7 +254,7 @@ impl Bvh {
                     second,
                     axis,
                 } => {
-                    if !bounds.overlaps_ray(s, best.t) {
+                    if !bounds.overlaps_ray(s, limit) {
                         match stack.pop() {
                             Some(next) => current = next,
                             None => return,
@@ -257,6 +273,42 @@ impl Bvh {
                 }
             }
         }
+    }
+}
+
+/// Nodes still to visit. The first ones need no allocation.
+struct Stack {
+    near: [u32; 48],
+    len: usize,
+    more: Vec<u32>,
+}
+
+impl Default for Stack {
+    fn default() -> Self {
+        Self {
+            near: [0; 48],
+            len: 0,
+            more: Vec::new(),
+        }
+    }
+}
+
+impl Stack {
+    fn push(&mut self, n: u32) {
+        if self.len < self.near.len() {
+            self.near[self.len] = n;
+            self.len += 1;
+        } else {
+            self.more.push(n);
+        }
+    }
+
+    fn pop(&mut self) -> Option<u32> {
+        if let Some(n) = self.more.pop() {
+            return Some(n);
+        }
+        self.len = self.len.checked_sub(1)?;
+        Some(self.near[self.len])
     }
 }
 

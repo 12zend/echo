@@ -618,3 +618,94 @@ fn the_sun_shines_into_water() {
     let waves = light(Some(0.03)) / dry;
     assert!((waves / level - 1.0).abs() < 0.05, "{waves} {level}");
 }
+
+/// Bumpy, glossy material of the reflectance `rho`, a leaf when light goes `through`.
+fn real(rho: f64, index: f64, through: f64, height: f64) -> Extended {
+    use super::grain::{Grain, Pattern, Term};
+    let term = |weight: f64, size: f64| Term {
+        pattern: Pattern::Fractal {
+            octaves: 4,
+            hurst: 0.8,
+        },
+        size: [size; 3],
+        weight,
+        seed: 1,
+    };
+    let mut m = surface::Real::new(vec![flat(rho)], Grain::even(0.0), index).unwrap();
+    m.alpha = Grain {
+        base: 0.3,
+        terms: vec![term(0.1, 0.3)],
+        range: (0.1, 0.6),
+    };
+    m.through = through;
+    if height > 0.0 {
+        m.relief = Some(Grain {
+            base: 0.0,
+            terms: vec![term(height, 0.2)],
+            range: (-1.0, 1.0),
+        });
+    }
+    Extended::Real(m)
+}
+
+/// In an evenly bright surrounding a body that absorbs nothing looks like the surroundings: matte, under
+/// a clear face, and as a leaf. A rough face and the slopes of the relief lose a few per cent.
+#[test]
+fn a_real_material_keeps_the_light() {
+    let shine = |m: Extended| {
+        let mut s = sky(1.0);
+        s.push(sphere([0.0; 3], 1.0, ext(m)));
+        mean(&s, ray([0.0, 0.0, 5.0], [0.3, 0.2, 0.0]), 40_000).0
+    };
+    let dull = shine(real(0.999, 1.0, 0.0, 0.0));
+    assert!((dull - 1.0).abs() < 0.01, "{dull}");
+    let glossy = shine(real(0.999, 1.5, 0.0, 0.0));
+    assert!((0.93..1.01).contains(&glossy), "{glossy}");
+    let leaf = shine(real(0.999, 1.5, 0.5, 0.0));
+    assert!((0.9..1.01).contains(&leaf), "{leaf}");
+    let bumpy = shine(real(0.999, 1.5, 0.0, 0.01));
+    assert!((0.88..1.01).contains(&bumpy), "{bumpy}");
+}
+
+/// A rough bright ground under an even sky stays bright towards the horizon.
+#[test]
+fn rough_ground_is_not_black_at_grazing_angles() {
+    let Extended::Real(mut m) = real(0.5, 1.4, 0.0, 0.0) else {
+        unreachable!()
+    };
+    m.alpha = grain::Grain::even(0.75);
+    let mut s = sky(1.0);
+    s.push(Primitive::new(
+        Shape::Plane(Plane::new(Vec3::zero(), Vec3::new(0.0, 1.0, 0.0))),
+        ext(Extended::Real(m)),
+    ));
+    let look = |far: f64| mean(&s, ray([0.0, 1.0, 0.0], [far, 0.0, 0.0]), 20_000).0;
+    let (steep, low) = (look(0.1), look(30.0));
+    assert!(low > 0.9 * steep && low < 1.2 * steep, "{steep} {low}");
+}
+
+/// Far things take the colour of the air, near ones keep theirs, and in between the contrast falls to
+/// 2 % at the visibility.
+#[test]
+fn haze_hides_far_things() {
+    let look = |d: f64, visibility: f64| {
+        let mut s = sky(1e12);
+        s.push(sphere(
+            [0.0, 2.0, -d - 1.0],
+            1.0,
+            Material::lambertian(flat(0.0)),
+        ));
+        if visibility > 0.0 {
+            let h = Haze::new(&s, visibility, 0.0).unwrap();
+            s.set_haze(h);
+        }
+        mean(&s, ray([0.0, 2.0, 0.0], [0.0, 2.0, -d]), 64).0
+    };
+    assert!(look(1.0, 2e4) < 1e-3 * look(1e6, 2e4));
+    let far = look(4e5, 2e4);
+    let left = |x: f64| 1.0 - look(x, 2e4) / far;
+    // Averaged over the colours, which reach differently far.
+    let at = left(2e4);
+    assert!((0.012..0.04).contains(&at), "{at}");
+    assert!((left(1e4) - at.sqrt()).abs() < 0.03);
+}

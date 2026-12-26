@@ -59,6 +59,11 @@ pub struct Hit {
     pub normal: Vec3<f64>,
     /// `true` when the ray arrives from the side the normal points to (`dir · normal < 0`).
     pub front_face: bool,
+    /// Unit normal of the smooth surface that the triangles of a mesh stand for; `normal` where there is
+    /// none.
+    pub smooth: Vec3<f64>,
+    /// Index of the copy in a [`super::Herd`], 0 otherwise.
+    pub tag: u32,
 }
 
 impl Hit {
@@ -71,6 +76,8 @@ impl Hit {
             point,
             normal: outward_normal,
             front_face: dir.dot(outward_normal) < 0.0,
+            smooth: outward_normal,
+            tag: 0,
         }
     }
 }

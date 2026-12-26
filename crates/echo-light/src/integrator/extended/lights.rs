@@ -98,7 +98,8 @@ impl Lights {
                             power: radiance * area,
                         })
                     }
-                    PrimitiveShape::Analytic(_) => None,
+                    // Glowing copies are found by chance.
+                    PrimitiveShape::Analytic(_) | PrimitiveShape::Many(_) => None,
                 });
             out.of_primitive
                 .push(lamp.is_some().then_some(out.lamps.len()));

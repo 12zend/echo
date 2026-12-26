@@ -21,6 +21,7 @@ impl Extended {
                 &mut s.to_local
             }
             Self::Sheet(s) => &mut s.to_local,
+            Self::Real(s) => &mut s.to_local,
             Self::Fluorescent(_) | Self::Retro(_) | Self::Regolith(_) => return self,
         };
         *frame = frame.after(map);

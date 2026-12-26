@@ -202,6 +202,22 @@ impl Mesh {
         self.finish(ray, best)
     }
 
+    /// Whether anything is hit within the interval of the ray. Stops at the first hit.
+    ///
+    /// Terms: PH-08-087
+    pub fn blocks(&self, ray: &Ray) -> bool {
+        let setup = RaySetup::new(ray);
+        let mut met = false;
+        self.bvh.visit(&setup, ray.t_max, |tri, limit| {
+            if !met && hit_triangle(&setup, &self.mesh.corners(tri as usize), limit).is_some() {
+                met = true;
+            }
+            // No box is left on an empty interval.
+            met.then_some(f64::NEG_INFINITY)
+        });
+        met
+    }
+
     /// Nearest hit by testing every triangle. Reference for [`Mesh::intersect`].
     ///
     /// Terms: PH-08-002
@@ -236,8 +252,10 @@ impl Mesh {
             }
             None => geometric,
         };
+        let mut hit = Hit::new(best.t, point, geometric, ray.dir);
+        hit.smooth = shading_normal;
         Some(MeshHit {
-            hit: Hit::new(best.t, point, geometric, ray.dir),
+            hit,
             triangle: best.tri,
             shading_normal,
         })

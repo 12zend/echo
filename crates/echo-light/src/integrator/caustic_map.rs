@@ -439,7 +439,7 @@ fn cell_area(primitive: &Primitive, key: &CellKey, cell_m: f64) -> f64 {
     let (x0, y0) = (key.ix as f64 * cell_m, key.iy as f64 * cell_m);
     let square = cell_m * cell_m;
     match &primitive.shape {
-        PrimitiveShape::Analytic(_) => square,
+        PrimitiveShape::Analytic(_) | PrimitiveShape::Many(_) => square,
         PrimitiveShape::Mesh(mesh) => {
             let tm = mesh.mesh();
             let mut area = 0.0;

@@ -18,8 +18,8 @@
 use std::f64::consts::PI;
 use std::sync::Arc;
 
-use echo_core::math::Vec3;
 use echo_core::math::complex::Complex64;
+use echo_core::math::{Mat3, Vec3};
 use echo_core::spectral::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, Spectrum};
 use echo_core::units::Length;
 use echo_optmat::dispersion::Glass;
@@ -30,8 +30,10 @@ use echo_optmat::wave_optics::grating::lamellar_efficiency;
 use echo_optmat::wave_optics::multilayer::{self, Stack};
 
 use super::super::path::Frame;
+use super::super::scene::PrimitiveShape;
 use super::Draw;
 use super::field::{ScalarField, ToLocal};
+use super::grain::Grain;
 use crate::polarization::vertex::normalized_jones;
 use crate::polarization::{Frame as StokesFrame, Mueller};
 
@@ -209,6 +211,184 @@ impl PartialEq for Regolith {
     }
 }
 
+/// Opaque material as it is found: its colour, its gloss and its height change from place to place. Matte
+/// ground under a thin clear face (the binder of paint, the cell wall of a leaf, the water on a stone)
+/// with a GGX width of its own. A share of the diffuse light can leave at the back (leaves, paper).
+///
+/// Terms: PH-08-007, PH-08-083, PH-08-084, PH-08-011
+#[derive(Debug, Clone, PartialEq)]
+pub struct Real {
+    /// Reflectances that the place chooses from.
+    pub tones: Vec<Spectrum>,
+    /// Which: 0 is the first, 1 the last, and mixtures in between.
+    pub tone: Grain,
+    /// Index of the clear face; 1 without a face.
+    pub index: f64,
+    /// GGX width of the face.
+    pub alpha: Grain,
+    /// Height above the drawn surface, m. It tilts the surface and does not move it.
+    pub relief: Option<Grain>,
+    /// Share of the diffuse light that leaves at the back.
+    pub through: f64,
+    /// Frame of the fields.
+    pub to_local: ToLocal,
+    /// `1 − K` of the face, seen from inside.
+    escape: f64,
+    /// What a flat boundary lets through of even light, over the same for `alpha` in steps of 1/8.
+    passes: [f64; 9],
+}
+
+/// Reflectance of a clear face of the index `n` for unpolarized light at the cosine `c` outside.
+fn face(n: f64, c: f64) -> f64 {
+    if n <= 1.0 {
+        return 0.0;
+    }
+    let c = c.clamp(0.0, 1.0);
+    let t = (1.0 - (1.0 - c * c) / (n * n)).sqrt();
+    let (s, p) = ((c - n * t) / (c + n * t), (n * c - t) / (n * c + t));
+    0.5 * (s * s + p * p)
+}
+
+/// Point in the frame of a material.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Placed {
+    point: Vec3<f64>,
+    /// Takes a slope to the world.
+    turn: Mat3<f64>,
+    /// Size of the object, 1 for one as it was made.
+    size: f64,
+}
+
+fn scaled(s: f64) -> Mat3<f64> {
+    Mat3::from_rows([[s, 0.0, 0.0], [0.0, s, 0.0], [0.0, 0.0, s]])
+}
+
+/// Reflectance of a rough boundary as a mean over the facets that a ray with the cosine `mu` meets (visible
+/// normals of GGX). At grazing rays the facets that face the ray count, so a rough surface does not turn
+/// into a mirror there. The mean is that of a flat boundary at a steeper angle; the constant fits numerical
+/// means to 0.04 for `alpha` from 0.1 to 1 and indices of 1.3 and 1.5.
+fn rough_face(index: f64, mu: f64, alpha: f64) -> f64 {
+    face(
+        index,
+        (mu * mu + 0.3 * alpha * (1.0 - mu * mu)).sqrt().min(1.0),
+    )
+}
+
+impl Real {
+    /// Material without relief, gloss and light through it; the fields are public.
+    ///
+    /// # Errors
+    /// Fails without a reflectance and for an index below 1.
+    ///
+    /// Terms: PH-08-007, PH-08-083
+    pub fn new(tones: Vec<Spectrum>, tone: Grain, index: f64) -> Result<Self, String> {
+        if tones.is_empty() || !(1.0..=4.0).contains(&index) {
+            return Err("a material needs a reflectance and an index of at least 1".into());
+        }
+        let m = 256;
+        let pass = |alpha: f64| -> f64 {
+            (0..m)
+                .map(|j| {
+                    let mu = (f64::from(j) + 0.5) / f64::from(m);
+                    2.0 * mu * (1.0 - rough_face(index, mu, alpha)) / f64::from(m)
+                })
+                .sum()
+        };
+        let t = pass(0.0);
+        Ok(Self {
+            tones,
+            tone,
+            index,
+            alpha: Grain::even(0.5),
+            relief: None,
+            through: 0.0,
+            to_local: ToLocal::identity(),
+            escape: t / (index * index),
+            passes: std::array::from_fn(|k| t / pass(k as f64 / 8.0)),
+        })
+    }
+
+    /// Normal of the surface with its relief. `n` is the smooth normal, outwards; `far` the length of the
+    /// ray, which sets the finest detail that matters; `place` the point in the frame of the fields with
+    /// the map of slopes back to the world.
+    pub(crate) fn normal(&self, place: &Placed, n: Vec3<f64>, tag: u32, far: f64) -> Vec3<f64> {
+        let Some(h) = &self.relief else { return n };
+        let e = (0.3 * h.finest()).max(1.5e-4 * far / place.size);
+        let g = place.turn.mul_vec(h.slope(place.point, tag, e));
+        (n - (g - n * g.dot(n))).normalized()
+    }
+
+    /// Place of a hit in the frame of the fields. A copy in a herd carries its material with it.
+    pub(crate) fn place(&self, shape: &PrimitiveShape, point: Vec3<f64>, tag: u32) -> Placed {
+        if let PrimitiveShape::Many(herd) = shape {
+            let c = &herd.copies()[tag as usize];
+            return Placed {
+                point: c.rotation.transpose().mul_vec(point - c.position) * (1.0 / c.scale),
+                turn: c.rotation,
+                size: c.scale,
+            };
+        }
+        let m = &self.to_local.linear;
+        let size = 1.0 / m.determinant().abs().cbrt();
+        Placed {
+            point: self.to_local.point(point),
+            turn: m.transpose() * scaled(size),
+            size,
+        }
+    }
+
+    /// Reflectance at a place for some wavelengths.
+    pub(crate) fn colour(&self, place: &Placed, tag: u32, lambdas: &[Length; 3]) -> [f64; 3] {
+        let x = self.tone.at(place.point, tag);
+        lambdas.map(|l| self.reflectance(x, l))
+    }
+
+    fn reflectance(&self, x: f64, lambda: Length) -> f64 {
+        let x = x.clamp(0.0, 1.0) * (self.tones.len() - 1) as f64;
+        let i = (x as usize).min(self.tones.len().saturating_sub(2));
+        let a = self.tones[i].eval(lambda);
+        match self.tones.get(i + 1) {
+            Some(b) => a + (b.eval(lambda) - a) * (x - i as f64),
+            None => a,
+        }
+    }
+
+    fn resolve<const N: usize>(&self, hit: &At<N>) -> Event<N> {
+        let q = hit.local.map_or(hit.point, |p| p.point);
+        let n2 = self.index * self.index;
+        let least = if hit.coarse { 2 } else { u8::MAX };
+        let tone = self.tone.up_to(q, hit.tag, least);
+        let alpha = self.alpha.up_to(q, hit.tag, least).clamp(0.02, 1.0);
+        // A rough boundary lets a little more of the light from all sides in; as much must not come out.
+        let k = ((8.0 * alpha) as usize).min(7);
+        let even =
+            self.passes[k] + (self.passes[k + 1] - self.passes[k]) * (8.0 * alpha - k as f64);
+        let ground: [f64; N] = std::array::from_fn(|i| {
+            let rho = (self.reflectance(tone, hit.lambdas[i]) * hit.tint[i]).clamp(0.0, 0.999);
+            if self.index > 1.0 {
+                even * rho / (n2 * (1.0 - rho * (1.0 - self.escape)))
+            } else {
+                rho
+            }
+        });
+        let gloss = if self.index > 1.0 {
+            let f = rough_face(self.index, hit.wo.z, alpha);
+            let d = ground.iter().sum::<f64>() / N as f64 * n2 * (1.0 - f);
+            (f / (f + d).max(1e-9)).clamp(0.15, 0.85)
+        } else {
+            0.0
+        };
+        let lobe = Lobe::Real {
+            ground,
+            index: self.index,
+            alpha,
+            through: self.through,
+            gloss,
+        };
+        Event::Lobe(lobe, [1.0; N], None)
+    }
+}
+
 /// Surfaces of the extended path tracer.
 ///
 /// Terms: PH-08-085
@@ -228,6 +408,8 @@ pub enum Extended {
     Retro(Retro),
     /// Lunar-type soil.
     Regolith(Regolith),
+    /// Material that changes from place to place.
+    Real(Real),
 }
 
 /// Event with a fixed direction.
@@ -262,6 +444,15 @@ pub(crate) enum Lobe<const N: usize> {
     Retro { albedo: [f64; N], width: f64 },
     /// Hapke surface.
     Regolith([HapkeParams; N]),
+    /// Matte ground under a rough clear face, both at once.
+    Real {
+        ground: [f64; N],
+        index: f64,
+        alpha: f64,
+        through: f64,
+        /// Chance of the face.
+        gloss: f64,
+    },
 }
 
 /// What happens at the hit.
@@ -805,6 +996,12 @@ pub(crate) struct At<'a, const N: usize> {
     pub(crate) frame: &'a Frame,
     /// Seen from the side of the normal.
     pub(crate) front: bool,
+    /// Copy that was hit.
+    pub(crate) tag: u32,
+    /// Place in the frame of a [`Real`] material.
+    pub(crate) local: Option<Placed>,
+    /// Seen by a matte surface: fine detail does not matter.
+    pub(crate) coarse: bool,
 }
 
 impl Extended {
@@ -816,6 +1013,7 @@ impl Extended {
             Self::Grating(s) => s.resolve(hit, draw),
             Self::Fluorescent(s) => s.resolve(hit, draw),
             Self::Sheet(_) => Event::Sheet,
+            Self::Real(s) => s.resolve(hit),
             Self::Retro(s) => {
                 let albedo = std::array::from_fn(|i| s.albedo.eval(hit.lambdas[i]) * hit.tint[i]);
                 let lobe = Lobe::Retro {
@@ -906,6 +1104,7 @@ impl Extended {
             Self::Retro(r) => r.albedo.eval(lambda),
             Self::Sheet(_) => 1.0,
             Self::Regolith(_) => 0.1,
+            Self::Real(r) => r.reflectance(r.tone.at(r.to_local.point(point), 0), lambda),
         }
     }
 }
@@ -913,10 +1112,33 @@ impl Extended {
 impl<const N: usize> Lobe<N> {
     /// BSDF of channel `i` for light from `wi` seen along `wo`, both above the surface.
     pub(crate) fn eval(&self, i: usize, wi: Vec3<f64>, wo: Vec3<f64>) -> f64 {
+        if let Self::Real {
+            ground,
+            index,
+            alpha,
+            through,
+            ..
+        } = self
+        {
+            if wo.z <= 0.0 || wi.z == 0.0 {
+                return 0.0;
+            }
+            let share = if wi.z > 0.0 { 1.0 - through } else { *through };
+            let pass = |mu: f64| 1.0 - rough_face(*index, mu, *alpha);
+            let under = pass(wi.z.abs()) * pass(wo.z) * ground[i] / PI;
+            let mut f = share * under;
+            if wi.z > 0.0 && *index > 1.0 {
+                let h = (wi + wo).normalized();
+                let g = Ggx::new(*alpha);
+                f += face(*index, wo.dot(h)) * g.d(h) * g.g2(wo, wi) / (4.0 * wi.z * wo.z);
+            }
+            return f;
+        }
         if wi.z <= 0.0 || wo.z <= 0.0 {
             return 0.0;
         }
         match self {
+            Self::Real { .. } => 0.0,
             Self::Lambert(a) => a[i] / PI,
             Self::Under {
                 coat,
@@ -949,10 +1171,28 @@ impl<const N: usize> Lobe<N> {
 
     /// Density of [`Self::sample`].
     pub(crate) fn pdf(&self, wi: Vec3<f64>, wo: Vec3<f64>) -> f64 {
+        if let Self::Real {
+            alpha,
+            through,
+            gloss,
+            ..
+        } = self
+        {
+            if wo.z <= 0.0 {
+                return 0.0;
+            }
+            let share = if wi.z > 0.0 { 1.0 - through } else { *through };
+            let mut p = (1.0 - gloss) * share * wi.z.abs() / PI;
+            if wi.z > 0.0 && *gloss > 0.0 {
+                p += gloss * Ggx::new(*alpha).reflection_pdf(wo, wi);
+            }
+            return p;
+        }
         if wi.z <= 0.0 || wo.z <= 0.0 {
             return 0.0;
         }
         match self {
+            Self::Real { .. } => 0.0,
             Self::Lambert(_) | Self::Under { .. } | Self::Regolith(_) => wi.z / PI,
             Self::Gloss { alpha, .. } => Ggx::new(*alpha).reflection_pdf(wo, wi),
             Self::Retro { width, .. } => lobe(wi.dot(wo).clamp(-1.0, 1.0).acos(), *width),
@@ -962,7 +1202,28 @@ impl<const N: usize> Lobe<N> {
     /// Direction towards the light.
     pub(crate) fn sample(&self, wo: Vec3<f64>, draw: &mut Draw) -> Option<Vec3<f64>> {
         let (a, b) = (draw.next(), draw.next());
+        if let Self::Real {
+            alpha,
+            through,
+            gloss,
+            ..
+        } = self
+        {
+            if draw.next() < *gloss {
+                let wi = Ggx::new(*alpha).sample_reflection_uv(wo, a, b)?.wi;
+                return (wi.z > 0.0).then_some(wi);
+            }
+            let (s, c) = (2.0 * PI * b).sin_cos();
+            let q = a.sqrt();
+            let side = if *through > 0.0 && draw.next() < *through {
+                -1.0
+            } else {
+                1.0
+            };
+            return Some(Vec3::new(q * c, q * s, side * (1.0 - a).sqrt()));
+        }
         let wi = match self {
+            Self::Real { .. } => return None,
             Self::Lambert(_) | Self::Under { .. } | Self::Regolith(_) => {
                 let (s, c) = (2.0 * PI * b).sin_cos();
                 let r = a.sqrt();

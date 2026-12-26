@@ -7,6 +7,7 @@
 mod bvh;
 mod curved;
 mod generate;
+mod herd;
 mod mesh;
 mod offset;
 mod ray;
@@ -17,6 +18,7 @@ mod solid;
 
 pub use curved::{Annulus, Cylinder, Orientation, Torus};
 pub use generate::{CupFace, CupRegion, CupSpec, CupSurfaces, disc, icosphere, revolve};
+pub use herd::{Copy as HerdCopy, Herd};
 pub use mesh::{Mesh, MeshError, MeshHit, TriangleMesh};
 pub use offset::offset_ray_origin;
 pub use ray::{Hit, Ray};
