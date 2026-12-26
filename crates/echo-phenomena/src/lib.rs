@@ -18,6 +18,7 @@ mod gas;
 mod phases;
 mod shapes;
 
+pub mod air;
 pub mod gallery;
 pub mod library;
 pub mod rgb;
@@ -372,7 +373,7 @@ impl Phenomenon {
 
 /// The catalogue, in display order within each group.
 pub fn catalogue() -> &'static [&'static [Phenomenon]] {
-    static ALL: [&[Phenomenon]; 2] = [light::ENTRIES, fire::ENTRIES];
+    static ALL: [&[Phenomenon]; 3] = [light::ENTRIES, fire::ENTRIES, air::ENTRIES];
     &ALL
 }
 

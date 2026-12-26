@@ -831,8 +831,10 @@ name = "echo-atmos"
 version = "0.0.0"
 dependencies = [
  "echo-core",
+ "echo-fluid",
  "echo-lab",
  "echo-params",
+ "rayon",
  "serde",
  "toml 0.8.23",
  "typenum",

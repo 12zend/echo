@@ -59,13 +59,13 @@ pub(crate) fn rise(
     let n = [r.cells, ny, r.cells];
     let grid = Grid::new(n, [Length::new(h); 3], [true; 3]).map_err(text)?;
     let nu = KinematicViscosity::new(r.mixing);
-    let mut flow = PeriodicFlow::new(&grid, nu, nu).map_err(text)?;
+    let mut flow = PeriodicFlow::new(&grid, nu, nu, 1).map_err(text)?;
     flow.velocity[0].fill(r.wind);
     let corner = v(0.5 * (h - r.width), 0.5 * h, 0.5 * (h - r.width));
     let row = |i: usize| i / n[0] % ny;
     let place =
         |i: usize| corner + v((i % n[0]) as f64, row(i) as f64, (i / (n[0] * ny)) as f64) * h;
-    flow.scalar = (0..grid.cell_count()).map(|i| initial(place(i))).collect();
+    flow.scalars[0] = (0..grid.cell_count()).map(|i| initial(place(i))).collect();
     let mut t = 0.0;
     for _ in 0..r.steps {
         if t >= r.duration {
@@ -77,8 +77,7 @@ pub(crate) fn rise(
             .flatten()
             .map(|u| u.abs())
             .reduce(|| 0.0, f64::max);
-        let pull = flow
-            .scalar
+        let pull = flow.scalars[0]
             .par_iter()
             .map(|&s| lift(s).abs())
             .reduce(|| 0.0, f64::max);
@@ -86,16 +85,19 @@ pub(crate) fn rise(
             .min((0.5 * h / pull.max(1e-9)).sqrt())
             .min(0.15 * h * h / r.mixing.max(1e-12))
             .min(r.duration - t);
-        flow.scalar.par_iter_mut().enumerate().for_each(|(i, s)| {
-            *s = if row(i) + 3 > ny {
-                0.0
-            } else {
-                source(place(i), t, dt, s.clamp(0.0, 1.0))
-            };
-        });
+        flow.scalars[0]
+            .par_iter_mut()
+            .enumerate()
+            .for_each(|(i, s)| {
+                *s = if row(i) + 3 > ny {
+                    0.0
+                } else {
+                    source(place(i), t, dt, s.clamp(0.0, 1.0))
+                };
+            });
         // The height is periodic too: a braking layer at its ends stands for the ground and for
         // the open sky.
-        let (s, u) = (&flow.scalar, &flow.velocity);
+        let (s, u) = (&flow.scalars[0], &flow.velocity);
         let force: [Vec<f64>; 3] = std::array::from_fn(|c| {
             let still = if c == 0 { r.wind } else { 0.0 };
             (0..s.len())
@@ -127,7 +129,7 @@ pub(crate) fn rise(
             r.steps
         ));
     }
-    let values = flow.scalar.iter().map(|s| s.clamp(0.0, 1.0)).collect();
+    let values = flow.scalars[0].iter().map(|s| s.clamp(0.0, 1.0)).collect();
     Lattice::new(corner, Length::new(h), n, values).map_err(text)
 }
 

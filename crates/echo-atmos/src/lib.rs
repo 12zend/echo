@@ -15,6 +15,7 @@ pub mod local_winds;
 pub mod storms;
 pub mod upper_and_chemistry;
 
+pub mod air;
 pub mod altitude;
 pub mod cloud;
 pub mod constants;

@@ -52,8 +52,8 @@ fn periodic_flow_matches_the_reference() {
     slow.set_pressure_tolerance(1e-13);
     let mut heat = Energy::new(grid.clone(), nu);
     heat.set_field(|x| Temperature::new(blob(x)));
-    let mut fast = PeriodicFlow::new(&grid, nu, nu).unwrap();
-    fast.scalar = heat.values().to_vec();
+    let mut fast = PeriodicFlow::new(&grid, nu, nu, 1).unwrap();
+    fast.scalars[0] = heat.values().to_vec();
     let dt = 0.02;
     for _ in 0..25 {
         let lift: Vec<f64> = (0..grid.cell_count())
@@ -76,7 +76,62 @@ fn periodic_flow_matches_the_reference() {
             assert!((x - y).abs() < 1e-9, "{c}: {x} {y}");
         }
     }
-    for (x, y) in heat.values().iter().zip(&fast.scalar) {
+    for (x, y) in heat.values().iter().zip(&fast.scalars[0]) {
         assert!((x - y).abs() < 1e-9, "{x} {y}");
     }
+}
+
+/// With a floor and a lid the flow stays inside, without sources, and keeps its heat.
+#[test]
+fn a_closed_height_holds_the_gas() {
+    let n = [12, 16, 10];
+    let grid = Grid::new(n, [Length::new(0.1); 3], [true, false, true]).unwrap();
+    let nu = KinematicViscosity::new(1e-3);
+    let mut flow = PeriodicFlow::new(&grid, nu, nu, 1).unwrap();
+    let cells = n.iter().product::<usize>();
+    flow.scalars[0] = (0..cells)
+        .map(|i| {
+            if i / 12 % 16 < 4 && i % 12 < 5 {
+                1.0
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let heat = |f: &PeriodicFlow| f.scalars[0].iter().sum::<f64>();
+    let (before, dt) = (heat(&flow), 0.02);
+    let height = |f: &PeriodicFlow| {
+        let s = f.scalars[0].iter().enumerate();
+        s.map(|(i, s)| s * (i / 12 % 16) as f64).sum::<f64>() / before
+    };
+    let start = height(&flow);
+    for _ in 0..100 {
+        flow.update_eddy(0.17, |_, _, _| 0.0);
+        let s = &flow.scalars[0];
+        let lift = (0..cells)
+            .map(|i| {
+                if i / 12 % 16 == 0 {
+                    0.0
+                } else {
+                    0.5 * (s[i] + s[i - 12])
+                }
+            })
+            .collect();
+        flow.step(dt, &[vec![0.0; cells], lift, vec![0.0; cells]]);
+    }
+    let [u, v, w] = &flow.velocity;
+    let mut worst = 0.0_f64;
+    for i in 0..cells {
+        let (x, y, z) = (i % 12, i / 12 % 16, i / 192);
+        let at = |x: usize, y: usize, z: usize| x % 12 + 12 * (y + 16 * (z % 10));
+        let above = if y == 15 { 0.0 } else { v[at(x, y + 1, z)] };
+        if y == 0 {
+            assert!(v[i].abs() < 1e-13);
+        }
+        worst =
+            worst.max((u[at(x + 1, y, z)] - u[i] + above - v[i] + w[at(x, y, z + 1)] - w[i]).abs());
+    }
+    assert!(worst < 1e-11, "{worst}");
+    assert!((heat(&flow) / before - 1.0).abs() < 1e-12);
+    assert!(height(&flow) > start + 2.0, "{} {start}", height(&flow));
 }

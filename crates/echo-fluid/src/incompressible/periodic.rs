@@ -1,17 +1,30 @@
-//! Fast flow of a gas with a carried scalar in a fully periodic box.
+//! Fast flow of a gas with carried scalars in a box that is periodic sideways, with a periodic or a
+//! closed height.
 //!
 //! Same scheme as [`super::Solver`] with [`crate::convection::Energy`]: staggered grid, Heun steps,
 //! incremental projection, limited upwind transport of the scalar. The neighbours are looked up in
 //! tables, the slabs run in parallel, and the pressure is solved directly. The test
 //! `direct_pressure` compares it with the reference.
 //!
-//! Terms: PH-05-013, PH-05-025, PH-05-026
+//! A closed height has a floor and a lid without friction: the pressure has no normal
+//! gradient at either. Unresolved turbulence can be
+//! given as an eddy viscosity after Smagorinsky (1963) with the damping by stratification of Lilly
+//! (1962).
+//!
+//! Terms: PH-05-013, PH-05-025, PH-05-026, PH-30-028
 
 use rayon::prelude::*;
 
 use super::grid::Grid;
-use super::spectral::Spectral;
+use super::spectral::{Layered, Spectral};
 use super::{FluidError, KinematicViscosity};
+
+/// Pressure solver for the kind of height.
+#[derive(Debug, Clone)]
+enum Poisson {
+    Periodic(Spectral),
+    Closed(Layered),
+}
 
 /// Neighbours of the cell at `(i, j, k)`, one step down and up along each axis.
 #[derive(Debug, Clone, Copy)]
@@ -19,9 +32,12 @@ struct Near {
     here: usize,
     down: [usize; 3],
     up: [usize; 3],
+    /// Next to the closed floor or lid.
+    floor: bool,
+    lid: bool,
 }
 
-/// Velocity, pressure and one scalar on a periodic staggered grid.
+/// Velocity, pressure and carried scalars on a staggered grid.
 ///
 /// Terms: PH-05-013
 #[derive(Debug, Clone)]
@@ -30,12 +46,15 @@ pub struct PeriodicFlow {
     h: [f64; 3],
     nu: f64,
     mixing: f64,
-    pressure: Spectral,
+    pressure: Poisson,
+    closed: bool,
     phi: Vec<f64>,
+    /// Eddy viscosity at the cell centres, m²/s; empty without a model of turbulence.
+    eddy: Vec<f64>,
     /// Velocity on the lower face of each cell, m/s.
     pub velocity: [Vec<f64>; 3],
-    /// Carried scalar at the cell centres.
-    pub scalar: Vec<f64>,
+    /// Carried scalars at the cell centres.
+    pub scalars: Vec<Vec<f64>>,
 }
 
 /// Van Leer slope from the two one-sided differences.
@@ -48,30 +67,90 @@ fn limited(a: f64, b: f64) -> f64 {
 }
 
 impl PeriodicFlow {
-    /// Gas at rest. `mixing` is the diffusivity of the scalar.
+    /// Gas at rest with `scalars` carried fields of zeros. `mixing` is their diffusivity. The grid
+    /// is periodic along x and z; a height that is not periodic has a floor and a lid.
     ///
     /// # Errors
-    /// [`FluidError::InvalidGrid`] unless all axes are periodic with lengths made of the factors
-    /// 2, 3 and 5.
+    /// [`FluidError::InvalidGrid`] for a side that is not periodic, or a length that is not made of
+    /// the factors 2, 3 and 5.
     pub fn new(
         grid: &Grid,
         nu: KinematicViscosity,
         mixing: KinematicViscosity,
+        scalars: usize,
     ) -> Result<Self, FluidError> {
-        let pressure = Spectral::new(grid).ok_or_else(|| {
-            FluidError::InvalidGrid("periodic axes with lengths 2^a 3^b 5^c are needed".into())
+        let closed = !grid.periodic[1];
+        let pressure = if closed {
+            Layered::new(grid).map(Poisson::Closed)
+        } else {
+            Spectral::new(grid).map(Poisson::Periodic)
+        };
+        let pressure = pressure.ok_or_else(|| {
+            FluidError::InvalidGrid("periodic sides with lengths 2^a 3^b 5^c are needed".into())
         })?;
-        let zero = vec![0.0; grid.cell_count()];
+        let zero = vec![0.0; grid.n.iter().product()];
         Ok(Self {
             n: grid.n,
             h: grid.h,
             nu: nu.value(),
             mixing: mixing.value(),
             pressure,
+            closed,
             phi: zero.clone(),
+            eddy: Vec::new(),
             velocity: [zero.clone(), zero.clone(), zero.clone()],
-            scalar: zero,
+            scalars: vec![zero; scalars],
         })
+    }
+
+    /// Largest eddy viscosity, m²/s.
+    pub fn largest_eddy(&self) -> f64 {
+        self.eddy.par_iter().copied().reduce(|| 0.0, f64::max)
+    }
+
+    /// Sets the eddy viscosity `(C Δ)² √(|S|² − N²/Pr)` of the present flow, `Pr = 1/3`. `n2` is the
+    /// squared buoyancy frequency (s⁻²) of a cell from its index and those of the cells above and
+    /// below.
+    ///
+    /// Terms: PH-30-028, PH-05-003
+    pub fn update_eddy(&mut self, c: f64, n2: impl Fn(usize, usize, usize) -> f64 + Sync) {
+        let [u, v, w] = &self.velocity;
+        let [hx, hy, hz] = self.h;
+        let l2 = c * c * (hx * hy * hz).powf(2.0 / 3.0);
+        let eddy = self.each(|p| {
+            let i = p.here;
+            let (up, down) = (p.up, p.down);
+            // Normal rates at the centre, shears from differences over two cells.
+            let d = [
+                (u[up[0]] - u[i]) / hx,
+                (v[up[1]] - v[i]) / hy,
+                (w[up[2]] - w[i]) / hz,
+            ];
+            let mid = |f: &[f64], a: usize, q: usize| 0.5 * (f[q] + f[self.raise(q, a)]);
+            let (above, below) = (
+                if p.lid { i } else { up[1] },
+                if p.floor { i } else { down[1] },
+            );
+            let tall = if p.lid || p.floor { hy } else { 2.0 * hy };
+            let xy = (mid(u, 0, above) - mid(u, 0, below)) / tall
+                + (mid(v, 1, up[0]) - mid(v, 1, down[0])) / (2.0 * hx);
+            let zy = (mid(w, 2, above) - mid(w, 2, below)) / tall
+                + (mid(v, 1, up[2]) - mid(v, 1, down[2])) / (2.0 * hz);
+            let xz = (mid(u, 0, up[2]) - mid(u, 0, down[2])) / (2.0 * hz)
+                + (mid(w, 2, up[0]) - mid(w, 2, down[0])) / (2.0 * hx);
+            let s2 = 2.0 * d.iter().map(|d| d * d).sum::<f64>() + xy * xy + zy * zy + xz * xz;
+            l2 * (s2 - 3.0 * n2(i, above, below)).max(0.0).sqrt()
+        });
+        self.eddy = eddy;
+    }
+
+    /// Eddy viscosity between two cells.
+    fn between(&self, a: usize, b: usize) -> f64 {
+        if self.eddy.is_empty() {
+            0.0
+        } else {
+            0.5 * (self.eddy[a] + self.eddy[b])
+        }
     }
 
     /// Evaluates `f` at every cell, slabs in parallel.
@@ -97,6 +176,8 @@ impl PeriodicFlow {
                             ju + plane * k + i,
                             ku + nx * j + i,
                         ],
+                        floor: self.closed && j == 0,
+                        lid: self.closed && j + 1 == ny,
                     });
                 }
             }
@@ -121,12 +202,28 @@ impl PeriodicFlow {
     fn rhs(&self, u: &[Vec<f64>; 3], c: usize, force: &[f64]) -> Vec<f64> {
         let w = &u[c];
         self.each(|p| {
+            if c == 1 && p.floor {
+                return 0.0;
+            }
             let u0 = w[p.here];
             let (hi, lo) = (0.5 * (u0 + w[p.up[c]]), 0.5 * (w[p.down[c]] + u0));
             let mut s = -(hi * hi - lo * lo) / self.h[c] + force[p.here];
             for a in 0..3 {
                 let (d, h) = (&u[a], self.h[a]);
-                s += self.nu * (w[p.down[a]] + w[p.up[a]] - 2.0 * u0) / (h * h);
+                // Normal stress sits in the cells on both sides of the face, shear between them.
+                let (above, below) = if a == c {
+                    (p.here, p.down[c])
+                } else {
+                    (p.up[a], p.down[a])
+                };
+                if !(a == 1 && a != c && p.lid) {
+                    let nu = self.nu + self.between(p.here, above);
+                    s += nu * (w[p.up[a]] - u0) / (h * h);
+                }
+                if !(a == 1 && a != c && p.floor) {
+                    let nu = self.nu + self.between(if a == c { below } else { p.here }, below);
+                    s += nu * (w[p.down[a]] - u0) / (h * h);
+                }
                 if a != c {
                     let below = p.down[c];
                     let over = 0.25 * (u0 + w[p.up[a]]) * (d[self.raise(below, a)] + d[p.up[a]]);
@@ -139,7 +236,12 @@ impl PeriodicFlow {
     }
 
     fn slope_of(&self, f: &[f64], a: usize) -> Vec<f64> {
-        self.each(|p| limited(f[p.here] - f[p.down[a]], f[p.up[a]] - f[p.here]))
+        self.each(|p| {
+            if a == 1 && (p.floor || p.lid) {
+                return 0.0;
+            }
+            limited(f[p.here] - f[p.down[a]], f[p.up[a]] - f[p.here])
+        })
     }
 
     fn transport(&self, f: &[f64]) -> Vec<f64> {
@@ -147,13 +249,18 @@ impl PeriodicFlow {
         for a in 0..3 {
             let (slope, u, h) = (self.slope_of(f, a), &self.velocity[a], self.h[a]);
             let flux = self.each(|p| {
+                if a == 1 && p.floor {
+                    return 0.0;
+                }
                 let (l, r, u) = (p.down[a], p.here, u[p.here]);
+                // Turbulence mixes heat and vapour three times as fast as momentum (Pr = 1/3).
+                let mixing = self.mixing + 3.0 * self.between(l, r);
                 let carried = if u > 0.0 {
                     f[l] + 0.5 * slope[l]
                 } else {
                     f[r] - 0.5 * slope[r]
                 };
-                u * carried - self.mixing * (f[r] - f[l]) / h
+                u * carried - mixing * (f[r] - f[l]) / h
             });
             let part = self.each(|p| (flux[p.here] - flux[p.up[a]]) / h);
             total.iter_mut().zip(part).for_each(|(t, p)| *t += p);
@@ -166,8 +273,15 @@ impl PeriodicFlow {
     ///
     /// Terms: PH-05-013, PH-05-025
     pub fn step(&mut self, dt: f64, force: &[Vec<f64>; 3]) {
-        let gradient =
-            |phi: &[f64], c: usize| self.each(|p| (phi[p.here] - phi[p.down[c]]) / self.h[c]);
+        let gradient = |phi: &[f64], c: usize| {
+            self.each(|p| {
+                if c == 1 && p.floor {
+                    0.0
+                } else {
+                    (phi[p.here] - phi[p.down[c]]) / self.h[c]
+                }
+            })
+        };
         let g: [Vec<f64>; 3] = std::array::from_fn(|c| gradient(&self.phi, c));
         let u0 = &self.velocity;
         let k1: [Vec<f64>; 3] = std::array::from_fn(|c| self.rhs(u0, c, &force[c]));
@@ -187,22 +301,27 @@ impl PeriodicFlow {
                 .sum();
             -d / dt
         });
-        let delta = self.pressure.solve(&source);
+        let delta = match &self.pressure {
+            Poisson::Periodic(p) => p.solve(&source),
+            Poisson::Closed(p) => p.solve(&source),
+        };
         self.velocity = std::array::from_fn(|c| {
             let g = gradient(&delta, c);
             us[c].iter().zip(&g).map(|(u, g)| u - dt * g).collect()
         });
         self.phi.iter_mut().zip(&delta).for_each(|(p, d)| *p += d);
-        let k1 = self.transport(&self.scalar);
-        let half: Vec<f64> = self
-            .scalar
-            .iter()
-            .zip(&k1)
-            .map(|(s, k)| s + dt * k)
-            .collect();
-        let k2 = self.transport(&half);
-        for ((s, a), b) in self.scalar.iter_mut().zip(&k1).zip(&k2) {
-            *s += 0.5 * dt * (a + b);
+        for i in 0..self.scalars.len() {
+            let f = &self.scalars[i];
+            if f.par_iter().all(|v| *v == f[0]) {
+                // Even fields stay as they are in a flow without sources.
+                continue;
+            }
+            let k1 = self.transport(f);
+            let half: Vec<f64> = f.iter().zip(&k1).map(|(s, k)| s + dt * k).collect();
+            let k2 = self.transport(&half);
+            for ((s, a), b) in self.scalars[i].iter_mut().zip(&k1).zip(&k2) {
+                *s += 0.5 * dt * (a + b);
+            }
         }
     }
 }
