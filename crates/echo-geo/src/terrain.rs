@@ -17,7 +17,7 @@
 
 use echo_core::units::Length;
 
-use crate::field::Field;
+use crate::field::{Field, LongitudeTrig};
 use crate::hypsometry::Hypsometry;
 use crate::pchip::Pchip;
 use crate::quadrature::gauss_legendre;
@@ -145,6 +145,29 @@ impl TerrainModel {
         let s = self.field.sample(dir);
         let (u, _) = self.cdf.fraction_and_slope(s.value);
         Length::new(self.hypsometry.elevation(u))
+    }
+
+    /// Evaluates terrain elevations (m) along a constant-latitude ring using a precomputed
+    /// [`LongitudeTrig`] table.
+    ///
+    /// `out` and `field_scratch` must each have length `trig.len()`.
+    ///
+    /// Terms: (planet terrain, card pending)
+    pub fn elevations_ring_with_trig(
+        &self,
+        cos_t: f64,
+        sin_t: f64,
+        trig: &LongitudeTrig,
+        p_scratch: &mut Vec<f64>,
+        field_scratch: &mut [f64],
+        out: &mut [f64],
+    ) {
+        self.field
+            .sample_ring(cos_t, sin_t, trig, p_scratch, field_scratch);
+        for (o, &f) in out.iter_mut().zip(field_scratch.iter()) {
+            let (u, _) = self.cdf.fraction_and_slope(f);
+            *o = self.hypsometry.elevation(u);
+        }
     }
 
     /// `true` if the point at `dir` is below sea level.

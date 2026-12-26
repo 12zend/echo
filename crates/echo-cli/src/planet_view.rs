@@ -56,6 +56,7 @@ use echo_geo::surface_climate::moisture::{
     solve_steady_budget_2d,
 };
 use echo_geo::surface_climate::orbit::Orbit;
+use echo_geo::field::LongitudeTrig;
 use echo_geo::terrain::{TerrainModel, TerrainParams};
 use echo_light::atmosphere::space::{ViewPath, space_radiance, view_path};
 use echo_light::atmosphere::trace::{GroundReflectance, Lambertian, SkySettings, SunBeam};
@@ -513,15 +514,41 @@ impl SeaMask {
     ///
     /// Terms: PH-18-054
     pub fn from_terrain(terrain: &TerrainModel, nlat: usize, nlon: usize) -> Self {
-        let sea: Vec<bool> = (0..nlat * nlon)
+        let lons: Vec<f64> = (0..nlon)
+            .map(|j| -PI + (j as f64 + 0.5) * TAU / nlon as f64)
+            .collect();
+        let trig = LongitudeTrig::new(terrain.field().lmax(), &lons);
+        let rows: Vec<Vec<bool>> = (0..nlat)
             .into_par_iter()
-            .map(|k| {
-                let (i, j) = (k / nlon, k % nlon);
+            .map(|i| {
                 let lat = -0.5 * PI + (i as f64 + 0.5) * PI / nlat as f64;
-                let lon = -PI + (j as f64 + 0.5) * TAU / nlon as f64;
-                terrain.elevation(from_lat_lon(lat, lon)).value() <= 0.0
+                let (sin_lat, cos_lat) = lat.sin_cos();
+                let mut p_scratch = Vec::new();
+                let mut field_scratch = vec![0.0; nlon];
+                let mut elev = vec![0.0; nlon];
+                terrain.elevations_ring_with_trig(
+                    sin_lat,
+                    cos_lat,
+                    &trig,
+                    &mut p_scratch,
+                    &mut field_scratch,
+                    &mut elev,
+                );
+                let mut row = Vec::with_capacity(nlon);
+                for (j, &h) in elev.iter().enumerate() {
+                    if h.abs() < 1e-6 {
+                        row.push(terrain.elevation(from_lat_lon(lat, lons[j])).value() <= 0.0);
+                    } else {
+                        row.push(h <= 0.0);
+                    }
+                }
+                row
             })
             .collect();
+        let mut sea = Vec::with_capacity(nlat * nlon);
+        for row in rows {
+            sea.extend_from_slice(&row);
+        }
         Self { nlat, nlon, sea }
     }
 
@@ -1096,20 +1123,48 @@ fn fine_col_of(lon: f64) -> usize {
 /// Sea flags (`elevation ≤ 0`) and elevations (m, clipped at 0 over the sea) of the terrain on a
 /// fine latitude–longitude grid, one pass over the cell centres.
 fn fine_terrain(terrain: &TerrainModel, nlat: usize, nlon: usize) -> (Vec<bool>, Vec<f64>) {
-    let values: Vec<(bool, f64)> = (0..nlat * nlon)
+    let lons: Vec<f64> = (0..nlon)
+        .map(|j| -PI + (j as f64 + 0.5) * TAU / nlon as f64)
+        .collect();
+    let trig = LongitudeTrig::new(terrain.field().lmax(), &lons);
+    let rows: Vec<(Vec<bool>, Vec<f64>)> = (0..nlat)
         .into_par_iter()
-        .map(|k| {
-            let (i, j) = (k / nlon, k % nlon);
+        .map(|i| {
             let lat = -0.5 * PI + (i as f64 + 0.5) * PI / nlat as f64;
-            let lon = -PI + (j as f64 + 0.5) * TAU / nlon as f64;
-            let h = terrain.elevation(from_lat_lon(lat, lon)).value();
-            (h <= 0.0, h)
+            let (sin_lat, cos_lat) = lat.sin_cos();
+            let mut p_scratch = Vec::new();
+            let mut field_scratch = vec![0.0; nlon];
+            let mut elev = vec![0.0; nlon];
+            terrain.elevations_ring_with_trig(
+                sin_lat,
+                cos_lat,
+                &trig,
+                &mut p_scratch,
+                &mut field_scratch,
+                &mut elev,
+            );
+            let mut sea_row = Vec::with_capacity(nlon);
+            let mut h_row = Vec::with_capacity(nlon);
+            for (j, &h0) in elev.iter().enumerate() {
+                let h = if h0.abs() < 1e-6 {
+                    terrain.elevation(from_lat_lon(lat, lons[j])).value()
+                } else {
+                    h0
+                };
+                let sea = h <= 0.0;
+                sea_row.push(sea);
+                h_row.push(if sea { 0.0 } else { h });
+            }
+            (sea_row, h_row)
         })
         .collect();
-    values
-        .into_iter()
-        .map(|(sea, h)| (sea, if sea { 0.0 } else { h }))
-        .unzip()
+    let mut sea = Vec::with_capacity(nlat * nlon);
+    let mut heights = Vec::with_capacity(nlat * nlon);
+    for (s, h) in rows {
+        sea.extend_from_slice(&s);
+        heights.extend_from_slice(&h);
+    }
+    (sea, heights)
 }
 /// Desert class mixes this fraction of soil with dry sand (`砂漠は乾いた砂と土`, assumed 1:1).
 pub const DESERT_SOIL_FRACTION: f64 = 0.5;
