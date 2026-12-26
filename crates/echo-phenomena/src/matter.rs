@@ -136,7 +136,7 @@ fn tablecloth(cx: &Cx) -> Result<Parts, String> {
     let wood = matte([0.3, 0.17, 0.08]);
     // The cloth lies on the edge only at the points of its mesh; the drawn table is a little smaller so
     // that it does not show between them.
-    let (edge, top) = (r - 0.012, high - 0.004);
+    let (edge, top) = (r - 0.03, high - 0.01);
     let stand = Surf::lathe(
         &[
             (0.0, 0.0),
