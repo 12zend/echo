@@ -801,7 +801,12 @@ pub(crate) static ENTRIES: &[Phenomenon] = &[
             input("pillar", "柱の太さ", "m", 0.12, 0.04, 0.25),
         ],
         duration: Some(1.6),
-        view: View::new([0.8, 0.95, 1.6], [0.05, 0.05, 0.0], 42.0, Light::Overcast),
+        view: View::new(
+            [0.8, 0.95, 1.6],
+            [0.05, 0.05, 0.0],
+            42.0,
+            Light::Day(50.0, 60.0),
+        ),
         build: dam_break,
     },
     Phenomenon {
@@ -821,7 +826,7 @@ pub(crate) static ENTRIES: &[Phenomenon] = &[
             [0.0, 0.022, 0.05],
             [0.0, 0.0025, 0.002],
             30.0,
-            Light::Overcast,
+            Light::Day(50.0, 210.0),
         ),
         build: leaf_drops,
     },

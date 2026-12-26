@@ -118,7 +118,8 @@ fn mountains(cx: &Cx) -> Result<Parts, String> {
 
 /// Bed of sand under the wind, `waves` wavelengths of the fastest wave wide.
 fn blown_sand(cx: &Cx, reach: f64, waves: f64, steepest: f64) -> Result<Parts, String> {
-    let wind = cx.of_air("wind", |a| 0.05 * a.wind[0].hypot(a.wind[1]))?;
+    // The wind that made the sand what it is, not that of the moment.
+    let wind = cx.get("drag");
     let model = AeolianModel {
         bagnold: BagnoldParams {
             coefficient: Quantity::new(1.8),
@@ -457,7 +458,7 @@ pub(crate) static ENTRIES: &[Phenomenon] = &[
         terms: &["PH-13-031", "PH-04-026"],
         about: "風が砂を運び、遅れて積もることで山が育つ。急すぎる面は崩れる",
         inputs: &[
-            input("wind", "地面をこする風（摩擦速度）", "m/s", 0.5, 0.26, 1.2),
+            input("drag", "地面をこする風（摩擦速度）", "m/s", 0.5, 0.26, 1.2),
             SEED,
         ],
         duration: None,
@@ -476,7 +477,7 @@ pub(crate) static ENTRIES: &[Phenomenon] = &[
         terms: &["PH-13-032"],
         about: "跳ねる砂粒が作る手のひらほどの間隔の波。砂丘と同じ式で、砂が風に慣れる距離だけが違う",
         inputs: &[
-            input("wind", "地面をこする風（摩擦速度）", "m/s", 0.5, 0.26, 1.2),
+            input("drag", "地面をこする風（摩擦速度）", "m/s", 0.5, 0.26, 1.2),
             SEED,
         ],
         duration: None,

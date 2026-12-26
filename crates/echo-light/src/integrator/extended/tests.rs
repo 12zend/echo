@@ -10,7 +10,7 @@ use super::surface::{
     Backing, Coat, Film, FilmLayer, Fluorescent, Grating, Grooves, Sheet, respond_of,
 };
 use super::*;
-use crate::geometry::{Plane, Shape, Sphere, TriangleMesh};
+use crate::geometry::{Mesh, Plane, Shape, Sphere, TriangleMesh};
 use crate::integrator::SpectralSurface;
 use crate::volume::heterogeneous::Lattice;
 
@@ -532,4 +532,89 @@ fn lamps_shine_through_a_plain_sheet() {
     b.push(sphere([0.0, 0.0, 0.5], 0.5, foil));
     let r = ray([0.0, -4.0, 1.5], [0.1, 0.0, 0.0]);
     agree(mean(&a, r, 20_000), mean(&b, r, 20_000));
+}
+
+/// Body of water over the ground, whose surface at `y = 0.5` has the shape `h(x)`.
+fn pool(h: impl Fn(f64) -> f64) -> Primitive {
+    let (n, half) = (400u32, 20.0);
+    let mut v = Vec::new();
+    for i in 0..=n {
+        let x = half * (2.0 * f64::from(i) / f64::from(n) - 1.0);
+        for (y, z) in [
+            (-0.1, -half),
+            (-0.1, half),
+            (0.5 + h(x), half),
+            (0.5 + h(x), -half),
+        ] {
+            v.push(Vec3::new(x, y, z));
+        }
+    }
+    let mut t = vec![[0, 1, 2], [0, 2, 3]];
+    for i in 0..n {
+        for k in 0..4 {
+            let (a, b) = (4 * i + k, 4 * i + (k + 1) % 4);
+            t.push([a, a + 4, b]);
+            t.push([b, a + 4, b + 4]);
+        }
+    }
+    let e = 4 * n;
+    t.extend([[e, e + 2, e + 1], [e, e + 3, e + 2]]);
+    let mut mesh = TriangleMesh::new(v, t).unwrap();
+    // Outside is up on the surface.
+    let up = mesh.triangles.iter().any(|t| {
+        let [a, b, c] = t.map(|i| mesh.vertices[i as usize]);
+        a.y > 0.3 && b.y > 0.3 && c.y > 0.3 && (b - a).cross(c - a).y > 0.0
+    });
+    if !up {
+        mesh.triangles.iter_mut().for_each(|t| t.swap(1, 2));
+    }
+    Primitive::new(
+        Mesh::new(mesh),
+        Material::surface(SpectralSurface::dielectric(water(), 0.0).unwrap()),
+    )
+}
+
+/// Under water the ground gets the sunlight that the surface lets in: `T` of what it gets when dry.
+/// Waves move the light about, and keep its amount.
+#[test]
+fn the_sun_shines_into_water() {
+    let albedo = 0.02;
+    let light = |wave: Option<f64>| {
+        let mut s = sky(0.0);
+        s.set_sun(sun());
+        s.push(Primitive::new(
+            Shape::Plane(Plane::new(Vec3::zero(), Vec3::new(0.0, 1.0, 0.0))),
+            Material::lambertian(flat(albedo)),
+        ));
+        if let Some(a) = wave {
+            s.push(pool(|x| a * (2.0 * PI * x / 2.0).sin()));
+        }
+        s.use_extended();
+        // Over one length of the wave.
+        let k = if wave.is_some_and(|a| a > 0.0) {
+            40u32
+        } else {
+            1
+        };
+        (0..k)
+            .map(|i| {
+                let x = 2.0 * (f64::from(i) + 0.5) / f64::from(k) - 1.0;
+                mean(&s, ray([x, 0.2, 0.01], [x + 0.05, 0.0, 0.0]), 40_000 / k).0
+            })
+            .sum::<f64>()
+            / f64::from(k)
+    };
+    let c = sun().direction().y;
+    let i = (1.0 - (1.0 - c * c) / (1.33 * 1.33)).sqrt();
+    let (rs, rp) = (
+        (c - 1.33 * i) / (c + 1.33 * i),
+        (1.33 * c - i) / (1.33 * c + i),
+    );
+    let t = 1.0 - 0.5 * (rs * rs + rp * rp);
+    let dry = light(None);
+    let level = light(Some(0.0)) / dry;
+    // Light that goes up from the ground is thrown back by the surface: up to 1 % more here.
+    assert!((0.99 * t..1.02 * t).contains(&level), "{level} {t}");
+    let waves = light(Some(0.03)) / dry;
+    assert!((waves / level - 1.0).abs() < 0.05, "{waves} {level}");
 }

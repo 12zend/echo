@@ -91,6 +91,20 @@ fn entries_share_the_air_of_a_scene() {
         );
         assert!(parts.benders.is_empty(), "{id}");
     }
+    // The quick ones of the others can stand in still air.
+    for p in entries().filter(|p| p.group != Group::Air) {
+        if ![
+            "tablecloth",
+            "grain_pile",
+            "mud_cracks",
+            "campfire",
+            "fireball",
+        ]
+        .contains(&p.id)
+        {
+            assert!(build(p.id).is_ok(), "{}: {:?}", p.id, build(p.id).err());
+        }
+    }
     assert!(build("levitation").unwrap().sources[0].heat < 0.0);
     assert!(build("cumulus").is_err());
 }

@@ -53,7 +53,7 @@ use super::path::{
     is_index_matched_boundary, medium_after, nee_weight, power_heuristic,
 };
 use super::polarized::surface_shape;
-use super::scene::{Material, Primitive, Scene};
+use super::scene::{Material, Primitive, PrimitiveShape, Scene};
 use super::surface::SpectralSurface;
 use crate::geometry::{Hit, Ray, offset_ray_origin};
 use crate::polarization::vertex::{exitant_frame, frame_change, incident_frame, scattering_normal};
@@ -194,6 +194,8 @@ struct Site<'a, const N: usize> {
     wo: Vec3<f64>,
     /// Openings are sampled at surfaces only.
     portals: bool,
+    /// Whether there are clear bodies that sunlight can come into.
+    windows: bool,
 }
 
 /// Light that arrives unpolarized through matrices.
@@ -333,7 +335,141 @@ fn shadow<'a, const N: usize, const POL: bool>(
     None
 }
 
+/// Whether sunlight comes through the surface by [`Site::through_water`]: the smooth face of a clear mesh
+/// in air.
+fn is_window(p: &Primitive) -> bool {
+    matches!(p.shape, PrimitiveShape::Mesh(_))
+        && matches!(
+            p.material.surface,
+            SpectralSurface::Dielectric {
+                alpha: 0.0,
+                exterior: None,
+                ..
+            }
+        )
+}
+
+/// Trials to find a way of the light a second time.
+const TRIALS: u32 = 24;
+
 impl<const N: usize> Site<'_, N> {
+    /// Way from here to the Sun in the direction `sun` that is bent once, on leaving a clear body: the
+    /// direction inside, the distance to the face, the index and the cosines inside and outside. Starts
+    /// from a random direction, and then takes the direction that the face it hits asks for until that
+    /// one leads to the same face.
+    fn way_out(&self, sun: Vec3<f64>, draw: &mut Draw) -> Option<(Vec3<f64>, Hit, [f64; 3])> {
+        // Refraction turns the ray by less than 50°.
+        let cos = 1.0 - draw.next() * (1.0 - 50f64.to_radians().cos());
+        let (s, c) = (std::f64::consts::TAU * draw.next()).sin_cos();
+        let q = (1.0 - cos * cos).sqrt();
+        let around = ShadingFrame::new(sun);
+        let mut dir = around.to_world(Vec3::new(q * c, q * s, cos)).normalized();
+        for _ in 0..16 {
+            let start = self.normal.map_or(self.point, |n| {
+                offset_ray_origin(self.point, if dir.dot(n) >= 0.0 { n } else { -n })
+            });
+            let (hit, p) = self.scene.intersect(&Ray::new(start, dir))?;
+            if hit.front_face || !is_window(p) {
+                return None;
+            }
+            let SpectralSurface::Dielectric { glass, .. } = &p.material.surface else {
+                return None;
+            };
+            let n = glass.refractive_index(self.lambdas[0]).ok()?;
+            let out = sun.dot(hit.normal);
+            if out <= 0.0 {
+                return None;
+            }
+            let inside = (1.0 - (1.0 - out * out) / (n * n)).sqrt();
+            let next = (sun + hit.normal * (n * inside - out)) * (1.0 / n);
+            if (next - dir).norm() < 1e-7 {
+                return Some((dir, hit, [n, inside, out]));
+            }
+            dir = next.normalized();
+        }
+        None
+    }
+
+    /// Sunlight that comes in through the face of a clear body, such as the surface of water. The straight
+    /// way to the Sun is closed there. A random start finds one of the ways; the number of trials until it is
+    /// found again makes up for its probability (Zeltner, Georgiev & Jakob 2020). For flat triangles the
+    /// light inside is that outside times `T cos θ_o/cos θ_i`: bundles keep their width along the face.
+    /// The spread of the colours is left out.
+    ///
+    /// Terms: PH-08-051, PH-08-008
+    fn through_water<'m, const POL: bool>(
+        &self,
+        sun: &super::sun::SunDisk,
+        respond: &dyn Fn(Vec3<f64>, Kind) -> (f64, Response<N>),
+        medium: &dyn Fn(Vec3<f64>) -> Option<&'m MediumSpec>,
+        out: &mut [[f64; 4]; N],
+        draw: &mut Draw,
+    ) {
+        let light = sun.sample_direction(draw.next(), draw.next());
+        let Some((dir, hit, [n, inside, outside])) = self.way_out(light.dir, draw) else {
+            return;
+        };
+        let (_, (value, m)) = respond(dir, Kind::SunNee);
+        if value.iter().all(|&v| v <= 0.0) {
+            return;
+        }
+        let frame = Frame::new(-light.dir, scattering_normal(light.dir, light.dir));
+        let Some(clear) = shadow::<N, false>(
+            self.scene,
+            offset_ray_origin(hit.point, hit.normal),
+            light.dir,
+            f64::INFINITY,
+            self.scene.ambient_medium(),
+            self.lambdas,
+            &frame,
+            draw,
+        ) else {
+            return;
+        };
+        let mut trials = 1;
+        while trials < TRIALS {
+            if let Some((again, ..)) = self.way_out(light.dir, draw)
+                && (again - dir).norm() < 1e-6
+            {
+                break;
+            }
+            trials += 1;
+        }
+        // Fresnel for unpolarized light.
+        let (s, p) = (
+            (outside - n * inside) / (outside + n * inside),
+            (n * outside - inside) / (n * outside + inside),
+        );
+        let share = 1.0 - 0.5 * (s * s + p * p);
+        let gain = f64::from(trials) * share * outside / inside / light.pdf;
+        let mut tr = clear.tr;
+        if let Some(spec) = medium(dir) {
+            let c = spec.at(self.lambdas).sigma_t();
+            tr.iter_mut()
+                .zip(c)
+                .for_each(|(t, s)| *t *= attenuation(s.value(), hit.t));
+        }
+        if !self.scene.volumes().is_empty() {
+            let t = volume::transmittance(
+                self.scene.volumes(),
+                self.point,
+                dir,
+                hit.t,
+                self.lambdas,
+                draw,
+            );
+            tr.iter_mut().zip(t).for_each(|(a, b)| *a *= b);
+        }
+        for i in 0..N {
+            let le = sun.radiance(self.lambdas[i], light.dir).value();
+            add::<POL>(
+                &mut out[i],
+                &m[i],
+                self.beta[i] * value[i] * tr[i] * le * gain,
+            );
+        }
+    }
+
     /// Samples the Sun, an opening, a lamp and the glowing gas once each. `respond(dir)` is the
     /// response with the density of the sampling of the vertex; `medium(dir)` the medium on the side
     /// of `dir`.
@@ -350,6 +486,12 @@ impl<const N: usize> Site<'_, N> {
             Some(n) if dir.dot(n) >= 0.0 => offset_ray_origin(self.point, n),
             Some(n) => offset_ray_origin(self.point, -n),
         };
+        if self.windows
+            && let Some(sun) = scene.sun()
+        {
+            self.through_water::<POL>(sun, respond, medium, out, draw);
+        }
+
         // `le` is already divided by the density and multiplied by the weight.
         let mut deliver = |dir: Vec3<f64>,
                            origin: Vec3<f64>,
@@ -547,6 +689,14 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
     let (mut chain, mut deltas) = (0_u8, 0_u32);
     let depolarizer = Mueller::ideal_depolarizer();
     let mut pieces = 0;
+    // Sunlight into clear bodies is sampled at every diffuse vertex; paths that find the Sun by chance
+    // after leaving the body once are the same light. With the light tracer on, that has it.
+    let windows = !split
+        && config.sun_sampling != SunSampling::BsdfOnly
+        && scene.sun().is_some()
+        && scene.primitives().iter().any(is_window);
+    // 0: at a diffuse vertex, 1: left a clear body since, 2: anything else.
+    let mut left_water = 2_u8;
 
     let mut depth = 0;
     let mut turned = true;
@@ -693,8 +843,10 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
                 normal: None,
                 wo,
                 portals: false,
+                windows,
             };
             site.direct::<POL>(&respond, &|_| medium, &mut out, &mut draw);
+            left_water = 0;
             let p0 = phase(0, dir.dot(new_dir));
             if p0 <= 0.0 {
                 break;
@@ -724,6 +876,7 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
                     if strong {
                         partner = None;
                         chain = 2;
+                        left_water = 2;
                     }
                     if POL {
                         // The polarization is carried along with the direction.
@@ -762,7 +915,7 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
                 }
             }
             if let Some(sun) = scene.sun().filter(|s| s.contains(ray.dir)) {
-                let discarded = split && chain == 1 && deltas >= 1;
+                let discarded = split && chain == 1 && deltas >= 1 || windows && left_water == 1;
                 let p = sun.solid_angle_pdf(ray.dir);
                 let w = bsdf_hit_weight(config.sun_sampling, partner.map(|x| x.0), p);
                 if w > 0.0 && !discarded {
@@ -852,6 +1005,7 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
                     }
                     if !straight {
                         partner = None;
+                        left_water = 2;
                     }
                     medium = medium_after(scene, primitive, front, s.wi.z < 0.0, medium);
                     ray = leave(&hit, wi);
@@ -895,8 +1049,10 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
                         normal: Some(hit.normal),
                         wo,
                         portals: config.portal_sampling && !scene.portals().is_empty(),
+                        windows,
                     };
                     site.direct::<POL>(&respond, &|_| medium, &mut out, &mut draw);
+                    left_water = 0;
                     let pdf = lobe.pdf(wi_local, wo_local);
                     if pdf <= 0.0 {
                         break;
@@ -952,6 +1108,8 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
         let p_k = to_vertex::<N, POL>(&pending, &exit, &incident);
         if !(s.is_delta && is_index_matched_boundary(primitive, &lambdas)) {
             partner = None;
+            let leaves = s.is_delta && !front && s.wi.z < 0.0 && is_window(primitive);
+            left_water = if left_water == 0 && leaves { 1 } else { 2 };
         }
         if !s.is_delta && !dispersive {
             let respond = |dir: Vec3<f64>, kind: Kind| {
@@ -993,11 +1151,13 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
                 normal: Some(hit.normal),
                 wo,
                 portals: config.portal_sampling && !scene.portals().is_empty(),
+                windows,
             };
             let side = |dir: Vec3<f64>| {
                 medium_after(scene, primitive, front, dir.dot(normal) < 0.0, medium)
             };
             site.direct::<POL>(&respond, &side, &mut out, &mut draw);
+            left_water = 0;
             partner = Some((s.pdf, hit.point));
         }
 
