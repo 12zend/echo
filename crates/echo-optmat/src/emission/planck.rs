@@ -62,6 +62,7 @@ impl PlanckConstants {
 /// Rayleigh-Jeans regime. For `T = 0` the exponent is infinite and the result is 0.
 ///
 /// Terms: PH-08-059, PH-06-004
+#[inline]
 pub fn spectral_radiance(
     constants: &PlanckConstants,
     wavelength: Length,
@@ -73,7 +74,14 @@ pub fn spectral_radiance(
     let lambda = wavelength.value();
     let temperature = t.value();
 
-    let exponent = h * speed / (lambda * k_b * temperature);
-    let prefactor = 2.0 * h * speed * speed / lambda.powi(5);
-    SpectralRadiance::new(prefactor / exponent.exp_m1())
+    let exponent = (h * speed) / (lambda * k_b * temperature);
+    let l2 = lambda * lambda;
+    let l5 = l2 * l2 * lambda;
+    let prefactor = 2.0 * h * speed * speed / l5;
+    let denom = if exponent > 40.0 {
+        exponent.exp()
+    } else {
+        exponent.exp_m1()
+    };
+    SpectralRadiance::new(prefactor / denom)
 }

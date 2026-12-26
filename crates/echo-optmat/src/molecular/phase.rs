@@ -31,77 +31,12 @@
 /// 4×4 real matrix acting on `[S0, S1, S2, S3]`, row-major.
 pub type Matrix4 = [[f64; 4]; 4];
 
-type Mat2 = [[f64; 2]; 2];
-type Mat3 = [[f64; 3]; 3];
-
-const SIGMA: [Mat2; 3] = [
-    [[1.0, 0.0], [0.0, 1.0]],
-    [[1.0, 0.0], [0.0, -1.0]],
-    [[0.0, 1.0], [1.0, 0.0]],
-];
-
-fn mat2_mul(a: &Mat2, b: &Mat2) -> Mat2 {
-    let mut out = [[0.0; 2]; 2];
-    for (i, row) in out.iter_mut().enumerate() {
-        for (j, v) in row.iter_mut().enumerate() {
-            *v = a[i][0] * b[0][j] + a[i][1] * b[1][j];
-        }
-    }
-    out
-}
-
-fn mat2_transpose(a: &Mat2) -> Mat2 {
-    [[a[0][0], a[1][0]], [a[0][1], a[1][1]]]
-}
-
-fn trace2(a: &Mat2) -> f64 {
-    a[0][0] + a[1][1]
-}
-
-/// Jones matrix of the dipole field at polar angle `cos θ = mu` for a polarizability tensor `x`.
-fn jones(x: &Mat3, mu: f64) -> Mat2 {
-    let s = (1.0 - mu * mu).max(0.0).sqrt();
-    [
-        [mu * x[0][0] - s * x[2][0], mu * x[0][1] - s * x[2][1]],
-        [x[1][0], x[1][1]],
-    ]
-}
-
-/// Bilinear form `Q(X, Y)` with `M(α) = Q(α, α)` for the Stokes Mueller matrix.
-fn bilinear(ja: &Mat2, jb: &Mat2) -> Matrix4 {
-    let mut q = [[0.0; 4]; 4];
-    let jbt = mat2_transpose(jb);
-    for (i, si) in SIGMA.iter().enumerate() {
-        for (j, sj) in SIGMA.iter().enumerate() {
-            let t = mat2_mul(&mat2_mul(&mat2_mul(ja, sj), &jbt), si);
-            q[i][j] = 0.5 * trace2(&t);
-        }
-    }
-    // det is a quadratic form; its symmetric bilinear part gives M_33.
-    q[3][3] = 0.5
-        * (ja[0][0] * jb[1][1] + ja[1][1] * jb[0][0] - ja[0][1] * jb[1][0] - ja[1][0] * jb[0][1]);
-    q
-}
-
-fn add_scaled(acc: &mut Matrix4, m: &Matrix4, s: f64) {
-    for (row_a, row_m) in acc.iter_mut().zip(m.iter()) {
-        for (a, v) in row_a.iter_mut().zip(row_m.iter()) {
-            *a += s * v;
-        }
-    }
-}
-
-fn unit(p: usize, q: usize) -> Mat3 {
-    let mut e = [[0.0; 3]; 3];
-    e[p][q] = 1.0;
-    e
-}
-
 /// Orientation-averaged Mueller matrix for `tr α = 1` (so `ᾱ² = 1/9`), before normalization.
 ///
 /// `king` is the King factor `F ≥ 1` (`F = 1` is an isotropic molecule).
 ///
 /// Terms: PH-08-013, PH-08-106
+#[inline]
 pub fn averaged_mueller(cos_theta: f64, king: f64) -> Matrix4 {
     assert!(king >= 1.0, "King factor must be >= 1, got {king}");
     assert!(
@@ -110,29 +45,19 @@ pub fn averaged_mueller(cos_theta: f64, king: f64) -> Matrix4 {
     );
     let a = (6.0 - king) / 45.0;
     let b = (king - 1.0) / 30.0;
-
-    // X = Σ_pr Q(E_pp, E_rr) multiplies a; Y = Σ_pq [Q(E_pq, E_pq) + Q(E_pq, E_qp)] multiplies b.
-    let mut x_part = [[0.0; 4]; 4];
-    let diag: Vec<Mat2> = (0..3).map(|p| jones(&unit(p, p), cos_theta)).collect();
-    for ja in &diag {
-        for jb in &diag {
-            add_scaled(&mut x_part, &bilinear(ja, jb), 1.0);
-        }
-    }
-    let mut y_part = [[0.0; 4]; 4];
-    for p in 0..3 {
-        for q in 0..3 {
-            let jpq = jones(&unit(p, q), cos_theta);
-            let jqp = jones(&unit(q, p), cos_theta);
-            add_scaled(&mut y_part, &bilinear(&jpq, &jpq), 1.0);
-            add_scaled(&mut y_part, &bilinear(&jpq, &jqp), 1.0);
-        }
-    }
-
-    let mut out = [[0.0; 4]; 4];
-    add_scaled(&mut out, &x_part, a);
-    add_scaled(&mut out, &y_part, b);
-    out
+    let c2 = cos_theta * cos_theta;
+    let ab = a + b;
+    let m00 = 0.5 * ((a + 5.0 * b) + ab * c2);
+    let m01 = 0.5 * ab * (c2 - 1.0);
+    let m11 = 0.5 * ab * (c2 + 1.0);
+    let m22 = ab * cos_theta;
+    let m33 = (a - b) * cos_theta;
+    [
+        [m00, m01, 0.0, 0.0],
+        [m01, m11, 0.0, 0.0],
+        [0.0, 0.0, m22, 0.0],
+        [0.0, 0.0, 0.0, m33],
+    ]
 }
 
 /// Normalized phase matrix `P(θ)` with `∫ P11 dΩ / (4π) = 1` for a molecule with King factor `F`.
@@ -141,6 +66,7 @@ pub fn averaged_mueller(cos_theta: f64, king: f64) -> Matrix4 {
 /// `(2/3)(a + 4b) = 2F/27`.
 ///
 /// Terms: PH-08-013, PH-08-106
+#[inline]
 pub fn phase_matrix(cos_theta: f64, king: f64) -> Matrix4 {
     let scale = 27.0 / (2.0 * king);
     let m = averaged_mueller(cos_theta, king);
@@ -158,6 +84,7 @@ pub fn phase_matrix(cos_theta: f64, king: f64) -> Matrix4 {
 /// The density is `p(μ) = P11(μ)/2` with `P11 = (27/(4F)) [(a + 5b) + μ²(a + b)]`, and `C(1) = 1`.
 ///
 /// Terms: PH-08-106
+#[inline]
 pub fn scattering_cdf(mu: f64, king: f64) -> f64 {
     let a = (6.0 - king) / 45.0;
     let b = (king - 1.0) / 30.0;
@@ -167,20 +94,165 @@ pub fn scattering_cdf(mu: f64, king: f64) -> f64 {
 
 /// Samples `cos θ` by inverting [`scattering_cdf`] for a uniform number `u ∈ [0, 1]`.
 ///
-/// Bisection to machine precision. The result is deterministic in `u`; random numbers come from
-/// the caller (`echo_core::rng`).
+/// Closed-form Cardano solution of the depressed cubic followed by one Newton polish step.
+/// The result is deterministic in `u`; random numbers come from the caller (`echo_core::rng`).
 ///
 /// Terms: PH-08-106
+#[inline]
 pub fn sample_cos_theta(u: f64, king: f64) -> f64 {
     assert!((0.0..=1.0).contains(&u), "u must be in [0, 1]");
-    let (mut lo, mut hi) = (-1.0_f64, 1.0_f64);
-    for _ in 0..200 {
-        let mid = 0.5 * (lo + hi);
-        if scattering_cdf(mid, king) < u {
-            lo = mid;
-        } else {
-            hi = mid;
+    if u == 0.0 {
+        return -1.0;
+    }
+    if u == 1.0 {
+        return 1.0;
+    }
+    let a = (6.0 - king) / 45.0;
+    let b = (king - 1.0) / 30.0;
+    let c1 = a + 5.0 * b;
+    let c3 = (a + b) / 3.0;
+    let pref = 27.0 / (8.0 * king);
+    let p = c1 / c3;
+    let q = (u - 0.5) / (pref * c3);
+    let p3 = p / 3.0;
+    let h = 0.5 * q;
+    let s = (h * h + p3 * p3 * p3).sqrt();
+    let w = if h >= 0.0 {
+        (h + s).cbrt()
+    } else {
+        (h - s).cbrt()
+    };
+    let mut mu = if w != 0.0 { w - p3 / w } else { 0.0 };
+    let f = scattering_cdf(mu, king) - u;
+    let df = pref * (c1 + 3.0 * c3 * mu * mu);
+    mu = (mu - f / df).clamp(-1.0, 1.0);
+    mu
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Mat2 = [[f64; 2]; 2];
+    type Mat3 = [[f64; 3]; 3];
+
+    const SIGMA: [Mat2; 3] = [
+        [[1.0, 0.0], [0.0, 1.0]],
+        [[1.0, 0.0], [0.0, -1.0]],
+        [[0.0, 1.0], [1.0, 0.0]],
+    ];
+
+    fn mat2_mul(a: &Mat2, b: &Mat2) -> Mat2 {
+        let mut out = [[0.0; 2]; 2];
+        for (i, row) in out.iter_mut().enumerate() {
+            for (j, v) in row.iter_mut().enumerate() {
+                *v = a[i][0] * b[0][j] + a[i][1] * b[1][j];
+            }
+        }
+        out
+    }
+
+    fn mat2_transpose(a: &Mat2) -> Mat2 {
+        [[a[0][0], a[1][0]], [a[0][1], a[1][1]]]
+    }
+
+    fn trace2(a: &Mat2) -> f64 {
+        a[0][0] + a[1][1]
+    }
+
+    fn jones(x: &Mat3, mu: f64) -> Mat2 {
+        let s = (1.0 - mu * mu).max(0.0).sqrt();
+        [
+            [mu * x[0][0] - s * x[2][0], mu * x[0][1] - s * x[2][1]],
+            [x[1][0], x[1][1]],
+        ]
+    }
+
+    fn bilinear(ja: &Mat2, jb: &Mat2) -> Matrix4 {
+        let mut q = [[0.0; 4]; 4];
+        let jbt = mat2_transpose(jb);
+        for (i, si) in SIGMA.iter().enumerate() {
+            for (j, sj) in SIGMA.iter().enumerate() {
+                let t = mat2_mul(&mat2_mul(&mat2_mul(ja, sj), &jbt), si);
+                q[i][j] = 0.5 * trace2(&t);
+            }
+        }
+        q[3][3] = 0.5
+            * (ja[0][0] * jb[1][1] + ja[1][1] * jb[0][0] - ja[0][1] * jb[1][0] - ja[1][0] * jb[0][1]);
+        q
+    }
+
+    fn add_scaled(acc: &mut Matrix4, m: &Matrix4, s: f64) {
+        for (row_a, row_m) in acc.iter_mut().zip(m.iter()) {
+            for (a, v) in row_a.iter_mut().zip(row_m.iter()) {
+                *a += s * v;
+            }
         }
     }
-    0.5 * (lo + hi)
+
+    fn unit(p: usize, q: usize) -> Mat3 {
+        let mut e = [[0.0; 3]; 3];
+        e[p][q] = 1.0;
+        e
+    }
+
+    fn reference_averaged_mueller(cos_theta: f64, king: f64) -> Matrix4 {
+        let a = (6.0 - king) / 45.0;
+        let b = (king - 1.0) / 30.0;
+        let mut x_part = [[0.0; 4]; 4];
+        let diag: Vec<Mat2> = (0..3).map(|p| jones(&unit(p, p), cos_theta)).collect();
+        for ja in &diag {
+            for jb in &diag {
+                add_scaled(&mut x_part, &bilinear(ja, jb), 1.0);
+            }
+        }
+        let mut y_part = [[0.0; 4]; 4];
+        for p in 0..3 {
+            for q in 0..3 {
+                let jpq = jones(&unit(p, q), cos_theta);
+                let jqp = jones(&unit(q, p), cos_theta);
+                add_scaled(&mut y_part, &bilinear(&jpq, &jpq), 1.0);
+                add_scaled(&mut y_part, &bilinear(&jpq, &jqp), 1.0);
+            }
+        }
+        let mut out = [[0.0; 4]; 4];
+        add_scaled(&mut out, &x_part, a);
+        add_scaled(&mut out, &y_part, b);
+        out
+    }
+
+    #[test]
+    fn closed_form_matches_tensor_average() {
+        for king in [1.0, 1.05, 1.5, 3.0] {
+            for cos_theta in [-1.0, -0.7, -0.3, 0.0, 0.25, 0.8, 1.0] {
+                let got = averaged_mueller(cos_theta, king);
+                let exp = reference_averaged_mueller(cos_theta, king);
+                for i in 0..4 {
+                    for j in 0..4 {
+                        assert!(
+                            (got[i][j] - exp[i][j]).abs() < 1e-15,
+                            "king={king} cos_theta={cos_theta} [{i}][{j}]: got {} exp {}",
+                            got[i][j],
+                            exp[i][j]
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cardano_sample_inverts_cdf() {
+        for king in [1.0, 1.05, 1.5, 3.0] {
+            for k in 0..=100 {
+                let u = k as f64 / 100.0;
+                let mu = sample_cos_theta(u, king);
+                let err = (scattering_cdf(mu, king) - u).abs();
+                assert!(
+                    err < 1e-14,
+                    "king={king} u={u}: mu={mu} err={err:e}"
+                );
+            }
+        }
+    }
 }

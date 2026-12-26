@@ -87,7 +87,7 @@ use core::f64::consts::PI;
 
 use echo_core::math::Vec3;
 
-use crate::fresnel::{ComplexIor, energy};
+use crate::fresnel::{ComplexIor, energy_cos};
 use crate::microfacet::Ggx;
 
 /// Safety cap on the number of intersections of one random walk.
@@ -553,18 +553,16 @@ fn radiance_factor(top: f64, bot: f64, out: Vec3<f64>) -> f64 {
 }
 
 /// Fresnel reflectance for light from index `n_from` to `n_to` at cosine `cos_i`.
+#[inline]
 fn fresnel_dielectric(n_from: f64, n_to: f64, cos_i: f64) -> f64 {
-    let theta = cos_i.abs().min(1.0).acos();
-    energy(ComplexIor::real(n_from), ComplexIor::real(n_to), theta).reflectance()
+    energy_cos(ComplexIor::real(n_from), ComplexIor::real(n_to), cos_i).reflectance()
 }
 
+#[inline]
 fn fresnel_conductor(f: ConductorFresnel, cos_i: f64) -> f64 {
     match f {
         ConductorFresnel::Constant(r) => r,
-        ConductorFresnel::Complex(ior) => {
-            let theta = cos_i.abs().min(1.0).acos();
-            energy(ComplexIor::real(1.0), ior, theta).reflectance()
-        }
+        ConductorFresnel::Complex(ior) => energy_cos(ComplexIor::real(1.0), ior, cos_i).reflectance(),
     }
 }
 

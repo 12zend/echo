@@ -54,6 +54,7 @@ impl Ggx {
     /// Panics if `alpha` is not finite and strictly positive.
     ///
     /// Terms: PH-08-084
+    #[inline]
     pub fn new(alpha: f64) -> Self {
         assert!(
             alpha.is_finite() && alpha > 0.0,
@@ -65,6 +66,7 @@ impl Ggx {
     /// The width parameter `alpha`.
     ///
     /// Terms: PH-08-084
+    #[inline]
     pub fn alpha(&self) -> f64 {
         self.alpha
     }
@@ -73,6 +75,7 @@ impl Ggx {
     /// Returns zero below the horizon.
     ///
     /// Terms: PH-08-084
+    #[inline]
     pub fn d(&self, m: Vec3<f64>) -> f64 {
         let c = m.z;
         if c <= 0.0 {
@@ -87,6 +90,7 @@ impl Ggx {
     /// Returns `+inf` at the horizon, where the masking becomes total.
     ///
     /// Terms: PH-08-084
+    #[inline]
     pub fn lambda(&self, w: Vec3<f64>) -> f64 {
         let c2 = w.z * w.z;
         if c2 <= 0.0 {
@@ -99,6 +103,7 @@ impl Ggx {
     /// Smith single-direction masking G1(w) = 1 / (1 + Lambda(w)).
     ///
     /// Terms: PH-08-084
+    #[inline]
     pub fn g1(&self, w: Vec3<f64>) -> f64 {
         1.0 / (1.0 + self.lambda(w))
     }
@@ -106,6 +111,7 @@ impl Ggx {
     /// Height-correlated Smith masking-shadowing G2(wo, wi) = 1 / (1 + Lambda_o + Lambda_i).
     ///
     /// Terms: PH-08-084
+    #[inline]
     pub fn g2(&self, wo: Vec3<f64>, wi: Vec3<f64>) -> f64 {
         1.0 / (1.0 + self.lambda(wo) + self.lambda(wi))
     }
@@ -114,6 +120,7 @@ impl Ggx {
     /// (Heitz 2014, Eq. 2). Integrates to one over the upper hemisphere of `m`.
     ///
     /// Terms: PH-08-084
+    #[inline]
     pub fn visible_normal_pdf(&self, wo: Vec3<f64>, m: Vec3<f64>) -> f64 {
         if wo.z <= 0.0 {
             return 0.0;
@@ -195,6 +202,7 @@ impl Ggx {
     /// reflecting configuration.
     ///
     /// Terms: PH-08-006
+    #[inline]
     pub fn reflection_pdf(&self, wo: Vec3<f64>, wi: Vec3<f64>) -> f64 {
         if wo.z <= 0.0 || wi.z <= 0.0 {
             return 0.0;
@@ -214,6 +222,7 @@ impl Ggx {
     /// white furnace test. Returns zero unless both directions are in the upper hemisphere.
     ///
     /// Terms: PH-08-006, PH-08-084
+    #[inline]
     pub fn brdf<F: Fn(f64) -> f64>(&self, wi: Vec3<f64>, wo: Vec3<f64>, fresnel: F) -> f64 {
         if wi.z <= 0.0 || wo.z <= 0.0 {
             return 0.0;

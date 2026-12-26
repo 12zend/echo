@@ -35,16 +35,19 @@ pub struct ComplexIor {
 
 impl ComplexIor {
     /// Builds `n + i k`.
+    #[inline]
     pub fn new(n: f64, k: f64) -> Self {
         Self { n, k }
     }
 
     /// Lossless medium with real index `n`.
+    #[inline]
     pub fn real(n: f64) -> Self {
         Self { n, k: 0.0 }
     }
 
     /// The index as a [`Complex`] number.
+    #[inline]
     pub fn as_complex(self) -> Complex {
         Complex::new(self.n, self.k)
     }
@@ -78,11 +81,13 @@ pub struct Energy {
 
 impl Energy {
     /// Unpolarized reflectance `R = (R_s + R_p) / 2`.
+    #[inline]
     pub fn reflectance(&self) -> f64 {
         0.5 * (self.reflectance_s + self.reflectance_p)
     }
 
     /// Unpolarized transmittance `T = (T_s + T_p) / 2`.
+    #[inline]
     pub fn transmittance(&self) -> f64 {
         0.5 * (self.transmittance_s + self.transmittance_p)
     }
@@ -97,11 +102,18 @@ struct Intermediate {
     amplitudes: Amplitudes,
 }
 
+#[inline]
 fn intermediate(n1: ComplexIor, n2: ComplexIor, theta_i: f64) -> Intermediate {
+    let (sin_i_r, cos_i_r) = theta_i.sin_cos();
+    intermediate_trig(n1, n2, cos_i_r, sin_i_r)
+}
+
+#[inline]
+fn intermediate_trig(n1: ComplexIor, n2: ComplexIor, cos_i_r: f64, sin_i_r: f64) -> Intermediate {
     let ni1 = n1.as_complex();
     let ni2 = n2.as_complex();
-    let cos_i = Complex::real(theta_i.cos());
-    let sin_i = Complex::real(theta_i.sin());
+    let cos_i = Complex::real(cos_i_r);
+    let sin_i = Complex::real(sin_i_r);
 
     // Snell's law: n1 sin_i = n2 sin_t. Then n2 cos_t = sqrt(n2^2 - n1^2 sin_i^2).
     let n2_cos_t = (ni2 * ni2 - ni1 * ni1 * sin_i * sin_i).sqrt();
@@ -130,6 +142,7 @@ fn intermediate(n1: ComplexIor, n2: ComplexIor, theta_i: f64) -> Intermediate {
 /// `theta_i` is the angle of incidence in medium 1 (radians, `0 <= theta_i < pi/2`).
 ///
 /// Terms: PH-08-008, PH-08-078
+#[inline]
 pub fn amplitudes(n1: ComplexIor, n2: ComplexIor, theta_i: f64) -> Amplitudes {
     intermediate(n1, n2, theta_i).amplitudes
 }
@@ -141,8 +154,23 @@ pub fn amplitudes(n1: ComplexIor, n2: ComplexIor, theta_i: f64) -> Amplitudes {
 /// `Re(n2 cos_t) = 0`, so `R = 1` and `T = 0`.
 ///
 /// Terms: PH-08-008, PH-08-009, PH-08-078
+#[inline]
 pub fn energy(n1: ComplexIor, n2: ComplexIor, theta_i: f64) -> Energy {
-    let im = intermediate(n1, n2, theta_i);
+    energy_from_intermediate(intermediate(n1, n2, theta_i))
+}
+
+/// Energy reflectance and transmittance given the incidence cosine directly (avoids `acos`).
+///
+/// Terms: PH-08-008, PH-08-009, PH-08-078
+#[inline]
+pub fn energy_cos(n1: ComplexIor, n2: ComplexIor, cos_i: f64) -> Energy {
+    let c = cos_i.abs().min(1.0);
+    let s = (1.0 - c * c).max(0.0).sqrt();
+    energy_from_intermediate(intermediate_trig(n1, n2, c, s))
+}
+
+#[inline]
+fn energy_from_intermediate(im: Intermediate) -> Energy {
     let a = im.amplitudes;
     let flux = if im.n1_cos_i.re > 0.0 {
         im.n2_cos_t.re / im.n1_cos_i.re

@@ -130,6 +130,7 @@ impl Bsdf {
     /// BSDF value `f(wi, wo)` in sr⁻¹. Delta lobes evaluate to zero.
     ///
     /// Terms: PH-08-005, PH-08-008, PH-08-011, PH-08-083
+    #[inline]
     pub fn eval(&self, wi: Vec3<f64>, wo: Vec3<f64>) -> f64 {
         match *self {
             Bsdf::Lambert { albedo } => {
@@ -162,6 +163,7 @@ impl Bsdf {
     /// Returns `None` when the sample is absorbed or the configuration has no lobe.
     ///
     /// Terms: PH-08-005, PH-08-011
+    #[inline]
     pub fn sample(&self, wo: Vec3<f64>, u: [f64; 3]) -> Option<BsdfSample> {
         match *self {
             Bsdf::Lambert { albedo } => {
@@ -171,7 +173,8 @@ impl Bsdf {
                 // Cosine-weighted hemisphere: pdf = cos θ / π.
                 let r = u[0].sqrt();
                 let phi = 2.0 * PI * u[1];
-                let wi = Vec3::new(r * phi.cos(), r * phi.sin(), (1.0 - u[0]).sqrt());
+                let (sin_phi, cos_phi) = phi.sin_cos();
+                let wi = Vec3::new(r * cos_phi, r * sin_phi, (1.0 - u[0]).sqrt());
                 if wi.z <= 0.0 {
                     return None;
                 }
@@ -197,7 +200,9 @@ impl Bsdf {
             Bsdf::SmoothDielectric { eta_i, eta_t } => {
                 let (eta_o, eta_w, flip) = side(eta_i, eta_t, wo)?;
                 let wo_u = if flip { mirror(wo) } else { wo };
-                let r = fresnel(ComplexIor::real(eta_o), ComplexIor::real(eta_w), wo_u.z);
+                let theta = wo_u.z.abs().min(1.0).acos();
+                let e = energy(ComplexIor::real(eta_o), ComplexIor::real(eta_w), theta);
+                let r = e.reflectance();
                 let (wi_u, value, pdf) = if u[2] < r {
                     // Specular reflection: weight f cos / pdf = 1 with pdf = R.
                     (Vec3::new(-wo_u.x, -wo_u.y, wo_u.z), 1.0, r)
@@ -209,8 +214,7 @@ impl Bsdf {
                         return None;
                     }
                     let wi = Vec3::new(-eta_r * wo_u.x, -eta_r * wo_u.y, -k2.sqrt());
-                    let tr =
-                        transmittance(ComplexIor::real(eta_o), ComplexIor::real(eta_w), wo_u.z);
+                    let tr = e.transmittance();
                     (wi, eta_r * eta_r, tr)
                 };
                 if pdf.is_nan() || pdf <= 0.0 {
@@ -258,6 +262,7 @@ impl Bsdf {
     /// delta lobes (their probability is reported by the sample itself).
     ///
     /// Terms: PH-08-005, PH-08-011
+    #[inline]
     pub fn pdf(&self, wi: Vec3<f64>, wo: Vec3<f64>) -> f64 {
         match *self {
             Bsdf::Lambert { .. } => {
@@ -524,14 +529,17 @@ fn rough_dielectric_sample(
     if cos_om <= 0.0 {
         return None;
     }
-    let r = fresnel(ComplexIor::real(eta_o), ComplexIor::real(eta_w), cos_om);
+    let theta = cos_om.abs().min(1.0).acos();
+    let e = energy(ComplexIor::real(eta_o), ComplexIor::real(eta_w), theta);
+    let r = e.reflectance();
     let dvn = g.visible_normal_pdf(wo_u, m);
-    let (wi_u, pdf) = if u[2] < r {
+    let (wi_u, pdf, f) = if u[2] < r {
         let wi = m * (2.0 * cos_om) - wo_u;
         if wi.z <= 0.0 {
             return None;
         }
-        (wi, r * dvn / (4.0 * cos_om))
+        let f_eval = g.d(m) * g.g2(wo_u, wi) * r / (4.0 * wi.z * wo_u.z);
+        (wi, r * dvn / (4.0 * cos_om), f_eval)
     } else {
         let eta_r = eta_o / eta_w;
         let k2 = 1.0 - eta_r * eta_r * (1.0 - cos_om * cos_om);
@@ -542,15 +550,22 @@ fn rough_dielectric_sample(
         if wi.z >= 0.0 {
             return None;
         }
-        let denom = eta_w * wi.dot(m) + eta_o * cos_om;
-        let jac = eta_w * eta_w * wi.dot(m).abs() / (denom * denom);
-        let tr = transmittance(ComplexIor::real(eta_o), ComplexIor::real(eta_w), cos_om);
-        (wi, tr * dvn * jac)
+        let wi_m = wi.dot(m);
+        let denom = eta_w * wi_m + eta_o * cos_om;
+        let jac = eta_w * eta_w * wi_m.abs() / (denom * denom);
+        let tr = e.transmittance();
+        let f_eval = (wi_m.abs() * cos_om / (wi.z.abs() * wo_u.z))
+            * eta_o
+            * eta_o
+            * tr
+            * g.g2(wo_u, wi)
+            * g.d(m)
+            / (denom * denom);
+        (wi, tr * dvn * jac, f_eval)
     };
     if !(pdf > 0.0 && pdf.is_finite()) {
         return None;
     }
-    let f = rough_dielectric_eval(alpha, eta_o, eta_w, wi_u, wo_u);
     let wi = if flip { mirror(wi_u) } else { wi_u };
     Some(BsdfSample {
         wi,
