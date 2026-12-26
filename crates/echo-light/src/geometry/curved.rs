@@ -242,19 +242,21 @@ impl Torus {
         let o = ray.origin - self.center;
         let d = ray.dir;
         let beta = o.dot(d);
-        // Bounding-sphere early reject before solving the quartic.
-        let r_bound = (r_major + r_minor) * (1.0 + 1e-9) + 1e-9;
+        // Bounding-sphere early reject padded by the refinement window so grazing quartic roots
+        // are never clipped before `refine_roots` locates the exact surface crossing.
+        let window = 1e-3 * (r_major + r_minor);
+        let r_bound = (r_major + r_minor) + window + 1e-6;
         let perp = o - d * beta;
         let h2 = r_bound * r_bound - perp.norm_sq();
         if h2 < 0.0 {
             return None;
         }
         let h = h2.sqrt();
-        let t_lo = (-beta - h).max(ray.t_min);
-        let t_hi = (-beta + h).min(ray.t_max);
-        if t_lo > t_hi {
+        if -beta + h < ray.t_min || -beta - h > ray.t_max {
             return None;
         }
+        let t_lo = (-beta - h - window).max(ray.t_min - window);
+        let t_hi = (-beta + h + window).min(ray.t_max + window);
         let op = o - self.axis * o.dot(self.axis);
         let dp = d - self.axis * d.dot(self.axis);
         // |x(t)|^2 + R^2 - r^2 = alpha + 2 beta t + t^2 with unit d.
