@@ -47,6 +47,7 @@ impl Complex64 {
     }
 
     /// Creates `r * exp(i * theta)` from polar coordinates (`theta` in radians).
+    #[inline]
     pub fn from_polar(r: f64, theta: f64) -> Self {
         Self {
             re: r * theta.cos(),
@@ -63,16 +64,19 @@ impl Complex64 {
     }
 
     /// Squared modulus `|z|^2 = re^2 + im^2`.
+    #[inline]
     pub fn norm_sqr(self) -> f64 {
         self.re * self.re + self.im * self.im
     }
 
     /// Modulus `|z|`, computed with `hypot` for accuracy.
+    #[inline]
     pub fn abs(self) -> f64 {
         self.re.hypot(self.im)
     }
 
     /// Argument (phase) `atan2(im, re)` in `(-pi, pi]`.
+    #[inline]
     pub fn arg(self) -> f64 {
         self.im.atan2(self.re)
     }
@@ -83,6 +87,7 @@ impl Complex64 {
     /// Uses the cancellation-free form: the component that does not cancel is
     /// computed directly, and the other follows from `2 re im = Im(z)`. This keeps
     /// `sqrt(z)^2 = z` accurate for `z` just above or below the negative real axis.
+    #[inline]
     pub fn sqrt(self) -> Self {
         let r = self.abs();
         if r == 0.0 {
@@ -105,11 +110,13 @@ impl Complex64 {
     }
 
     /// Complex exponential `exp(re) * (cos(im) + i sin(im))`.
+    #[inline]
     pub fn exp(self) -> Self {
         Self::from_polar(self.re.exp(), self.im)
     }
 
     /// Cosine of a complex argument: `cos x cosh y - i sin x sinh y`.
+    #[inline]
     pub fn cos(self) -> Self {
         Self {
             re: self.re.cos() * self.im.cosh(),
@@ -118,6 +125,7 @@ impl Complex64 {
     }
 
     /// Sine of a complex argument: `sin x cosh y + i cos x sinh y`.
+    #[inline]
     pub fn sin(self) -> Self {
         Self {
             re: self.re.sin() * self.im.cosh(),
@@ -128,6 +136,7 @@ impl Complex64 {
 
 impl Add for Complex64 {
     type Output = Self;
+    #[inline]
     fn add(self, rhs: Self) -> Self {
         Self {
             re: self.re + rhs.re,
@@ -138,6 +147,7 @@ impl Add for Complex64 {
 
 impl Sub for Complex64 {
     type Output = Self;
+    #[inline]
     fn sub(self, rhs: Self) -> Self {
         Self {
             re: self.re - rhs.re,
@@ -148,6 +158,7 @@ impl Sub for Complex64 {
 
 impl Mul for Complex64 {
     type Output = Self;
+    #[inline]
     fn mul(self, rhs: Self) -> Self {
         Self {
             re: self.re * rhs.re - self.im * rhs.im,
@@ -158,6 +169,7 @@ impl Mul for Complex64 {
 
 impl Div for Complex64 {
     type Output = Self;
+    #[inline]
     fn div(self, rhs: Self) -> Self {
         // Same operation order as the original thin-film division (z * conj(w) / |w|^2),
         // so the existing thin-film and Fresnel results are reproduced bit for bit.
@@ -172,6 +184,7 @@ impl Div for Complex64 {
 
 impl Neg for Complex64 {
     type Output = Self;
+    #[inline]
     fn neg(self) -> Self {
         Self {
             re: -self.re,
