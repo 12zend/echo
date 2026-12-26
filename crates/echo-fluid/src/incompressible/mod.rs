@@ -17,7 +17,7 @@ use std::fmt;
 use echo_core::units::{Dim, Quantity};
 use typenum::consts::{N1, P2, Z0};
 
-mod cg;
+pub(crate) mod cg;
 mod grid;
 mod multigrid;
 mod pressure;
