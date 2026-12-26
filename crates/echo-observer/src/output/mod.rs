@@ -12,8 +12,10 @@
 
 pub mod color;
 pub mod demosaic;
+pub mod denoise;
 pub mod exr;
 pub mod pfm;
+pub mod photo;
 pub mod ppm;
 pub mod white_balance;
 

@@ -1080,6 +1080,7 @@ dependencies = [
  "echo-optmat",
  "echo-params",
  "exr",
+ "rayon",
  "serde",
  "toml 0.8.23",
  "typenum",
