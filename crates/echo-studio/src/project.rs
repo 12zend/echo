@@ -176,7 +176,11 @@ mod tests {
             ObjectKind::Model(_)
         ));
         let p = crate::render::engine::render(&back, (16, 16), 32).unwrap();
-        let rgb = crate::render::develop::linear(&p.xyz, &back.develop)[8 * 16 + 8];
+        let plain = crate::doc::Develop {
+            auto_white: false,
+            ..back.develop
+        };
+        let rgb = crate::render::develop::linear(&p.xyz, &plain)[8 * 16 + 8];
         // sRGB 200 and 30 are 0.578 and 0.013 in linear light.
         assert!((rgb[1] / rgb[0] - 0.0224).abs() < 0.02, "{rgb:?}");
 

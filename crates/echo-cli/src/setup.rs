@@ -11,6 +11,7 @@ use echo_core::math::Vec3;
 use echo_core::spectral::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, LAMBDA_RANGE_NM, Spectrum};
 use echo_core::units::{Area, Density, Frequency, Length, SpectralRadiance, Temperature, Time};
 use echo_light::geometry::{ConvexSolid, HalfSpace, Mesh, Plane, Shape, Sphere, TriangleMesh};
+use echo_light::integrator::extended::Haze;
 use echo_light::integrator::light::LightConfig;
 use echo_light::integrator::{CausticMap, CausticMapConfig, build_caustic_map};
 use echo_light::integrator::{
@@ -411,14 +412,21 @@ fn build_inner(
     check_unit_interval("ground albedo", albedo)?;
     let mut materials = Vec::new();
     if file.ground.enabled {
+        let far = Vec3::new(1e4, 0.0, 1e4);
+        let material = match &file.ground.finish {
+            Some(f) => crate::phenomena::finish(f, &params, (far * -1.0, far), &mut materials)?,
+            None => {
+                materials.push(format!("ground: lambert, albedo {albedo} (test surface)"));
+                Material::lambertian(flat_spectrum(albedo)?)
+            }
+        };
         scene.push(Primitive::new(
             Shape::Plane(Plane::new(
                 Vec3::new(0.0, 0.0, 0.0),
                 Vec3::new(0.0, 1.0, 0.0),
             )),
-            Material::lambertian(flat_spectrum(albedo)?),
+            material,
         ));
-        materials.push(format!("ground: lambert, albedo {albedo} (test surface)"));
     }
     let uses_catalogue = crate::phenomena::used(file);
     if uses_catalogue {
@@ -760,6 +768,20 @@ fn build_inner(
     };
     if let Some(sun) = sun_disk.clone() {
         scene.set_sun(sun);
+    }
+    if let Some(km) = file.atmosphere.as_ref().and_then(|a| a.visibility_km) {
+        if polarizer.is_some() {
+            return Err(CliError(
+                "atmosphere.visibility_km does not work with a polarizer".into(),
+            ));
+        }
+        let haze = Haze::new(&scene, km * 1e3, albedo)
+            .ok_or_else(|| CliError("atmosphere.visibility_km must be positive".into()))?;
+        scene.set_haze(haze);
+        materials.push(format!("air: visibility {km} km (PH-09-023)"));
+    }
+    if uses_catalogue {
+        scene.use_extended();
     }
     if let Some(air) = air {
         let day = daylight(

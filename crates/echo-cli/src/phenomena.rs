@@ -20,6 +20,7 @@ use crate::config::{AirSection, CupSection, FinishSection, PhenomenonSection, Sc
 pub(crate) fn used(file: &SceneFile) -> bool {
     !file.phenomena.is_empty()
         || file.air.is_some()
+        || file.ground.finish.is_some()
         || file.spheres.iter().any(|s| s.finish.is_some())
         || file.boxes.iter().any(|b| b.finish.is_some())
         || file.quads.iter().any(|q| q.finish.is_some())
@@ -306,16 +307,37 @@ pub fn list(id: Option<&str>) -> Result<String, CliError> {
 /// # Errors
 /// Fails for an unknown id.
 pub fn example(id: &str) -> Result<String, CliError> {
-    use echo_phenomena::gallery::Light;
+    use echo_phenomena::gallery::{Light, Setting};
     let p = echo_phenomena::find(id).ok_or_else(|| CliError(format!("no phenomenon `{id}`")))?;
     let v = p.view;
     let (sun, sky, ground, rule) = match v.light {
         Light::Day(e, a) => (Some((e, a)), 0.15, Some(0.25), "sunny16"),
-        Light::Sky(e, a) => (Some((e, a)), 0.15, None, "sunny16"),
+        Light::Sky(e, a) | Light::Bare(e, a) => (Some((e, a)), 0.15, None, "sunny16"),
         Light::Space(e, a) => (Some((e, a)), 0.0, None, "auto"),
         Light::Overcast | Light::Studio => (None, 0.15, Some(0.25), "auto"),
         Light::Dark => (None, 0.0, Some(0.05), "auto"),
         Light::Void => (None, 0.0, None, "auto"),
+    };
+    // Real surroundings replace the plain ones; only the dark stays dark.
+    let setting = echo_phenomena::gallery::setting(p.id);
+    let place = match setting {
+        Some(Setting::Place(id)) => echo_phenomena::find(id),
+        _ => None,
+    };
+    let (sun, sky, rule) = match (setting, v.light) {
+        (None, _) | (_, Light::Dark | Light::Void) => (sun, sky, rule),
+        _ => {
+            let own = match place.map(|p| p.view.light) {
+                Some(Light::Bare(e, a)) if sun.is_none() => (e, a),
+                _ => sun.unwrap_or((45.0, 130.0)),
+            };
+            (Some(own), 0.15, "auto")
+        }
+    };
+    let ground = match setting {
+        Some(Setting::Place(_)) => None,
+        Some(Setting::Ground(_)) => Some(0.2),
+        None => ground,
     };
     let (e, a) = sun.unwrap_or((45.0, 0.0));
     let distance = (0..3)
@@ -376,11 +398,17 @@ enabled = {}
         ground.unwrap_or(0.25),
         ground.is_some(),
     );
+    if let Some(Setting::Ground(finish)) = setting {
+        let _ = writeln!(s, "finish = {{ id = \"{finish}\" }}");
+    }
     if sky > 0.0 {
         let _ = write!(
             s,
             "\n[sky]\ntemperature_k = 5772.0\nhorizontal_ratio = {sky}\n"
         );
+    }
+    if let Some(place) = place {
+        let _ = write!(s, "\n[[phenomenon]]\nkind = \"{}\"\n", place.id);
     }
     let _ = write!(s, "\n[[phenomenon]]\nkind = \"{}\"\n", p.id);
     if let Some(d) = p.duration {

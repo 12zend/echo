@@ -35,10 +35,12 @@ use echo_core::rng::Rng;
 use echo_core::spectral::{LAMBDA_RANGE_NM, SampledWavelengths, cie1931_2deg};
 use echo_core::units::{Length, SpectralRadiance};
 use echo_light::geometry::Ray;
+use echo_light::integrator::extended::look;
 use echo_light::integrator::polarized::trace_path_polarized;
 use echo_light::integrator::{HeroStrata, trace_path, trace_path_mapped};
 use echo_observer::camera::{camera_equation_spectral_irradiance, sample_unit_disk};
 use echo_observer::output::demosaic::bilinear;
+use echo_observer::output::denoise::Look;
 use echo_observer::output::white_balance::{self, SourceWhite, WhiteBalanceRecord};
 use echo_observer::output::{Develop, LinearSrgbImage};
 use echo_observer::sensor::cfa::{BayerPattern, Channel};
@@ -200,6 +202,42 @@ pub fn render(setup: &RenderSetup, threads: usize) -> Result<Frame, CliError> {
         white_balance: record,
         spectral,
     })
+}
+
+/// What each pixel looks at, as means over `samples` rays: a guide for [`denoise`].
+///
+/// Terms: PH-08-007, PH-28-004
+pub fn looks(setup: &RenderSetup, samples: u32, threads: usize) -> Vec<Look> {
+    let total = setup.width * setup.height;
+    let mut out = vec![Look::default(); total];
+    let chunk = total.div_ceil(threads.clamp(1, total));
+    let rng = Rng::new(setup.seed, STREAM_CAMERA);
+    let (w, h) = (setup.width as f64, setup.height as f64);
+    let (px, py) = (setup.pitch.0.value(), setup.pitch.1.value());
+    std::thread::scope(|scope| {
+        for (c, part) in out.chunks_mut(chunk).enumerate() {
+            let rng = &rng;
+            scope.spawn(move || {
+                for (k, o) in part.iter_mut().enumerate() {
+                    let i = c * chunk + k;
+                    let (x, y) = ((i % setup.width) as f64, (i / setup.width) as f64);
+                    let share = 1.0 / samples as f32;
+                    for s in 0..samples {
+                        let u = |k| rng.uniform_f64(i as u32, s, k);
+                        let (sx, sy) = ((x + u(0) - 0.5 * w) * px, (y + u(1) - 0.5 * h) * py);
+                        let lens = sample_unit_disk(u(3), u(4));
+                        let l = look(&setup.scene, primary_ray(setup, sx, sy, lens));
+                        for (k, n) in [l.normal.x, l.normal.y, l.normal.z].into_iter().enumerate() {
+                            o.albedo[k] += share * l.albedo[k] as f32;
+                            o.normal[k] += share * n as f32;
+                        }
+                        o.depth += share * (l.distance.max(1e-6).ln() as f32);
+                    }
+                }
+            });
+        }
+    });
+    out
 }
 
 /// Per-channel photoelectrons, preview XYZ and pixel-major spectral irradiance (stride

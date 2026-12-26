@@ -266,6 +266,23 @@ fn clear(m: &Material, roughness: f32) -> Result<Surface, String> {
 
 /// Material of the infinite ground: matte or metal, without images.
 pub fn ground(m: &Material) -> Result<Surface, String> {
+    if let Some(f) = &m.finish {
+        let finish = echo_phenomena::surfaces::find(&f.id)
+            .ok_or_else(|| format!("仕上げ {} はない", f.id))?;
+        if finish.clear {
+            return Err(format!("{} は地面には使えません", finish.label));
+        }
+        let far = Vec3::new(1e4, 0.0, 1e4);
+        return finish.build(
+            library::params(),
+            &crate::phenomena::pairs(&f.inputs),
+            0.0,
+            &echo_phenomena::surfaces::Body {
+                lo: far * -1.0,
+                hi: far,
+            },
+        );
+    }
     match &m.base {
         BaseColor::Measured(id) => Ok(Surface::lambertian(library::surface(id)?)),
         BaseColor::Rgb { color, .. } if m.metallic.value > 0.5 => {

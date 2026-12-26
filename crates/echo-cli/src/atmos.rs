@@ -676,21 +676,41 @@ pub fn sky_table(
     let tasks: Vec<(usize, usize)> = (0..n_lambda)
         .flat_map(|li| (0..dirs.len()).map(move |di| (li, di)))
         .collect();
-    let results: Vec<([f64; 4], [f64; 4])> = tasks
-        .par_iter()
-        .map(|&(li, di)| {
-            trace_direction(
-                &spectral[li],
-                radius_m,
-                sun,
-                north,
-                dirs[di],
-                grid.ground_albedo,
-                grid.paths,
-                run_seed(grid.seed, li, di),
-            )
-        })
-        .collect();
+    let one = |i: usize| {
+        let (li, di) = tasks[i];
+        trace_direction(
+            &spectral[li],
+            radius_m,
+            sun,
+            north,
+            dirs[di],
+            grid.ground_albedo,
+            grid.paths,
+            run_seed(grid.seed, li, di),
+        )
+    };
+    let key: Vec<f64> = {
+        // Debug output of floating-point numbers holds every bit of them.
+        let mut air = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(&format!("{spectral:?}"), &mut air);
+        let whole = [std::hash::Hasher::finish(&air), grid.paths, grid.seed].map(f64::from_bits);
+        [
+            radius_m,
+            sun.x,
+            sun.y,
+            sun.z,
+            north.x,
+            north.z,
+            grid.ground_albedo,
+        ]
+        .into_iter()
+        .chain(whole)
+        .chain(dirs.iter().flat_map(|d| [d.x, d.y, d.z]))
+        .collect()
+    };
+    let results = crate::sky_cache::traced(&key, tasks.len(), one, || {
+        (0..tasks.len()).into_par_iter().map(one).collect()
+    });
 
     let az_nodes: Vec<(f64, usize)> = {
         let mut v: Vec<(f64, usize)> = (0..grid.azimuth_nodes)

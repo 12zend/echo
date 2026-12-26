@@ -86,6 +86,8 @@ pub(super) struct App {
     pub picture: Picture,
     /// Texture of the picture, with the version and settings it was developed for.
     texture: Option<(TextureHandle, u64, Develop)>,
+    /// Development under way beside the window: the removal of grain takes longer than a frame.
+    developing: Option<Receiver<(ColorImage, u64, Develop)>>,
     /// What the live view is rendering.
     live: Option<(Document, Camera, (usize, usize))>,
     tx: Sender<Loaded>,
@@ -128,6 +130,7 @@ impl App {
             }),
             picture: Picture::default(),
             texture: None,
+            developing: None,
             live: None,
             tx,
             rx,
@@ -617,25 +620,39 @@ impl App {
             return;
         }
         let develop = self.doc.develop;
-        let fresh = self
-            .texture
-            .as_ref()
-            .is_some_and(|t| t.1 == p.version && t.2 == develop);
-        if !fresh {
-            let rgba = render::develop::rgba8(&p.xyz, &develop);
-            let image = ColorImage::from_rgba_unmultiplied([p.width, p.height], &rgba);
+        if let Some((image, version, how)) =
+            self.developing.as_ref().and_then(|d| d.try_recv().ok())
+        {
+            self.developing = None;
             match &mut self.texture {
                 Some(t) => {
                     t.0.set(image, TextureOptions::LINEAR);
-                    (t.1, t.2) = (p.version, develop);
+                    (t.1, t.2) = (version, how);
                 }
                 None => {
                     let t = self
                         .ctx
                         .load_texture("picture", image, TextureOptions::LINEAR);
-                    self.texture = Some((t, p.version, develop));
+                    self.texture = Some((t, version, how));
                 }
             }
+        }
+        let fresh = self
+            .texture
+            .as_ref()
+            .is_some_and(|t| t.1 == p.version && t.2 == develop);
+        if !fresh && self.developing.is_none() {
+            let (tx, rx) = channel();
+            let (p, ctx) = (p.clone(), self.ctx.clone());
+            std::thread::spawn(move || {
+                let xyz = render::develop::exposed(&p, &develop);
+                let rgba = render::develop::rgba8(&xyz, &develop);
+                let image = ColorImage::from_rgba_unmultiplied([p.width, p.height], &rgba);
+                // The window may be gone.
+                let _ = tx.send((image, p.version, develop));
+                ctx.request_repaint();
+            });
+            self.developing = Some(rx);
         }
         if let Some((t, ..)) = &self.texture {
             let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));

@@ -9,6 +9,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
 use echo_cli::setup::RenderSetup;
+use echo_observer::output::denoise::{Look, Parts};
 
 use super::build::{Builder, SKY_DRAFT, SKY_FINAL};
 use crate::doc::{Camera, Document};
@@ -37,6 +38,8 @@ pub struct Picture {
     pub height: usize,
     /// XYZ of the sensor irradiance, W/m².
     pub xyz: Arc<Vec<[f32; 3]>>,
+    /// The same as independent parts in linear sRGB, and what each pixel looks at, for the removal of grain.
+    pub parts: Option<(Arc<Parts>, Arc<Vec<Look>>)>,
     /// Finished samples per pixel.
     pub samples: u32,
     /// Requested samples per pixel.
@@ -191,11 +194,14 @@ fn run(
         publish(&mut |p| {
             (p.width, p.height) = small;
             p.xyz = Arc::clone(&xyz);
+            p.parts = None;
             (p.samples, p.spp, p.error) = (0, job.spp, None);
         });
     }
     let mut sum = vec![[0.0_f64; 3]; w * h];
     let (mut done, mut pass) = (0, 1);
+    let looks = Arc::new(echo_cli::render::looks(&setup, 8, threads));
+    let mut parts = Parts::default();
     while done < job.spp && !stop() {
         // A fixed schedule: the picture depends on the seed and the sample count only.
         let n = match (job.interactive, done) {
@@ -210,11 +216,20 @@ fn run(
         }
         done += n;
         pass += 1;
+        let picture: Vec<[f32; 3]> = frame
+            .preview
+            .pixels()
+            .iter()
+            .map(|p| p.map(|v| v as f32))
+            .collect();
+        parts.add(&picture, n, 6);
+        let shared = Arc::new(parts.clone());
         let k = 1.0 / f64::from(done);
         let xyz = Arc::new(sum.iter().map(|s| to_xyz(s.map(|v| v * k))).collect());
         publish(&mut |p| {
             (p.width, p.height) = (w, h);
             p.xyz = Arc::clone(&xyz);
+            p.parts = Some((Arc::clone(&shared), Arc::clone(&looks)));
             (p.samples, p.spp, p.error) = (done, job.spp, None);
             p.seconds = start.elapsed().as_secs_f64();
             p.done = done >= job.spp;
@@ -224,7 +239,7 @@ fn run(
 }
 
 /// Inverse of the preview's conversion (linear sRGB to XYZ, IEC 61966-2-1).
-fn to_xyz(c: [f64; 3]) -> [f32; 3] {
+pub(super) fn to_xyz(c: [f64; 3]) -> [f32; 3] {
     const M: [[f64; 3]; 3] = [
         [0.412_390_8, 0.357_584_3, 0.180_480_8],
         [0.212_639_0, 0.715_168_7, 0.072_192_3],

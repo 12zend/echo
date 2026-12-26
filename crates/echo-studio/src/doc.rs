@@ -525,6 +525,11 @@ pub struct Object {
     pub kind: ObjectKind,
 }
 
+/// Visibility on a clear day, km (WMO: "clear" is 20 to 50 km).
+fn clear_day() -> f64 {
+    40.0
+}
+
 /// Light from outside the scene.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Sky {
@@ -538,6 +543,9 @@ pub enum Sky {
         utc: String,
         /// World angle of north from `+x` towards `+z`, degrees.
         north: f64,
+        /// How far one can see, km: the dust in the air hides far things.
+        #[serde(default = "clear_day")]
+        visibility: f64,
     },
     /// Uniform sky of a luminance (cd/m²) with the colour of D65. Not a real sky: a light tent.
     Uniform(f64),
@@ -700,6 +708,8 @@ pub enum Tone {
     Clip,
     /// Highlights are compressed smoothly (not physical).
     SoftHighlights,
+    /// Curve of a camera: an S over the logarithm of the light.
+    Camera,
 }
 
 /// Development.
@@ -709,8 +719,17 @@ pub struct Develop {
     pub iso: f64,
     /// Shutter.
     pub exposure: Exposure,
-    /// Colour temperature that becomes neutral, K. `None`: D65.
+    /// Colour temperature that becomes neutral, K. `None`: D65, or found by itself with `auto_white`.
     pub white_k: Option<f64>,
+    /// Finds the colour temperature of the light in the picture, as cameras do.
+    #[serde(default)]
+    pub auto_white: bool,
+    /// Share of the light that strays in the lens, %.
+    #[serde(default)]
+    pub glare: f64,
+    /// Removal of the grain that is left by the number of samples, 0 to 2. It is an estimate.
+    #[serde(default)]
+    pub denoise: f64,
     /// Tone rendering.
     pub tone: Tone,
 }
@@ -771,6 +790,7 @@ impl Default for Document {
                     longitude: 139.77,
                     utc: "2026-04-20T00:30:00Z".into(),
                     north: 0.0,
+                    visibility: clear_day(),
                 },
                 ground: Some(0),
                 air: None,
@@ -789,7 +809,11 @@ impl Default for Document {
                 iso: 100.0,
                 exposure: Exposure::Auto(0.0),
                 white_k: None,
-                tone: Tone::Clip,
+                auto_white: true,
+                // A modern coated lens.
+                glare: 1.0,
+                denoise: 1.0,
+                tone: Tone::Camera,
             },
             render: RenderSettings {
                 width: 1280,

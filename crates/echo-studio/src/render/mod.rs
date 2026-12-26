@@ -14,7 +14,7 @@ use crate::doc::Develop;
 /// white at the exposure in effect).
 pub fn save_image(p: &engine::Picture, d: &Develop, path: &Path) -> Result<(), String> {
     let (w, h) = (p.width as u32, p.height as u32);
-    let linear = develop::linear(&p.xyz, d);
+    let linear = develop::linear(&develop::exposed(p, d), d);
     let fail = |e: image::ImageError| format!("保存できません: {e}");
     let ext = path
         .extension()

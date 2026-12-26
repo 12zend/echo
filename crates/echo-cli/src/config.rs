@@ -255,6 +255,10 @@ pub struct AtmosphereSection {
     /// Number of azimuth nodes of the sky table (even, at least 4).
     #[serde(default = "default_azimuth_nodes")]
     pub azimuth_nodes: usize,
+    /// How far one can see (km). The air between the camera and far things then takes light away and adds
+    /// its own. Absent means no air between the things of the scene.
+    #[serde(default)]
+    pub visibility_km: Option<f64>,
     /// Atmospheric refraction of the direct sunlight and of the Sun's position (T-0089). The
     /// default `true` is the real atmosphere; `false` is the straight-line counterfactual.
     #[serde(default = "default_true")]
@@ -540,6 +544,10 @@ pub struct GroundSection {
     /// `false` leaves the ground out (soap film in the air, things in space).
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// Finish of the ground in place of the even one. `albedo` then only tells how much light the ground
+    /// sends back to the sky.
+    #[serde(default)]
+    pub finish: Option<FinishSection>,
 }
 
 /// One sphere.

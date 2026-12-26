@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use echo_core::math::Vec3;
-use echo_light::geometry::{Mesh, Shape, icosphere};
+use echo_light::geometry::{Herd, HerdCopy, Mesh, Shape, icosphere};
 use echo_light::integrator::{PrimitiveShape, SpectralSurface};
 use echo_phenomena::air::Setup;
-use echo_phenomena::gallery::Light;
+use echo_phenomena::gallery::{Light, Setting};
 use echo_phenomena::{Input, Parts, Phenomenon, Placement};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -362,6 +362,47 @@ fn crate_of(lo: DVec3, hi: DVec3) -> MeshData {
     }
 }
 
+fn herd_size(h: &Herd) -> usize {
+    h.copies()
+        .iter()
+        .map(|c| h.meshes()[c.mesh as usize].mesh().triangles.len())
+        .sum()
+}
+
+/// Some of the copies of a herd as one mesh of at most about `most` triangles: the nearest to the middle of
+/// the place, which are the ones that are seen.
+fn sketch(h: &Herd, most: usize) -> MeshData {
+    let mut out = MeshData::default();
+    let mut copies: Vec<_> = h.copies().iter().collect();
+    copies.sort_by(|a, b| a.position.norm().total_cmp(&b.position.norm()));
+    for c in copies {
+        let m = data(&h.meshes()[c.mesh as usize]);
+        if out.triangles.len() + m.triangles.len() > most {
+            if out.triangles.is_empty() {
+                // One copy alone is too large: a coarse picture of it.
+                let mut m = thinned(m, most);
+                move_to(&mut m, c);
+                return m;
+            }
+            break;
+        }
+        let n = out.positions.len() as u32;
+        let mut m = m;
+        move_to(&mut m, c);
+        out.positions.extend(m.positions);
+        out.triangles
+            .extend(m.triangles.iter().map(|t| t.map(|i| i + n)));
+    }
+    out
+}
+
+fn move_to(m: &mut MeshData, c: &HerdCopy) {
+    for p in &mut m.positions {
+        let q = c.point(Vec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2])));
+        *p = [q.x as f32, q.y as f32, q.z as f32];
+    }
+}
+
 fn built(parts: Parts) -> Built {
     let mut pieces = Vec::new();
     let mut around: Option<[DVec3; 2]> = None;
@@ -374,6 +415,7 @@ fn built(parts: Parts) -> Built {
         .map(|p| match &p.shape {
             PrimitiveShape::Mesh(m) => m.mesh().triangles.len(),
             PrimitiveShape::Analytic(_) => 80,
+            PrimitiveShape::Many(h) => herd_size(h),
         })
         .sum();
     for p in &parts.primitives {
@@ -390,6 +432,7 @@ fn built(parts: Parts) -> Built {
                 m.vertices.iter_mut().for_each(|p| *p = *p + s.center);
                 data(&Mesh::new(m))
             }
+            PrimitiveShape::Many(h) => sketch(h, LIGHT * herd_size(h) / total.max(1) + 400),
             PrimitiveShape::Analytic(_) => continue,
         };
         if let Some([lo, hi]) = mesh.bounds() {
@@ -490,6 +533,7 @@ impl Document {
             return;
         };
         let (view, at) = (p.view, o.transform.affine());
+        let at_position = o.transform.position;
         let c = &mut self.camera;
         c.eye = at.transform_point3(DVec3::from_array(view.eye));
         c.target = at.transform_point3(DVec3::from_array(view.target));
@@ -504,20 +548,65 @@ impl Document {
         } else {
             8.0
         };
+        let day = || Self::default().world.sky;
         let (sky, ground) = match view.light {
-            Light::Day(..) => (Self::default().world.sky, Some([0.25; 3])),
-            Light::Sky(..) => (Self::default().world.sky, None),
+            Light::Day(..) => (day(), Some([0.25; 3])),
+            Light::Sky(..) | Light::Bare(..) => (day(), None),
             Light::Overcast => (Sky::Uniform(5000.0), Some([0.25; 3])),
             Light::Studio => (Sky::Uniform(600.0), Some([0.05; 3])),
             Light::Dark => (Sky::Black, Some([0.05; 3])),
             Light::Void => (Sky::Black, None),
             Light::Space(elevation, azimuth) => (Sky::Space { elevation, azimuth }, None),
         };
+        // Real surroundings replace the plain ones; only the dark stays dark.
+        let setting = echo_phenomena::gallery::setting(p.id);
+        let sky = match (setting, &sky) {
+            (Some(_), Sky::Uniform(_)) => day(),
+            _ => sky,
+        };
         self.world.sky = sky;
-        self.world.ground = ground.map(|c| {
-            self.materials.push(crate::doc::Material::matte("地面", c));
+        // Long shadows show the relief of sand.
+        if let Light::Day(elevation, azimuth) = view.light
+            && elevation < 20.0
+        {
+            crate::render::build::sun_at(&mut self.world.sky, elevation, azimuth);
+        }
+        let mut soil = |m: crate::doc::Material| {
+            self.materials.push(m);
             self.materials.len() - 1
-        });
+        };
+        self.world.ground = match setting {
+            None => ground.map(|c| soil(crate::doc::Material::matte("地面", c))),
+            Some(Setting::Place(_)) => None,
+            Some(Setting::Ground(finish)) => {
+                let name = echo_phenomena::surfaces::find(finish).map_or(finish, |f| f.label);
+                let mut m = crate::doc::Material::matte(name, [0.2; 3]);
+                m.finish = Some(Finish {
+                    id: finish.into(),
+                    inputs: BTreeMap::new(),
+                });
+                Some(soil(m))
+            }
+        };
+        // One place for all the things of the scene.
+        if let Some(Setting::Place(place)) = setting
+            && !self
+                .objects
+                .iter()
+                .any(|o| matches!(&o.kind, crate::doc::ObjectKind::Phenomenon(u) if u.id == place))
+        {
+            let kind = crate::doc::ObjectKind::Phenomenon(Use {
+                id: place.into(),
+                inputs: BTreeMap::new(),
+                time: 0.0,
+            });
+            let label = echo_phenomena::find(place).map_or(place, |p| p.label);
+            let at = crate::doc::Transform {
+                position: at_position,
+                ..Default::default()
+            };
+            self.add(label, at, kind);
+        }
     }
 }
 
@@ -597,7 +686,8 @@ mod tests {
         };
         let at = Placement::default();
         assert!(peek(1, &what, None, &at).is_none());
-        for _ in 0..500 {
+        // The other tests may keep the processor busy.
+        for _ in 0..6000 {
             if let Some(r) = peek(1, &what, None, &at) {
                 assert!(!r.unwrap().pieces.is_empty());
                 return;

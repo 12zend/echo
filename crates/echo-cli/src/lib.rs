@@ -25,6 +25,7 @@ pub mod reference;
 pub mod render;
 pub mod setup;
 pub mod sky;
+pub mod sky_cache;
 pub mod usd;
 pub mod world;
 

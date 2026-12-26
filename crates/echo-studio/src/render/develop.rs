@@ -8,6 +8,7 @@
 use echo_core::spectral::cie1931_2deg;
 use echo_core::units::{Length, Temperature};
 use echo_observer::output::white_balance::{adaptation_matrix, apply};
+use echo_observer::output::{denoise, photo};
 use echo_observer::output::{srgb_encode, xyz_to_linear_srgb};
 use echo_optmat::emission::planck::{PlanckConstants, spectral_radiance};
 use rayon::prelude::*;
@@ -55,6 +56,7 @@ pub fn linear(xyz: &[[f32; 3]], d: &Develop) -> Vec<[f32; 3]> {
     let gain = K_M * shutter(xyz, d) * d.iso / 10.0 * MID_GREY;
     let white = d
         .white_k
+        .or_else(|| d.auto_white.then(|| photo::temperature(xyz)).flatten())
         .and_then(blackbody_xyz)
         .map(|w| adaptation_matrix(w, D65));
     xyz.par_iter()
@@ -73,6 +75,7 @@ pub fn encode(x: f32, tone: Tone) -> f32 {
     let x = f64::from(x).max(0.0);
     let x = match tone {
         Tone::Clip => x.min(1.0),
+        Tone::Camera => photo::curve(x),
         Tone::SoftHighlights => {
             const A: f64 = 0.5;
             if x <= A {
@@ -83,6 +86,22 @@ pub fn encode(x: f32, tone: Tone) -> f32 {
         }
     };
     srgb_encode(x) as f32
+}
+
+/// The picture as the sensor gets it: without the grain of the computation and with the stray light of the
+/// lens. XYZ in, XYZ out.
+pub fn exposed(p: &super::engine::Picture, d: &Develop) -> Vec<[f32; 3]> {
+    let size = (p.width, p.height);
+    let clean = match &p.parts {
+        Some((parts, looks)) if d.denoise > 0.0 && looks.len() == p.width * p.height => {
+            denoise::denoise(size, parts, looks, d.denoise as f32)
+                .into_iter()
+                .map(|c| super::engine::to_xyz(c.map(f64::from)))
+                .collect()
+        }
+        _ => p.xyz.to_vec(),
+    };
+    photo::glare(&clean, size, d.glare * 1e-2)
 }
 
 /// 8-bit RGBA of the picture.
@@ -117,6 +136,9 @@ mod tests {
             iso: 100.0,
             exposure,
             white_k: None,
+            auto_white: false,
+            glare: 0.0,
+            denoise: 0.0,
             tone: Tone::Clip,
         }
     }

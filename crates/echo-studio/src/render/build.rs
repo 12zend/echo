@@ -14,6 +14,7 @@ use echo_core::spectral::{Spectrum, cie1931_2deg};
 use echo_core::units::{Length, SpectralRadiance, Temperature};
 use echo_cosmos::earth::EarthModel;
 use echo_light::geometry::{Plane, Shape, icosphere};
+use echo_light::integrator::extended::Haze;
 use echo_light::integrator::light::LightConfig;
 use echo_light::integrator::{
     EnvironmentMap, Material as Surface, Primitive, PrimitiveShape, Scene, SpectralSurface,
@@ -172,11 +173,21 @@ impl Builder {
         if let Some(air) = shared {
             self.blow(doc, air, draft, (sources, obstacles), &mut setup.scene)?;
         }
-        if setup.scene.is_extended() {
-            if setup.polarizer.is_some() {
+        if setup.polarizer.is_some() {
+            if setup.scene.is_extended() {
                 return Err("偏光フィルターは、現象や仕上げのある場面ではまだ使えません".into());
             }
-            // The extended path tracer has no light tracer beside it.
+        } else {
+            if let Sky::Physical { visibility, .. } = &doc.world.sky
+                && let Some(h) = Haze::new(&setup.scene, visibility * 1e3, 0.15)
+            {
+                setup.scene.set_haze(h);
+            }
+            // It also finds the sunlight that comes through the surface of water.
+            setup.scene.use_extended();
+        }
+        // The light tracer follows straight rays through clear air only.
+        if !setup.scene.volumes().is_empty() || !setup.scene.benders().is_empty() {
             return Ok(setup);
         }
         // Light tracer for the caustics of the Sun (ADR-0004). It is scalar: not behind a polarizer.
@@ -187,7 +198,7 @@ impl Builder {
             .filter(|p| p.material.surface.is_specular())
             .filter_map(|p| match &p.shape {
                 PrimitiveShape::Mesh(m) => Some(m.mesh().vertices.iter().copied()),
-                PrimitiveShape::Analytic(_) => None,
+                PrimitiveShape::Analytic(_) | PrimitiveShape::Many(_) => None,
             })
             .flatten()
             .collect();
@@ -289,6 +300,7 @@ impl Builder {
                 longitude,
                 utc,
                 north,
+                ..
             } => physical(
                 *latitude,
                 *longitude,
@@ -554,6 +566,55 @@ pub const SKY_FINAL: u64 = 4000;
 /// `TT − UT1` in 2025–2026, s (IERS Bulletin A gives 69.1–69.2). One second moves the Sun by 15″.
 const DELTA_T_S: f64 = 69.2;
 
+/// Turns a computed sky to the afternoon hour of its day at which the Sun stands `elevation` degrees high,
+/// and to the north that brings the Sun to `azimuth` (degrees from `+x` towards `+z`). A sky of another kind,
+/// or a day on which the Sun does not come so low or so high, stays as it is.
+pub fn sun_at(sky: &mut Sky, elevation: f64, azimuth: f64) {
+    let Sky::Physical {
+        latitude,
+        longitude,
+        utc,
+        north,
+        ..
+    } = sky
+    else {
+        return;
+    };
+    let (Ok(start), Ok(earth)) = (
+        atmos::parse_utc(utc),
+        EarthModel::from_params(library::params()),
+    ) else {
+        return;
+    };
+    let sun = |minutes: u32| {
+        let place = Place {
+            latitude_deg: *latitude,
+            longitude_east_deg: *longitude,
+            height_m: 0.0,
+            utc_seconds_j2000: start + 60.0 * f64::from(minutes),
+            delta_t_s: DELTA_T_S,
+            north_azimuth_deg: 0.0,
+        };
+        atmos::sun_geometry(&place, &earth).ok()
+    };
+    // The next time that the Sun sinks through the height.
+    let height = |m: u32| sun(m).map_or(-90.0, |s| s.altitude_rad.to_degrees());
+    let Some(at) = (0..1440).find(|&m| height(m) >= elevation && height(m + 1) < elevation) else {
+        return;
+    };
+    let (Some(s), Some((day, time))) = (sun(at), utc.split_once('T')) else {
+        return;
+    };
+    let mut clock = time.split(':').map(|x| x.parse::<u32>().unwrap_or(0));
+    let minutes = clock.next().unwrap_or(0) * 60 + clock.next().unwrap_or(0) + at;
+    if minutes >= 1440 {
+        return;
+    }
+    *utc = format!("{day}T{:02}:{:02}:00Z", minutes / 60, minutes % 60);
+    let turn = s.direction.z.atan2(s.direction.x).to_degrees();
+    *north = (azimuth - turn + 180.0).rem_euclid(360.0).round() - 180.0;
+}
+
 /// Sun and sky at a place and time, as in `echo-cli` (T-0078, T-0089).
 fn physical(
     lat: f64,
@@ -587,6 +648,7 @@ fn physical(
         paths,
         seed: 1,
         azimuth_nodes: 24,
+        visibility_km: None,
         refraction: true,
     };
     let model = atmos::atmosphere_model(params).map_err(e)?;
@@ -636,6 +698,28 @@ pub fn lamp_mesh(shape: LampShape) -> MeshData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sun_goes_where_the_view_wants_it() {
+        let mut sky = crate::doc::Document::default().world.sky;
+        sun_at(&mut sky, 12.0, 160.0);
+        let Sky::Physical { utc, north, .. } = &sky else {
+            unreachable!()
+        };
+        let place = Place {
+            latitude_deg: 35.68,
+            longitude_east_deg: 139.77,
+            height_m: 0.0,
+            utc_seconds_j2000: atmos::parse_utc(utc).unwrap(),
+            delta_t_s: DELTA_T_S,
+            north_azimuth_deg: *north,
+        };
+        let earth = EarthModel::from_params(library::params()).unwrap();
+        let s = atmos::sun_geometry(&place, &earth).unwrap();
+        assert!((s.altitude_rad.to_degrees() - 12.0).abs() < 0.5, "{utc}");
+        let a = s.direction.z.atan2(s.direction.x).to_degrees();
+        assert!((a - 160.0).abs() < 1.0, "{a}");
+    }
 
     #[test]
     fn emission_has_the_requested_luminance() {

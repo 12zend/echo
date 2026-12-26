@@ -964,6 +964,7 @@ impl App {
                 longitude,
                 utc,
                 north,
+                visibility,
             } => {
                 grid(ui, "place", |ui| {
                     ui.label("緯度");
@@ -986,6 +987,10 @@ impl App {
                     ui.label("北の向き");
                     ui.add(DragValue::new(north).speed(1.0).suffix("°"))
                         .on_hover_text("+X から +Z へ測った、北のある方角");
+                    ui.end_row();
+                    ui.label("見通し");
+                    ui.add(proportional(visibility).range(0.05..=300.0).suffix(" km"))
+                        .on_hover_text("遠くの物が霞んで消える距離。澄んだ日 40、もや 5、霧 1 未満、塵のない空気 300");
                     ui.end_row();
                 });
                 hint(
@@ -1224,12 +1229,30 @@ impl App {
                                 .suffix(" K"),
                         );
                     }
-                    None => hint(ui, "D65（補正なし）"),
+                    None => {
+                        ui.checkbox(&mut d.auto_white, "自動")
+                            .on_hover_text("絵の光の色から白を決める。切ると D65（補正なし）");
+                    }
                 }
             });
             ui.end_row();
-            ui.label("白飛び");
+            ui.label("レンズのにじみ");
+            ui.add(
+                DragValue::new(&mut d.glare)
+                    .speed(0.05)
+                    .range(0.0..=20.0)
+                    .suffix(" %"),
+            )
+            .on_hover_text("レンズの中で散って絵全体に広がる光の割合。写真レンズは 0.5〜3 %");
+            ui.end_row();
+            ui.label("ざらつき除去");
+            ui.add(Slider::new(&mut d.denoise, 0.0..=2.0))
+                .on_hover_text("計算の回数が足りずに残るざらつきを、似た画素の平均で消す。推定なので、淡い影がぼけることがある。0 で切る");
+            ui.end_row();
+            ui.label("階調");
             ui.horizontal(|ui| {
+                ui.selectable_value(&mut d.tone, Tone::Camera, "カメラ")
+                    .on_hover_text("フィルムやカメラの S 字の応答");
                 ui.selectable_value(&mut d.tone, Tone::Clip, "切り捨てる");
                 ui.selectable_value(&mut d.tone, Tone::SoftHighlights, "なだらかに")
                     .on_hover_text("見た目の処理。物理的な記録ではない");

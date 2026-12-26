@@ -13,6 +13,9 @@ const USAGE: &str = "使い方:
   echo-studio report <モデル>";
 
 fn main() -> ExitCode {
+    if let Some(folder) = echo_cli::sky_cache::usual_folder() {
+        echo_cli::sky_cache::keep_in(folder);
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("render") => render(&args[1..]),
