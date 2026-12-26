@@ -26,6 +26,7 @@ impl Ray {
     /// Creates a ray with `t_min = 0` and `t_max = +inf`. `dir` is normalized.
     ///
     /// Terms: PH-08-001
+    #[inline]
     pub fn new(origin: Vec3<f64>, dir: Vec3<f64>) -> Self {
         Self {
             origin,
@@ -38,6 +39,7 @@ impl Ray {
     /// Point at ray parameter `t`, in metres.
     ///
     /// Terms: PH-08-001
+    #[inline]
     pub fn at(&self, t: f64) -> Vec3<f64> {
         self.origin + self.dir * t
     }
@@ -65,6 +67,7 @@ impl Hit {
     /// Builds a hit from its parts, deriving `front_face` from the ray direction.
     ///
     /// Terms: PH-08-002
+    #[inline]
     pub(crate) fn new(t: f64, point: Vec3<f64>, outward_normal: Vec3<f64>, dir: Vec3<f64>) -> Self {
         Self {
             t,

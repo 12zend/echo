@@ -57,23 +57,67 @@ pub struct HeroStrata {
     order: Option<Vec<u32>>,
 }
 
+/// Reusable scratch buffers for [`HeroStrata::fill_scratch`], avoiding per-pixel allocations.
+#[derive(Debug, Default, Clone)]
+pub struct HeroStrataScratch {
+    pairs: Vec<(f64, u32)>,
+    order: Vec<u32>,
+}
+
+impl HeroStrataScratch {
+    /// Creates empty scratch storage.
+    #[inline]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Populates the strata permutation for `pixel` and returns the hero-wavelength number for
+    /// sample `s` via [`Self::uniform`].
+    #[inline]
+    pub fn prepare(&mut self, rng: &Rng, pixel: u32, spp: u32, stratified: bool) {
+        if !stratified {
+            self.order.clear();
+            return;
+        }
+        let n = spp as usize;
+        self.pairs.clear();
+        self.pairs.reserve(n.saturating_sub(self.pairs.capacity()));
+        for s in 0..spp {
+            self.pairs.push((rng.uniform_f64(pixel, s, STRATUM_DIM), s));
+        }
+        self.pairs
+            .sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        self.order.resize(n, 0);
+        for (rank, &(_, s)) in self.pairs.iter().enumerate() {
+            self.order[s as usize] = rank as u32;
+        }
+    }
+
+    /// Hero-wavelength number of sample `s`, in `[0, 1)`.
+    #[inline]
+    pub fn uniform(&self, rng: &Rng, pixel: u32, s: u32, spp: u32) -> f64 {
+        let xi = rng.uniform_f64(pixel, s, HERO_DIM);
+        if self.order.is_empty() {
+            xi
+        } else {
+            let u = (f64::from(self.order[s as usize]) + xi) / f64::from(spp);
+            u.min(1.0 - f64::EPSILON / 2.0)
+        }
+    }
+}
+
 impl HeroStrata {
     /// Strata of the `spp` samples of `pixel`. `rng` is the stream of the samples.
     ///
     /// Terms: PH-08-038
     pub fn new(rng: &Rng, pixel: u32, spp: u32, stratified: bool) -> Self {
         let order = stratified.then(|| {
-            let keys: Vec<f64> = (0..spp)
-                .map(|s| rng.uniform_f64(pixel, s, STRATUM_DIM))
+            let mut pairs: Vec<(f64, u32)> = (0..spp)
+                .map(|s| (rng.uniform_f64(pixel, s, STRATUM_DIM), s))
                 .collect();
-            let mut by_key: Vec<u32> = (0..spp).collect();
-            by_key.sort_by(|&a, &b| {
-                keys[a as usize]
-                    .total_cmp(&keys[b as usize])
-                    .then(a.cmp(&b))
-            });
+            pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             let mut stratum = vec![0; spp as usize];
-            for (rank, &s) in by_key.iter().enumerate() {
+            for (rank, &(_, s)) in pairs.iter().enumerate() {
                 stratum[s as usize] = rank as u32;
             }
             stratum
@@ -84,6 +128,7 @@ impl HeroStrata {
     /// Hero-wavelength number of sample `s`, in `[0, 1)`.
     ///
     /// Terms: PH-08-038
+    #[inline]
     pub fn uniform(&self, rng: &Rng, pixel: u32, s: u32) -> f64 {
         let xi = rng.uniform_f64(pixel, s, HERO_DIM);
         match &self.order {
@@ -112,13 +157,14 @@ fn render_pixel(
     rng: &Rng,
     config: &PathConfig,
     map: Option<&CausticMap>,
+    scratch: &mut HeroStrataScratch,
 ) -> [SpectralRadiance; HERO_WAVELENGTHS] {
     let mut sum = [SpectralRadiance::new(0.0); HERO_WAVELENGTHS];
-    let strata = HeroStrata::new(rng, pixel, spp, config.hero_stratified);
+    scratch.prepare(rng, pixel, spp, config.hero_stratified);
     for s in 0..spp {
         let jx = rng.uniform_f64(pixel, s, 0);
         let jy = rng.uniform_f64(pixel, s, 1);
-        let u_hero = strata.uniform(rng, pixel, s);
+        let u_hero = scratch.uniform(rng, pixel, s, spp);
         let wavelengths = SampledWavelengths::<HERO_WAVELENGTHS>::sample_hero(u_hero);
         let ray = camera.primary_ray(x as f64 + jx, y as f64 + jy, width, height);
         let l = trace_path_mapped(scene, ray, &wavelengths, rng, pixel, s, config, map);
@@ -169,27 +215,56 @@ pub fn render_mapped(
     let total = width * height;
     let mut out = vec![[SpectralRadiance::new(0.0); HERO_WAVELENGTHS]; total];
     let threads = threads.clamp(1, total);
-    let chunk = total.div_ceil(threads);
+    if threads == 1 {
+        let mut scratch = HeroStrataScratch::new();
+        for (index, slot) in out.iter_mut().enumerate() {
+            *slot = render_pixel(
+                scene,
+                camera,
+                width,
+                height,
+                index as u32,
+                (index % width, index / width),
+                spp,
+                &rng,
+                config,
+                map,
+                &mut scratch,
+            );
+        }
+        return out;
+    }
 
+    const TILE: usize = 64;
+    let work = std::sync::Mutex::new(out.chunks_mut(TILE).enumerate());
     std::thread::scope(|scope| {
-        for (chunk_index, slice) in out.chunks_mut(chunk).enumerate() {
+        for _ in 0..threads {
             let rng = &rng;
+            let work = &work;
             scope.spawn(move || {
-                let base = chunk_index * chunk;
-                for (offset, slot) in slice.iter_mut().enumerate() {
-                    let index = base + offset;
-                    *slot = render_pixel(
-                        scene,
-                        camera,
-                        width,
-                        height,
-                        index as u32,
-                        (index % width, index / width),
-                        spp,
-                        rng,
-                        config,
-                        map,
-                    );
+                let mut scratch = HeroStrataScratch::new();
+                loop {
+                    let next = work.lock().expect("tile queue poisoned").next();
+                    let Some((tile_idx, slice)) = next else {
+                        break;
+                    };
+                    let base = tile_idx * TILE;
+                    for (offset, slot) in slice.iter_mut().enumerate() {
+                        let index = base + offset;
+                        *slot = render_pixel(
+                            scene,
+                            camera,
+                            width,
+                            height,
+                            index as u32,
+                            (index % width, index / width),
+                            spp,
+                            rng,
+                            config,
+                            map,
+                            &mut scratch,
+                        );
+                    }
                 }
             });
         }

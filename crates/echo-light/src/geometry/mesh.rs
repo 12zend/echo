@@ -189,6 +189,12 @@ impl Mesh {
         &self.mesh
     }
 
+    /// Axis-aligned bounding box of the mesh, or `None` when empty.
+    #[inline]
+    pub(crate) fn bounds(&self) -> Option<([f64; 3], [f64; 3])> {
+        self.bvh.bounds()
+    }
+
     /// Nearest hit within `[ray.t_min, ray.t_max]`, found through the BVH.
     ///
     /// Ties in `t` go to the smaller triangle index, so the result is identical to
@@ -262,6 +268,7 @@ impl Best {
     }
 
     /// Accepts a candidate if it is nearer, or equally near with a smaller index.
+    #[inline]
     pub(crate) fn offer(&mut self, t: f64, tri: u32, bary: [f64; 3]) {
         if self.tri == NO_TRIANGLE || t < self.t || (t == self.t && tri < self.tri) {
             self.t = t;
@@ -287,6 +294,7 @@ pub(crate) struct RaySetup {
 }
 
 impl RaySetup {
+    #[inline]
     pub(crate) fn new(ray: &Ray) -> Self {
         let d = [ray.dir.x, ray.dir.y, ray.dir.z];
         let mut kz = 0;
@@ -320,6 +328,7 @@ impl RaySetup {
 
 /// Watertight ray–triangle test. Returns `t` and the barycentric weights of the three
 /// vertices, accepted when `t` lies in `[t_min, t_max]`.
+#[inline]
 pub(crate) fn hit_triangle(
     s: &RaySetup,
     corners: &[Vec3<f64>; 3],

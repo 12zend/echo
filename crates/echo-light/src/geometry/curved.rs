@@ -102,6 +102,7 @@ impl Cylinder {
     /// never hits the side.
     ///
     /// Terms: PH-08-002
+    #[inline]
     pub fn intersect(&self, ray: &Ray) -> Option<Hit> {
         let o = ray.origin - self.base;
         let op = o - self.axis * o.dot(self.axis);
@@ -165,6 +166,7 @@ impl Annulus {
     /// Nearest hit in `[ray.t_min, ray.t_max]` inside the radii, or `None` (also when parallel).
     ///
     /// Terms: PH-08-002
+    #[inline]
     pub fn intersect(&self, ray: &Ray) -> Option<Hit> {
         let denom = ray.dir.dot(self.normal);
         if denom == 0.0 {
@@ -239,11 +241,24 @@ impl Torus {
         let (r_major, r_minor) = (self.major_radius, self.minor_radius);
         let o = ray.origin - self.center;
         let d = ray.dir;
+        let beta = o.dot(d);
+        // Bounding-sphere early reject before solving the quartic.
+        let r_bound = (r_major + r_minor) * (1.0 + 1e-9) + 1e-9;
+        let perp = o - d * beta;
+        let h2 = r_bound * r_bound - perp.norm_sq();
+        if h2 < 0.0 {
+            return None;
+        }
+        let h = h2.sqrt();
+        let t_lo = (-beta - h).max(ray.t_min);
+        let t_hi = (-beta + h).min(ray.t_max);
+        if t_lo > t_hi {
+            return None;
+        }
         let op = o - self.axis * o.dot(self.axis);
         let dp = d - self.axis * d.dot(self.axis);
         // |x(t)|^2 + R^2 - r^2 = alpha + 2 beta t + t^2 with unit d.
         let alpha = o.norm_sq() + r_major * r_major - r_minor * r_minor;
-        let beta = o.dot(d);
         // |x_perp(t)|^2 = p0 + 2 q1 t + k2 t^2.
         let p0 = op.norm_sq();
         let q1 = op.dot(dp);
@@ -258,8 +273,10 @@ impl Torus {
             1.0,
         ];
         let mut last: Option<f64> = None;
-        for guess in real_roots(&coeffs, ray.t_min, ray.t_max) {
-            for t in self.refine_roots(ray, guess) {
+        let guesses = real_roots(&coeffs, t_lo, t_hi);
+        for &guess in guesses.as_slice() {
+            let refined = self.refine_roots(ray, guess);
+            for &t in refined.as_slice() {
                 if t < ray.t_min || t > ray.t_max {
                     continue;
                 }
@@ -322,13 +339,13 @@ impl Torus {
     /// error then reaches about `1e-6` of the torus size, so the window is `1e-3` of the size,
     /// sampled on 128 points and bisected on each sign change. A candidate with no sign change
     /// is a tangent or a spurious root, and yields nothing.
-    fn refine_roots(&self, ray: &Ray, guess: f64) -> Vec<f64> {
+    fn refine_roots(&self, ray: &Ray, guess: f64) -> Roots {
         const SAMPLES: usize = 128;
         let window = 1e-3 * (self.major_radius + self.minor_radius);
         let g = |t: f64| self.tube_function(ray.at(t));
         let lo = guess - window;
         let step = 2.0 * window / SAMPLES as f64;
-        let mut roots = Vec::new();
+        let mut roots = Roots::new();
         let mut a = lo;
         let mut ga = g(a);
         for k in 1..=SAMPLES {
@@ -363,18 +380,54 @@ impl Torus {
     }
 }
 
+/// Fixed-capacity stack buffer for small root sets (degree <= 4).
+#[derive(Clone, Copy)]
+struct Roots {
+    data: [f64; 16],
+    len: usize,
+}
+
+impl Roots {
+    #[inline]
+    fn new() -> Self {
+        Self {
+            data: [0.0; 16],
+            len: 0,
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, v: f64) {
+        if self.len < self.data.len() {
+            self.data[self.len] = v;
+            self.len += 1;
+        }
+    }
+
+    #[inline]
+    fn last(&self) -> Option<f64> {
+        (self.len > 0).then(|| self.data[self.len - 1])
+    }
+
+    #[inline]
+    fn as_slice(&self) -> &[f64] {
+        &self.data[..self.len]
+    }
+}
+
 /// Real roots of `sum_i c[i] t^i` in `[lo, hi]`, in ascending order.
 ///
 /// Recursive isolation: the roots of the derivative split `[lo, hi]` into intervals where the
 /// polynomial is monotone, so each contains at most one root. A sign change on such an interval
 /// is bisected. The interval is first clipped to the Cauchy bound, which holds for every root.
-fn real_roots(c: &[f64], lo: f64, hi: f64) -> Vec<f64> {
+fn real_roots(c: &[f64], lo: f64, hi: f64) -> Roots {
+    let mut out = Roots::new();
     let mut n = c.len();
     while n > 0 && c[n - 1] == 0.0 {
         n -= 1;
     }
     if n <= 1 {
-        return Vec::new();
+        return out;
     }
     let c = &c[..n];
     let lead = c[n - 1];
@@ -385,41 +438,73 @@ fn real_roots(c: &[f64], lo: f64, hi: f64) -> Vec<f64> {
     let lo = lo.max(-bound);
     let hi = hi.min(bound);
     if lo.is_nan() || hi.is_nan() || lo > hi {
-        return Vec::new();
+        return out;
     }
     if n == 2 {
         let t = -c[0] / c[1];
-        return if lo <= t && t <= hi {
-            vec![t]
-        } else {
-            Vec::new()
-        };
+        if lo <= t && t <= hi {
+            out.push(t);
+        }
+        return out;
     }
-    let deriv: Vec<f64> = (1..n).map(|i| i as f64 * c[i]).collect();
-    let mut points = vec![lo];
-    points.extend(real_roots(&deriv, lo, hi));
-    points.push(hi);
+    if n == 3 {
+        let a = c[2];
+        let b = c[1];
+        let cc = c[0];
+        let disc = b * b - 4.0 * a * cc;
+        if disc < 0.0 {
+            return out;
+        }
+        let s = disc.sqrt();
+        // Citardauq / cancellation-free quadratic roots.
+        let q = -0.5 * (b + if b >= 0.0 { s } else { -s });
+        let mut r0 = if a != 0.0 { q / a } else { f64::NAN };
+        let mut r1 = if q != 0.0 { cc / q } else { 0.0 };
+        if r0 > r1 {
+            core::mem::swap(&mut r0, &mut r1);
+        }
+        if lo <= r0 && r0 <= hi {
+            out.push(r0);
+        }
+        if r1 != r0 && lo <= r1 && r1 <= hi {
+            out.push(r1);
+        }
+        return out;
+    }
+    let mut deriv_buf = [0.0f64; 5];
+    for i in 1..n {
+        deriv_buf[i - 1] = i as f64 * c[i];
+    }
+    let d_roots = real_roots(&deriv_buf[..n - 1], lo, hi);
+    let mut points = [0.0f64; 8];
+    let mut np = 0usize;
+    points[np] = lo;
+    np += 1;
+    for &dr in d_roots.as_slice() {
+        points[np] = dr;
+        np += 1;
+    }
+    points[np] = hi;
+    np += 1;
 
-    let mut roots: Vec<f64> = Vec::new();
-    let push = |t: f64, roots: &mut Vec<f64>| {
-        if roots.last().is_none_or(|&last| last != t) {
+    let push = |t: f64, roots: &mut Roots| {
+        if roots.last().is_none_or(|last| last != t) && lo <= t && t <= hi {
             roots.push(t);
         }
     };
-    for w in points.windows(2) {
+    for w in points[..np].windows(2) {
         let (a, b) = (w[0], w[1]);
         let (fa, fb) = (eval(c, a), eval(c, b));
         if fa == 0.0 {
-            push(a, &mut roots);
+            push(a, &mut out);
         } else if (fa < 0.0) != (fb < 0.0) && fb != 0.0 {
-            push(bisect(c, a, b, fa), &mut roots);
+            push(bisect(c, a, b, fa), &mut out);
         }
     }
     if eval(c, hi) == 0.0 {
-        push(hi, &mut roots);
+        push(hi, &mut out);
     }
-    roots.retain(|&t| lo <= t && t <= hi);
-    roots
+    out
 }
 
 /// Bisection on `[a, b]` where `eval(a)` has the sign `fa` and `eval(b)` the opposite one.

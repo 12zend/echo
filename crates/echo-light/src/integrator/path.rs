@@ -251,6 +251,12 @@ pub fn trace_path_mapped<const N: usize>(
         map.is_none() || config.manifold.is_none(),
         "the caustic map and the manifold search classify the same paths; enable one of them"
     );
+    if config.camera_branch == 0 {
+        return match walk(scene, ray, wavelengths, rng, pixel, sample, config, map, &[]) {
+            Walk::Done(l) => l,
+            Walk::Need(_) => unreachable!("camera_branch == 0 never requests a branch"),
+        };
+    }
     let mut prefix = Vec::new();
     branch_sum(
         scene,
@@ -587,16 +593,18 @@ fn walk<const N: usize>(
 
         // Self-emission (uniform over wavelength) weighted by the throughput so far.
         let emission = primitive.material.emission;
-        match &primitive.material.emission_map {
-            None => {
-                for (l, b) in radiance.iter_mut().zip(beta.values()) {
-                    *l += emission * *b;
+        if emission.value() != 0.0 {
+            match &primitive.material.emission_map {
+                None => {
+                    for (l, b) in radiance.iter_mut().zip(beta.values()) {
+                        *l += emission * *b;
+                    }
                 }
-            }
-            Some(map) => {
-                let c = map.eval(&primitive.shape, hit.point, ray.dir, &lambdas);
-                for ((l, b), c) in radiance.iter_mut().zip(beta.values()).zip(c) {
-                    *l += emission * (*b * c);
+                Some(map) => {
+                    let c = map.eval(&primitive.shape, hit.point, ray.dir, &lambdas);
+                    for ((l, b), c) in radiance.iter_mut().zip(beta.values()).zip(c) {
+                        *l += emission * (*b * c);
+                    }
                 }
             }
         }
@@ -1072,6 +1080,7 @@ pub(crate) fn shadow_transmittance<const N: usize>(
 
 /// Weight of a next-event sample of the solar disk, with light density `p_light` and BSDF
 /// density `p_bsdf` for the same direction.
+#[inline]
 pub(crate) fn nee_weight(strategy: SunSampling, p_bsdf: f64, p_light: f64) -> f64 {
     match strategy {
         SunSampling::Mis => power_heuristic(p_light, p_bsdf),
@@ -1084,6 +1093,7 @@ pub(crate) fn nee_weight(strategy: SunSampling, p_bsdf: f64, p_light: f64) -> f6
 ///
 /// `prev_bsdf_pdf` is `Some` only when the previous vertex ran next-event estimation, so the
 /// direction was also available to that strategy.
+#[inline]
 pub(crate) fn bsdf_hit_weight(
     strategy: SunSampling,
     prev_bsdf_pdf: Option<f64>,
@@ -1097,6 +1107,7 @@ pub(crate) fn bsdf_hit_weight(
 }
 
 /// Balance-exponent-2 (power) heuristic of two strategies with densities `p` and `q`.
+#[inline]
 fn power_heuristic(p: f64, q: f64) -> f64 {
     let (p2, q2) = (p * p, q * q);
     if p2 + q2 > 0.0 { p2 / (p2 + q2) } else { 0.0 }
@@ -1108,6 +1119,7 @@ fn power_heuristic(p: f64, q: f64) -> f64 {
 /// not bend the wavelengths differently.
 ///
 /// Terms: PH-08-008, PH-08-038
+#[inline]
 pub(crate) fn is_dispersive<const N: usize>(
     surface: &SpectralSurface,
     lambdas: &[Length; N],
@@ -1134,6 +1146,7 @@ pub(crate) struct Frame {
 }
 
 impl Frame {
+    #[inline]
     pub(crate) fn new(n: Vec3<f64>) -> Self {
         let sign = if n.z >= 0.0 { 1.0 } else { -1.0 };
         let a = -1.0 / (sign + n.z);
@@ -1143,10 +1156,12 @@ impl Frame {
         Self { t, b: bt, n }
     }
 
+    #[inline]
     pub(crate) fn to_local(&self, v: Vec3<f64>) -> Vec3<f64> {
         Vec3::new(v.dot(self.t), v.dot(self.b), v.dot(self.n))
     }
 
+    #[inline]
     pub(crate) fn to_world(&self, v: Vec3<f64>) -> Vec3<f64> {
         self.t * v.x + self.b * v.y + self.n * v.z
     }

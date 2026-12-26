@@ -264,7 +264,11 @@ impl Primitive {
     /// moving `t_min` just past them.
     ///
     /// Terms: PH-08-002
+    #[inline]
     pub fn intersect(&self, ray: &Ray) -> Option<Hit> {
+        if self.clip.is_none() && self.excluded.is_empty() && self.masks.is_empty() {
+            return self.shape.intersect(ray);
+        }
         let mut query = *ray;
         loop {
             let (hit, hidden) = match &self.shape {
@@ -358,6 +362,8 @@ impl Portal {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scene {
     primitives: Vec<Primitive>,
+    /// Padded AABB `(lo, hi)` for each finite primitive (`None` for infinite planes).
+    bounds: Vec<Option<([f64; 3], [f64; 3])>>,
     environment: SpectralRadiance,
     /// Wavelength-dependent environment radiance, when set (overrides `environment`).
     environment_spectrum: Option<Spectrum>,
@@ -367,6 +373,98 @@ pub struct Scene {
     portals: Vec<Portal>,
 }
 
+/// Computes a conservative padded AABB for finite primitive shapes.
+fn primitive_bounds(shape: &PrimitiveShape) -> Option<([f64; 3], [f64; 3])> {
+    let pad = |mut lo: [f64; 3], mut hi: [f64; 3]| -> ([f64; 3], [f64; 3]) {
+        for k in 0..3 {
+            let scale = lo[k].abs().max(hi[k].abs()).max(1.0);
+            let p = 1e-9 * scale + 1e-12;
+            lo[k] -= p;
+            hi[k] += p;
+        }
+        (lo, hi)
+    };
+    match shape {
+        PrimitiveShape::Analytic(Shape::Sphere(s)) => {
+            let c = [s.center.x, s.center.y, s.center.z];
+            let r = s.radius;
+            Some(pad([c[0] - r, c[1] - r, c[2] - r], [c[0] + r, c[1] + r, c[2] + r]))
+        }
+        PrimitiveShape::Analytic(Shape::Plane(_)) => None,
+        PrimitiveShape::Analytic(Shape::Triangle(t)) => {
+            let mut lo = [f64::INFINITY; 3];
+            let mut hi = [f64::NEG_INFINITY; 3];
+            for v in &t.v {
+                for (k, c) in [v.x, v.y, v.z].into_iter().enumerate() {
+                    lo[k] = lo[k].min(c);
+                    hi[k] = hi[k].max(c);
+                }
+            }
+            Some(pad(lo, hi))
+        }
+        PrimitiveShape::Analytic(Shape::Cylinder(c)) => {
+            let top = c.base + c.axis * c.height;
+            let lo = [
+                c.base.x.min(top.x) - c.radius,
+                c.base.y.min(top.y) - c.radius,
+                c.base.z.min(top.z) - c.radius,
+            ];
+            let hi = [
+                c.base.x.max(top.x) + c.radius,
+                c.base.y.max(top.y) + c.radius,
+                c.base.z.max(top.z) + c.radius,
+            ];
+            Some(pad(lo, hi))
+        }
+        PrimitiveShape::Analytic(Shape::Annulus(a)) => {
+            let c = [a.center.x, a.center.y, a.center.z];
+            let r = a.outer_radius;
+            Some(pad([c[0] - r, c[1] - r, c[2] - r], [c[0] + r, c[1] + r, c[2] + r]))
+        }
+        PrimitiveShape::Analytic(Shape::Torus(t)) => {
+            let c = [t.center.x, t.center.y, t.center.z];
+            let r = t.major_radius + t.minor_radius;
+            Some(pad([c[0] - r, c[1] - r, c[2] - r], [c[0] + r, c[1] + r, c[2] + r]))
+        }
+        PrimitiveShape::Mesh(mesh) => mesh.bounds().map(|(lo, hi)| pad(lo, hi)),
+    }
+}
+
+#[inline]
+fn ray_hits_aabb(
+    origin: [f64; 3],
+    dir: [f64; 3],
+    inv_dir: [f64; 3],
+    lo: [f64; 3],
+    hi: [f64; 3],
+    mut t0: f64,
+    mut t1: f64,
+) -> bool {
+    for k in 0..3 {
+        if dir[k] == 0.0 {
+            if origin[k] < lo[k] || origin[k] > hi[k] {
+                return false;
+            }
+            continue;
+        }
+        let mut a = (lo[k] - origin[k]) * inv_dir[k];
+        let mut b = (hi[k] - origin[k]) * inv_dir[k];
+        if a > b {
+            core::mem::swap(&mut a, &mut b);
+        }
+        if a > t0 {
+            t0 = a;
+        }
+        if b < t1 {
+            t1 = b;
+        }
+        if t0 > t1 {
+            return false;
+        }
+    }
+    true
+}
+
 impl Scene {
     /// Empty scene under a uniform environment of spectral radiance `environment`.
     ///
@@ -374,6 +472,7 @@ impl Scene {
     pub fn new(environment: SpectralRadiance) -> Self {
         Self {
             primitives: Vec::new(),
+            bounds: Vec::new(),
             environment,
             environment_spectrum: None,
             environment_map: None,
@@ -492,6 +591,7 @@ impl Scene {
     ///
     /// Terms: PH-08-002
     pub fn push(&mut self, primitive: Primitive) {
+        self.bounds.push(primitive_bounds(&primitive.shape));
         self.primitives.push(primitive);
     }
 
@@ -553,8 +653,16 @@ impl Scene {
     /// Terms: PH-08-002
     pub fn intersect(&self, ray: &Ray) -> Option<(Hit, &Primitive)> {
         let mut query = *ray;
+        let origin = [ray.origin.x, ray.origin.y, ray.origin.z];
+        let dir = [ray.dir.x, ray.dir.y, ray.dir.z];
+        let inv_dir = [1.0 / dir[0], 1.0 / dir[1], 1.0 / dir[2]];
         let mut best: Option<(Hit, &Primitive)> = None;
-        for primitive in &self.primitives {
+        for (primitive, bound) in self.primitives.iter().zip(&self.bounds) {
+            if let Some((lo, hi)) = *bound {
+                if !ray_hits_aabb(origin, dir, inv_dir, lo, hi, query.t_min, query.t_max) {
+                    continue;
+                }
+            }
             if let Some(hit) = primitive.intersect(&query) {
                 query.t_max = hit.t;
                 best = Some((hit, primitive));

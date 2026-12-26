@@ -26,11 +26,13 @@ use echo_optmat::molecular::phase::{Matrix4, phase_matrix};
 pub type Vec3f = [f64; 3];
 
 /// `a · b`.
+#[inline]
 pub fn dot(a: Vec3f, b: Vec3f) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 /// `a × b`.
+#[inline]
 pub fn cross(a: Vec3f, b: Vec3f) -> Vec3f {
     [
         a[1] * b[2] - a[2] * b[1],
@@ -40,6 +42,7 @@ pub fn cross(a: Vec3f, b: Vec3f) -> Vec3f {
 }
 
 /// Unit vector along `a` (panics on a zero vector).
+#[inline]
 pub fn unit(a: Vec3f) -> Vec3f {
     let n = dot(a, a).sqrt();
     assert!(n > 0.0, "cannot normalize a zero vector");
@@ -47,6 +50,7 @@ pub fn unit(a: Vec3f) -> Vec3f {
 }
 
 /// Some unit vector perpendicular to the unit vector `p` (deterministic choice).
+#[inline]
 pub fn any_perpendicular(p: Vec3f) -> Vec3f {
     let helper = if p[0].abs() < 0.9 {
         [1.0, 0.0, 0.0]
@@ -61,6 +65,7 @@ pub fn any_perpendicular(p: Vec3f) -> Vec3f {
 /// Used as the Q reference of a beam with propagation `b` whose scattering partner is `a`.
 /// The sign is arbitrary (see the module docs). Falls back to an arbitrary perpendicular when
 /// `a ∥ b`, where the scattering angle is 0 or π and the Mueller matrix does not depend on it.
+#[inline]
 pub fn in_plane_reference(a: Vec3f, b: Vec3f) -> Vec3f {
     let c = dot(a, b);
     let v = [a[0] - c * b[0], a[1] - c * b[1], a[2] - c * b[2]];
@@ -76,10 +81,17 @@ pub fn in_plane_reference(a: Vec3f, b: Vec3f) -> Vec3f {
 /// unit vectors perpendicular to `p`.
 ///
 /// Terms: PH-08-106
+#[inline]
 pub fn frame_rotation(p: Vec3f, from: Vec3f, to: Vec3f) -> Matrix4 {
     let e2 = cross(p, from);
-    let chi = dot(to, e2).atan2(dot(to, from));
-    let (s2, c2) = (2.0 * chi).sin_cos();
+    let s = dot(to, e2);
+    let c = dot(to, from);
+    let denom = c * c + s * s;
+    let (s2, c2) = if denom == 0.0 {
+        (0.0, 1.0)
+    } else {
+        ((2.0 * s * c) / denom, (c * c - s * s) / denom)
+    };
     [
         [1.0, 0.0, 0.0, 0.0],
         [0.0, c2, s2, 0.0],
@@ -96,11 +108,13 @@ pub fn frame_rotation(p: Vec3f, from: Vec3f, to: Vec3f) -> Matrix4 {
 /// normalized so that `∫ P11 dΩ / 4π = 1`.
 ///
 /// Terms: PH-08-013, PH-08-106
+#[inline]
 pub fn vertex_phase(cos_theta: f64, king: f64) -> Matrix4 {
     phase_matrix(cos_theta.clamp(-1.0, 1.0), king)
 }
 
 /// Matrix product `a · b` of two 4×4 matrices.
+#[inline]
 pub fn mat_mul(a: &Matrix4, b: &Matrix4) -> Matrix4 {
     let mut out = [[0.0; 4]; 4];
     for (i, row) in out.iter_mut().enumerate() {
@@ -112,6 +126,7 @@ pub fn mat_mul(a: &Matrix4, b: &Matrix4) -> Matrix4 {
 }
 
 /// `m · v` for a 4×4 matrix and a Stokes vector.
+#[inline]
 pub fn mat_vec(m: &Matrix4, v: [f64; 4]) -> [f64; 4] {
     let mut out = [0.0; 4];
     for (i, o) in out.iter_mut().enumerate() {
@@ -121,6 +136,7 @@ pub fn mat_vec(m: &Matrix4, v: [f64; 4]) -> [f64; 4] {
 }
 
 /// Scaled copy of `m`.
+#[inline]
 pub fn mat_scale(m: &Matrix4, s: f64) -> Matrix4 {
     let mut out = *m;
     for row in out.iter_mut() {
@@ -132,6 +148,7 @@ pub fn mat_scale(m: &Matrix4, s: f64) -> Matrix4 {
 }
 
 /// Identity matrix.
+#[inline]
 pub fn identity() -> Matrix4 {
     [
         [1.0, 0.0, 0.0, 0.0],
@@ -143,6 +160,7 @@ pub fn identity() -> Matrix4 {
 
 /// Projector onto `S0` (the Mueller matrix of an unpolarized, depolarizing reflection
 /// keeps only the intensity: output `= (S0, 0, 0, 0)`).
+#[inline]
 pub fn depolarizer() -> Matrix4 {
     [
         [1.0, 0.0, 0.0, 0.0],

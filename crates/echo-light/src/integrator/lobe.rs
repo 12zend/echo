@@ -128,6 +128,7 @@ pub(crate) struct Vertex<'a, const N: usize> {
 
 impl<'a, const N: usize> Vertex<'a, N> {
     /// Scattering of `surface` at a vertex hit from the side `front_face`.
+    #[inline]
     pub(crate) fn new(
         surface: &'a SpectralSurface,
         lambdas: &'a [Length; N],
@@ -152,6 +153,7 @@ impl<'a, const N: usize> Vertex<'a, N> {
 
     /// Samples the direction for `wo`. A multiple-scattering vertex runs its walk on the stripe
     /// [`Kind::Walk`]. A single-scattering lobe uses the three uniforms `u` as before.
+    #[inline]
     pub(crate) fn sample(
         &self,
         wo: Vec3<f64>,
@@ -205,6 +207,7 @@ impl<'a, const N: usize> Vertex<'a, N> {
 
     /// Stochastic (multiple scattering) or exact (single scattering) BSDF of channel `i` for
     /// `(wi, wo)`, from the stripe `kind` of the vertex.
+    #[inline]
     pub(crate) fn eval(
         &self,
         i: usize,
@@ -251,6 +254,7 @@ impl<'a, const N: usize> Vertex<'a, N> {
 
     /// Density of `wi` for MIS with `wo`: the function of the sampling side, so that both
     /// strategies of a pair use the same value.
+    #[inline]
     pub(crate) fn mis_pdf(&self, wo: Vec3<f64>, wi: Vec3<f64>) -> f64 {
         match &self.multi {
             Some(models) => models[0].pdf_approx(wo, wi),

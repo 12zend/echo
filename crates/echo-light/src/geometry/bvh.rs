@@ -59,14 +59,15 @@ impl Aabb {
         self
     }
 
-    /// Slab test over `[t0, t1]`. Inclusive at both ends.
-    fn overlaps_ray(&self, s: &RaySetup, t1: f64) -> bool {
+    /// Slab test over `[t0, t1]`. Returns the entry distance `t0` if the ray overlaps.
+    #[inline]
+    fn overlaps_ray_t(&self, s: &RaySetup, t1: f64) -> Option<f64> {
         let mut t0 = s.t_min;
         let mut t1 = t1;
         for k in 0..3 {
             if s.dir[k] == 0.0 {
                 if s.origin[k] < self.lo[k] || s.origin[k] > self.hi[k] {
-                    return false;
+                    return None;
                 }
                 continue;
             }
@@ -82,10 +83,10 @@ impl Aabb {
                 t1 = b;
             }
             if t0 > t1 {
-                return false;
+                return None;
             }
         }
-        true
+        Some(t0)
     }
 }
 
@@ -100,8 +101,16 @@ enum Node {
         bounds: Aabb,
         /// Index of the second child; the first child is always the next node.
         second: u32,
-        axis: u8,
     },
+}
+
+impl Node {
+    #[inline]
+    fn bounds(&self) -> &Aabb {
+        match self {
+            Node::Leaf { bounds, .. } | Node::Inner { bounds, .. } => bounds,
+        }
+    }
 }
 
 /// Bounding volume hierarchy over the triangles of one mesh.
@@ -110,14 +119,15 @@ enum Node {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Bvh {
     nodes: Vec<Node>,
-    /// Triangle indices in leaf order.
-    order: Vec<u32>,
+    /// Triangle corners and original indices stored contiguously in leaf order.
+    leaf_tris: Vec<([Vec3<f64>; 3], u32)>,
 }
 
 /// Per-triangle build data.
 #[derive(Clone, Copy)]
 struct Prim {
     index: u32,
+    corners: [Vec3<f64>; 3],
     bounds: Aabb,
     centroid: [f64; 3],
 }
@@ -136,19 +146,29 @@ impl Bvh {
                 let b = b.padded();
                 Prim {
                     index: i as u32,
+                    corners: *c,
                     bounds: b,
                     centroid: [0, 1, 2].map(|k| 0.5 * (b.lo[k] + b.hi[k])),
                 }
             })
             .collect();
         let mut bvh = Bvh {
-            nodes: Vec::new(),
-            order: Vec::with_capacity(prims.len()),
+            nodes: Vec::with_capacity(prims.len().saturating_mul(2)),
+            leaf_tris: Vec::with_capacity(prims.len()),
         };
         if !prims.is_empty() {
             bvh.build_range(&mut prims);
         }
         bvh
+    }
+
+    /// Root bounding box, or `None` when empty.
+    #[inline]
+    pub(crate) fn bounds(&self) -> Option<([f64; 3], [f64; 3])> {
+        self.nodes.first().map(|n| {
+            let b = n.bounds();
+            (b.lo, b.hi)
+        })
     }
 
     fn build_range(&mut self, prims: &mut [Prim]) {
@@ -162,26 +182,32 @@ impl Bvh {
             acc.grow(Vec3::new(p.centroid[0], p.centroid[1], p.centroid[2]));
             acc
         });
-        let axis = (0..3)
-            .max_by(|&a, &b| (cb.hi[a] - cb.lo[a]).total_cmp(&(cb.hi[b] - cb.lo[b])))
-            .unwrap_or(0);
-        let extent = cb.hi[axis] - cb.lo[axis];
-        let mid = match (extent > 0.0)
-            .then(|| sah_split(prims, axis, &cb))
-            .flatten()
+        let mut best_split: Option<(f64, usize, usize)> = None;
+        for axis in 0..3 {
+            let extent = cb.hi[axis] - cb.lo[axis];
+            if extent <= 0.0 {
+                continue;
+            }
+            if let Some((cost, split_bin)) = sah_best_bin(prims, axis, &cb) {
+                if best_split.is_none_or(|(c, _, _)| cost < c) {
+                    best_split = Some((cost, axis, split_bin));
+                }
+            }
+        }
+        let mid = match best_split
+            .and_then(|(_, axis, split_bin)| partition_by_bin(prims, axis, &cb, split_bin))
         {
             Some(m) => m,
             None => {
                 // Coincident centroids, or the SAH could not separate them: median split.
+                let axis = (0..3)
+                    .max_by(|&a, &b| (cb.hi[a] - cb.lo[a]).total_cmp(&(cb.hi[b] - cb.lo[b])))
+                    .unwrap_or(0);
                 prims.sort_by(|a, b| a.centroid[axis].total_cmp(&b.centroid[axis]));
                 prims.len() / 2
             }
         };
-        self.nodes.push(Node::Inner {
-            bounds,
-            second: 0,
-            axis: axis as u8,
-        });
+        self.nodes.push(Node::Inner { bounds, second: 0 });
         let (left, right) = prims.split_at_mut(mid);
         self.build_range(left);
         let second = self.nodes.len() as u32;
@@ -192,8 +218,9 @@ impl Bvh {
     }
 
     fn push_leaf(&mut self, bounds: Aabb, prims: &[Prim]) {
-        let first = self.order.len() as u32;
-        self.order.extend(prims.iter().map(|p| p.index));
+        let first = self.leaf_tris.len() as u32;
+        self.leaf_tris
+            .extend(prims.iter().map(|p| (p.corners, p.index)));
         self.nodes.push(Node::Leaf {
             bounds,
             first,
@@ -202,57 +229,90 @@ impl Bvh {
     }
 
     /// Visits nodes near-first and updates `best` with the nearest triangle hit.
-    pub(crate) fn traverse(&self, s: &RaySetup, mesh: &TriangleMesh, best: &mut Best) {
-        if self.nodes.is_empty() {
+    pub(crate) fn traverse(&self, s: &RaySetup, _mesh: &TriangleMesh, best: &mut Best) {
+        let Some(root) = self.nodes.first() else {
+            return;
+        };
+        if root.bounds().overlaps_ray_t(s, best.t).is_none() {
             return;
         }
-        let mut stack: Vec<u32> = Vec::with_capacity(64);
+        let mut stack = [(0u32, 0.0f64); 64];
+        let mut sp = 0usize;
+        let mut overflow: Vec<(u32, f64)> = Vec::new();
         let mut current = 0u32;
         loop {
             match &self.nodes[current as usize] {
-                Node::Leaf {
-                    bounds,
-                    first,
-                    count,
-                } => {
-                    if bounds.overlaps_ray(s, best.t) {
-                        for &tri in &self.order[*first as usize..(*first + *count) as usize] {
-                            let [a, b, c] = mesh.triangles[tri as usize];
-                            let corners = [
-                                mesh.vertices[a as usize],
-                                mesh.vertices[b as usize],
-                                mesh.vertices[c as usize],
-                            ];
-                            if let Some((t, bary)) = hit_triangle(s, &corners, best.t) {
-                                best.offer(t, tri, bary);
-                            }
+                Node::Leaf { first, count, .. } => {
+                    let start = *first as usize;
+                    let end = start + *count as usize;
+                    for &(corners, tri) in &self.leaf_tris[start..end] {
+                        if let Some((t, bary)) = hit_triangle(s, &corners, best.t) {
+                            best.offer(t, tri, bary);
                         }
                     }
-                    match stack.pop() {
-                        Some(next) => current = next,
-                        None => return,
-                    }
-                }
-                Node::Inner {
-                    bounds,
-                    second,
-                    axis,
-                } => {
-                    if !bounds.overlaps_ray(s, best.t) {
-                        match stack.pop() {
-                            Some(next) => current = next,
+                    loop {
+                        let popped = if let Some(entry) = overflow.pop() {
+                            Some(entry)
+                        } else if sp > 0 {
+                            sp -= 1;
+                            Some(stack[sp])
+                        } else {
+                            None
+                        };
+                        match popped {
+                            Some((next, t_near)) if t_near <= best.t => {
+                                current = next;
+                                break;
+                            }
+                            Some(_) => continue,
                             None => return,
                         }
-                        continue;
                     }
-                    // Visit the child on the near side of the split first.
+                }
+                Node::Inner { second, .. } => {
                     let first_child = current + 1;
-                    if s.dir[*axis as usize] < 0.0 {
-                        stack.push(first_child);
-                        current = *second;
-                    } else {
-                        stack.push(*second);
-                        current = first_child;
+                    let second_child = *second;
+                    let t1 = self.nodes[first_child as usize]
+                        .bounds()
+                        .overlaps_ray_t(s, best.t);
+                    let t2 = self.nodes[second_child as usize]
+                        .bounds()
+                        .overlaps_ray_t(s, best.t);
+                    match (t1, t2) {
+                        (Some(d1), Some(d2)) => {
+                            let (near, far, t_far) = if d1 <= d2 {
+                                (first_child, second_child, d2)
+                            } else {
+                                (second_child, first_child, d1)
+                            };
+                            if sp < stack.len() {
+                                stack[sp] = (far, t_far);
+                                sp += 1;
+                            } else {
+                                overflow.push((far, t_far));
+                            }
+                            current = near;
+                        }
+                        (Some(_), None) => current = first_child,
+                        (None, Some(_)) => current = second_child,
+                        (None, None) => loop {
+                            let popped = if let Some(entry) = overflow.pop() {
+                                Some(entry)
+                            } else if sp > 0 {
+                                sp -= 1;
+                                Some(stack[sp])
+                            } else {
+                                None
+                            };
+                            match popped {
+                                Some((next, t_near)) if t_near <= best.t => {
+                                    current = next;
+                                    break;
+                                }
+                                Some(_) => continue,
+                                None => return,
+                            }
+                        },
                     }
                 }
             }
@@ -260,44 +320,52 @@ impl Bvh {
     }
 }
 
-/// Binned SAH split of `prims` along `axis`. Returns the partition index after the in-place
-/// partition, or `None` when no bin boundary separates the centroids.
-fn sah_split(prims: &mut [Prim], axis: usize, cb: &Aabb) -> Option<usize> {
+/// Evaluates the binned SAH cost on `axis` in `O(BINS)` using prefix/suffix sweeps.
+fn sah_best_bin(prims: &[Prim], axis: usize, cb: &Aabb) -> Option<(f64, usize)> {
     let lo = cb.lo[axis];
     let scale = BINS as f64 / (cb.hi[axis] - lo);
     let bin_of = |p: &Prim| (((p.centroid[axis] - lo) * scale) as usize).min(BINS - 1);
 
     let mut counts = [0usize; BINS];
     let mut bounds = [Aabb::EMPTY; BINS];
-    for p in prims.iter() {
+    for p in prims {
         let b = bin_of(p);
         counts[b] += 1;
         bounds[b] = bounds[b].union(p.bounds);
     }
 
-    // Cost of splitting after bin `i` (bins 0..=i left, the rest right), up to a constant.
-    let mut best: Option<(f64, usize)> = None;
+    let mut left_area = [0.0f64; BINS - 1];
+    let mut left_count = [0usize; BINS - 1];
+    let (mut bl, mut nl) = (Aabb::EMPTY, 0usize);
     for i in 0..BINS - 1 {
-        let (mut bl, mut nl) = (Aabb::EMPTY, 0usize);
-        for j in 0..=i {
-            bl = bl.union(bounds[j]);
-            nl += counts[j];
-        }
-        let (mut br, mut nr) = (Aabb::EMPTY, 0usize);
-        for j in i + 1..BINS {
-            br = br.union(bounds[j]);
-            nr += counts[j];
-        }
+        bl = bl.union(bounds[i]);
+        nl += counts[i];
+        left_area[i] = bl.surface_area();
+        left_count[i] = nl;
+    }
+
+    let (mut br, mut nr) = (Aabb::EMPTY, 0usize);
+    let mut best: Option<(f64, usize)> = None;
+    for i in (0..BINS - 1).rev() {
+        br = br.union(bounds[i + 1]);
+        nr += counts[i + 1];
+        let nl = left_count[i];
         if nl == 0 || nr == 0 {
             continue;
         }
-        let cost = bl.surface_area() * nl as f64 + br.surface_area() * nr as f64;
+        let cost = left_area[i] * nl as f64 + br.surface_area() * nr as f64;
         if best.is_none_or(|(c, _)| cost < c) {
             best = Some((cost, i));
         }
     }
-    let (_, split_bin) = best?;
-    // In-place partition: bins up to `split_bin` first.
+    best
+}
+
+/// In-place partition of `prims` placing bins `<= split_bin` first.
+fn partition_by_bin(prims: &mut [Prim], axis: usize, cb: &Aabb, split_bin: usize) -> Option<usize> {
+    let lo = cb.lo[axis];
+    let scale = BINS as f64 / (cb.hi[axis] - lo);
+    let bin_of = |p: &Prim| (((p.centroid[axis] - lo) * scale) as usize).min(BINS - 1);
     let mut mid = 0;
     for i in 0..prims.len() {
         if bin_of(&prims[i]) <= split_bin {

@@ -26,7 +26,7 @@
 //!
 //! Terms: PH-08-051, PH-08-085
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use echo_core::math::Vec3;
 use echo_core::spectral::{LAMBDA_MIN_NM, LAMBDA_RANGE_NM};
@@ -287,10 +287,24 @@ pub fn build_caustic_map(
 
     // E_k = (R / (N Δ)) (1 / M) flux_k / A_cell.
     let scale = LAMBDA_RANGE_NM / (HERO_WAVELENGTHS as f64 * config.bin_nm) / f64::from(paths);
+    let mut mesh_planes: BTreeMap<u32, BTreeMap<PlaneKey, Vec<Tri2d>>> = BTreeMap::new();
+    for key in flux.keys() {
+        if let PrimitiveShape::Mesh(mesh) = &scene.primitives()[key.prim as usize].shape {
+            mesh_planes
+                .entry(key.prim)
+                .or_insert_with(|| build_mesh_planes(mesh));
+        }
+    }
     let mut cells = HashMap::with_capacity(flux.len());
     for (key, values) in flux {
         let primitive = &scene.primitives()[key.prim as usize];
-        let area = cell_area(primitive, &key, config.cell_m);
+        let area = match &primitive.shape {
+            PrimitiveShape::Analytic(_) => config.cell_m * config.cell_m,
+            PrimitiveShape::Mesh(_) => mesh_planes
+                .get(&key.prim)
+                .and_then(|planes| planes.get(&key.plane))
+                .map_or(0.0, |tris| cell_area_tris(tris, &key, config.cell_m)),
+        };
         if area <= 0.0 {
             continue;
         }
@@ -433,40 +447,63 @@ fn cell_key(prim: u32, n: Vec3<f64>, point: Vec3<f64>, side: bool, cell_m: f64) 
     }
 }
 
-/// Area of the cell `key` that lies on the face of `primitive`. An analytic plane is unbounded, so
-/// its cells are whole squares. A mesh gives the area of the triangles in the same plane.
-fn cell_area(primitive: &Primitive, key: &CellKey, cell_m: f64) -> f64 {
-    let (x0, y0) = (key.ix as f64 * cell_m, key.iy as f64 * cell_m);
-    let square = cell_m * cell_m;
-    match &primitive.shape {
-        PrimitiveShape::Analytic(_) => square,
-        PrimitiveShape::Mesh(mesh) => {
-            let tm = mesh.mesh();
-            let mut area = 0.0;
-            for tri in &tm.triangles {
-                let c = tri.map(|v| tm.vertices[v as usize]);
-                let raw = (c[1] - c[0]).cross(c[2] - c[0]);
-                if raw.norm_sq() == 0.0 {
-                    continue;
-                }
-                let n = canonical_normal(raw.normalized());
-                if plane_key(n, c[0]) != key.plane {
-                    continue;
-                }
-                let frame = Frame::new(n);
-                let p = c.map(|v| {
-                    let l = frame.to_local(v);
-                    (l.x, l.y)
-                });
-                area += clip_area(p, (x0, x0 + cell_m), (y0, y0 + cell_m));
-            }
-            area
+/// Precomputed 2D triangle in its plane's tangent frame with bounding box.
+struct Tri2d {
+    p: [(f64, f64); 3],
+    min_x: f64,
+    max_x: f64,
+    min_y: f64,
+    max_y: f64,
+}
+
+/// Groups a mesh's triangles by quantized plane key once per mesh.
+fn build_mesh_planes(mesh: &crate::geometry::Mesh) -> BTreeMap<PlaneKey, Vec<Tri2d>> {
+    let tm = mesh.mesh();
+    let mut planes: BTreeMap<PlaneKey, Vec<Tri2d>> = BTreeMap::new();
+    for tri in &tm.triangles {
+        let c = tri.map(|v| tm.vertices[v as usize]);
+        let raw = (c[1] - c[0]).cross(c[2] - c[0]);
+        if raw.norm_sq() == 0.0 {
+            continue;
         }
+        let n = canonical_normal(raw.normalized());
+        let pkey = plane_key(n, c[0]);
+        let frame = Frame::new(n);
+        let p = c.map(|v| {
+            let l = frame.to_local(v);
+            (l.x, l.y)
+        });
+        let min_x = p[0].0.min(p[1].0).min(p[2].0);
+        let max_x = p[0].0.max(p[1].0).max(p[2].0);
+        let min_y = p[0].1.min(p[1].1).min(p[2].1);
+        let max_y = p[0].1.max(p[1].1).max(p[2].1);
+        planes.entry(pkey).or_default().push(Tri2d {
+            p,
+            min_x,
+            max_x,
+            min_y,
+            max_y,
+        });
     }
+    planes
+}
+
+/// Area of the cell `key` covered by the pre-bucketed plane triangles `tris`.
+fn cell_area_tris(tris: &[Tri2d], key: &CellKey, cell_m: f64) -> f64 {
+    let (x0, y0) = (key.ix as f64 * cell_m, key.iy as f64 * cell_m);
+    let (x1, y1) = (x0 + cell_m, y0 + cell_m);
+    let mut area = 0.0;
+    for t in tris {
+        if t.max_x <= x0 || t.min_x >= x1 || t.max_y <= y0 || t.min_y >= y1 {
+            continue;
+        }
+        area += clip_area(t.p, (x0, x1), (y0, y1));
+    }
+    area
 }
 
 /// Area of the intersection of the triangle `tri` (in 2D) with the box `[x0, x1] × [y0, y1]`,
-/// by Sutherland–Hodgman clipping of the box against the three edges.
+/// by Sutherland–Hodgman clipping of the box against the three edges (stack-allocated).
 fn clip_area(tri: [(f64, f64); 3], (x0, x1): (f64, f64), (y0, y1): (f64, f64)) -> f64 {
     let s = signed_area(tri);
     if s == 0.0 {
@@ -477,14 +514,21 @@ fn clip_area(tri: [(f64, f64); 3], (x0, x1): (f64, f64), (y0, y1): (f64, f64)) -
     } else {
         [tri[0], tri[2], tri[1]]
     };
-    let mut poly = vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+    let mut poly = [(0.0f64, 0.0f64); 8];
+    poly[0] = (x0, y0);
+    poly[1] = (x1, y0);
+    poly[2] = (x1, y1);
+    poly[3] = (x0, y1);
+    let mut len = 4usize;
+    let mut next_poly = [(0.0f64, 0.0f64); 8];
     for k in 0..3 {
-        poly = clip_half_plane(&poly, tri[k], tri[(k + 1) % 3]);
-        if poly.is_empty() {
+        len = clip_half_plane(&poly[..len], &mut next_poly, tri[k], tri[(k + 1) % 3]);
+        if len == 0 {
             return 0.0;
         }
+        poly[..len].copy_from_slice(&next_poly[..len]);
     }
-    signed_area_poly(&poly).abs()
+    signed_area_poly(&poly[..len]).abs()
 }
 
 /// Twice the signed area is `cross(b − a, c − a)`; here the area itself.
@@ -504,21 +548,28 @@ fn signed_area_poly(p: &[(f64, f64)]) -> f64 {
 }
 
 /// Keeps the part of `poly` on the left of the directed line `a → b` (a counter-clockwise edge).
-fn clip_half_plane(poly: &[(f64, f64)], a: (f64, f64), b: (f64, f64)) -> Vec<(f64, f64)> {
+fn clip_half_plane(
+    poly: &[(f64, f64)],
+    out: &mut [(f64, f64); 8],
+    a: (f64, f64),
+    b: (f64, f64),
+) -> usize {
     let side = |p: (f64, f64)| (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0);
-    let mut out = Vec::with_capacity(poly.len() + 1);
+    let mut len = 0usize;
     let n = poly.len();
     for i in 0..n {
         let cur = poly[i];
         let next = poly[(i + 1) % n];
         let (sc, sn) = (side(cur), side(next));
         if sc >= 0.0 {
-            out.push(cur);
+            out[len] = cur;
+            len += 1;
         }
         if (sc >= 0.0) != (sn >= 0.0) {
             let t = sc / (sc - sn);
-            out.push((cur.0 + t * (next.0 - cur.0), cur.1 + t * (next.1 - cur.1)));
+            out[len] = (cur.0 + t * (next.0 - cur.0), cur.1 + t * (next.1 - cur.1));
+            len += 1;
         }
     }
-    out
+    len
 }

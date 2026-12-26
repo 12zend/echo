@@ -32,7 +32,7 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 use echo_core::math::Vec3;
 use echo_core::units::{Length, SpectralRadiance};
 
-use crate::polarization::{Frame, frame_rotation};
+use crate::polarization::{Frame, Mueller, frame_rotation};
 
 /// Environment radiance as a table of Stokes components `[I, Q, U]` in each direction and at
 /// each wavelength. Set on a scene with [`super::Scene::set_environment_map`], it overrides
@@ -43,6 +43,7 @@ use crate::polarization::{Frame, frame_rotation};
 pub struct EnvironmentMap {
     zenith: Vec3<f64>,
     reference: Vec3<f64>,
+    y_axis: Vec3<f64>,
     /// Wavelength nodes in metres, nondecreasing.
     wavelengths: Vec<f64>,
     /// Elevation nodes in radians, nondecreasing, in `[−π/2, π/2]`. Repeats are allowed.
@@ -111,6 +112,7 @@ impl EnvironmentMap {
         Self {
             zenith: z,
             reference: r,
+            y_axis: z.cross(r),
             wavelengths,
             elevations: elevations.to_vec(),
             azimuths: azimuths.to_vec(),
@@ -164,11 +166,11 @@ impl EnvironmentMap {
                     continue;
                 }
                 let corner = self.node_direction(self.elevations[ie], self.azimuths[ia]);
-                let angle = rotation_angle(self.meridian(corner), query, d);
+                let rot = rotation_mueller(self.meridian(corner), query, d);
                 let v0 = self.value(l0, ie, ia);
                 let v1 = self.value(l1, ie, ia);
                 let blended: [f64; 4] = std::array::from_fn(|k| (1.0 - tl) * v0[k] + tl * v1[k]);
-                let rotated = frame_rotation(angle).apply_components(&blended);
+                let rotated = rot.apply_components(&blended);
                 for k in 0..3 {
                     out[k] += w * rotated[k];
                 }
@@ -179,44 +181,85 @@ impl EnvironmentMap {
 
     /// Intensity `I` of the sky at `dir` and wavelength `lambda`.
     ///
+    /// Fast scalar path: `I` (`S0`) is invariant under Stokes frame rotations, so no corner
+    /// meridian or rotation matrix needs to be computed.
+    ///
     /// Terms: PH-08-024
+    #[inline]
     pub fn radiance(&self, lambda: Length, dir: Vec3<f64>) -> SpectralRadiance {
-        self.radiance_stokes(lambda, dir)[0]
+        let d = dir.normalized();
+        let (elev, azim) = self.local_angles(d);
+        let (e0, e1, te) = bracket(&self.elevations, elev);
+        let (a0, a1, ta) = bracket_periodic(&self.azimuths, azim);
+        let (l0, l1, tl) = bracket(&self.wavelengths, lambda.value());
+        let ne = self.elevations.len();
+        let na = self.azimuths.len();
+        let base0 = l0 * ne;
+        let base1 = l1 * ne;
+        let mut out = 0.0_f64;
+        for (ie, we) in [(e0, 1.0 - te), (e1, te)] {
+            for (ia, wa) in [(a0, 1.0 - ta), (a1, ta)] {
+                let w = we * wa;
+                if w == 0.0 {
+                    continue;
+                }
+                let i0 = self.values[(base0 + ie) * na + ia][0];
+                let i1 = self.values[(base1 + ie) * na + ia][0];
+                out += w * ((1.0 - tl) * i0 + tl * i1);
+            }
+        }
+        SpectralRadiance::new(out)
     }
 
     /// Elevation and azimuth of a unit direction.
+    #[inline]
     fn local_angles(&self, d: Vec3<f64>) -> (f64, f64) {
         let elev = d.dot(self.zenith).clamp(-1.0, 1.0).asin();
-        let y = self.zenith.cross(self.reference);
-        let azim = d.dot(y).atan2(d.dot(self.reference)).rem_euclid(TAU);
+        let azim = d.dot(self.y_axis).atan2(d.dot(self.reference)).rem_euclid(TAU);
         // `rem_euclid` can return `TAU` for a tiny negative input.
         (elev, if azim >= TAU { 0.0 } else { azim })
     }
 
     /// Unit direction at elevation `elev` and azimuth `azim`.
+    #[inline]
     fn node_direction(&self, elev: f64, azim: f64) -> Vec3<f64> {
-        let y = self.zenith.cross(self.reference);
-        let horizontal = self.reference * azim.cos() + y * azim.sin();
-        horizontal * elev.cos() + self.zenith * elev.sin()
+        let (sa, ca) = azim.sin_cos();
+        let (se, ce) = elev.sin_cos();
+        let horizontal = self.reference * ca + self.y_axis * sa;
+        horizontal * ce + self.zenith * se
     }
 
     /// Stored triple at wavelength node `l`, elevation node `e`, azimuth node `a`.
+    #[inline]
     fn value(&self, l: usize, e: usize, a: usize) -> [f64; 4] {
         let v = self.values[(l * self.elevations.len() + e) * self.azimuths.len() + a];
         [v[0], v[1], v[2], 0.0]
     }
 }
 
-/// Angle `θ` by which the reference `from` turns to `to` about the propagation `−dir`, measured
-/// in the plane perpendicular to `dir`. Same convention as `frame_change`. Zero when either
-/// reference is parallel to `dir`.
-fn rotation_angle(from: Vec3<f64>, to: Vec3<f64>, dir: Vec3<f64>) -> f64 {
+/// Frame rotation Mueller matrix turning reference `from` into `to` about propagation `−dir`,
+/// computed algebraically with double-angle identities (no `atan2`/`sin_cos`).
+#[inline]
+fn rotation_mueller(from: Vec3<f64>, to: Vec3<f64>, dir: Vec3<f64>) -> Mueller {
     let a = from - dir * from.dot(dir);
     let b = to - dir * to.dot(dir);
-    if a.norm() == 0.0 || b.norm() == 0.0 {
-        return 0.0;
+    if a.norm_sq() == 0.0 || b.norm_sq() == 0.0 {
+        return frame_rotation(0.0);
     }
-    a.cross(b).dot(-dir).atan2(a.dot(b))
+    let s = a.cross(b).dot(-dir);
+    let c = a.dot(b);
+    let denom = c * c + s * s;
+    if denom == 0.0 {
+        return frame_rotation(0.0);
+    }
+    let c2 = (c * c - s * s) / denom;
+    let s2 = (2.0 * s * c) / denom;
+    Mueller::from_rows([
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, c2, s2, 0.0],
+        [0.0, -s2, c2, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ])
 }
 
 fn sorted(v: &[f64]) -> bool {
@@ -226,32 +269,41 @@ fn sorted(v: &[f64]) -> bool {
 /// Cell of a non-periodic node list containing `x`: `(i, j, t)` with the weight `1 − t` on node
 /// `i` and `t` on node `j`. The cell is `[n_i, n_j)` for the largest `i` with `n_i ≤ x`, so a
 /// repeated node selects the later segment. Clamped outside the list.
+#[inline]
 fn bracket(nodes: &[f64], x: f64) -> (usize, usize, f64) {
     let n = nodes.len();
     if n == 1 {
         return (0, 0, 0.0);
     }
-    match nodes.iter().rposition(|&v| v <= x) {
-        None => (0, 0, 0.0),
-        Some(i) if i == n - 1 => (n - 2, n - 1, 1.0),
-        Some(i) => (i, i + 1, (x - nodes[i]) / (nodes[i + 1] - nodes[i])),
+    let idx = nodes.partition_point(|&v| v <= x);
+    if idx == 0 {
+        (0, 0, 0.0)
+    } else if idx == n {
+        (n - 2, n - 1, 1.0)
+    } else {
+        let i = idx - 1;
+        (i, i + 1, (x - nodes[i]) / (nodes[i + 1] - nodes[i]))
     }
 }
 
 /// Cell of a periodic node list in `[0, 2π)` containing `x` in `[0, 2π)`: `(i, j, t)` where
 /// `j` may wrap to `0`.
+#[inline]
 fn bracket_periodic(nodes: &[f64], x: f64) -> (usize, usize, f64) {
     let n = nodes.len();
     if n == 1 {
         return (0, 0, 0.0);
     }
     let span = |last: f64| nodes[0] + TAU - last;
-    match nodes.iter().rposition(|&v| v <= x) {
-        None => {
-            let last = nodes[n - 1];
-            (n - 1, 0, (x + TAU - last) / span(last))
-        }
-        Some(i) if i == n - 1 => (n - 1, 0, (x - nodes[n - 1]) / span(nodes[n - 1])),
-        Some(i) => (i, i + 1, (x - nodes[i]) / (nodes[i + 1] - nodes[i])),
+    let idx = nodes.partition_point(|&v| v <= x);
+    if idx == 0 {
+        let last = nodes[n - 1];
+        (n - 1, 0, (x + TAU - last) / span(last))
+    } else if idx == n {
+        let last = nodes[n - 1];
+        (n - 1, 0, (x - last) / span(last))
+    } else {
+        let i = idx - 1;
+        (i, i + 1, (x - nodes[i]) / (nodes[i + 1] - nodes[i]))
     }
 }
