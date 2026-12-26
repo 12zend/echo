@@ -24,8 +24,11 @@ pub mod library;
 pub mod rgb;
 pub mod surfaces;
 
+mod electric;
 mod fire;
+mod ground;
 mod light;
+mod matter;
 mod water;
 
 use std::sync::Arc;
@@ -482,7 +485,15 @@ impl Phenomenon {
 
 /// The catalogue, in display order within each group.
 pub fn catalogue() -> &'static [&'static [Phenomenon]] {
-    static ALL: [&[Phenomenon]; 4] = [light::ENTRIES, fire::ENTRIES, air::ENTRIES, water::ENTRIES];
+    static ALL: [&[Phenomenon]; 7] = [
+        light::ENTRIES,
+        fire::ENTRIES,
+        air::ENTRIES,
+        water::ENTRIES,
+        matter::ENTRIES,
+        ground::ENTRIES,
+        electric::ENTRIES,
+    ];
     &ALL
 }
 
