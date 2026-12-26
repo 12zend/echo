@@ -142,6 +142,96 @@ impl Surf {
         s
     }
 
+    /// Box with the edges cut off by `cut`: no edge of a real thing is sharp.
+    pub(crate) fn block(lo: V, hi: V, cut: f64) -> Self {
+        let (c, h) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+        let cut = cut.min(0.4 * h.x.min(h.y).min(h.z));
+        let mut s = Self::default();
+        // Each corner has three points, one on each face.
+        for k in 0..8u32 {
+            let g = |b: u32| if k >> b & 1 == 1 { 1.0 } else { -1.0 };
+            let p = v(g(0) * h.x, g(1) * h.y, g(2) * h.z);
+            let q = v(g(0) * cut, g(1) * cut, g(2) * cut);
+            s.v.push(c + v(p.x, p.y - q.y, p.z - q.z));
+            s.v.push(c + v(p.x - q.x, p.y, p.z - q.z));
+            s.v.push(c + v(p.x - q.x, p.y - q.y, p.z));
+        }
+        let mut face = |points: &[u32]| {
+            let a = points
+                .iter()
+                .fold(v(0.0, 0.0, 0.0), |m, &i| m + s.v[i as usize])
+                * (1.0 / points.len() as f64);
+            for i in 1..points.len() - 1 {
+                let t = [points[0], points[i], points[i + 1]];
+                let [x, y, z] = t.map(|i| s.v[i as usize]);
+                // Convex body: outwards is away from its middle.
+                if (y - x).cross(z - x).dot(a - c) >= 0.0 {
+                    s.t.push(t);
+                } else {
+                    s.t.push([t[0], t[2], t[1]]);
+                }
+            }
+        };
+        let at = |k: u32, axis: u32| 3 * k + axis;
+        for axis in 0..3u32 {
+            let (b, d) = ((axis + 1) % 3, (axis + 2) % 3);
+            for side in 0..2u32 {
+                let k = |x: u32, y: u32| side << axis | x << b | y << d;
+                face(&[
+                    at(k(0, 0), axis),
+                    at(k(1, 0), axis),
+                    at(k(1, 1), axis),
+                    at(k(0, 1), axis),
+                ]);
+            }
+            // Edges along the axis.
+            for (x, y) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
+                let k = |z: u32| z << axis | x << b | y << d;
+                face(&[at(k(0), b), at(k(1), b), at(k(1), d), at(k(0), d)]);
+            }
+        }
+        for k in 0..8 {
+            face(&[at(k, 0), at(k, 1), at(k, 2)]);
+        }
+        s
+    }
+
+    /// Normals of the smooth surface that the triangles stand for. Points in one place count as one.
+    fn normals(&self) -> Vec<V> {
+        let key = |p: V| [p.x, p.y, p.z].map(|x| (x + 0.0).to_bits());
+        let mut sum: std::collections::HashMap<[u64; 3], V> = std::collections::HashMap::new();
+        for t in &self.t {
+            let [a, b, c] = t.map(|i| self.v[i as usize]);
+            let n = (b - a).cross(c - a);
+            for p in [a, b, c] {
+                let e = sum.entry(key(p)).or_insert(v(0.0, 0.0, 0.0));
+                *e = *e + n;
+            }
+        }
+        self.v
+            .iter()
+            .map(|p| match sum.get(&key(*p)) {
+                Some(n) if n.norm() > 0.0 => n.normalized(),
+                _ => v(0.0, 1.0, 0.0),
+            })
+            .collect()
+    }
+
+    /// Mesh with smooth shading.
+    pub(crate) fn mesh(self, smooth: bool) -> Result<Mesh, String> {
+        let n = smooth.then(|| self.normals());
+        let mut m = TriangleMesh::new(self.v, self.t).map_err(|e| format!("{e:?}"))?;
+        if let Some(n) = n {
+            m = m.with_normals(n).map_err(|e| format!("{e:?}"))?;
+        }
+        Ok(Mesh::new(m))
+    }
+
+    /// Smooth surface with a material.
+    pub(crate) fn round(self, material: Material) -> Result<Primitive, String> {
+        Ok(Primitive::new(self.mesh(true)?, material))
+    }
+
     pub(crate) fn map(&mut self, f: impl Fn(V) -> V) {
         self.v.iter_mut().for_each(|p| *p = f(*p));
     }

@@ -387,7 +387,11 @@ fn ferrofluid(cx: &Cx) -> Result<Parts, String> {
     );
     // Magnetite in oil: nearly black, index of oil.
     let oil = coat(flat(0.012), "fused_silica", Vec::new(), 0.02)?;
-    Ok(vec![s.with(oil)?, dish.with(matte([0.7, 0.7, 0.72]))?].into())
+    Ok(vec![
+        s.with(oil)?,
+        dish.with(crate::stuff::glaze([0.72, 0.72, 0.73], 0.08, 64)?)?,
+    ]
+    .into())
 }
 
 fn iron_filings(cx: &Cx) -> Result<Parts, String> {
@@ -457,8 +461,8 @@ fn iron_filings(cx: &Cx) -> Result<Parts, String> {
     Ok(vec![
         dust.with(metal("Fe", 0.3)?)?,
         sheet.with(matte([0.82, 0.81, 0.78]))?,
-        half(-0.5 * long, 0.0).with(matte([0.05, 0.1, 0.5]))?,
-        half(0.0, 0.5 * long).with(matte([0.6, 0.04, 0.03]))?,
+        half(-0.5 * long, 0.0).with(crate::stuff::glaze([0.05, 0.1, 0.5], 0.15, 65)?)?,
+        half(0.0, 0.5 * long).with(crate::stuff::glaze([0.6, 0.04, 0.03], 0.15, 66)?)?,
     ]
     .into())
 }

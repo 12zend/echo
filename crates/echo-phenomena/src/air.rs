@@ -741,7 +741,7 @@ fn chimney(cx: &Cx) -> Result<Parts, String> {
         (r, tall - 1.0),
         (0.0, tall - 1.0),
     ];
-    let parts = vec![Surf::lathe(&stack, 48).with(matte([0.45, 0.22, 0.16]))?];
+    let parts = vec![Surf::lathe(&stack, 48).with(crate::stuff::concrete(61)?)?];
     let body = Obstacle::Can([0.0; 3], [0.0, tall - 0.3, 0.0], 0.8);
     blow(cx, &setup, &[source], &[body], parts.into())
 }

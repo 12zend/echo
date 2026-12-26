@@ -25,10 +25,14 @@ use echo_mech::rigid::{
 };
 use rayon::prelude::*;
 
+use echo_core::math::Mat3;
+use echo_light::geometry::HerdCopy;
+
 use crate::gallery::{Light, View};
+use crate::places::{herd, shared};
 use crate::shapes::{Surf, V, noise, v};
 use crate::surfaces::{coat, matte, metal};
-use crate::{Cx, Group, Parts, Phenomenon, input, library, rgb};
+use crate::{Cx, Group, Parts, Phenomenon, input, rgb, stuff};
 
 fn text(e: impl std::fmt::Debug) -> String {
     format!("{e:?}")
@@ -133,7 +137,7 @@ fn tablecloth(cx: &Cx) -> Result<Parts, String> {
         tri.iter()
             .map(|t| [t[0], t[2], t[1]].map(|i| i as u32 + count)),
     );
-    let wood = matte([0.3, 0.17, 0.08]);
+    let wood = stuff::walnut(0.7, 31)?;
     // The cloth lies on the edge only at the points of its mesh; the drawn table is a little smaller so
     // that it does not show between them.
     let (edge, top) = (r - 0.03, high - 0.01);
@@ -151,7 +155,11 @@ fn tablecloth(cx: &Cx) -> Result<Parts, String> {
         ],
         96,
     );
-    Ok(vec![s.with(matte([0.7, 0.68, 0.62]))?, stand.with(wood)?].into())
+    Ok(vec![
+        s.round(stuff::linen([0.74, 0.71, 0.64], 0.0012, 32)?)?,
+        stand.with(wood)?,
+    ]
+    .into())
 }
 
 /// Bodies, their half sizes (a ball has one) and the paint of each.
@@ -219,7 +227,7 @@ impl Yard {
 
     fn show(&self, paints: &[Material]) -> Result<Vec<Primitive>, String> {
         let mut parts = Vec::new();
-        let mut boxes = vec![Surf::default(); paints.len()];
+        let mut boxes = vec![(Vec::new(), Vec::new()); paints.len()];
         for &(i, colour) in &self.things {
             let b = self.world.body(i);
             let c = b.center().map(|x| x.value());
@@ -228,16 +236,39 @@ impl Yard {
                 Solid::Sphere { radius } => parts.push(ball(c, radius.value(), &paints[colour])),
                 Solid::Box { half_extents: h } => {
                     let h = v(h[0].value(), h[1].value(), h[2].value());
-                    let mut s = Surf::cuboid(h * -1.0, h);
-                    s.map(|p| c + turned(b.orientation(), p));
-                    boxes[colour].add(s);
+                    // The grain runs along the longest side, which is `x` in the frame of the copy.
+                    let long = [h.y, h.z]
+                        .iter()
+                        .enumerate()
+                        .fold((0, h.x), |m, (k, &l)| if l > m.1 { (k + 1, l) } else { m })
+                        .0;
+                    let axis = |k: usize| {
+                        let e = [v(1.0, 0.0, 0.0), v(0.0, 1.0, 0.0), v(0.0, 0.0, 1.0)];
+                        turned(b.orientation(), e[(k + long) % 3])
+                    };
+                    let size = [h.x, h.y, h.z];
+                    let own = v(size[long], size[(long + 1) % 3], size[(long + 2) % 3]);
+                    let (x, y, z) = (axis(0), axis(1), axis(2));
+                    let (meshes, copies): &mut (Vec<_>, Vec<_>) = &mut boxes[colour];
+                    let cut = 0.03 * size.iter().copied().fold(f64::INFINITY, f64::min);
+                    copies.push(HerdCopy {
+                        mesh: meshes.len() as u32,
+                        rotation: Mat3::from_rows([
+                            [x.x, y.x, z.x],
+                            [x.y, y.y, z.y],
+                            [x.z, y.z, z.z],
+                        ]),
+                        scale: 1.0,
+                        position: c,
+                    });
+                    meshes.push(shared(Surf::block(own * -1.0, own, cut), false)?);
                 }
                 Solid::Cylinder { .. } => {}
             }
         }
-        for (s, paint) in boxes.into_iter().zip(paints) {
-            if !s.t.is_empty() {
-                parts.push(s.with(paint.clone())?);
+        for ((meshes, copies), paint) in boxes.into_iter().zip(paints) {
+            if !copies.is_empty() {
+                parts.push(herd(meshes, copies, paint.clone()));
             }
         }
         Ok(parts)
@@ -291,8 +322,8 @@ fn wall_hit(cx: &Cx) -> Result<Parts, String> {
     );
     yard.run(cx.time, 1.0 / 600.0);
     let paints = [
-        matte([0.62, 0.36, 0.17]),
-        matte([0.45, 0.24, 0.1]),
+        stuff::pine(0.35, 33)?,
+        stuff::oak(0.35, 34)?,
         metal("Fe", 0.25)?,
     ];
     Ok(yard.show(&paints)?.into())
@@ -490,8 +521,7 @@ fn pendulum_wave(cx: &Cx) -> Result<Parts, String> {
     // together again.
     let least = cx.get("least");
     let high = 0.75;
-    let mut parts =
-        vec![frame(0.05 * (n as f64 + 1.0), high, 0.2).with(matte([0.25, 0.14, 0.07]))?];
+    let mut parts = vec![frame(0.05 * (n as f64 + 1.0), high, 0.2).with(stuff::walnut(0.6, 35)?)?];
     let steel = metal("Cr", 0.08)?;
     let mut strings = Surf::default();
     for i in 0..n {
@@ -585,7 +615,7 @@ fn bouncing_ball(cx: &Cx) -> Result<Parts, String> {
         angular_velocity: Quantity::new(cx.get("spin") * 2.0 * PI),
     };
     let run = simulate_bounce_sequence(start, &body, Acceleration::new(g), 6).map_err(text)?;
-    let felt = matte([0.55, 0.65, 0.08]);
+    let felt = stuff::linen([0.55, 0.65, 0.08], 0.0016, 36)?;
     let every = cx.get("flash") * 1e-3;
     let mut parts = Vec::new();
     let x0 = -0.9;
@@ -869,10 +899,7 @@ fn mud_cracks(cx: &Cx) -> Result<Parts, String> {
     let s = Surf::heights((half, half), (cells, cells), |x, z| {
         rows[cells - at(z)][at(x)]
     });
-    Ok(vec![s.with(Material::lambertian(library::surface(
-        "soil_playa_mud_2001",
-    )?))?]
-    .into())
+    Ok(vec![s.with(stuff::mud("soil_playa_mud_2001", 37)?)?].into())
 }
 
 const SEED: crate::Input = input("seed", "乱れの種", "1", 1.0, 0.0, 999.0);

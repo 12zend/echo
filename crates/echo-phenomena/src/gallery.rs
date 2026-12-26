@@ -40,6 +40,8 @@ pub enum Light {
     Space(f64, f64),
     /// Nothing at all around.
     Void,
+    /// Sun and sky as for [`Light::Day`], for an entry that brings its own ground.
+    Bare(f64, f64),
 }
 
 /// Camera and light that show an entry well.
@@ -53,6 +55,85 @@ pub struct View {
     pub fov: f64,
     /// Light.
     pub light: Light,
+}
+
+/// Surroundings that suit an entry in a sample picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Setting {
+    /// Entry of the section "place", at the same origin.
+    Place(&'static str),
+    /// Ground at `y = 0` with a finish of the list.
+    Ground(&'static str),
+}
+
+/// Where to show the entry `id`: small things on the table of a room, large ones outdoors. `None` for
+/// entries that bring their own surroundings or stand in space.
+///
+/// Terms: PH-08-001
+pub fn setting(id: &str) -> Option<Setting> {
+    Some(match id {
+        "incense" | "hot_drink" | "ferrofluid" | "iron_filings" | "levitation" | "gas_tube"
+        | "candle" | "gas_burner" | "flame_test" | "light_bulb" | "hot_bar" | "soap_bubble"
+        | "soap_frame" | "compact_disc" | "tablecloth" | "flipping_card" | "dominoes"
+        | "grain_pile" | "pendulum_wave" | "hanging_chain" | "bent_ruler" | "turing_pattern"
+        | "spiral_waves" | "dendrite" | "goosebumps" | "sprouts" | "tap_stream" | "soda"
+        | "laser_beam" => Setting::Place("room"),
+        "campfire" | "dam_break" => Setting::Place("gravel"),
+        "whip" | "mist" | "tree" => Setting::Place("meadow"),
+        "sparks" | "bouncing_ball" | "wall_hit" | "temper_bar" => Setting::Ground("concrete"),
+        "oil_slick" | "heat_haze" => Setting::Ground("asphalt"),
+        "fireball" | "lava_lake" | "basalt_columns" | "mud_cracks" => Setting::Ground("soil"),
+        "sand_dunes" | "wind_ripples" => Setting::Ground("sand"),
+        "ice_halo" | "leaf_drops" => Setting::Ground("turf"),
+        "chimney" | "cumulus" | "flock" | "mountains" => Setting::Ground("countryside"),
+        _ => return None,
+    })
+}
+
+/// Adds the [`setting`] of the entry `id` to its parts and adapts the light of the view.
+///
+/// # Errors
+/// Fails like the entry of the place.
+pub fn furnish(
+    id: &str,
+    parts: &mut Parts,
+    view: &mut View,
+    params: &ParamSet,
+) -> Result<(), String> {
+    match setting(id) {
+        Some(Setting::Place(place)) => {
+            let place = crate::find(place).ok_or("no such place")?;
+            let more = place.build(params, &[], 0.0)?;
+            parts.primitives.extend(more.primitives);
+            parts.portals.extend(more.portals);
+            view.light = match view.light {
+                Light::Dark => Light::Void,
+                Light::Day(a, b) if place.id != "room" => Light::Bare(a, b),
+                _ => place.view.light,
+            };
+        }
+        Some(Setting::Ground(finish)) => {
+            let far = Vec3::new(1e4, 0.0, 1e4);
+            let body = Body {
+                lo: far * -1.0,
+                hi: far,
+            };
+            let m = crate::surfaces::find(finish)
+                .ok_or("no such finish")?
+                .build(params, &[], 0.0, &body)?;
+            let plane = Plane::new(Vec3::zero(), Vec3::new(0.0, 1.0, 0.0));
+            parts
+                .primitives
+                .push(Primitive::new(Shape::Plane(plane), m));
+            view.light = match view.light {
+                Light::Dark => Light::Void,
+                Light::Day(a, b) => Light::Bare(a, b),
+                _ => Light::Bare(45.0, 130.0),
+            };
+        }
+        None => {}
+    }
+    Ok(())
 }
 
 impl View {
@@ -86,7 +167,9 @@ pub fn stage(parts: Parts, view: &View, params: &ParamSet) -> Result<Scene, Stri
     let e = |e: echo_params::ParamError| e.to_string();
     let mut scene = Scene::new(SpectralRadiance::new(0.0));
     let sun = match view.light {
-        Light::Day(a, b) | Light::Sky(a, b) | Light::Space(a, b) => Some((a, b)),
+        Light::Day(a, b) | Light::Sky(a, b) | Light::Space(a, b) | Light::Bare(a, b) => {
+            Some((a, b))
+        }
         Light::Dark | Light::Void | Light::Overcast | Light::Studio => None,
     };
     if let Some((elevation, azimuth)) = sun {
@@ -101,7 +184,10 @@ pub fn stage(parts: Parts, view: &View, params: &ParamSet) -> Result<Scene, Stri
             angular_radius(radius, au),
         ));
     }
-    if matches!(view.light, Light::Day(..) | Light::Sky(..)) {
+    if matches!(
+        view.light,
+        Light::Day(..) | Light::Sky(..) | Light::Bare(..)
+    ) {
         // Blue sky of about 4000 cd/m².
         scene.set_environment(rgb::sampled(|l| {
             8.0e7 * (0.55e-6 / l.value()).powi(3) * rgb::d65(l) / 100.0

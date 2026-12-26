@@ -30,7 +30,9 @@ mod ground;
 mod light;
 mod matter;
 mod nature;
+mod places;
 mod space;
+mod stuff;
 mod water;
 
 use std::sync::Arc;
@@ -39,9 +41,9 @@ use echo_atmos::air::{Obstacle, Place, Source};
 use echo_core::math::{Mat3, Vec3};
 use echo_core::spectral::Spectrum;
 use echo_core::units::Length;
-use echo_light::geometry::{Mesh, Shape, Sphere, TriangleMesh};
+use echo_light::geometry::{Herd, HerdCopy, Mesh, Shape, Sphere, TriangleMesh};
 use echo_light::integrator::extended::{Bender, ToLocal, Volume};
-use echo_light::integrator::{Primitive, PrimitiveShape};
+use echo_light::integrator::{Portal, Primitive, PrimitiveShape};
 use echo_optmat::emission::planck::PlanckConstants;
 use echo_params::{ParamQuantity, ParamSet};
 
@@ -104,11 +106,14 @@ pub enum Group {
     Space,
     /// Plants, skin.
     Life,
+    /// Rooms and landscapes to put things in.
+    Place,
 }
 
 impl Group {
     /// All sections in display order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
+        Self::Place,
         Self::Light,
         Self::Fire,
         Self::Air,
@@ -134,6 +139,7 @@ impl Group {
             Self::Pattern => "成長と模様",
             Self::Space => "宇宙",
             Self::Life => "生き物",
+            Self::Place => "場所",
         }
     }
 }
@@ -272,6 +278,8 @@ pub struct Parts {
     pub volumes: Vec<Volume>,
     /// Regions with curved light paths.
     pub benders: Vec<Bender>,
+    /// Windows, for finding the light of the sky.
+    pub portals: Vec<Portal>,
     /// Heat, vapour and smoke that the entry gives to the air of the scene.
     pub sources: Vec<Source>,
     /// Bodies that the air flows around.
@@ -414,12 +422,33 @@ impl Parts {
                                 t.triangles.clone(),
                             )
                             .map_err(|e| format!("{e:?}"))?;
+                            let moved = match &t.normals {
+                                Some(n) => moved
+                                    .with_normals(
+                                        n.iter().map(|n| at.rotation.mul_vec(*n)).collect(),
+                                    )
+                                    .map_err(|e| format!("{e:?}"))?,
+                                None => moved,
+                            };
                             let moved = Arc::new(Mesh::new(moved));
                             meshes.push((m, moved.clone()));
                             moved
                         }
                     })
                 }
+                PrimitiveShape::Many(h) => Herd::new(
+                    h.meshes().to_vec(),
+                    h.copies()
+                        .iter()
+                        .map(|c| HerdCopy {
+                            mesh: c.mesh,
+                            rotation: at.rotation * c.rotation,
+                            scale: at.scale * c.scale,
+                            position: at.point(c.position),
+                        })
+                        .collect(),
+                )
+                .into(),
                 PrimitiveShape::Analytic(Shape::Sphere(s)) => {
                     Shape::Sphere(Sphere::new(at.point(s.center), s.radius * at.scale)).into()
                 }
@@ -438,6 +467,11 @@ impl Parts {
                 .map(|v| v.placed(&map).thinned(1.0 / at.scale))
                 .collect(),
             benders: self.benders.into_iter().map(|b| b.placed(&map)).collect(),
+            portals: self
+                .portals
+                .iter()
+                .map(|w| Portal::new(at.point(w.origin), at.vector(w.edge_u), at.vector(w.edge_v)))
+                .collect(),
             sources: self.sources.iter().map(|s| at.source(s)).collect(),
             obstacles: self.obstacles.iter().map(|o| at.obstacle(o)).collect(),
         })
@@ -449,6 +483,7 @@ impl Parts {
         self.primitives.into_iter().for_each(|p| scene.push(p));
         self.volumes.into_iter().for_each(|v| scene.add_volume(v));
         self.benders.into_iter().for_each(|b| scene.add_bender(b));
+        self.portals.into_iter().for_each(|w| scene.add_portal(w));
     }
 }
 
@@ -488,7 +523,8 @@ impl Phenomenon {
 
 /// The catalogue, in display order within each group.
 pub fn catalogue() -> &'static [&'static [Phenomenon]] {
-    static ALL: [&[Phenomenon]; 9] = [
+    static ALL: [&[Phenomenon]; 10] = [
+        places::ENTRIES,
         light::ENTRIES,
         fire::ENTRIES,
         air::ENTRIES,

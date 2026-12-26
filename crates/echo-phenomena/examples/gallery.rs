@@ -52,7 +52,7 @@ fn main() -> Result<(), String> {
                 _ => given.push((k.to_string(), numbers[0])),
             }
         }
-        let view = view.unwrap_or(entry.view);
+        let mut view = view.unwrap_or(entry.view);
         let time = time.unwrap_or(entry.duration.unwrap_or(0.0) * 0.5);
         let start = Instant::now();
         let parts = match entry.build(library::params(), &given, time) {
@@ -62,6 +62,8 @@ fn main() -> Result<(), String> {
                 continue;
             }
         };
+        let mut parts = parts;
+        gallery::furnish(id, &mut parts, &mut view, library::params())?;
         let built = start.elapsed().as_secs_f64();
         save(out, &item, parts, &view, h, spp, built)?;
     }
@@ -84,6 +86,7 @@ fn save(
         .iter()
         .map(|p| match &p.shape {
             echo_light::integrator::PrimitiveShape::Mesh(m) => m.mesh().triangles.len(),
+            echo_light::integrator::PrimitiveShape::Many(h) => h.copies().len(),
             _ => 1,
         })
         .sum();

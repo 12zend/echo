@@ -161,7 +161,7 @@ fn candle(cx: &Cx) -> Result<Parts, String> {
     ];
     Ok(Parts {
         primitives: vec![
-            Surf::lathe(&profile, 64).with(matte([0.88, 0.84, 0.74]))?,
+            Surf::lathe(&profile, 64).with(crate::stuff::glaze([0.88, 0.84, 0.74], 0.3, 62)?)?,
             wick.with(matte([0.03; 3]))?,
         ],
         volumes: vec![
@@ -531,7 +531,7 @@ fn hot_bar(cx: &Cx) -> Result<Parts, String> {
     Ok(Parts {
         primitives: vec![
             bar.with(matte([0.18, 0.17, 0.16]).with_thermal(glow(cx, field)?))?,
-            stand.with(matte([0.35, 0.33, 0.3]))?,
+            stand.with(crate::stuff::concrete(63)?)?,
         ],
         sources,
         obstacles: (0..10).map(around).collect(),

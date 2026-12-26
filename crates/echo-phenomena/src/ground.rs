@@ -10,7 +10,6 @@ use echo_geo::aeolian::linear::{fastest_growth, linear_growth};
 use echo_geo::aeolian::model::AeolianModel;
 use echo_geo::landscape::initial::value_noise_dem;
 use echo_geo::landscape::{Landscape, LandscapeParams};
-use echo_light::integrator::Material;
 use echo_light::integrator::extended::ScalarField;
 use rayon::prelude::*;
 
@@ -18,7 +17,7 @@ use crate::fields::tabulate;
 use crate::gallery::{Light, View};
 use crate::shapes::{Surf, noise, v};
 use crate::surfaces::{glow, matte};
-use crate::{Cx, Group, Parts, Phenomenon, input, library};
+use crate::{Cx, Group, Parts, Phenomenon, input, stuff};
 
 const YEAR: f64 = 3.155_76e7;
 
@@ -90,7 +89,24 @@ fn mountains(cx: &Cx) -> Result<Parts, String> {
     land.run(Quantity::new(dt * YEAR), steps as usize)
         .map_err(text)?;
     let h = land.dem().heights().to_vec();
-    let s = sheet(0.5 * n as f64 * cell, n, |i, j| h[j * (n + 1) + i]);
+    // The rivers are computed on cells of tens of metres. Below that the ground is as rough as a surface
+    // with a Hurst exponent of 0.8 that joins the slope of the cell (scatter of real land: Turcotte 1997).
+    let fine = 4;
+    let s = sheet(0.5 * n as f64 * cell, n * fine, |i, j| {
+        let (a, b) = ((i / fine).min(n - 1), (j / fine).min(n - 1));
+        let (t, u) = (
+            i as f64 / fine as f64 - a as f64,
+            j as f64 / fine as f64 - b as f64,
+        );
+        let at = |i: usize, j: usize| h[j * (n + 1) + i];
+        let (p, q) = (at(a, b), at(a + 1, b));
+        let (r, s) = (at(a, b + 1), at(a + 1, b + 1));
+        let steep = (q - p).abs().max((r - p).abs()).max((s - r).abs());
+        let x = v(i as f64, 0.0, j as f64) * (1.0 / (1.7 * fine as f64));
+        (p * (1.0 - t) + q * t) * (1.0 - u)
+            + (r * (1.0 - t) + s * t) * u
+            + 0.35 * (steep + 0.02 * cell) * noise(seed + 77, x, 3)
+    });
     let line = cx.get("snow_line");
     let parts = sorted(&s, 3, |[a, b, c]| {
         let k = (b - a).cross(c - a).normalized();
@@ -106,11 +122,15 @@ fn mountains(cx: &Cx) -> Result<Parts, String> {
             0
         }
     });
-    let paints = ["grass_lawn_green", "rock_limestone", "snow_melting_mSnw01a"];
+    let paints = [
+        stuff::hillside(73)?,
+        stuff::cliff("rock_limestone", 74)?,
+        stuff::snow(75)?,
+    ];
     let mut out = Vec::new();
-    for (p, id) in parts.into_iter().zip(paints) {
+    for (p, paint) in parts.into_iter().zip(paints) {
         if !p.t.is_empty() {
-            out.push(p.with(Material::lambertian(library::surface(id)?))?);
+            out.push(p.round(paint)?);
         }
     }
     Ok(out.into())
@@ -196,7 +216,7 @@ fn blown_sand(cx: &Cx, reach: f64, waves: f64, steepest: f64) -> Result<Parts, S
         let row = |l: usize| curve([0, 1, 2, 3].map(|k| at(a + k, b + l)), t);
         curve([row(0), row(1), row(2), row(3)], u) - low + 0.05 * wave
     });
-    Ok(vec![s.with(Material::lambertian(library::surface("sand_del2_dry")?))?].into())
+    Ok(vec![s.round(stuff::sand("sand_del2_dry", 71)?)?].into())
 }
 
 fn dunes(cx: &Cx) -> Result<Parts, String> {
@@ -340,7 +360,7 @@ fn basalt(cx: &Cx) -> Result<Parts, String> {
             s.t.push([base + 2 * n + k, base + 3 * n, base + 2 * n + l]);
         }
     }
-    Ok(vec![s.with(Material::lambertian(library::surface("rock_basalt_fresh")?))?].into())
+    Ok(vec![s.with(stuff::stone("rock_basalt_fresh", 72)?)?].into())
 }
 
 /// Temperature of the surface of lava against the time since it came up, in steps of `dt`: conduction

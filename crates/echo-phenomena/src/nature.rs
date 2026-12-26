@@ -481,8 +481,8 @@ fn sprouts(cx: &Cx) -> Result<Parts, String> {
             leaves,
             Material::lambertian(library::surface("grass_lawn_green")?),
         ),
-        (soil, matte([0.05, 0.03, 0.018])),
-        (pot, matte([0.4, 0.16, 0.08])),
+        (soil, crate::stuff::soil(0.7, 41)?),
+        (pot, crate::stuff::plaster([0.46, 0.2, 0.11], 42)?),
     ] {
         s.map(|p| p + v(0.0, lift, 0.0));
         parts.push(s.with(m)?);

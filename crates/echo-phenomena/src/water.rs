@@ -399,8 +399,8 @@ fn dam_break(cx: &Cx) -> Result<Parts, String> {
     }
     Ok(vec![
         body.with(clear("water")?)?,
-        base.with(matte([0.55, 0.52, 0.46]))?,
-        posts.with(matte([0.6, 0.18, 0.1]))?,
+        base.with(crate::stuff::concrete(51)?)?,
+        posts.round(crate::stuff::glaze([0.6, 0.12, 0.06], 0.12, 52)?)?,
     ]
     .into())
 }

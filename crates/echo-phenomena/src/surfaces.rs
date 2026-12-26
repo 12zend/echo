@@ -29,7 +29,7 @@ use echo_optmat::regolith::RoloHapkeTable;
 use echo_params::ParamSet;
 use echo_thermo::equilibrium::oxide::ParabolicOxidation;
 
-use crate::{Cx, Input, flat, input, library, rgb};
+use crate::{Cx, Input, flat, input, library, rgb, stuff};
 
 /// Box of the body that gets the material, in the frame of the material.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -112,6 +112,36 @@ impl Finish {
             _ => None,
         })
     }
+}
+
+/// Everyday materials with the grain, stains and roughness of real ones.
+const fn natural(
+    id: &'static str,
+    label: &'static str,
+    about: &'static str,
+    inputs: &'static [Input],
+    build: fn(&Cx, &Body) -> Result<Material, String>,
+) -> Finish {
+    Finish {
+        id,
+        label,
+        terms: &["PH-08-007", "PH-19-017"],
+        about,
+        inputs,
+        clear: false,
+        build,
+    }
+}
+
+const GRAIN: Input = input("seed", "模様の種", "1", 1.0, 0.0, 999.0);
+
+fn paint(cx: &Cx) -> [f64; 3] {
+    ["red", "green", "blue"].map(|k| cx.get(k))
+}
+
+fn seed(cx: &Cx) -> u32 {
+    // Each material uses a few numbers after its own.
+    16 * cx.count("seed") as u32
 }
 
 /// Material by its id.
@@ -1209,4 +1239,126 @@ pub static FINISHES: &[Finish] = &[
         clear: false,
         build: faded,
     },
+    natural(
+        "oak",
+        "木材（楢）",
+        "年輪、繊維、導管。木目は x の向き。つやはニスの量",
+        &[input("varnish", "つや", "1", 0.4, 0.0, 1.0), GRAIN],
+        |cx, _| stuff::oak(cx.get("varnish"), seed(cx)),
+    ),
+    natural(
+        "walnut",
+        "木材（胡桃）",
+        "暗い心材。木目は x の向き",
+        &[input("varnish", "つや", "1", 0.5, 0.0, 1.0), GRAIN],
+        |cx, _| stuff::walnut(cx.get("varnish"), seed(cx)),
+    ),
+    natural(
+        "pine",
+        "木材（松）",
+        "明るい木。木目は x の向き",
+        &[input("varnish", "つや", "1", 0.2, 0.0, 1.0), GRAIN],
+        |cx, _| stuff::pine(cx.get("varnish"), seed(cx)),
+    ),
+    natural(
+        "concrete",
+        "コンクリート",
+        "むら、気泡、細かいひび",
+        &[GRAIN],
+        |cx, _| stuff::concrete(seed(cx)),
+    ),
+    natural(
+        "plaster",
+        "漆喰・塗り壁",
+        "こてのうねりと砂の粒",
+        &[
+            input("red", "赤", "1", 0.72, 0.0, 1.0),
+            input("green", "緑", "1", 0.7, 0.0, 1.0),
+            input("blue", "青", "1", 0.65, 0.0, 1.0),
+            GRAIN,
+        ],
+        |cx, _| stuff::plaster(paint(cx), seed(cx)),
+    ),
+    natural(
+        "bricks",
+        "煉瓦の壁",
+        "一つずつ色の違う煉瓦と目地",
+        &[GRAIN],
+        |cx, _| stuff::bricks(seed(cx)),
+    ),
+    natural(
+        "asphalt",
+        "アスファルト",
+        "すり減って見える石と、間の黒い結合材",
+        &[GRAIN],
+        |cx, _| stuff::asphalt(seed(cx)),
+    ),
+    natural(
+        "soil",
+        "土",
+        "粒の大きさの違う土。湿ると暗くなり、つやが出る",
+        &[input("wet", "湿り", "1", 0.2, 0.0, 1.0), GRAIN],
+        |cx, _| stuff::soil(cx.get("wet"), seed(cx)),
+    ),
+    natural(
+        "sand",
+        "乾いた砂",
+        "測定した砂の色と、0.5 mm の粒",
+        &[GRAIN],
+        |cx, _| stuff::sand("sand_del2_dry", seed(cx)),
+    ),
+    natural(
+        "stone",
+        "風化した石",
+        "測定した石灰岩の色。ひび、地衣類の染み",
+        &[GRAIN],
+        |cx, _| stuff::stone("rock_limestone", seed(cx)),
+    ),
+    natural(
+        "turf",
+        "遠くから見た草地",
+        "草の葉を一本ずつは描かない。近くで見る草地は「場所」の草地を使う",
+        &[GRAIN],
+        |cx, _| stuff::turf(seed(cx)),
+    ),
+    natural(
+        "countryside",
+        "遠くから見た森と草原",
+        "数百 m のまだらから木 1 本までのむら。数 km 先の地面に使う",
+        &[GRAIN],
+        |cx, _| stuff::hillside(seed(cx)),
+    ),
+    natural(
+        "snow",
+        "積もった雪",
+        "測定した融けかけの雪の色と、ゆるい起伏",
+        &[GRAIN],
+        |cx, _| stuff::snow(seed(cx)),
+    ),
+    natural(
+        "cloth",
+        "平織りの布",
+        "縦糸と横糸の起伏。布は x と z の面にあるとする",
+        &[
+            input("red", "赤", "1", 0.74, 0.0, 1.0),
+            input("green", "緑", "1", 0.71, 0.0, 1.0),
+            input("blue", "青", "1", 0.64, 0.0, 1.0),
+            input("pitch", "糸 2 本の間隔", "mm", 1.2, 0.1, 20.0),
+            GRAIN,
+        ],
+        |cx, _| stuff::linen(paint(cx), cx.get("pitch") * 1e-3, seed(cx)),
+    ),
+    natural(
+        "glazed",
+        "釉薬・塗装",
+        "わずかに波打つ滑らかな面",
+        &[
+            input("red", "赤", "1", 0.7, 0.0, 1.0),
+            input("green", "緑", "1", 0.7, 0.0, 1.0),
+            input("blue", "青", "1", 0.68, 0.0, 1.0),
+            input("roughness", "粗さ", "1", 0.08, 0.02, 0.7),
+            GRAIN,
+        ],
+        |cx, _| stuff::glaze(paint(cx), cx.get("roughness"), seed(cx)),
+    ),
 ];
