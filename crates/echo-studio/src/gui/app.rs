@@ -1014,7 +1014,9 @@ mod tests {
         let cc = eframe::CreationContext::_new_kittest(ctx.clone());
         let mut app = App::new(&cc, None).unwrap();
         let draw = |app: &mut App| {
-            let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.panels(ui));
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| app.panels(ui));
+            // There is no window to hand the pictures to.
+            out.textures_delta.clear();
         };
         app.doc.world.air = Some(crate::doc::Air::default());
         for p in echo_phenomena::entries() {
