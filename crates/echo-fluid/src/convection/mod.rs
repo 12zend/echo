@@ -7,8 +7,13 @@
 
 pub mod boussinesq;
 pub mod energy;
+pub mod low_mach;
 pub mod mushy;
 
 pub use boussinesq::Boussinesq;
 pub use energy::{Energy, Wall};
+pub use low_mach::{
+    Boundary, BurnerPatch, ChemilumBand, CombustionParams, GasProperties, LowMachSolver,
+    LowMachStepReport, SootParams, ViscosityModel,
+};
 pub use mushy::{MushyEnergy, MushyFlow};
