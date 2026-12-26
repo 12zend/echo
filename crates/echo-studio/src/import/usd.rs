@@ -167,7 +167,8 @@ fn sphere(center: [f64; 3], radius: f64) -> MeshData {
             m.positions.push(p.as_vec3().to_array());
         }
     }
-    let at = |i: u32, j: u32| j * LON + i % LON;
+    // Each pole is one shared vertex: sin(pi) is not exactly zero, so its copies would not weld.
+    let at = |i: u32, j: u32| j * LON + if j == 0 || j == LAT { 0 } else { i % LON };
     for j in 0..LAT {
         for i in 0..LON {
             let [a, b, c, d] = [at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)];
