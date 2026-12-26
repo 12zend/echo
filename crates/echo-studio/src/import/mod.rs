@@ -300,6 +300,16 @@ fn suggest(m: &mut Material) {
             Some("Cu")
         } else if has(&["silver", "銀", "シルバー"]) {
             Some("Ag")
+        } else if has(&["iron", "steel", "鉄", "鋼", "スチール"]) {
+            Some("Fe")
+        } else if has(&["titanium", "チタン"]) {
+            Some("Ti")
+        } else if has(&["chrome", "chromium", "クロム"]) {
+            Some("Cr")
+        } else if has(&["alumin", "アルミ"]) {
+            Some("Al")
+        } else if has(&["mercury", "水銀"]) {
+            Some("Hg")
         } else {
             None
         };

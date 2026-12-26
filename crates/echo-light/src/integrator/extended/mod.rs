@@ -24,6 +24,7 @@
 pub mod bend;
 pub mod field;
 mod lights;
+mod place;
 pub mod surface;
 #[cfg(test)]
 mod tests;
@@ -322,8 +323,12 @@ fn shadow<'a, const N: usize, const POL: bool>(
             -h.normal
         };
         medium = medium_after(scene, p, h.front_face, true, medium);
-        left -= h.t;
         ray = Ray::new(offset_ray_origin(h.point, leave), dir);
+        // From the new start: the offsets would otherwise add up and reach the lamp itself.
+        left = limit - (ray.origin - origin).dot(dir);
+        if left <= 0.0 {
+            return Some(out);
+        }
     }
     None
 }

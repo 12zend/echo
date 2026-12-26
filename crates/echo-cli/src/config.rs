@@ -47,6 +47,9 @@ pub struct SceneFile {
     /// Glass cups with optional water and floating ice (T-0063).
     #[serde(default, rename = "cup")]
     pub cups: Vec<CupSection>,
+    /// Entries of the catalogue of phenomena (`echo-cli phenomena` lists them).
+    #[serde(default, rename = "phenomenon")]
+    pub phenomena: Vec<PhenomenonSection>,
     /// Spectral sky radiance seen through the windows (provisional, T-0063). Absent means a
     /// black sky, as before.
     #[serde(default)]
@@ -282,6 +285,49 @@ fn default_true() -> bool {
     true
 }
 
+/// Surface from the list of finishes of `echo-phenomena`: soap film, varnish, hot steel, ...
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FinishSection {
+    /// Name in the list.
+    pub id: String,
+    /// Inputs that differ from the real defaults, in the units of the list.
+    #[serde(default)]
+    pub inputs: BTreeMap<String, f64>,
+}
+
+/// Phenomenon of the catalogue placed in the scene.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhenomenonSection {
+    /// Name in the catalogue.
+    pub kind: String,
+    /// Where its origin goes (m). It stands on its own `y = 0`.
+    #[serde(default)]
+    pub position: [f64; 3],
+    /// Rotation about x, then y, then z (degrees).
+    #[serde(default)]
+    pub rotation_deg: [f64; 3],
+    /// Scale of the model. Not physical: the phenomenon is computed at its own size.
+    #[serde(default = "default_scale")]
+    pub scale: f64,
+    /// Time since its start (s).
+    #[serde(default)]
+    pub time_s: f64,
+    /// Inputs that differ from the real defaults, in the units of the catalogue.
+    #[serde(default)]
+    pub inputs: BTreeMap<String, f64>,
+}
+
+fn default_scale() -> f64 {
+    1.0
+}
+
+/// Stands for a missing albedo; the range check refuses it.
+fn no_albedo() -> f64 {
+    f64::NAN
+}
+
 /// Solid box `min ≤ x ≤ max` (metres, world coordinates), Lambertian.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -290,8 +336,13 @@ pub struct BoxSection {
     pub min: [f64; 3],
     /// Upper corner (m).
     pub max: [f64; 3],
-    /// Spectrally constant albedo in `[0, 1]`. Provisional value, not measured (T-0063).
+    /// Spectrally constant albedo in `[0, 1]`. Provisional value, not measured (T-0063). Not
+    /// needed with `finish`.
+    #[serde(default = "no_albedo")]
     pub albedo: f64,
+    /// Finish in place of the plain surface.
+    #[serde(default)]
+    pub finish: Option<FinishSection>,
 }
 
 /// Parallelogram `origin + a edge_u + b edge_v`, `a, b` in `[0, 1]`, Lambertian and one-sided
@@ -305,8 +356,13 @@ pub struct QuadSection {
     pub edge_u: [f64; 3],
     /// Second edge (m).
     pub edge_v: [f64; 3],
-    /// Spectrally constant albedo in `[0, 1]`. Provisional value, not measured (T-0063).
+    /// Spectrally constant albedo in `[0, 1]`. Provisional value, not measured (T-0063). Not
+    /// needed with `finish`.
+    #[serde(default = "no_albedo")]
     pub albedo: f64,
+    /// Finish in place of the plain surface.
+    #[serde(default)]
+    pub finish: Option<FinishSection>,
 }
 
 /// Parallelogram opening through which the sky is seen (a portal, no surface).
@@ -403,6 +459,9 @@ pub struct SkySection {
 pub struct GroundSection {
     /// Spectrally constant albedo in `[0, 1]`. Test surface, not a real material.
     pub albedo: f64,
+    /// `false` leaves the ground out (soap film in the air, things in space).
+    #[serde(default = "default_true")]
+    pub enabled: bool,
 }
 
 /// One sphere.
@@ -413,8 +472,8 @@ pub struct SphereSection {
     pub center: [f64; 3],
     /// Radius (m).
     pub radius_m: f64,
-    /// `"n-bk7"` (needs `glass_file`), `"lambert"` (needs `albedo`) or `"copper"` (needs
-    /// `ggx_alpha`).
+    /// `"n-bk7"` (needs `glass_file`), `"lambert"` (needs `albedo`), `"copper"` (needs
+    /// `ggx_alpha`) or `"finish"` (needs `finish`).
     pub material: String,
     /// Path to a glass file, relative to the scene file's directory.
     pub glass_file: Option<String>,
@@ -422,6 +481,9 @@ pub struct SphereSection {
     pub albedo: Option<f64>,
     /// GGX roughness `α` of a conductor (`"copper"`). Zero is a smooth mirror.
     pub ggx_alpha: Option<f64>,
+    /// Finish for `"finish"`.
+    #[serde(default)]
+    pub finish: Option<FinishSection>,
     /// Homogeneous medium inside the sphere (T-0065). Absent means no medium inside.
     #[serde(default)]
     pub interior: Option<InteriorSection>,
@@ -484,8 +546,12 @@ pub struct ChannelQeSection {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExposureSection {
-    /// Only `"sunny16"` is supported.
+    /// `"sunny16"`, `"manual"` (needs `time_s`), or `"auto"`: a small test picture sets the time,
+    /// as the meter of a camera does. Flames, lamps and the night need one of the last two.
     pub rule: String,
+    /// Shutter time (s) for `"manual"`.
+    #[serde(default)]
+    pub time_s: Option<f64>,
     /// ISO-style sensitivity number used by the rule.
     pub iso: f64,
 }

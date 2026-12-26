@@ -11,11 +11,19 @@ use echo_optmat::natural::SurfaceTable;
 use echo_optmat::transparent::WaterIor;
 use echo_params::{Overrides, ParamSet, Registry};
 
-use crate::doc::Suggestion;
 use crate::rgb;
 
 /// `(id, label)` of the metals.
-pub const METALS: [(&str, &str); 3] = [("Au", "金"), ("Ag", "銀"), ("Cu", "銅")];
+pub const METALS: [(&str, &str); 8] = [
+    ("Au", "金"),
+    ("Ag", "銀"),
+    ("Cu", "銅"),
+    ("Fe", "鉄"),
+    ("Ti", "チタン"),
+    ("Cr", "クロム"),
+    ("Al", "アルミニウム"),
+    ("Hg", "水銀"),
+];
 /// `(id, label)` of the clear media.
 pub const CLEARS: [(&str, &str); 3] = [
     ("N-BK7", "光学ガラス N-BK7"),
@@ -36,21 +44,20 @@ pub const SURFACES: [(&str, &str); 10] = [
     ("snow_melting_mSnw01a", "融けかけの雪"),
 ];
 
-/// Label of a suggestion.
-pub fn label(s: &Suggestion) -> &'static str {
-    let (id, table): (_, &[(&str, &'static str)]) = match s {
-        Suggestion::Metal(id) => (id, &METALS),
-        Suggestion::Clear(id) => (id, &CLEARS),
-    };
-    table.iter().find(|x| x.0 == id).map_or("?", |x| x.1)
-}
-
-/// Measured `n(λ)`, `k(λ)` of a metal.
+/// Measured `n(λ)`, `k(λ)` of a metal, or of the oxides `Fe2O3` and `TiO2`.
 pub fn metal(id: &str) -> Result<(Spectrum, Spectrum), String> {
     let text = match id {
         "Au" => include_str!("../../../data/optics/metal/Au.csv"),
         "Ag" => include_str!("../../../data/optics/metal/Ag.csv"),
         "Cu" => include_str!("../../../data/optics/metal/Cu.csv"),
+        "Fe" => include_str!("../../../data/optics/metal/Fe.csv"),
+        "Ti" => include_str!("../../../data/optics/metal/Ti.csv"),
+        "Cr" => include_str!("../../../data/optics/metal/Cr.csv"),
+        "Al" => include_str!("../../../data/optics/metal/Al.csv"),
+        "Hg" => include_str!("../../../data/optics/metal/Hg.csv"),
+        // Oxides, for films.
+        "Fe2O3" => include_str!("../../../data/optics/metal/Fe2O3.csv"),
+        "TiO2" => include_str!("../../../data/optics/metal/TiO2.csv"),
         _ => return Err(format!("未知の金属: {id}")),
     };
     let m = MetalIor::from_csv_str(id, text).map_err(|e| e.to_string())?;
@@ -114,22 +121,8 @@ pub fn params() -> &'static ParamSet {
 pub fn registry() -> &'static Registry {
     static SET: OnceLock<Registry> = OnceLock::new();
     SET.get_or_init(|| {
-        macro_rules! file {
-            ($p:literal) => {
-                ($p, include_str!(concat!("../../../params/", $p)))
-            };
-        }
-        Registry::from_toml_strs(&[
-            file!("astro/earth.toml"),
-            file!("astro/galaxy.toml"),
-            file!("astro/moon.toml"),
-            file!("astro/sun.toml"),
-            file!("core/constants.toml"),
-            file!("env/atmos.toml"),
-            file!("env/planet.toml"),
-            file!("env/terrain.toml"),
-        ])
-        .expect("the parameter files are checked by the repository tests")
+        Registry::from_toml_strs(&include!(concat!(env!("OUT_DIR"), "/params.rs")))
+            .expect("the parameter files are checked by the repository tests")
     })
 }
 

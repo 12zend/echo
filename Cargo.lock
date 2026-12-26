@@ -907,6 +907,7 @@ dependencies = [
  "echo-optmat",
  "echo-params",
  "echo-perception",
+ "echo-phenomena",
  "echo-scene",
  "echo-soft",
  "echo-solidstate",
@@ -1115,6 +1116,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "echo-phenomena"
+version = "0.0.0"
+dependencies = [
+ "echo-atmos",
+ "echo-bio",
+ "echo-body",
+ "echo-chem",
+ "echo-complex",
+ "echo-continuum",
+ "echo-core",
+ "echo-cosmos",
+ "echo-em",
+ "echo-everyday",
+ "echo-fluid",
+ "echo-geo",
+ "echo-hydro",
+ "echo-light",
+ "echo-mech",
+ "echo-observer",
+ "echo-optmat",
+ "echo-params",
+ "echo-thermo",
+ "image",
+ "rayon",
+]
+
+[[package]]
 name = "echo-py"
 version = "0.0.0"
 
@@ -1155,6 +1183,7 @@ dependencies = [
  "echo-observer",
  "echo-optmat",
  "echo-params",
+ "echo-phenomena",
  "echo-scene",
  "eframe",
  "glam",

@@ -11,7 +11,7 @@
 //!
 //! An index field bends by the ray equation `d(n t)/ds = ∇n`.
 //!
-//! Terms: PH-18-086, PH-08-025, PH-08-046
+//! Terms: PH-18-006, PH-08-025, PH-08-046
 
 use std::sync::Arc;
 
@@ -24,7 +24,7 @@ use crate::volume::heterogeneous::{Aabb, Lattice};
 
 /// Region with curved rays.
 ///
-/// Terms: PH-18-086, PH-08-025
+/// Terms: PH-18-006, PH-08-025
 #[derive(Debug, Clone, PartialEq)]
 pub enum Bender {
     /// Non-rotating black hole.
@@ -112,14 +112,21 @@ impl Bender {
                 Piece::Turn(len, Ray::new(*center + end, v), true)
             }
             Self::Index { to_local, field } => {
-                let h0 = field.spacing() / to_local.linear.determinant().abs().cbrt();
-                let h = (0.5 * h0).min(left.max(1e-6 * h0));
+                let cell = field.spacing();
+                let bounds = field.bounds();
+                let value = |q: Vec3<f64>| {
+                    // The index goes on evenly beyond the box.
+                    let c = |x: f64, a: f64, b: f64| x.clamp(a, b);
+                    field.trilinear(Vec3::new(
+                        c(q.x, bounds.min.x, bounds.max.x),
+                        c(q.y, bounds.min.y, bounds.max.y),
+                        c(q.z, bounds.min.z, bounds.max.z),
+                    ))
+                };
                 let gradient = |p: Vec3<f64>| {
                     let q = to_local.point(p);
-                    let e = field.spacing() * 0.5;
-                    let g = |a: Vec3<f64>| {
-                        (field.trilinear(q + a * e) - field.trilinear(q - a * e)) / (2.0 * e)
-                    };
+                    let e = cell * 0.5;
+                    let g = |a: Vec3<f64>| (value(q + a * e) - value(q - a * e)) / (2.0 * e);
                     let g = Vec3::new(
                         g(Vec3::new(1.0, 0.0, 0.0)),
                         g(Vec3::new(0.0, 1.0, 0.0)),
@@ -132,8 +139,14 @@ impl Bender {
                         Vec3::new(0.0, 0.0, 1.0),
                     ]
                     .map(|e| to_local.vector(e).dot(g));
-                    (Vec3::new(e[0], e[1], e[2]), 1.0 + field.trilinear(q))
+                    (Vec3::new(e[0], e[1], e[2]), 1.0 + value(q))
                 };
+                // Half a cell along the ray, and half a cell of drift by the bend.
+                let along = to_local.vector(ray.dir).norm();
+                let (g, _) = gradient(ray.origin);
+                let drift = to_local.vector(g - ray.dir * g.dot(ray.dir)).norm();
+                let h = (0.5 * cell / along).min((cell / drift.max(1e-300)).sqrt());
+                let h = h.min(left.max(1e-6 * h));
                 let end = ray.origin + ray.dir * h;
                 let (g, n) = gradient(ray.origin + ray.dir * (0.5 * h));
                 let g = g - ray.dir * g.dot(ray.dir);

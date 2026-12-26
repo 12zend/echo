@@ -277,6 +277,17 @@ pub enum Suggestion {
     Clear(String),
 }
 
+impl Suggestion {
+    /// Label of the data.
+    pub fn label(&self) -> &'static str {
+        let (id, table): (_, &[(&str, &'static str)]) = match self {
+            Self::Metal(id) => (id, &crate::library::METALS),
+            Self::Clear(id) => (id, &crate::library::CLEARS),
+        };
+        table.iter().find(|x| x.0 == id).map_or("?", |x| x.1)
+    }
+}
+
 /// Physical material.
 ///
 /// A part is matte, metal, clear, or metal in places by an image; see [`crate::render::prepare`].
@@ -362,7 +373,7 @@ impl Material {
         self.suggestions.retain(|x| x != s);
         self.note(
             NoteLevel::Converted,
-            format!("実測データに差し替え: {}", crate::library::label(s)),
+            format!("実測データに差し替え: {}", s.label()),
         );
     }
 

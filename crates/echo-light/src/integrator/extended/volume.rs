@@ -272,6 +272,25 @@ impl Volume {
         self
     }
 
+    /// Multiplies the coefficients and the emission.
+    pub(super) fn with_strength(mut self, factor: f64) -> Self {
+        let times = |s: &Spectrum| {
+            let p: Vec<_> = s.points().map(|(l, v)| (l, v * factor)).collect();
+            Spectrum::new(&p).expect("the wavelengths are unchanged")
+        };
+        self.sigma_a = times(&self.sigma_a);
+        self.sigma_s = times(&self.sigma_s);
+        self.sigma_max *= factor;
+        for e in &mut self.emission {
+            // Thermal light follows the absorption.
+            if let VolumeEmission::Field(_, s) = e {
+                *s = times(s);
+            }
+        }
+        self.build();
+        self
+    }
+
     /// Whether the volume gives off light.
     pub fn is_emissive(&self) -> bool {
         !self.emission.is_empty()

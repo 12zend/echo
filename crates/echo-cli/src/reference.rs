@@ -93,6 +93,13 @@ pub fn predicted_ground_mean_dn(setup: &RenderSetup) -> f64 {
     f64::from(setup.sensor.black_level_dn) + mean_mu / setup.sensor.gain_e_per_dn
 }
 
+/// Shutter time in units of the sunny-16 time.
+///
+/// Terms: PH-28-004
+pub fn exposure_gain(setup: &RenderSetup) -> f64 {
+    setup.sensor.exposure.value() / setup.sunny16.value()
+}
+
 /// Develop factor that maps an 18 % grey card, lit like the unoccluded ground, to 18 %.
 /// Reflectances then keep their value on the display.
 ///
@@ -106,5 +113,5 @@ pub fn preview_exposure(setup: &RenderSetup) -> f64 {
         * 1e-9;
     // `y_ref` is the ground's luminance. An 18 % card in its place would have `MID_GREY / albedo`
     // of it, and the card is what the convention maps to 18 %.
-    MID_GREY / y_ref * (setup.ground_albedo / MID_GREY)
+    MID_GREY / y_ref * (setup.ground_albedo / MID_GREY) * exposure_gain(setup)
 }

@@ -213,10 +213,8 @@ impl Stage {
             out: Self::default(),
             unit,
         };
-        for key in ["subLayers"] {
-            if layer.metadata.contains_key(key) {
-                walk.out.ignored.push(format!("{key}: 合成は読まない"));
-            }
+        if layer.metadata.contains_key("subLayers") {
+            walk.out.ignored.push("subLayers: 合成は読まない".into());
         }
         for p in &layer.prims {
             walk.prim(p, "", &root, None)?;

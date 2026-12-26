@@ -457,7 +457,7 @@ impl Scene {
 
     /// Adds a region with curved rays.
     ///
-    /// Terms: PH-18-086, PH-08-025
+    /// Terms: PH-18-006, PH-08-025
     pub fn add_bender(&mut self, bender: Bender) {
         self.benders.push(bender);
         self.extended = true;

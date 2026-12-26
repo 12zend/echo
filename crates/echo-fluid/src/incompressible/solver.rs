@@ -10,6 +10,7 @@ use rayon::prelude::*;
 
 use super::cg::pcg;
 use super::multigrid::Multigrid;
+use super::spectral::Spectral;
 use super::{FluidError, Grid, KinematicViscosity};
 
 /// Which side of a domain axis a wall is on.
@@ -113,6 +114,8 @@ pub struct Solver {
     u: [Vec<f64>; 3],
     /// Multigrid hierarchy (its finest level is the pressure operator) for the current masks.
     multigrid: Multigrid,
+    /// Direct solver, when asked for.
+    spectral: Option<Spectral>,
     /// Darcy resistance K per cell (1/s), applied implicitly: a porous cell damps u by 1/(1 + dt K).
     darcy: Vec<f64>,
     /// Spatially varying body acceleration per face, added to the constant `body`. Empty = none.
@@ -142,6 +145,7 @@ impl Solver {
             active: [Vec::new(), Vec::new(), Vec::new()],
             u: [Vec::new(), Vec::new(), Vec::new()],
             multigrid,
+            spectral: None,
             darcy: vec![0.0; cells],
             body_field: [Vec::new(), Vec::new(), Vec::new()],
             phi: vec![0.0; cells],
@@ -235,6 +239,20 @@ impl Solver {
             "one value per face of component {c}"
         );
         self.body_field[c] = values;
+    }
+
+    /// Solves the pressure directly with Fourier transforms from now on. This needs a box that is
+    /// periodic along every axis, side lengths made of the factors 2, 3 and 5, and no solid cells.
+    /// Steps with a Darcy resistance still use the iterative solver. Returns whether it applies.
+    ///
+    /// Terms: PH-05-013
+    pub fn use_direct_pressure(&mut self) -> bool {
+        self.spectral = if self.solid.contains(&true) {
+            None
+        } else {
+            Spectral::new(&self.grid)
+        };
+        self.spectral.is_some()
     }
 
     /// Set the relative residual tolerance of the pressure solve (default 1e-13). Looser values
@@ -341,6 +359,10 @@ impl Solver {
                 *r = -div[flat] / dt;
             }
         }
+        if let (Some(direct), false) = (&self.spectral, resistive) {
+            let delta = direct.solve(&rhs);
+            return Ok(self.correct(us, &beta, &delta, dt, (0, 0.0)));
+        }
         // With a resistance the operator has variable face coefficients, so the hierarchy is rebuilt
         // for this step; without one the cached hierarchy (all β = 1) is used.
         let owned;
@@ -372,9 +394,22 @@ impl Solver {
                 });
             }
         };
-        let mut phi: Vec<f64> = self.phi.iter().zip(&delta).map(|(a, b)| a + b).collect();
+        let solved = (out.iterations, out.relative_residual);
+        Ok(self.correct(us, &beta, &delta, dt, solved))
+    }
+
+    /// Takes the gradient of the pressure increment off the predictor and closes the step.
+    fn correct(
+        &mut self,
+        mut us: [Vec<f64>; 3],
+        beta: &[Vec<f64>; 3],
+        delta: &[f64],
+        dt: f64,
+        (iterations, residual): (usize, f64),
+    ) -> StepReport {
+        let mut phi: Vec<f64> = self.phi.iter().zip(delta).map(|(a, b)| a + b).collect();
         self.remove_fluid_mean(&mut phi);
-        let gd = self.face_gradient(&delta);
+        let gd = self.face_gradient(delta);
         for c in 0..3 {
             for ((x, g), b) in us[c].iter_mut().zip(&gd[c]).zip(&beta[c]) {
                 *x -= dt * b * g;
@@ -390,11 +425,11 @@ impl Solver {
             .filter(|(flat, _)| !self.solid[*flat])
             .map(|(_, d)| d.abs())
             .fold(0.0, f64::max);
-        Ok(StepReport {
+        StepReport {
             max_divergence: Frequency::new(max_div),
-            pressure_iterations: out.iterations,
-            pressure_relative_residual: out.relative_residual,
-        })
+            pressure_iterations: iterations,
+            pressure_relative_residual: residual,
+        }
     }
 
     /// Simulated time.
@@ -634,6 +669,9 @@ impl Solver {
             self.active[c] = m;
         }
         self.enforce_inactive_zero();
+        if self.solid.contains(&true) {
+            self.spectral = None;
+        }
         self.multigrid = Multigrid::build(&self.grid, &self.solid, None);
     }
 

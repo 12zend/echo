@@ -80,6 +80,50 @@ pub struct Frame {
     pub spectral: Option<Vec<f64>>,
 }
 
+/// Sets the shutter time from a small picture of the scene. The value that a tenth of the picture
+/// exceeds becomes 60 % of white, unless a small bright spot would then burn out.
+///
+/// Terms: PH-28-004
+pub(crate) fn meter(setup: &mut RenderSetup) -> Result<(), CliError> {
+    let full = (setup.width, setup.height, setup.spp, setup.pitch);
+    let shrink = (full.0.max(full.1) as f64 / 96.0).max(1.0);
+    let small = |n: usize| ((n as f64 / shrink).round() as usize).max(1);
+    setup.width = small(full.0);
+    setup.height = small(full.1);
+    let along =
+        |p: Length, old: usize, new: usize| Length::new(p.value() * old as f64 / new as f64);
+    setup.pitch = (
+        along(full.3.0, full.0, setup.width),
+        along(full.3.1, full.1, setup.height),
+    );
+    setup.spp = 16;
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let picture = estimate(setup, threads).map(|(mu, _, _)| mu);
+    // White under the Sun at the same shutter time, in the same units.
+    let table = reference::axis_irradiance_table(setup);
+    let qe = setup
+        .cfa
+        .as_ref()
+        .map_or(&setup.qe, |c| c.qe.get(Channel::G));
+    let white = expected_photoelectrons(&table, qe, setup.sensor.pixel_area, setup.sensor.exposure);
+    (setup.width, setup.height, setup.spp, setup.pitch) = full;
+    let channel = usize::from(setup.cfa.is_some());
+    let mut lit: Vec<f64> = picture?
+        .iter()
+        .map(|m| m[channel])
+        .filter(|&m| m > 0.0)
+        .collect();
+    lit.sort_by(f64::total_cmp);
+    let at = |permille: usize| lit.get(lit.len() * permille / 1000).copied().unwrap_or(0.0);
+    let bright = at(900).max(0.25 * at(993));
+    if bright > 0.0 && setup.ground_albedo > 0.0 {
+        let white = white.map_err(err)? / setup.ground_albedo;
+        setup.sensor.exposure =
+            echo_core::units::Time::new(setup.sensor.exposure.value() * 0.6 * white / bright);
+    }
+    Ok(())
+}
+
 /// Renders `setup` with `threads` worker threads.
 ///
 /// The expected photoelectrons are the path tracer's plus, when the caustic estimator is on,
@@ -509,7 +553,7 @@ fn cfa_preview_exposure(setup: &RenderSetup, cfa: &CfaSetup) -> f64 {
         .sum::<f64>()
         / 3.0;
     // As `reference::preview_exposure`: an 18 % card in place of the ground maps to 18 %.
-    MID_GREY / mean * (setup.ground_albedo / MID_GREY)
+    MID_GREY / mean * (setup.ground_albedo / MID_GREY) * reference::exposure_gain(setup)
 }
 
 /// Rearranges pixel-major spectral values into the bin-major layout of the EXR.

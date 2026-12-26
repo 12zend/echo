@@ -9,7 +9,7 @@ use std::time::Instant;
 use echo_cli::world::{self, World};
 use echo_cli::{CliError, err, output, render, setup};
 
-const USAGE: &str = "usage: echo-cli render <scene.toml> --out <dir> [--params <dir>] [--threads <n>]\n       echo-cli sky-dome <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli moon-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli planet-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli lab list|verify [--params <dir>]\n       echo-cli lab run <id> --out <dir> [--params <dir>]";
+const USAGE: &str = "usage: echo-cli render <scene.toml> --out <dir> [--params <dir>] [--threads <n>]\n       echo-cli sky-dome <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli moon-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli planet-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli lab list|verify [--params <dir>]\n       echo-cli lab run <id> --out <dir> [--params <dir>]\n       echo-cli phenomena [<id>]\n       echo-cli phenomena example <id> > <scene.toml>";
 
 struct RenderArgs {
     scene: PathBuf,
@@ -453,6 +453,19 @@ fn run_compare(args: &[String], world: &World) -> Result<(), CliError> {
     Ok(())
 }
 
+/// `phenomena [id]`: the catalogue or the inputs of an entry. `phenomena example <id>`: a scene file.
+fn run_phenomena(args: &[String]) -> Result<(), CliError> {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let text = match words.as_slice() {
+        [] => echo_cli::phenomena::list(None)?,
+        ["example", id] => echo_cli::phenomena::example(id)?,
+        [id] => echo_cli::phenomena::list(Some(id))?,
+        _ => return Err(CliError(format!("phenomena [id] | example <id>\n{USAGE}"))),
+    };
+    print!("{text}");
+    Ok(())
+}
+
 fn run_presets(args: &[String]) -> Result<(), CliError> {
     let params = flag_path(args, "--params", Some("params"))?;
     for p in world::load_presets(&params)? {
@@ -493,6 +506,7 @@ fn run(args: &[String]) -> Result<(), CliError> {
     match args.split_first() {
         Some((c, rest)) if c == "compare" => run_compare(rest, &world),
         Some((c, rest)) if c == "presets" => run_presets(rest),
+        Some((c, rest)) if c == "phenomena" => run_phenomena(rest),
         Some((c, rest)) if c == "export-usd" => run_usd(rest, true),
         Some((c, rest)) if c == "import-usd" => run_usd(rest, false),
         Some((c, rest)) => run_world(c, rest, &world),

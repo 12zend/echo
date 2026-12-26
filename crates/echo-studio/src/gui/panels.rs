@@ -601,10 +601,7 @@ impl App {
                     .show(ui, |ui| {
                         ui.label("近い実測データがあります。使うと波長ごとの値が本物になります。");
                         for s in m.suggestions.clone() {
-                            if ui
-                                .button(format!("{} の実測値を使う", library::label(&s)))
-                                .clicked()
-                            {
+                            if ui.button(format!("{} の実測値を使う", s.label())).clicked() {
                                 m.apply(&s);
                             }
                         }

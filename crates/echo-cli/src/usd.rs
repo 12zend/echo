@@ -525,11 +525,14 @@ fn array(v: [f64; 3]) -> Toml {
     Toml::Array(v.map(Toml::Float).to_vec())
 }
 
+/// Time (s), eye, target and up hint of a camera.
+pub type CameraSample = (f64, [f64; 3], [f64; 3], [f64; 3]);
+
 /// Adds the camera path of a shot to the layer: time samples of the eye and the target, in
 /// seconds, for tools that follow the camera.
 ///
 /// Terms: PH-28-001
-pub fn animate_camera(layer: &mut Layer, samples: &[(f64, [f64; 3], [f64; 3], [f64; 3])]) {
+pub fn animate_camera(layer: &mut Layer, samples: &[CameraSample]) {
     let Some(camera) = layer
         .prims
         .iter_mut()

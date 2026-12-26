@@ -510,3 +510,26 @@ fn a_grating_sends_each_colour_its_own_way() {
     let got = mean(&a, ray([0.0, 0.0, 5.0], [0.3, 0.0, 0.0]), 20_000);
     assert!(got.0 < 1.0 + 4.0 * got.1 && got.0 > 0.8, "{got:?}");
 }
+
+#[test]
+fn lamps_shine_through_a_plain_sheet() {
+    let lamp = Material::lambertian(flat(0.2)).with_emission(SpectralRadiance::new(5.0));
+    let mut a = sky(0.1);
+    a.push(ground(0.7));
+    let v = |x: f64, y: f64, z: f64| Vec3::new(x, y, z);
+    let t = TriangleMesh::new(
+        vec![v(-1.5, -1.5, 3.0), v(1.5, -1.5, 3.0), v(0.0, 1.8, 3.0)],
+        vec![[0, 2, 1]],
+    )
+    .unwrap();
+    a.push(Primitive::new(crate::geometry::Mesh::new(t), lamp));
+    let mut b = a.clone();
+    a.use_extended();
+    let foil = ext(Extended::Sheet(Sheet {
+        kind: SheetKind::Retarder(ScalarField::Uniform(0.0), Vec3::new(1.0, 0.0, 0.0)),
+        to_local: ToLocal::identity(),
+    }));
+    b.push(sphere([0.0, 0.0, 0.5], 0.5, foil));
+    let r = ray([0.0, -4.0, 1.5], [0.1, 0.0, 0.0]);
+    agree(mean(&a, r, 20_000), mean(&b, r, 20_000));
+}

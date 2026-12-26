@@ -230,7 +230,11 @@ pub fn metadata(setup: &RenderSetup, frame: &Frame) -> Value {
             None => json!("absent"),
         },
         "exposure": {
-            "rule": "sunny16 (t = (N/16)^2 / ISO)",
+            "rule": match setup.exposure_rule.as_str() {
+                "manual" => "manual",
+                "auto" => "auto (from a small picture of the scene)",
+                _ => "sunny16 (t = (N/16)^2 / ISO)",
+            },
             "working_f_number": match &setup.lens {
                 Some(_) => "effective f_eff / D_en (paraxial f_eff at 587.56 nm; D_en = 2 × stop semi-aperture)",
                 None => "thin lens N",

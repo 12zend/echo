@@ -18,6 +18,7 @@ pub mod lab;
 pub mod moon;
 pub mod objects;
 pub mod output;
+pub mod phenomena;
 pub mod planet_view;
 pub mod rainbow;
 pub mod reference;

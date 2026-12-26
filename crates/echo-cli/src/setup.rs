@@ -170,6 +170,11 @@ pub struct RenderSetup {
     pub defaults_hash: String,
     /// Materials in the scene, for the reproduction metadata.
     pub materials: Vec<String>,
+    /// Name of the exposure rule.
+    pub exposure_rule: String,
+    /// Shutter time of the sunny-16 rule for the same lens and ISO number. The preview shows a
+    /// surface in sunlight at its real reflectance for this time, and brighter for a longer one.
+    pub sunny16: Time,
     /// ISO number of the exposure rule.
     pub iso: f64,
     /// Light-tracer configuration. `Some` when the caustic estimator is on (ADR-0004); then the
@@ -403,14 +408,33 @@ fn build_inner(
     let mut scene = Scene::new(SpectralRadiance::new(0.0));
     let albedo = file.ground.albedo;
     check_unit_interval("ground albedo", albedo)?;
-    scene.push(Primitive::new(
-        Shape::Plane(Plane::new(
-            Vec3::new(0.0, 0.0, 0.0),
-            Vec3::new(0.0, 1.0, 0.0),
-        )),
-        Material::lambertian(flat_spectrum(albedo)?),
-    ));
-    let mut materials = vec![format!("ground: lambert, albedo {albedo} (test surface)")];
+    let mut materials = Vec::new();
+    if file.ground.enabled {
+        scene.push(Primitive::new(
+            Shape::Plane(Plane::new(
+                Vec3::new(0.0, 0.0, 0.0),
+                Vec3::new(0.0, 1.0, 0.0),
+            )),
+            Material::lambertian(flat_spectrum(albedo)?),
+        ));
+        materials.push(format!("ground: lambert, albedo {albedo} (test surface)"));
+    }
+    let uses_catalogue = crate::phenomena::used(file);
+    if uses_catalogue {
+        for (on, what) in [
+            (polarizer.is_some(), "camera.polarizer_deg"),
+            (r.caustics.is_some(), "render.caustics"),
+            (r.caustic_map.is_some(), "render.caustic_map"),
+            (r.camera_branch > 0, "render.camera_branch"),
+        ] {
+            if on {
+                return Err(CliError(format!(
+                    "{what} does not work with phenomena and finishes: their light paths use the \
+                     extended path tracer"
+                )));
+            }
+        }
+    }
     for sphere in &file.spheres {
         if !sphere.radius_m.is_finite() || sphere.radius_m <= 0.0 {
             return Err(CliError("sphere radius must be positive".into()));
@@ -450,6 +474,14 @@ fn build_inner(
                 ));
                 Material::surface(SpectralSurface::conductor(n, k, alpha))
             }
+            "finish" => {
+                let f = sphere.finish.as_ref().ok_or_else(|| {
+                    CliError("material finish needs finish = { id = ... }".into())
+                })?;
+                let (c, r) = (v3(sphere.center), sphere.radius_m);
+                let half = Vec3::new(r, r, r);
+                crate::phenomena::finish(f, &params, (c - half, c + half), &mut materials)?
+            }
             other => return Err(CliError(format!("unknown sphere material: {other}"))),
         };
         let material = match &sphere.interior {
@@ -473,8 +505,13 @@ fn build_inner(
     // Room and desk (T-0063): closed boxes, Lambertian parallelograms, and windows (portals).
     // Each provisional albedo is recorded as a non-physical input in the metadata.
     for b in &file.boxes {
-        check_unit_interval("box albedo", b.albedo)?;
         let solid = box_solid(b.min, b.max)?;
+        if let Some(f) = &b.finish {
+            let m = crate::phenomena::finish(f, &params, (v3(b.min), v3(b.max)), &mut materials)?;
+            scene.push(Primitive::new(Mesh::new(solid.mesh()), m));
+            continue;
+        }
+        check_unit_interval("box albedo", b.albedo)?;
         materials.push(format!(
             "box: lambert, albedo {} (provisional, not measured)",
             b.albedo
@@ -485,6 +522,21 @@ fn build_inner(
         ));
     }
     for q in &file.quads {
+        if let Some(f) = &q.finish {
+            let mesh = quad_mesh(q.origin, q.edge_u, q.edge_v)?;
+            let (lo, hi) =
+                mesh.vertices
+                    .iter()
+                    .fold((v3(q.origin), v3(q.origin)), |(lo, hi), p| {
+                        (
+                            Vec3::new(lo.x.min(p.x), lo.y.min(p.y), lo.z.min(p.z)),
+                            Vec3::new(hi.x.max(p.x), hi.y.max(p.y), hi.z.max(p.z)),
+                        )
+                    });
+            let m = crate::phenomena::finish(f, &params, (lo, hi), &mut materials)?;
+            scene.push(Primitive::new(Mesh::new(mesh), m));
+            continue;
+        }
         check_unit_interval("quad albedo", q.albedo)?;
         materials.push(format!(
             "quad: lambert, albedo {} (provisional, not measured)",
@@ -500,6 +552,10 @@ fn build_inner(
     }
     if !file.windows.is_empty() {
         materials.push("windows: openings with no glass (the sky is seen through them)".into());
+    }
+
+    for p in &file.phenomena {
+        crate::phenomena::add(p, &params, &mut scene, &mut materials)?;
     }
 
     // Cups with water and ice (T-0063). The cup frame is mapped to the scene in `objects`.
@@ -802,12 +858,23 @@ fn build_inner(
     // Sensor and exposure. The sunny-16 rule gives t = (N/16)^2 / ISO, so N^2 / t is fixed.
     let s = &file.sensor;
     check_unit_interval("sensor qe", s.qe)?;
-    if file.exposure.rule != "sunny16" {
-        return Err(CliError(format!(
-            "unknown exposure rule: {} (only sunny16)",
-            file.exposure.rule
-        )));
-    }
+    let manual = match (file.exposure.rule.as_str(), file.exposure.time_s) {
+        ("sunny16" | "auto", None) => None,
+        ("manual", Some(t)) if t.is_finite() && t > 0.0 => Some(t),
+        ("sunny16" | "auto", Some(_)) => {
+            return Err(CliError("exposure.time_s needs rule = \"manual\"".into()));
+        }
+        ("manual", _) => {
+            return Err(CliError(
+                "exposure rule manual needs a positive time_s".into(),
+            ));
+        }
+        (other, _) => {
+            return Err(CliError(format!(
+                "unknown exposure rule: {other} (sunny16, manual or auto)"
+            )));
+        }
+    };
     if !file.exposure.iso.is_finite() || file.exposure.iso <= 0.0 {
         return Err(CliError("iso must be positive".into()));
     }
@@ -817,7 +884,8 @@ fn build_inner(
         Some(o) => o.f_number,
         None => file.camera.f_number.unwrap_or(f64::NAN),
     };
-    let exposure_s = (working_n / 16.0).powi(2) / file.exposure.iso;
+    let sunny16_s = (working_n / 16.0).powi(2) / file.exposure.iso;
+    let exposure_s = manual.unwrap_or(sunny16_s);
     let pixel_area = pitch.0.value() * pitch.1.value();
     let sensor = SensorParams {
         pixel_area: Area::new(pixel_area),
@@ -895,7 +963,7 @@ fn build_inner(
         }
     };
 
-    Ok(RenderSetup {
+    let mut setup = RenderSetup {
         title: file.meta.title.clone(),
         scene,
         caustic_map,
@@ -927,7 +995,13 @@ fn build_inner(
         polarizer,
         sky,
         atmos: physical.map(|p| p.record),
-    })
+        exposure_rule: file.exposure.rule.clone(),
+        sunny16: Time::new(sunny16_s),
+    };
+    if file.exposure.rule == "auto" {
+        crate::render::meter(&mut setup)?;
+    }
+    Ok(setup)
 }
 
 /// Wavelengths of the scene's spectra (nm → m), the grid of [`crate::sky`].

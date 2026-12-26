@@ -86,6 +86,7 @@ fn sphere_scene() -> SceneFile {
         glass_file: None,
         albedo: Some(0.5),
         ggx_alpha: None,
+        finish: None,
         interior: None,
     }];
     file.render.width = 128;

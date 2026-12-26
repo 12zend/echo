@@ -31,6 +31,7 @@ echo-hydro = { path = "../echo-hydro" }
 echo-hypotheses = { path = "../echo-hypotheses" }
 echo-mech = { path = "../echo-mech" }
 echo-micro = { path = "../echo-micro" }
+echo-phenomena = { path = "../echo-phenomena" }
 echo-perception = { path = "../echo-perception" }
 echo-soft = { path = "../echo-soft" }
 echo-solidstate = { path = "../echo-solidstate" }

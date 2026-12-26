@@ -103,7 +103,7 @@ fn report(args: &[String]) -> Result<(), String> {
         println!("材質「{}」", m.name);
         m.notes.iter().for_each(print);
         for s in &m.suggestions {
-            println!("  [候補] {}", echo_studio::library::label(s));
+            println!("  [候補] {}", s.label());
         }
     }
     Ok(())

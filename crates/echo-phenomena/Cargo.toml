@@ -1,0 +1,36 @@
+[package]
+name = "echo-phenomena"
+description = "Phenomena as objects of a 3D scene, built from the domain models"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+echo-core.workspace = true
+echo-params.workspace = true
+echo-optmat.workspace = true
+echo-light.workspace = true
+echo-observer.workspace = true
+echo-atmos = { path = "../echo-atmos" }
+echo-bio = { path = "../echo-bio" }
+echo-body = { path = "../echo-body" }
+echo-chem = { path = "../echo-chem" }
+echo-complex = { path = "../echo-complex" }
+echo-continuum = { path = "../echo-continuum" }
+echo-cosmos = { path = "../echo-cosmos" }
+echo-em = { path = "../echo-em" }
+echo-everyday = { path = "../echo-everyday" }
+echo-fluid = { path = "../echo-fluid" }
+echo-geo = { path = "../echo-geo" }
+echo-hydro = { path = "../echo-hydro" }
+echo-mech = { path = "../echo-mech" }
+echo-thermo = { path = "../echo-thermo" }
+rayon.workspace = true
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[lints]
+workspace = true

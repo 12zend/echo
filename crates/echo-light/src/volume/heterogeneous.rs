@@ -182,7 +182,7 @@ impl Lattice {
     }
 
     /// Nodes as `(position, value)`, and the volume of a cell.
-    pub(crate) fn nodes(&self) -> impl Iterator<Item = (Vec3<f64>, f64)> + '_ {
+    pub fn nodes(&self) -> impl Iterator<Item = (Vec3<f64>, f64)> + '_ {
         let [nx, ny, _] = self.dims;
         self.values.iter().enumerate().map(move |(n, &v)| {
             let (i, j, k) = (n % nx, n / nx % ny, n / (nx * ny));
@@ -192,7 +192,8 @@ impl Lattice {
     }
 
     /// Node spacing, m.
-    pub(crate) fn spacing(&self) -> f64 {
+    #[must_use]
+    pub fn spacing(&self) -> f64 {
         self.spacing
     }
 

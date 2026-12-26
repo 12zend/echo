@@ -20,11 +20,14 @@ use typenum::consts::{N1, P2, Z0};
 mod cg;
 mod grid;
 mod multigrid;
+mod periodic;
 mod pressure;
 mod scalar;
 mod solver;
+mod spectral;
 
 pub use grid::Grid;
+pub use periodic::PeriodicFlow;
 pub use scalar::{Limiter, ScalarTransport};
 pub use solver::{Side, Solver, StepReport, Walls};
 
