@@ -36,8 +36,8 @@ use echo_core::spectral::{LAMBDA_RANGE_NM, SampledWavelengths, cie1931_2deg};
 use echo_core::units::{Length, SpectralRadiance};
 use echo_light::geometry::Ray;
 use echo_light::integrator::polarized::trace_path_polarized;
-use echo_light::integrator::{HeroStrata, trace_path, trace_path_mapped};
-use echo_observer::camera::{camera_equation_spectral_irradiance, sample_unit_disk};
+use echo_light::integrator::{HeroStrataScratch, trace_path, trace_path_mapped};
+use echo_observer::camera::{camera_equation_factor, sample_unit_disk};
 use echo_observer::output::demosaic::bilinear;
 use echo_observer::output::white_balance::{self, SourceWhite, WhiteBalanceRecord};
 use echo_observer::output::{Develop, LinearSrgbImage};
@@ -172,28 +172,57 @@ fn estimate(setup: &RenderSetup, threads: usize) -> Result<Estimate, CliError> {
     let mut xyz = vec![[0.0; 3]; total];
     let mut spectral = vec![0.0; total * stride];
     let threads = threads.clamp(1, total);
-    let chunk = total.div_ceil(threads);
+    if threads == 1 {
+        let mut scratch = HeroStrataScratch::new();
+        for index in 0..total {
+            let out = shade_pixel(
+                setup,
+                index as u32,
+                index % setup.width,
+                index / setup.width,
+                &mut scratch,
+            );
+            mu[index] = out.mu;
+            xyz[index] = out.xyz;
+            spectral[index * stride..index * stride + nb].copy_from_slice(&out.bins);
+        }
+        return Ok((mu, xyz, spectral));
+    }
+    const TILE: usize = 64;
+    let tiles: Vec<_> = mu
+        .chunks_mut(TILE)
+        .zip(xyz.chunks_mut(TILE))
+        .zip(spectral.chunks_mut(TILE * stride))
+        .enumerate()
+        .collect();
+    let work = std::sync::Mutex::new(tiles.into_iter());
     std::thread::scope(|scope| {
-        let chunks = mu
-            .chunks_mut(chunk)
-            .zip(xyz.chunks_mut(chunk))
-            .zip(spectral.chunks_mut(chunk * stride));
-        for (chunk_index, ((mu_chunk, xyz_chunk), bin_chunk)) in chunks.enumerate() {
+        for _ in 0..threads {
+            let work = &work;
             scope.spawn(move || {
-                let base = chunk_index * chunk;
-                let pixels = mu_chunk.iter_mut().zip(xyz_chunk.iter_mut());
-                for (offset, ((m, c), bins)) in pixels.zip(bin_chunk.chunks_mut(stride)).enumerate()
-                {
-                    let index = base + offset;
-                    let out = shade_pixel(
-                        setup,
-                        index as u32,
-                        index % setup.width,
-                        index / setup.width,
-                    );
-                    *m = out.mu;
-                    *c = out.xyz;
-                    bins[..nb].copy_from_slice(&out.bins);
+                let mut scratch = HeroStrataScratch::new();
+                loop {
+                    let next = work.lock().expect("tile queue poisoned").next();
+                    let Some((tile_idx, ((mu_chunk, xyz_chunk), bin_chunk))) = next else {
+                        break;
+                    };
+                    let base = tile_idx * TILE;
+                    let pixels = mu_chunk.iter_mut().zip(xyz_chunk.iter_mut());
+                    for (offset, ((m, c), bins)) in
+                        pixels.zip(bin_chunk.chunks_mut(stride)).enumerate()
+                    {
+                        let index = base + offset;
+                        let out = shade_pixel(
+                            setup,
+                            index as u32,
+                            index % setup.width,
+                            index / setup.width,
+                            &mut scratch,
+                        );
+                        *m = out.mu;
+                        *c = out.xyz;
+                        bins[..nb].copy_from_slice(&out.bins);
+                    }
                 }
             });
         }
@@ -242,16 +271,17 @@ impl Sums {
 }
 
 /// Adds the spectral irradiance `e` (W m⁻² m⁻¹) of one wavelength sample to the sums.
+#[inline]
 pub(crate) fn add_sample(sums: &mut Sums, setup: &RenderSetup, lambda: Length, e: f64) {
-    let (h_planck, c_light) = (setup.constants.h.value(), setup.constants.c.value());
+    let inv_hc = 1.0 / (setup.constants.h.value() * setup.constants.c.value());
+    let l_val = lambda.value();
     match &setup.cfa {
         None => {
-            sums.mu[0] += e * setup.qe.eval(lambda) * lambda.value() / (h_planck * c_light);
+            sums.mu[0] += e * setup.qe.eval(lambda) * l_val * inv_hc;
         }
         Some(cfa) => {
             for channel in [Channel::R, Channel::G, Channel::B] {
-                sums.mu[channel.index()] +=
-                    e * cfa.qe.get(channel).eval(lambda) * lambda.value() / (h_planck * c_light);
+                sums.mu[channel.index()] += e * cfa.qe.get(channel).eval(lambda) * l_val * inv_hc;
             }
         }
     }
@@ -284,9 +314,15 @@ pub(crate) fn finish(sums: Sums, setup: &RenderSetup, norm: f64, exposure_area: 
 }
 
 /// Expected photoelectrons per channel and preview XYZ of one pixel.
-fn shade_pixel(setup: &RenderSetup, pixel: u32, px: usize, py: usize) -> PixelOut {
+fn shade_pixel(
+    setup: &RenderSetup,
+    pixel: u32,
+    px: usize,
+    py: usize,
+    scratch: &mut HeroStrataScratch,
+) -> PixelOut {
     if let Some(lens) = &setup.lens {
-        return shade_pixel_lens(setup, lens, pixel, px, py);
+        return shade_pixel_lens(setup, lens, pixel, px, py, scratch);
     }
     let camera_rng = Rng::new(setup.seed, STREAM_CAMERA);
     let path_rng = Rng::new(setup.seed, STREAM_PATH);
@@ -298,12 +334,12 @@ fn shade_pixel(setup: &RenderSetup, pixel: u32, px: usize, py: usize) -> PixelOu
     let v = cam.sensor_distance().value();
     let exposure_area = setup.sensor.pixel_area.value() * setup.sensor.exposure.value();
 
-    let strata = HeroStrata::new(&camera_rng, pixel, setup.spp, setup.path.hero_stratified);
+    scratch.prepare(&camera_rng, pixel, setup.spp, setup.path.hero_stratified);
     let mut sums = Sums::new(setup);
     for s in 0..setup.spp {
         let jx = camera_rng.uniform_f64(pixel, s, 0);
         let jy = camera_rng.uniform_f64(pixel, s, 1);
-        let u_hero = strata.uniform(&camera_rng, pixel, s);
+        let u_hero = scratch.uniform(&camera_rng, pixel, s, setup.spp);
         let lens = sample_unit_disk(
             camera_rng.uniform_f64(pixel, s, 3),
             camera_rng.uniform_f64(pixel, s, 4),
@@ -316,10 +352,10 @@ fn shade_pixel(setup: &RenderSetup, pixel: u32, px: usize, py: usize) -> PixelOu
         let radiance = thin_lens_radiance(setup, ray, &waves, &path_rng, pixel, s);
 
         let field_angle = (sx * sx + sy * sy).sqrt().atan2(v);
+        let cam_factor = camera_equation_factor(1.0, n, m, field_angle);
         let lambdas = waves.wavelengths();
         for i in 0..4 {
-            let e =
-                camera_equation_spectral_irradiance(radiance[i], 1.0, n, m, field_angle).value();
+            let e = radiance[i].value() * cam_factor;
             add_sample(&mut sums, setup, lambdas[i], e);
         }
     }
@@ -396,6 +432,7 @@ fn shade_pixel_lens(
     pixel: u32,
     px: usize,
     py: usize,
+    scratch: &mut HeroStrataScratch,
 ) -> PixelOut {
     let camera_rng = Rng::new(setup.seed, STREAM_CAMERA);
     let path_rng = Rng::new(setup.seed, STREAM_PATH);
@@ -403,12 +440,12 @@ fn shade_pixel_lens(
     let (pitch_x, pitch_y) = (setup.pitch.0.value(), setup.pitch.1.value());
     let exposure_area = setup.sensor.pixel_area.value() * setup.sensor.exposure.value();
 
-    let strata = HeroStrata::new(&camera_rng, pixel, setup.spp, setup.path.hero_stratified);
+    scratch.prepare(&camera_rng, pixel, setup.spp, setup.path.hero_stratified);
     let mut sums = Sums::new(setup);
     for s in 0..setup.spp {
         let jx = camera_rng.uniform_f64(pixel, s, 0);
         let jy = camera_rng.uniform_f64(pixel, s, 1);
-        let u_hero = strata.uniform(&camera_rng, pixel, s);
+        let u_hero = scratch.uniform(&camera_rng, pixel, s, setup.spp);
         let lens_uv = (
             camera_rng.uniform_f64(pixel, s, 3),
             camera_rng.uniform_f64(pixel, s, 4),

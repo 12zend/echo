@@ -25,12 +25,11 @@
 //! Terms: PH-08-051, PH-08-085, PH-28-001, PH-28-007, PH-20-004
 
 use echo_core::math::Vec3;
-use echo_core::units::SpectralRadiance;
 use echo_light::integrator::HERO_WAVELENGTHS;
 use echo_light::integrator::light::{
     CameraConnector, LightConfig, LightSample, Sensor, trace_light_sample,
 };
-use echo_observer::camera::{camera_equation_spectral_irradiance, sample_unit_disk};
+use echo_observer::camera::{camera_equation_factor, sample_unit_disk};
 
 use crate::CliError;
 use crate::render::{BAND_M, Sums, add_sample, finish};
@@ -262,22 +261,22 @@ fn chunk_sums(
     let mut out: Vec<Sums> = (0..setup.width * setup.height)
         .map(|_| Sums::new(setup))
         .collect();
+    let mut scratch = Sums::new(setup);
     let first = chunk * CHUNK_PATHS;
     let last = (first + CHUNK_PATHS).min(paths as usize);
     for k in first..last {
         if let Some(s) = trace_light_sample(&setup.scene, connector, config, setup.seed, k as u32) {
-            if let Some((index, sums)) = contribution(setup, &s) {
-                out[index].add_assign(&sums);
+            if let Some(index) = accumulate_sample(setup, &s, &mut scratch) {
+                out[index].add_assign(&scratch);
             }
         }
     }
     out
 }
 
-/// Pixel index and raw sums of one light path, or `None` when it falls outside the sensor. The
-/// sums of a path are formed first and then added to the pixel, in the order of the caustic's
-/// first version (so the scalar output does not change when the bins and channels are added).
-fn contribution(setup: &RenderSetup, s: &LightSample) -> Option<(usize, Sums)> {
+/// Accumulates one light path into the reusable `sums` buffer (preserving per-path addition order)
+/// and returns its pixel index, or `None` when it falls outside the sensor.
+fn accumulate_sample(setup: &RenderSetup, s: &LightSample, sums: &mut Sums) -> Option<usize> {
     let (w, h) = (setup.width as f64, setup.height as f64);
     let px = s.sensor.x.floor();
     let py = s.sensor.y.floor();
@@ -290,20 +289,19 @@ fn contribution(setup: &RenderSetup, s: &LightSample) -> Option<(usize, Sums)> {
     let v = setup.camera.sensor_distance().value();
     let field_angle = (sx * sx + sy * sy).sqrt().atan2(v);
     let cam = &setup.camera;
-    let (n, m) = (cam.f_number(), cam.magnification());
+    let cam_factor = camera_equation_factor(1.0, cam.f_number(), cam.magnification(), field_angle);
 
-    let mut sums = Sums::new(setup);
+    sums.mu = [0.0; 3];
+    sums.xyz = [0.0; 3];
+    sums.bins.fill(0.0);
     for i in 0..HERO_WAVELENGTHS {
         let d = s.deposit[i];
         if d == 0.0 {
             continue;
         }
         let lambda = s.lambdas[i];
-        let e =
-            camera_equation_spectral_irradiance(SpectralRadiance::new(d), 1.0, n, m, field_angle)
-                .value();
-        add_sample(&mut sums, setup, lambda, e);
+        let e = d * cam_factor;
+        add_sample(sums, setup, lambda, e);
     }
-    let index = py as usize * setup.width + px as usize;
-    Some((index, sums))
+    Some(py as usize * setup.width + px as usize)
 }
