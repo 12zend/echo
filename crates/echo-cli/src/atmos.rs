@@ -703,6 +703,11 @@ pub fn sky_table(
     let wavelengths: Vec<Length> = spectral.iter().map(|s| Length::new(s.lambda_m)).collect();
     let n_a = az_sorted.len();
 
+    let mut pos_of_k = vec![0usize; n_a];
+    for (pos, &(_, k)) in az_nodes.iter().enumerate() {
+        pos_of_k[k] = pos;
+    }
+
     // Sky values: (I, Q, U) and standard error of I, per node, in the map's order.
     let mut sky_vals = vec![[0.0_f64; 3]; n_lambda * n_e * n_a];
     let mut sky_se = vec![[0.0_f64; 3]; n_lambda * n_e * n_a];
@@ -723,8 +728,7 @@ pub fn sky_table(
                 };
                 let (st, se) = results[li * dirs.len() + di];
                 let sg = if lay.pole[j] { 1.0 } else { sign };
-                let idx =
-                    (li * n_e + j) * n_a + az_nodes.iter().position(|x| x.1 == k).unwrap_or(0);
+                let idx = (li * n_e + j) * n_a + pos_of_k[k];
                 sky_vals[idx] = [e_n * st[0], e_n * st[1], e_n * sg * st[2]];
                 sky_se[idx] = [e_n * se[0], e_n * se[1], e_n * se[2]];
                 if st[0] > 0.0 {
@@ -746,11 +750,14 @@ pub fn sky_table(
         let da = std::f64::consts::TAU / n_q_a as f64;
         for i in 0..n_q_e {
             let el = (i as f64 + 0.5) * de;
+            let (sel, cel) = el.sin_cos();
+            let weight = sel * cel * de * da;
             for jj in 0..n_q_a {
                 let az = (jj as f64 + 0.5) * da;
-                let d = (north * az.cos() + y_axis * az.sin()) * el.cos() + up * el.sin();
-                let lum = sky_only.radiance_stokes(lam, d)[0].value();
-                e_dif += lum * el.sin() * el.cos() * de * da;
+                let (saz, caz) = az.sin_cos();
+                let d = (north * caz + y_axis * saz) * cel + up * sel;
+                let lum = sky_only.radiance(lam, d).value();
+                e_dif += lum * weight;
             }
         }
         *g = grid.ground_albedo / std::f64::consts::PI * (e_dif + direct_horizontal[li]);

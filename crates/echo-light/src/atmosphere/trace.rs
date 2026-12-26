@@ -207,6 +207,20 @@ pub fn trace_sky(
 /// For a Lambertian `ground` the result is bit-identical to [`trace_sky`].
 ///
 /// Terms: PH-08-024, PH-08-106
+/// Precomputed per-call invariants shared across all paths in [`trace_sky_with_ground`].
+struct PathSetup {
+    p_sun: Vec3f,
+    to_sun: Vec3f,
+    f0: f64,
+    king: f64,
+    polarized: bool,
+    p_obs: Vec3f,
+    observer_ref: Vec3f,
+    d0: Vec3f,
+    entry: Option<(Vec3f, Option<usize>)>,
+    cap: usize,
+}
+
 pub fn trace_sky_with_ground<G: GroundReflectance>(
     atmosphere: &SphericalAtmosphere,
     sun: &SunBeam,
@@ -216,8 +230,46 @@ pub fn trace_sky_with_ground<G: GroundReflectance>(
 ) -> SkyEstimate {
     assert!(settings.king >= 1.0, "King factor must be >= 1");
     assert!(settings.paths > 0, "at least one path is needed");
+    let p_sun = unit(sun.propagation);
+    let p_obs = unit(observer.propagation);
+    let obs_pos = [
+        observer.position[0].value(),
+        observer.position[1].value(),
+        observer.position[2].value(),
+    ];
+    let up_obs = unit(obs_pos);
+    let d0 = [-p_obs[0], -p_obs[1], -p_obs[2]];
+    let setup = PathSetup {
+        p_sun,
+        to_sun: [-p_sun[0], -p_sun[1], -p_sun[2]],
+        f0: sun.flux.value(),
+        king: settings.king,
+        polarized: settings.polarized,
+        p_obs,
+        observer_ref: in_plane_reference(up_obs, p_obs),
+        d0,
+        entry: atmosphere.entry_point(obs_pos, d0),
+        cap: settings
+            .max_scatterings
+            .map_or(MAX_VERTICES, |m| (m as usize).min(MAX_VERTICES)),
+    };
     let rng = Rng::new(settings.seed, 0);
     let mut acc = Accumulator::default();
+    if setup.entry.is_none() {
+        for _ in 0..settings.paths {
+            acc.push(&[0.0; 4]);
+        }
+        return acc.finish();
+    }
+    if rayon::current_thread_index().is_some() {
+        // Already running inside a Rayon worker (e.g. sky_table / planet_view):
+        // avoid nested par_iter overhead and per-chunk Vec allocation.
+        for i in 0..settings.paths {
+            let v = trace_path(atmosphere, &setup, ground, &rng, i as u32);
+            acc.push(&v);
+        }
+        return acc.finish();
+    }
     let mut start = 0u64;
     while start < settings.paths {
         let end = (start + CHUNK_PATHS as u64).min(settings.paths);
@@ -225,7 +277,7 @@ pub fn trace_sky_with_ground<G: GroundReflectance>(
         // sum does not depend on the number of threads.
         let block: Vec<[f64; 4]> = (start..end)
             .into_par_iter()
-            .map(|i| trace_path(atmosphere, sun, observer, settings, ground, &rng, i as u32))
+            .map(|i| trace_path(atmosphere, &setup, ground, &rng, i as u32))
             .collect();
         for v in &block {
             acc.push(v);
@@ -272,9 +324,7 @@ impl Accumulator {
 
 fn trace_path<G: GroundReflectance>(
     atm: &SphericalAtmosphere,
-    sun: &SunBeam,
-    observer: &Observer,
-    settings: &SkySettings,
+    setup: &PathSetup,
     ground: &G,
     rng: &Rng,
     index: u32,
@@ -284,40 +334,24 @@ fn trace_path<G: GroundReflectance>(
         pixel: index,
         dim: 0,
     };
-    let p_sun = unit(sun.propagation);
-    let to_sun = [-p_sun[0], -p_sun[1], -p_sun[2]];
-    let f0 = sun.flux.value();
-    let king = settings.king;
-    let polarized = settings.polarized;
-
-    let p_obs = unit(observer.propagation);
-    let obs_pos = [
-        observer.position[0].value(),
-        observer.position[1].value(),
-        observer.position[2].value(),
-    ];
-    let up_obs = unit(obs_pos);
-    // Observer frame: Q reference is the meridian (local vertical ⊥ propagation).
-    let observer_ref = in_plane_reference(up_obs, p_obs);
-
-    let d0 = [-p_obs[0], -p_obs[1], -p_obs[2]];
-    // An observer above the top sees only the part of the ray inside the atmosphere. A ray that
-    // misses the atmosphere carries nothing.
-    let Some((entry, entry_node)) = atm.entry_point(obs_pos, d0) else {
+    let p_sun = setup.p_sun;
+    let to_sun = setup.to_sun;
+    let f0 = setup.f0;
+    let king = setup.king;
+    let polarized = setup.polarized;
+    let Some((entry, entry_node)) = setup.entry else {
         return [0.0; 4];
     };
 
     let mut tmat = identity();
-    let mut cur = observer_ref;
-    let mut p_out = p_obs;
+    let mut cur = setup.observer_ref;
+    let mut p_out = setup.p_obs;
     let mut x = entry;
     // Node state of the entry point: it may lie exactly on the top or the ground.
     let mut on_node = entry_node;
-    let mut d = d0;
+    let mut d = setup.d0;
     let mut total = [0.0; 4];
-    let cap = settings
-        .max_scatterings
-        .map_or(MAX_VERTICES, |m| (m as usize).min(MAX_VERTICES));
+    let cap = setup.cap;
     let mut vertices = 0usize;
 
     while vertices < cap {
@@ -329,9 +363,9 @@ fn trace_path<G: GroundReflectance>(
                 return false;
             }
             let h = norm(pos) - atm.radius();
-            let sigma_t = atm.extinction(h);
+            let (sigma_s, sigma_t) = atm.scattering_and_extinction(h);
             let omega = if sigma_t > 0.0 {
-                atm.scattering(h) / sigma_t
+                sigma_s / sigma_t
             } else {
                 1.0
             };

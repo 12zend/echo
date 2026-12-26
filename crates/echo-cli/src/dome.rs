@@ -31,6 +31,7 @@ use echo_light::integrator::{SunDisk, angular_radius};
 use echo_optmat::emission::planck::PlanckConstants;
 use echo_optmat::emission::sun::SunModel;
 use echo_params::ParamSet;
+use rayon::prelude::*;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -240,61 +241,77 @@ pub fn render_dome(
     let up = Vec3::new(0.0, 1.0, 0.0);
     let s = w.min(h) as f64;
 
+    let white_lum = file.dome.white_luminance_cd_m2;
+    type DomeRow = (Vec<u8>, Vec<u8>, Vec<u8>, Vec<f64>);
+    let rows: Vec<DomeRow> = (0..h)
+        .into_par_iter()
+        .map(|py| {
+            let mut ppm_row = Vec::with_capacity(w * 3);
+            let mut dolp_row = Vec::with_capacity(w);
+            let mut q_row = Vec::with_capacity(w);
+            let mut dolp_vals = Vec::with_capacity(w);
+            let y = (h as f64 - 2.0 * (py as f64 + 0.5)) / s;
+            for px in 0..w {
+                let x = (2.0 * (px as f64 + 0.5) - w as f64) / s;
+                let r = x.hypot(y);
+                if r > 1.0 {
+                    ppm_row.extend_from_slice(&[0, 0, 0]);
+                    dolp_row.push(0);
+                    q_row.push(128);
+                    continue;
+                }
+                let zen = r * std::f64::consts::FRAC_PI_2;
+                let psi = x.atan2(y);
+                let (sz, cz) = zen.sin_cos();
+                let (sp, cp) = psi.sin_cos();
+                let d = (west_v * sp + north_v * cp) * sz + up * cz;
+                let disk_flags: [bool; 3] =
+                    std::array::from_fn(|c| disks[c].is_some_and(|ad| ad.contains(d)));
+                let mut xyz = [0.0_f64; 3];
+                let (mut si, mut sq, mut su) = (0.0, 0.0, 0.0);
+                for (k, &l) in lambdas.iter().enumerate() {
+                    let v = map.radiance_stokes(l, d);
+                    let (i, q, u) = (v[0].value(), v[1].value(), v[2].value());
+                    let c = cmf_w[k];
+                    for j in 0..3 {
+                        xyz[j] += LUMINOUS_EFFICACY_LM_PER_W * c[j] * i * WAVELENGTH_STEP_M;
+                    }
+                    si += c[1] * i;
+                    sq += c[1] * q;
+                    su += c[1] * u;
+                }
+                let rgb = xyz_to_linear_srgb(xyz);
+                // Inside the apparent disk of a channel the channel is set to full scale (a display
+                // mark, not physics; see the metadata).
+                let encoded: [u8; 3] = std::array::from_fn(|c| {
+                    if disk_flags[c] {
+                        return 255;
+                    }
+                    let v = (rgb[c] / white_lum).clamp(0.0, 1.0);
+                    (srgb_encode(v) * 255.0).round() as u8
+                });
+                ppm_row.extend_from_slice(&encoded);
+                let (dolp, q_over_i) = if si > 0.0 {
+                    ((sq * sq + su * su).sqrt() / si, sq / si)
+                } else {
+                    (0.0, 0.0)
+                };
+                dolp_vals.push(dolp);
+                dolp_row.push((dolp.clamp(0.0, 1.0) * 255.0).round() as u8);
+                q_row.push(((0.5 + 0.5 * q_over_i.clamp(-1.0, 1.0)) * 255.0).round() as u8);
+            }
+            (ppm_row, dolp_row, q_row, dolp_vals)
+        })
+        .collect();
     let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
     let mut dolp_img = format!("P5\n{w} {h}\n255\n").into_bytes();
     let mut q_img = format!("P5\n{w} {h}\n255\n").into_bytes();
-    let mut dolp_values: Vec<f64> = Vec::new();
-    for py in 0..h {
-        for px in 0..w {
-            let x = (2.0 * (px as f64 + 0.5) - w as f64) / s;
-            let y = (h as f64 - 2.0 * (py as f64 + 0.5)) / s;
-            let r = x.hypot(y);
-            if r > 1.0 {
-                ppm.extend_from_slice(&[0, 0, 0]);
-                dolp_img.push(0);
-                q_img.push(128);
-                continue;
-            }
-            let zen = r * std::f64::consts::FRAC_PI_2;
-            let psi = x.atan2(y);
-            let (sz, cz) = zen.sin_cos();
-            let (sp, cp) = psi.sin_cos();
-            let d = (west_v * sp + north_v * cp) * sz + up * cz;
-            let disk_flags: [bool; 3] =
-                std::array::from_fn(|c| disks[c].is_some_and(|ad| ad.contains(d)));
-            let mut xyz = [0.0_f64; 3];
-            let (mut si, mut sq, mut su) = (0.0, 0.0, 0.0);
-            for (k, &l) in lambdas.iter().enumerate() {
-                let v = map.radiance_stokes(l, d);
-                let (i, q, u) = (v[0].value(), v[1].value(), v[2].value());
-                let c = cmf_w[k];
-                for j in 0..3 {
-                    xyz[j] += LUMINOUS_EFFICACY_LM_PER_W * c[j] * i * WAVELENGTH_STEP_M;
-                }
-                si += c[1] * i;
-                sq += c[1] * q;
-                su += c[1] * u;
-            }
-            let rgb = xyz_to_linear_srgb(xyz);
-            // Inside the apparent disk of a channel the channel is set to full scale (a display
-            // mark, not physics; see the metadata).
-            let encoded: [u8; 3] = std::array::from_fn(|c| {
-                if disk_flags[c] {
-                    return 255;
-                }
-                let v = (rgb[c] / file.dome.white_luminance_cd_m2).clamp(0.0, 1.0);
-                (srgb_encode(v) * 255.0).round() as u8
-            });
-            ppm.extend_from_slice(&encoded);
-            let (dolp, q_over_i) = if si > 0.0 {
-                ((sq * sq + su * su).sqrt() / si, sq / si)
-            } else {
-                (0.0, 0.0)
-            };
-            dolp_values.push(dolp);
-            dolp_img.push((dolp.clamp(0.0, 1.0) * 255.0).round() as u8);
-            q_img.push(((0.5 + 0.5 * q_over_i.clamp(-1.0, 1.0)) * 255.0).round() as u8);
-        }
+    let mut dolp_values: Vec<f64> = Vec::with_capacity(w * h);
+    for (p_r, d_r, q_r, dv) in rows {
+        ppm.extend_from_slice(&p_r);
+        dolp_img.extend_from_slice(&d_r);
+        q_img.extend_from_slice(&q_r);
+        dolp_values.extend_from_slice(&dv);
     }
     // Zenith luminance, evaluated at the direction itself (no pixel centre is exactly there).
     let zenith_y: f64 = lambdas

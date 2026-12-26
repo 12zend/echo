@@ -39,6 +39,7 @@ impl Sphere {
     /// the roots is about `eps * |oc|`.
     ///
     /// Terms: PH-08-002
+    #[inline]
     pub fn intersect(&self, ray: &Ray) -> Option<Hit> {
         let oc = ray.origin - self.center;
         // `ray.dir` is unit: `b` is minus the signed distance to the closest approach.
@@ -49,9 +50,17 @@ impl Sphere {
             return None;
         }
         let h = h2.sqrt();
-        let t = [-b - h, -b + h]
-            .into_iter()
-            .find(|&t| t >= ray.t_min && t <= ray.t_max)?;
+        let t1 = -b - h;
+        let t = if t1 >= ray.t_min && t1 <= ray.t_max {
+            t1
+        } else {
+            let t2 = -b + h;
+            if t2 >= ray.t_min && t2 <= ray.t_max {
+                t2
+            } else {
+                return None;
+            }
+        };
         let point = ray.at(t);
         let outward = (point - self.center) * (1.0 / self.radius);
         Some(Hit::new(t, point, outward, ray.dir))
@@ -85,6 +94,7 @@ impl Plane {
     /// Nearest hit in `[ray.t_min, ray.t_max]`, or `None` (also when parallel).
     ///
     /// Terms: PH-08-002
+    #[inline]
     pub fn intersect(&self, ray: &Ray) -> Option<Hit> {
         let denom = ray.dir.dot(self.normal);
         if denom == 0.0 {
@@ -122,6 +132,7 @@ impl Triangle {
     /// Degenerate triangles (zero determinant) are never hit.
     ///
     /// Terms: PH-08-002
+    #[inline]
     pub fn intersect(&self, ray: &Ray) -> Option<Hit> {
         let [v0, v1, v2] = self.v;
         let e1 = v1 - v0;
@@ -175,6 +186,7 @@ impl Shape {
     /// Nearest hit of this shape in the ray interval, or `None`.
     ///
     /// Terms: PH-08-002
+    #[inline]
     pub fn intersect(&self, ray: &Ray) -> Option<Hit> {
         match self {
             Shape::Sphere(s) => s.intersect(ray),

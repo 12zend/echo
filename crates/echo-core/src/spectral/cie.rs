@@ -19,6 +19,9 @@ const CSV: &str = include_str!("../../../../data/color/cie/CIE_xyz_1931_2deg.csv
 pub struct Cmf {
     nm: Vec<f64>,
     xyz: Vec<[f64; 3]>,
+    first_nm: f64,
+    last_nm: f64,
+    uniform_inv_step: Option<f64>,
 }
 
 impl Cmf {
@@ -35,17 +38,32 @@ impl Cmf {
     /// Linearly interpolated `[x̄, ȳ, z̄]` at `lambda`; zero outside the table.
     ///
     /// Terms: PH-16-013
+    #[inline]
     pub fn eval(&self, lambda: Length) -> [f64; 3] {
         self.eval_nm(lambda.value() * 1e9)
     }
 
+    #[inline]
     pub(crate) fn eval_nm(&self, nm: f64) -> [f64; 3] {
-        let n = self.nm.len();
-        let (first, last) = (self.nm[0], self.nm[n - 1]);
-        if nm < first - RANGE_EPS_NM || nm > last + RANGE_EPS_NM {
+        if nm < self.first_nm - RANGE_EPS_NM || nm > self.last_nm + RANGE_EPS_NM {
             return [0.0; 3];
         }
-        let i = self.nm.partition_point(|&p| p <= nm);
+        let n = self.nm.len();
+        let i = if let Some(inv_step) = self.uniform_inv_step {
+            let hint = ((nm - self.first_nm) * inv_step).floor() as isize + 1;
+            if hint > 0 && (hint as usize) < n {
+                let h = hint as usize;
+                if self.nm[h - 1] <= nm && nm < self.nm[h] {
+                    h
+                } else {
+                    self.nm.partition_point(|&p| p <= nm)
+                }
+            } else {
+                self.nm.partition_point(|&p| p <= nm)
+            }
+        } else {
+            self.nm.partition_point(|&p| p <= nm)
+        };
         if i == 0 {
             return self.xyz[0];
         }
@@ -84,7 +102,25 @@ fn parse(csv: &str) -> Cmf {
         xyz.push([x, y, z]);
     }
     assert!(!nm.is_empty(), "embedded CIE table is empty");
-    Cmf { nm, xyz }
+    let first_nm = nm[0];
+    let last_nm = nm[nm.len() - 1];
+    let uniform_inv_step = if nm.len() > 2 {
+        let step = nm[1] - nm[0];
+        let uniform = step > 0.0
+            && nm
+                .windows(2)
+                .all(|w| ((w[1] - w[0]) - step).abs() <= 1e-12 * step.abs());
+        uniform.then_some(1.0 / step)
+    } else {
+        None
+    };
+    Cmf {
+        nm,
+        xyz,
+        first_nm,
+        last_nm,
+        uniform_inv_step,
+    }
 }
 
 /// CIE 1931 2° standard observer colour-matching functions, 360–830 nm at 1 nm.
@@ -92,6 +128,7 @@ fn parse(csv: &str) -> Cmf {
 /// Parsed from the embedded CSV on first call and cached.
 ///
 /// Terms: PH-16-013
+#[inline]
 pub fn cie1931_2deg() -> &'static Cmf {
     static CMF: OnceLock<Cmf> = OnceLock::new();
     CMF.get_or_init(|| parse(CSV))

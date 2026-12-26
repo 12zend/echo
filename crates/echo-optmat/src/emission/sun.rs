@@ -48,6 +48,7 @@ pub const LINEAR_LIMB_DARKENING_U: f64 = 3.0 / 5.0;
 /// `mu` is the cosine of the angle between the line of sight and the surface normal, in `[0, 1]`.
 ///
 /// Terms: PH-08-058
+#[inline]
 pub fn limb_darkening(mu: f64) -> f64 {
     (2.0 + 3.0 * mu) / 5.0
 }
@@ -81,6 +82,7 @@ impl SunModel {
     /// The disk average over the projected disk equals Planck's law at `T_eff`.
     ///
     /// Terms: PH-08-058, PH-08-059
+    #[inline]
     pub fn disk_spectral_radiance(
         &self,
         constants: &PlanckConstants,

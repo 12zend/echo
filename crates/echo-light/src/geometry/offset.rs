@@ -32,6 +32,7 @@ const RELATIVE_OFFSET: f64 = 64.0 * f64::EPSILON;
 /// ray). Passing the opposite normal moves the origin to the other side.
 ///
 /// Terms: PH-08-002
+#[inline]
 pub fn offset_ray_origin(p: Vec3<f64>, n: Vec3<f64>) -> Vec3<f64> {
     let scale = p.x.abs().max(p.y.abs()).max(p.z.abs());
     p + n * (MIN_OFFSET + RELATIVE_OFFSET * scale)

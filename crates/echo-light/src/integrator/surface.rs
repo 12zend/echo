@@ -153,6 +153,7 @@ impl SpectralSurface {
     /// surfaces.
     ///
     /// Terms: PH-08-038
+    #[inline]
     pub fn dielectric_index(&self, lambda: Length) -> Option<f64> {
         match self {
             Self::Dielectric { glass, .. } => Some(
@@ -168,6 +169,7 @@ impl SpectralSurface {
     /// `None` for other surfaces.
     ///
     /// Terms: PH-08-008
+    #[inline]
     pub fn exterior_index(&self, lambda: Length) -> Option<f64> {
         match self {
             Self::Dielectric { exterior, .. } => Some(match exterior {
@@ -184,6 +186,7 @@ impl SpectralSurface {
     /// surfaces. Refraction and the Fresnel terms depend on this ratio only.
     ///
     /// Terms: PH-08-008
+    #[inline]
     pub fn relative_index(&self, lambda: Length) -> Option<f64> {
         let n_in = self.dielectric_index(lambda)?;
         let n_out = self.exterior_index(lambda)?;
@@ -193,6 +196,7 @@ impl SpectralSurface {
     /// Whether the surface scatters into Dirac deltas only (a smooth conductor or dielectric).
     ///
     /// Terms: PH-08-085
+    #[inline]
     pub fn is_specular(&self) -> bool {
         match self {
             Self::Lambert { .. } => false,
@@ -205,6 +209,7 @@ impl SpectralSurface {
     /// [`Self::bsdf_at`] (the index on the `front_face` side is `eta_i`).
     ///
     /// Terms: PH-08-084
+    #[inline]
     pub fn multiscatter_at(&self, lambda: Length, front_face: bool) -> Option<Multiscatter> {
         match self {
             Self::Lambert { .. } => None,
@@ -244,6 +249,7 @@ impl SpectralSurface {
     /// (for comparison); the integrator uses [`Self::multiscatter_at`] there.
     ///
     /// Terms: PH-08-085, PH-08-038
+    #[inline]
     pub fn bsdf_at(&self, lambda: Length, front_face: bool) -> Bsdf {
         match self {
             Self::Lambert { albedo } => Bsdf::Lambert {

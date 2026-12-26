@@ -71,16 +71,46 @@ pub enum ShellError {
 pub struct SphericalAtmosphere {
     radius: f64,
     altitudes: Vec<f64>,
+    inv_dh: Vec<f64>,
+    r_sq: Vec<f64>,
     air: Vec<f64>,
+    ln_air: Vec<f64>,
     ozone: Vec<f64>,
+    ln_ozone: Vec<f64>,
     temperature: Vec<f64>,
     /// Absorption coefficient at each node, `n_O3 · σ_O3` plus the aerosol absorption (m⁻¹).
     absorption: Vec<f64>,
+    ln_absorption: Vec<f64>,
     sigma_rayleigh: f64,
     /// Aerosol scattering coefficient at each node (m⁻¹). All zeros without an aerosol layer.
     aerosol_scattering_nodes: Vec<f64>,
+    ln_aerosol: Vec<f64>,
+    /// Precomputed extinction majorants per shell.
+    majorants: Vec<f64>,
     /// Aerosol phase matrix. `None` for a purely molecular atmosphere.
     aerosol_phase: Option<AerosolPhase>,
+}
+
+fn precompute_ln(values: &[f64]) -> Vec<f64> {
+    values
+        .iter()
+        .map(|&v| if v > 0.0 { v.ln() } else { 0.0 })
+        .collect()
+}
+
+fn precompute_majorants(
+    sigma_rayleigh: f64,
+    air: &[f64],
+    aerosol: &[f64],
+    absorption: &[f64],
+) -> Vec<f64> {
+    (0..air.len() - 1)
+        .map(|k| {
+            let s = sigma_rayleigh * air[k].max(air[k + 1]) + aerosol[k].max(aerosol[k + 1]);
+            let a = absorption[k].max(absorption[k + 1]);
+            s + a
+        })
+        .collect()
 }
 
 impl SphericalAtmosphere {
@@ -137,22 +167,49 @@ impl SphericalAtmosphere {
         if sigma_ozone.iter().any(|s| !ok(s.value())) {
             return Err(ShellError::BadValue);
         }
+        let radius_v = radius.value();
+        let altitudes: Vec<f64> = nodes.iter().map(|n| n.altitude.value()).collect();
+        let inv_dh: Vec<f64> = altitudes.windows(2).map(|w| 1.0 / (w[1] - w[0])).collect();
+        let r_sq: Vec<f64> = altitudes
+            .iter()
+            .map(|&a| {
+                let r = radius_v + a;
+                r * r
+            })
+            .collect();
+        let air: Vec<f64> = nodes.iter().map(|n| n.air_number_density.value()).collect();
+        let ozone: Vec<f64> = nodes
+            .iter()
+            .map(|n| n.ozone_number_density.value())
+            .collect();
+        let absorption: Vec<f64> = nodes
+            .iter()
+            .zip(sigma_ozone)
+            .map(|(n, s)| n.ozone_number_density.value() * s.value())
+            .collect();
+        let aerosol_scattering_nodes = vec![0.0; nodes.len()];
+        let sr = sigma_rayleigh.value();
+        let ln_air = precompute_ln(&air);
+        let ln_ozone = precompute_ln(&ozone);
+        let ln_absorption = precompute_ln(&absorption);
+        let ln_aerosol = vec![0.0; nodes.len()];
+        let majorants = precompute_majorants(sr, &air, &aerosol_scattering_nodes, &absorption);
         Ok(Self {
-            radius: radius.value(),
-            altitudes: nodes.iter().map(|n| n.altitude.value()).collect(),
-            air: nodes.iter().map(|n| n.air_number_density.value()).collect(),
-            ozone: nodes
-                .iter()
-                .map(|n| n.ozone_number_density.value())
-                .collect(),
+            radius: radius_v,
+            altitudes,
+            inv_dh,
+            r_sq,
+            air,
+            ln_air,
+            ozone,
+            ln_ozone,
             temperature: nodes.iter().map(|n| n.temperature.value()).collect(),
-            absorption: nodes
-                .iter()
-                .zip(sigma_ozone)
-                .map(|(n, s)| n.ozone_number_density.value() * s.value())
-                .collect(),
-            sigma_rayleigh: sigma_rayleigh.value(),
-            aerosol_scattering_nodes: vec![0.0; nodes.len()],
+            absorption,
+            ln_absorption,
+            sigma_rayleigh: sr,
+            aerosol_scattering_nodes,
+            ln_aerosol,
+            majorants,
             aerosol_phase: None,
         })
     }
@@ -188,9 +245,17 @@ impl SphericalAtmosphere {
             return Err(ShellError::BadValue);
         }
         self.aerosol_scattering_nodes = scattering.iter().map(|s| s.value()).collect();
+        self.ln_aerosol = precompute_ln(&self.aerosol_scattering_nodes);
         for (node, a) in self.absorption.iter_mut().zip(absorption) {
             *node += a.value();
         }
+        self.ln_absorption = precompute_ln(&self.absorption);
+        self.majorants = precompute_majorants(
+            self.sigma_rayleigh,
+            &self.air,
+            &self.aerosol_scattering_nodes,
+            &self.absorption,
+        );
         self.aerosol_phase = Some(phase);
         Ok(self)
     }
@@ -215,16 +280,18 @@ impl SphericalAtmosphere {
     /// Aerosol scattering coefficient at altitude `h` (m⁻¹). Zero without an aerosol layer.
     ///
     /// Terms: PH-08-014, PH-09-023
+    #[inline]
     pub fn aerosol_scattering(&self, h: f64) -> f64 {
         if self.aerosol_phase.is_none() || h >= self.top_altitude() {
             return 0.0;
         }
-        self.interpolate(&self.aerosol_scattering_nodes, h)
+        self.interpolate(&self.aerosol_scattering_nodes, &self.ln_aerosol, h)
     }
 
     /// Planet radius `R` (m).
     ///
     /// Terms: PH-18-002
+    #[inline]
     pub fn radius(&self) -> f64 {
         self.radius
     }
@@ -232,11 +299,13 @@ impl SphericalAtmosphere {
     /// Altitude of the top node (m). Above it the medium is vacuum.
     ///
     /// Terms: PH-09-001
+    #[inline]
     pub fn top_altitude(&self) -> f64 {
         *self.altitudes.last().unwrap_or(&0.0)
     }
 
     /// Number of shells (`nodes − 1`).
+    #[inline]
     pub fn shell_count(&self) -> usize {
         self.altitudes.len() - 1
     }
@@ -244,20 +313,23 @@ impl SphericalAtmosphere {
     /// Air number density at altitude `h` (m⁻³), log-linear between nodes.
     ///
     /// Terms: PH-09-001
+    #[inline]
     pub fn air_number_density(&self, h: f64) -> f64 {
-        self.interpolate(&self.air, h)
+        self.interpolate(&self.air, &self.ln_air, h)
     }
 
     /// Ozone number density at altitude `h` (m⁻³).
     ///
     /// Terms: PH-09-060
+    #[inline]
     pub fn ozone_number_density(&self, h: f64) -> f64 {
-        self.interpolate(&self.ozone, h)
+        self.interpolate(&self.ozone, &self.ln_ozone, h)
     }
 
     /// Temperature at altitude `h` (K), linear between nodes.
     ///
     /// Terms: PH-09-038
+    #[inline]
     pub fn temperature(&self, h: f64) -> f64 {
         let (k, t) = self.locate(h);
         let (a, b) = (self.temperature[k], self.temperature[k + 1]);
@@ -267,28 +339,100 @@ impl SphericalAtmosphere {
     /// Scattering coefficient `σ_s(h)` (m⁻¹).
     ///
     /// Terms: PH-08-013
+    #[inline]
     pub fn scattering(&self, h: f64) -> f64 {
         if h >= self.top_altitude() {
             return 0.0;
         }
-        self.air_number_density(h) * self.sigma_rayleigh + self.aerosol_scattering(h)
+        let (k, t) = self.locate(h);
+        self.scattering_at(k, t)
     }
 
     /// Absorption coefficient `σ_a(h)` (m⁻¹).
     ///
     /// Terms: PH-08-024
+    #[inline]
     pub fn absorption(&self, h: f64) -> f64 {
         if h >= self.top_altitude() {
             return 0.0;
         }
-        self.interpolate(&self.absorption, h)
+        self.interpolate(&self.absorption, &self.ln_absorption, h)
     }
 
     /// Extinction coefficient `σ_t(h) = σ_s(h) + σ_a(h)` (m⁻¹).
     ///
     /// Terms: PH-08-093
+    #[inline]
     pub fn extinction(&self, h: f64) -> f64 {
-        self.scattering(h) + self.absorption(h)
+        if h >= self.top_altitude() {
+            return 0.0;
+        }
+        let (k, t) = self.locate(h);
+        self.scattering_at(k, t)
+            + log_linear_precomp(
+                self.absorption[k],
+                self.absorption[k + 1],
+                self.ln_absorption[k],
+                self.ln_absorption[k + 1],
+                t,
+            )
+    }
+
+    /// `(σ_s(h), σ_t(h))` computed from a single shell lookup.
+    #[inline]
+    pub(crate) fn scattering_and_extinction(&self, h: f64) -> (f64, f64) {
+        if h >= self.top_altitude() {
+            return (0.0, 0.0);
+        }
+        let (k, t) = self.locate(h);
+        let s = self.scattering_at(k, t);
+        let a = log_linear_precomp(
+            self.absorption[k],
+            self.absorption[k + 1],
+            self.ln_absorption[k],
+            self.ln_absorption[k + 1],
+            t,
+        );
+        (s, s + a)
+    }
+
+    #[inline]
+    fn scattering_at(&self, k: usize, t: f64) -> f64 {
+        let s_air = log_linear_precomp(
+            self.air[k],
+            self.air[k + 1],
+            self.ln_air[k],
+            self.ln_air[k + 1],
+            t,
+        ) * self.sigma_rayleigh;
+        if self.aerosol_phase.is_some() {
+            s_air
+                + log_linear_precomp(
+                    self.aerosol_scattering_nodes[k],
+                    self.aerosol_scattering_nodes[k + 1],
+                    self.ln_aerosol[k],
+                    self.ln_aerosol[k + 1],
+                    t,
+                )
+        } else {
+            s_air
+        }
+    }
+
+    #[inline]
+    fn extinction_in_shell(&self, k: usize, h: f64) -> f64 {
+        if h >= self.top_altitude() {
+            return 0.0;
+        }
+        let t = ((h - self.altitudes[k]) * self.inv_dh[k]).clamp(0.0, 1.0);
+        self.scattering_at(k, t)
+            + log_linear_precomp(
+                self.absorption[k],
+                self.absorption[k + 1],
+                self.ln_absorption[k],
+                self.ln_absorption[k + 1],
+                t,
+            )
     }
 
     /// Upper bound of `σ_s + σ_a` on shell `k` (majorant for delta tracking).
@@ -299,11 +443,9 @@ impl SphericalAtmosphere {
     /// are the stored `absorption` entries.
     ///
     /// Terms: PH-08-093
+    #[inline]
     pub fn majorant(&self, k: usize) -> f64 {
-        let s = self.sigma_rayleigh * self.air[k].max(self.air[k + 1])
-            + self.aerosol_scattering_nodes[k].max(self.aerosol_scattering_nodes[k + 1]);
-        let a = self.absorption[k].max(self.absorption[k + 1]);
-        s + a
+        self.majorants[k]
     }
 
     /// Optical depth `∫ σ_t ds` along the segment `origin + s·dir`, `0 ≤ s ≤ length`.
@@ -321,7 +463,14 @@ impl SphericalAtmosphere {
     ) -> f64 {
         let origin = si(origin);
         let length = length.value();
-        let nodes = gauss_legendre(points);
+        let owned_nodes;
+        let nodes: &[(f64, f64)] = if points == DEFAULT_QUADRATURE_POINTS {
+            static DEFAULT_NODES: std::sync::OnceLock<Vec<(f64, f64)>> = std::sync::OnceLock::new();
+            DEFAULT_NODES.get_or_init(|| gauss_legendre(DEFAULT_QUADRATURE_POINTS))
+        } else {
+            owned_nodes = gauss_legendre(points);
+            &owned_nodes
+        };
         let mut pos = origin;
         let mut on_node = self.node_at(norm(pos) - self.radius);
         let mut k = self.initial_shell(pos, dir, on_node);
@@ -331,7 +480,7 @@ impl SphericalAtmosphere {
             let (s_b, crossing) = self.next_crossing(pos, dir, k, on_node);
             let piece = s_b.min(length - travelled);
             let mut sum = 0.0;
-            for &(x, w) in &nodes {
+            for &(x, w) in nodes {
                 let s = piece * 0.5 * (x + 1.0);
                 let p = add_scaled(pos, dir, s);
                 sum += w * self.extinction(norm(p) - self.radius);
@@ -429,7 +578,7 @@ impl SphericalAtmosphere {
                 if s_c < s_b {
                     pos = add_scaled(pos, dir, s_c);
                     on_node = None;
-                    let ratio = self.extinction(norm(pos) - self.radius) / sigma_max;
+                    let ratio = self.extinction_in_shell(k, norm(pos) - self.radius) / sigma_max;
                     if accept(uniform, pos, ratio) {
                         return Walk::Collision(pos);
                     }
@@ -474,14 +623,12 @@ impl SphericalAtmosphere {
         let c_lo = if on_node == Some(k) {
             0.0
         } else {
-            let r = self.radius + self.altitudes[k];
-            (p2 - r * r).max(0.0)
+            (p2 - self.r_sq[k]).max(0.0)
         };
         let c_hi = if on_node == Some(k + 1) {
             0.0
         } else {
-            let r = self.radius + self.altitudes[k + 1];
-            (p2 - r * r).min(0.0)
+            (p2 - self.r_sq[k + 1]).min(0.0)
         };
         // Upper sphere: the ray is inside it, so it leaves through the far root.
         let root_hi = (b * b - c_hi).sqrt();
@@ -540,16 +687,18 @@ impl SphericalAtmosphere {
     }
 
     /// Index `k` of the shell containing `h` and the fraction `t ∈ [0, 1]` inside it.
+    #[inline]
     fn locate(&self, h: f64) -> (usize, f64) {
         let k = self.shell_of(h);
-        let (a, b) = (self.altitudes[k], self.altitudes[k + 1]);
-        let t = ((h - a) / (b - a)).clamp(0.0, 1.0);
+        let a = self.altitudes[k];
+        let t = ((h - a) * self.inv_dh[k]).clamp(0.0, 1.0);
         (k, t)
     }
 
-    fn interpolate(&self, values: &[f64], h: f64) -> f64 {
+    #[inline]
+    fn interpolate(&self, values: &[f64], ln_values: &[f64], h: f64) -> f64 {
         let (k, t) = self.locate(h);
-        log_linear(values[k], values[k + 1], t)
+        log_linear_precomp(values[k], values[k + 1], ln_values[k], ln_values[k + 1], t)
     }
 }
 
@@ -582,10 +731,11 @@ fn si(p: [Length; 3]) -> [f64; 3] {
     [p[0].value(), p[1].value(), p[2].value()]
 }
 
-/// Log-linear interpolation between two node values (linear when either is zero).
-fn log_linear(a: f64, b: f64, t: f64) -> f64 {
+/// Log-linear interpolation between two node values using precomputed logarithms.
+#[inline]
+fn log_linear_precomp(a: f64, b: f64, ln_a: f64, ln_b: f64, t: f64) -> f64 {
     if a > 0.0 && b > 0.0 {
-        ((1.0 - t) * a.ln() + t * b.ln()).exp()
+        ((1.0 - t) * ln_a + t * ln_b).exp()
     } else {
         (1.0 - t) * a + t * b
     }

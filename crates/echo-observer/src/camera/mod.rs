@@ -89,6 +89,7 @@ pub struct ThinLensRay {
 /// Image distance `v = f s / (s - f)` of an object at distance `s` (requires `s > f`).
 ///
 /// Terms: PH-08-047
+#[inline]
 pub fn image_distance(focal_length: Length, object_distance: Length) -> Length {
     let f = focal_length.value();
     let s = object_distance.value();
@@ -101,16 +102,19 @@ pub fn image_distance(focal_length: Length, object_distance: Length) -> Length {
 /// Returns `(u, w)` with `u² + w² ≤ 1`.
 ///
 /// Terms: PH-08-048
+#[inline]
 pub fn sample_unit_disk(u1: f64, u2: f64) -> (f64, f64) {
     let r = u1.sqrt();
     let phi = 2.0 * PI * u2;
-    (r * phi.cos(), r * phi.sin())
+    let (s, c) = phi.sin_cos();
+    (r * c, r * s)
 }
 
 /// Camera equation for a uniform radiance `L` and transmittance `T` (paraxial form):
 /// `E = π L T cos⁴θ / (4 N² (1 + m)²)`. See the module documentation for the derivation.
 ///
 /// Terms: PH-28-001, PH-28-007
+#[inline]
 pub fn camera_equation_irradiance(
     radiance: Radiance,
     transmittance: f64,
@@ -127,6 +131,7 @@ pub fn camera_equation_irradiance(
 /// Spectral form of [`camera_equation_irradiance`] (the same linear factor per wavelength).
 ///
 /// Terms: PH-28-001, PH-28-007
+#[inline]
 pub fn camera_equation_spectral_irradiance(
     radiance: SpectralRadiance,
     transmittance: f64,
@@ -140,14 +145,20 @@ pub fn camera_equation_spectral_irradiance(
     )
 }
 
-fn camera_equation_factor(
+/// Linear factor `π T cos⁴θ / (4 N² (1 + m)²)` of the paraxial camera equation.
+///
+/// Terms: PH-28-001, PH-28-007
+#[inline]
+pub fn camera_equation_factor(
     transmittance: f64,
     f_number: f64,
     magnification: f64,
     field_angle: f64,
 ) -> f64 {
-    PI * transmittance * field_angle.cos().powi(4)
-        / (4.0 * f_number * f_number * (1.0 + magnification).powi(2))
+    let c = field_angle.cos();
+    let c2 = c * c;
+    let one_m = 1.0 + magnification;
+    PI * transmittance * (c2 * c2) / (4.0 * f_number * f_number * one_m * one_m)
 }
 
 impl ThinLensCamera {
@@ -200,6 +211,7 @@ impl ThinLensCamera {
     /// Working f-number `N = f / D`.
     ///
     /// Terms: PH-28-001
+    #[inline]
     pub fn f_number(&self) -> f64 {
         self.f_number
     }
@@ -228,6 +240,7 @@ impl ThinLensCamera {
     /// Sensor distance behind the lens when focused: `v_f = f s_f / (s_f - f)`.
     ///
     /// Terms: PH-08-047
+    #[inline]
     pub fn sensor_distance(&self) -> Length {
         image_distance(self.focal_length, self.focus_distance)
     }
@@ -235,6 +248,7 @@ impl ThinLensCamera {
     /// Magnification at the focus distance: `m = f / (s_f - f)`.
     ///
     /// Terms: PH-28-001
+    #[inline]
     pub fn magnification(&self) -> f64 {
         let f = self.focal_length.value();
         f / (self.focus_distance.value() - f)
@@ -295,6 +309,7 @@ impl ThinLensCamera {
     /// focus that the sensor point images through the lens centre.
     ///
     /// Terms: PH-08-047, PH-08-048
+    #[inline]
     pub fn generate_ray(
         &self,
         sensor_x: Length,

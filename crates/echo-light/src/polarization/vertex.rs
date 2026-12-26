@@ -63,6 +63,7 @@ pub fn incident_frame(wo: Vec3<f64>, wi: Vec3<f64>) -> Frame {
 /// unpolarized light is unchanged by it.
 ///
 /// Terms: PH-08-033
+#[inline]
 pub fn frame_change(from: &Frame, to: &Frame) -> Mueller {
     let a = from.reference();
     let b = to.reference();

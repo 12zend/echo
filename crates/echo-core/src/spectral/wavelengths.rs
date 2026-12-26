@@ -33,6 +33,7 @@ impl<const N: usize> SampledWavelengths<N> {
     /// The first element is always `λ₀`.
     ///
     /// Terms: PH-08-038
+    #[inline]
     pub fn sample_hero(u: f64) -> Self {
         debug_assert!((0.0..1.0).contains(&u), "u must lie in [0, 1), got {u}");
         assert!(N > 0, "at least one wavelength is required");
@@ -40,7 +41,13 @@ impl<const N: usize> SampledWavelengths<N> {
         let offset = u * LAMBDA_RANGE_NM;
         let mut nm = [0.0; N];
         for (i, slot) in nm.iter_mut().enumerate() {
-            *slot = LAMBDA_MIN_NM + (offset + i as f64 * step).rem_euclid(LAMBDA_RANGE_NM);
+            let x = offset + i as f64 * step;
+            let wrapped = if x >= LAMBDA_RANGE_NM {
+                x - LAMBDA_RANGE_NM
+            } else {
+                x
+            };
+            *slot = LAMBDA_MIN_NM + wrapped;
         }
         Self { nm }
     }
@@ -48,6 +55,7 @@ impl<const N: usize> SampledWavelengths<N> {
     /// Wavelength `i` as a [`Length`].
     ///
     /// Terms: PH-08-038
+    #[inline]
     pub fn wavelength(&self, i: usize) -> Length {
         Length::new(self.nm[i] * 1e-9)
     }
@@ -55,11 +63,13 @@ impl<const N: usize> SampledWavelengths<N> {
     /// All wavelengths as [`Length`] values, in sample order.
     ///
     /// Terms: PH-08-038
+    #[inline]
     pub fn wavelengths(&self) -> [Length; N] {
         std::array::from_fn(|i| self.wavelength(i))
     }
 
     /// Wavelengths in nanometres, in sample order.
+    #[inline]
     pub fn nm(&self) -> [f64; N] {
         self.nm
     }
@@ -67,6 +77,7 @@ impl<const N: usize> SampledWavelengths<N> {
     /// Sampling pdf of each wavelength, per nanometre (`1 / 470`).
     ///
     /// Terms: PH-08-038
+    #[inline]
     pub fn pdf_per_nm(&self) -> f64 {
         1.0 / LAMBDA_RANGE_NM
     }
