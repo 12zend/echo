@@ -687,7 +687,7 @@ impl Camera {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Exposure {
     /// Shutter time chosen so that the log-average of the frame is middle grey, with a
-    /// compensation in stops.
+    /// compensation in stops. The brightest tenth stays below white.
     Auto(f64),
     /// Shutter time, s.
     Manual(f64),

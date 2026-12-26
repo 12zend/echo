@@ -1001,3 +1001,42 @@ impl App {
         self.history.len()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The pages of every phenomenon, of a finish and of the shared air can be drawn, and drawing them
+    /// neither waits for a computation nor changes the document.
+    #[test]
+    fn pages_of_all_phenomena_can_be_drawn() {
+        let ctx = Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = App::new(&cc, None).unwrap();
+        let draw = |app: &mut App| {
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.panels(ui));
+        };
+        app.doc.world.air = Some(crate::doc::Air::default());
+        for p in echo_phenomena::entries() {
+            app.add_phenomenon(p);
+            // Hidden objects are listed but not computed for the view.
+            let id = app.selected.unwrap();
+            let before = app.doc.clone();
+            draw(&mut app);
+            assert_eq!(app.doc, before, "{}", p.id);
+            app.doc.objects.retain(|o| o.id != id);
+        }
+        for f in echo_phenomena::surfaces::FINISHES {
+            app.page = Page::Sky;
+            let g = app.doc.world.ground.unwrap_or(0);
+            app.doc.world.ground = Some(g);
+            app.doc.materials[g].finish = Some(crate::phenomena::Finish {
+                id: f.id.into(),
+                inputs: std::collections::BTreeMap::new(),
+            });
+            let before = app.doc.clone();
+            draw(&mut app);
+            assert_eq!(app.doc, before, "{}", f.id);
+        }
+    }
+}

@@ -34,7 +34,18 @@ pub fn shutter(xyz: &[[f32; 3]], d: &Develop) -> f64 {
             if n == 0 {
                 return 1.0;
             }
-            10.0 / d.iso / (sum / n as f64).exp() * stops.exp2()
+            // A small bright thing in the dark (a flame, a star) must not burn out: the brightest tenth of the
+            // lit picture stays below white.
+            let mut lit: Vec<f64> = xyz
+                .iter()
+                .map(|p| K_M * f64::from(p[1]))
+                .filter(|&e| e > 1e-12 && e.is_finite())
+                .collect();
+            lit.sort_by(f64::total_cmp);
+            let at = |permille: usize| lit[(lit.len() * permille / 1000).min(lit.len() - 1)];
+            let bright = at(900).max(0.25 * at(993));
+            let grey = (sum / n as f64).exp().max(MID_GREY * bright);
+            10.0 / d.iso / grey * stops.exp2()
         }
     }
 }

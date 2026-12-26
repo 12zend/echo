@@ -454,7 +454,7 @@ fn invert(
         at(Vec3::new(0.0, 0.0, 1.0)) - o,
     );
     let back = m.inverse();
-    back.is_finite().then(|| move |p: DVec3| back * (p - o))
+    back.is_finite().then_some(move |p: DVec3| back * (p - o))
 }
 
 /// Colour for the light view.

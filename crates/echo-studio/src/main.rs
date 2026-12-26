@@ -9,7 +9,7 @@ use echo_studio::{import, project};
 
 const USAGE: &str = "使い方:
   echo-studio [プロジェクト | モデル]
-  echo-studio render <プロジェクト | モデル> --out <画像.png|.exr> [--size 幅x高さ] [--spp 数]
+  echo-studio render <プロジェクト | モデル | 現象の名前> --out <画像.png|.exr> [--size 幅x高さ] [--spp 数]
   echo-studio report <モデル>";
 
 fn main() -> ExitCode {
@@ -36,6 +36,22 @@ fn main() -> ExitCode {
 }
 
 fn open(path: &Path) -> Result<Document, String> {
+    if let Some(p) = path
+        .to_str()
+        .filter(|_| !path.exists())
+        .and_then(echo_phenomena::find)
+    {
+        let mut doc = Document::default();
+        let what = echo_studio::phenomena::Use {
+            id: p.id.into(),
+            inputs: std::collections::BTreeMap::new(),
+            time: 0.5 * p.duration.unwrap_or(0.0),
+        };
+        let kind = echo_studio::doc::ObjectKind::Phenomenon(what);
+        let id = doc.add(p.label, Transform::default(), kind);
+        doc.show(id);
+        return Ok(doc);
+    }
     if !import::is_model(path) {
         return project::load(path);
     }
