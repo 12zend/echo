@@ -12,12 +12,16 @@
 //!
 //! Terms: PH-08-038, PH-08-085, PH-08-086
 
+use std::sync::Arc;
+
 use echo_core::spectral::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, Spectrum};
 use echo_core::units::Length;
 use echo_optmat::bsdf::Bsdf;
 use echo_optmat::bsdf::multiscatter::{ConductorFresnel, Multiscatter};
 use echo_optmat::dispersion::{Glass, GlassError};
 use echo_optmat::fresnel::ComplexIor;
+
+use super::extended::Extended;
 
 /// How a rough (`alpha > 0`) conductor or dielectric scatters inside its microsurface.
 ///
@@ -73,6 +77,11 @@ pub enum SpectralSurface {
         /// Single or multiple scattering of the rough lobe.
         scattering: Scattering,
     },
+    /// Films, coats, gratings, dyes, sheets, retroreflectors and dust, computed by
+    /// [`super::extended`].
+    ///
+    /// Terms: PH-08-052, PH-08-058
+    Extended(Arc<Extended>),
 }
 
 impl SpectralSurface {
@@ -109,7 +118,7 @@ impl SpectralSurface {
                 scattering: current,
                 ..
             } => *current = scattering,
-            Self::Lambert { .. } => {}
+            Self::Lambert { .. } | Self::Extended(_) => {}
         }
         self
     }
@@ -195,7 +204,7 @@ impl SpectralSurface {
     /// Terms: PH-08-085
     pub fn is_specular(&self) -> bool {
         match self {
-            Self::Lambert { .. } => false,
+            Self::Lambert { .. } | Self::Extended(_) => false,
             Self::Conductor { alpha, .. } | Self::Dielectric { alpha, .. } => *alpha == 0.0,
         }
     }
@@ -207,7 +216,7 @@ impl SpectralSurface {
     /// Terms: PH-08-084
     pub fn multiscatter_at(&self, lambda: Length, front_face: bool) -> Option<Multiscatter> {
         match self {
-            Self::Lambert { .. } => None,
+            Self::Lambert { .. } | Self::Extended(_) => None,
             Self::Conductor {
                 n,
                 k,
@@ -249,6 +258,8 @@ impl SpectralSurface {
             Self::Lambert { albedo } => Bsdf::Lambert {
                 albedo: albedo.eval(lambda),
             },
+            // The extended tracer resolves these itself.
+            Self::Extended(_) => Bsdf::Lambert { albedo: 0.0 },
             Self::Conductor { n, k, alpha, .. } => {
                 let ior = ComplexIor::new(n.eval(lambda), k.eval(lambda));
                 if *alpha > 0.0 {

@@ -18,8 +18,8 @@
 //! below 1 violates the bound, and the tests check that the error then appears.
 //!
 //! Positions and lengths are in metres (SI). Directions must be unit vectors, so that a
-//! parameter `t` is a distance. The medium is a single-ray primitive; coupling to the integrator
-//! is a later step.
+//! parameter `t` is a distance. The medium is a single-ray primitive; the path tracer couples density
+//! fields through [`crate::integrator::extended::Volume`].
 //!
 //! Terms: PH-08-026, PH-08-027, PH-08-090
 
@@ -113,7 +113,7 @@ impl Aabb {
     }
 }
 
-fn component(v: Vec3<f64>, axis: usize) -> f64 {
+pub(crate) fn component(v: Vec3<f64>, axis: usize) -> f64 {
     match axis {
         0 => v.x,
         1 => v.y,
@@ -176,7 +176,46 @@ impl Lattice {
         self.values[i + self.dims[0] * (j + self.dims[1] * k)]
     }
 
-    fn trilinear(&self, p: Vec3<f64>) -> f64 {
+    /// Largest node value.
+    pub(crate) fn max(&self) -> f64 {
+        self.values.iter().copied().fold(0.0, f64::max)
+    }
+
+    /// Nodes as `(position, value)`, and the volume of a cell.
+    pub(crate) fn nodes(&self) -> impl Iterator<Item = (Vec3<f64>, f64)> + '_ {
+        let [nx, ny, _] = self.dims;
+        self.values.iter().enumerate().map(move |(n, &v)| {
+            let (i, j, k) = (n % nx, n / nx % ny, n / (nx * ny));
+            let at = Vec3::new(i as f64, j as f64, k as f64) * self.spacing;
+            (self.origin + at, v)
+        })
+    }
+
+    /// Node spacing, m.
+    pub(crate) fn spacing(&self) -> f64 {
+        self.spacing
+    }
+
+    /// Node counts.
+    pub(crate) fn dims(&self) -> [usize; 3] {
+        self.dims
+    }
+
+    /// Box spanned by the nodes.
+    ///
+    /// Terms: PH-08-026
+    pub fn bounds(&self) -> Aabb {
+        let n = self.dims.map(|d| (d - 1) as f64 * self.spacing);
+        Aabb {
+            min: self.origin,
+            max: self.origin + Vec3::new(n[0], n[1], n[2]),
+        }
+    }
+
+    /// Interpolated value at `p`, 0 outside the lattice.
+    ///
+    /// Terms: PH-08-026
+    pub fn trilinear(&self, p: Vec3<f64>) -> f64 {
         let mut base = [0usize; 3];
         let mut frac = [0.0f64; 3];
         for axis in 0..3 {
@@ -205,7 +244,7 @@ impl Lattice {
 
     /// Upper bound of the lattice density over `b`: the maximum of the nodes whose cells touch
     /// `b` (0 when the box lies outside the lattice).
-    fn max_over(&self, b: &Aabb) -> f64 {
+    pub(crate) fn max_over(&self, b: &Aabb) -> f64 {
         let mut lo = [0usize; 3];
         let mut hi = [0usize; 3];
         for axis in 0..3 {
@@ -274,7 +313,7 @@ pub enum Density {
 
 impl Density {
     /// Density at `p`, without the domain check.
-    fn value(&self, p: Vec3<f64>) -> f64 {
+    pub(crate) fn value(&self, p: Vec3<f64>) -> f64 {
         match self {
             Self::Lattice(lattice) => lattice.trilinear(p),
             Self::Exponential {
@@ -299,7 +338,7 @@ impl Density {
     }
 
     /// An upper bound of the density over the box `b` (exact for the analytic profiles).
-    fn max_over(&self, b: &Aabb) -> f64 {
+    pub(crate) fn max_over(&self, b: &Aabb) -> f64 {
         match self {
             Self::Lattice(lattice) => lattice.max_over(b),
             // Monotone decreasing along the axis, so the maximum sits at the lower corner.
@@ -322,7 +361,7 @@ impl Density {
     }
 
     /// Checks the parameters, and that the density is non-negative on `domain`.
-    fn validate(&self, domain: &Aabb) -> Result<(), HeterogeneousError> {
+    pub(crate) fn validate(&self, domain: &Aabb) -> Result<(), HeterogeneousError> {
         let bad = |name: &'static str, value: f64| {
             Err(HeterogeneousError::InvalidParameter { name, value })
         };

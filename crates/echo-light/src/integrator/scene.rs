@@ -3,13 +3,14 @@
 //!
 //! Terms: PH-08-001, PH-08-002, PH-08-007
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use echo_core::math::Vec3;
 use echo_core::spectral::Spectrum;
 use echo_core::units::{Length, SpectralRadiance};
 
 use super::environment::EnvironmentMap;
+use super::extended::{Bender, Lights, Thermal, Volume};
 use super::sun::SunDisk;
 use super::surface::SpectralSurface;
 use super::texture::{Mask, SpectralMap};
@@ -51,6 +52,14 @@ pub struct Material {
     ///
     /// Terms: PH-08-085
     pub emission_map: Option<SpectralMap>,
+    /// Emitted radiance over wavelength, added to `emission`.
+    ///
+    /// Terms: PH-08-061
+    pub emission_spectrum: Option<Spectrum>,
+    /// Glow of the hot surface.
+    ///
+    /// Terms: PH-08-059
+    pub thermal: Option<Thermal>,
 }
 
 impl Material {
@@ -72,6 +81,8 @@ impl Material {
             exterior: None,
             reflectance_map: None,
             emission_map: None,
+            emission_spectrum: None,
+            thermal: None,
         }
     }
 
@@ -106,6 +117,29 @@ impl Material {
     pub fn with_emission_map(mut self, map: SpectralMap) -> Self {
         self.emission_map = Some(map);
         self
+    }
+
+    /// Adds light with a spectrum, in the unit of [`SpectralRadiance`].
+    ///
+    /// Terms: PH-08-061
+    pub fn with_emission_spectrum(mut self, spectrum: Spectrum) -> Self {
+        self.emission_spectrum = Some(spectrum);
+        self
+    }
+
+    /// Makes the surface glow by its temperature.
+    ///
+    /// Terms: PH-08-059
+    pub fn with_thermal(mut self, thermal: Thermal) -> Self {
+        self.thermal = Some(thermal);
+        self
+    }
+
+    /// Whether only the extended tracer can compute the material.
+    fn is_extended(&self) -> bool {
+        matches!(self.surface, SpectralSurface::Extended(_))
+            || self.emission_spectrum.is_some()
+            || self.thermal.is_some()
     }
 
     /// Adds a uniform self-emission to this material.
@@ -365,6 +399,23 @@ pub struct Scene {
     sun: Option<SunDisk>,
     ambient: Option<MediumSpec>,
     portals: Vec<Portal>,
+    volumes: Vec<Volume>,
+    benders: Vec<Bender>,
+    /// Set by [`Self::use_extended`] or by the content.
+    extended: bool,
+    polarizing: bool,
+    lights: Cache,
+}
+
+/// Table of the lamps, made at the first use.
+#[derive(Debug, Clone, Default)]
+struct Cache(OnceLock<Arc<Lights>>);
+
+impl PartialEq for Cache {
+    /// The table follows from the scene, so it never tells two scenes apart.
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 impl Scene {
@@ -380,7 +431,67 @@ impl Scene {
             sun: None,
             ambient: None,
             portals: Vec::new(),
+            volumes: Vec::new(),
+            benders: Vec::new(),
+            extended: false,
+            polarizing: false,
+            lights: Cache::default(),
         }
+    }
+
+    /// Adds a cloud, smoke, a flame or another density field.
+    ///
+    /// Terms: PH-08-026
+    pub fn add_volume(&mut self, volume: Volume) {
+        self.volumes.push(volume);
+        self.extended = true;
+        self.lights = Cache::default();
+    }
+
+    /// The density fields.
+    ///
+    /// Terms: PH-08-026
+    pub fn volumes(&self) -> &[Volume] {
+        &self.volumes
+    }
+
+    /// Adds a region with curved rays.
+    ///
+    /// Terms: PH-18-086, PH-08-025
+    pub fn add_bender(&mut self, bender: Bender) {
+        self.benders.push(bender);
+        self.extended = true;
+    }
+
+    /// The regions with curved rays.
+    pub fn benders(&self) -> &[Bender] {
+        &self.benders
+    }
+
+    /// Uses the tracer of [`super::extended`] even for ordinary content. It samples lamps directly,
+    /// which the ordinary tracer does not.
+    ///
+    /// Terms: PH-08-085
+    pub fn use_extended(&mut self) {
+        self.extended = true;
+    }
+
+    /// Whether the scene is computed by the tracer of [`super::extended`].
+    pub fn is_extended(&self) -> bool {
+        self.extended
+    }
+
+    /// Whether the unpolarized result depends on the polarization inside the scene (polarizers).
+    pub(crate) fn needs_polarization(&self) -> bool {
+        self.polarizing
+    }
+
+    /// Lamps for next-event estimation.
+    pub(crate) fn lights(&self) -> Arc<Lights> {
+        self.lights
+            .0
+            .get_or_init(|| Arc::new(Lights::new(self)))
+            .clone()
     }
 
     /// Sets the medium that fills all space outside the primitives' interiors. It is infinite:
@@ -492,6 +603,12 @@ impl Scene {
     ///
     /// Terms: PH-08-002
     pub fn push(&mut self, primitive: Primitive) {
+        self.extended |= primitive.material.is_extended();
+        self.polarizing |= matches!(
+            &primitive.material.surface,
+            SpectralSurface::Extended(e) if e.is_polarizing()
+        );
+        self.lights = Cache::default();
         self.primitives.push(primitive);
     }
 
@@ -552,12 +669,18 @@ impl Scene {
     ///
     /// Terms: PH-08-002
     pub fn intersect(&self, ray: &Ray) -> Option<(Hit, &Primitive)> {
+        let (hit, i) = self.intersect_indexed(ray)?;
+        Some((hit, &self.primitives[i]))
+    }
+
+    /// As [`Self::intersect`], with the index of the primitive.
+    pub(crate) fn intersect_indexed(&self, ray: &Ray) -> Option<(Hit, usize)> {
         let mut query = *ray;
-        let mut best: Option<(Hit, &Primitive)> = None;
-        for primitive in &self.primitives {
+        let mut best = None;
+        for (i, primitive) in self.primitives.iter().enumerate() {
             if let Some(hit) = primitive.intersect(&query) {
                 query.t_max = hit.t;
-                best = Some((hit, primitive));
+                best = Some((hit, i));
             }
         }
         best

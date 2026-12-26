@@ -5,6 +5,7 @@
 mod camera;
 pub mod caustic_map;
 mod environment;
+pub mod extended;
 pub mod light;
 mod lobe;
 pub mod manifold;

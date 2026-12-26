@@ -118,7 +118,7 @@ fn nee_map(
 /// `normal` is the outward geometric normal of the hit, and `smooth` selects the specular case (the microfacet normal is then `normal`).
 /// The result has unit unpolarized response and is expressed in the frames of
 /// [`incident_frame`] and [`exitant_frame`] for the same `wo` and `wi`.
-fn surface_shape(
+pub(crate) fn surface_shape(
     surface: &SpectralSurface,
     lambda: Length,
     normal: Vec3<f64>,
@@ -127,7 +127,9 @@ fn surface_shape(
     smooth: bool,
 ) -> Mueller {
     match surface {
-        SpectralSurface::Lambert { .. } => Mueller::ideal_depolarizer(),
+        SpectralSurface::Lambert { .. } | SpectralSurface::Extended(_) => {
+            Mueller::ideal_depolarizer()
+        }
         SpectralSurface::Conductor { n, k, .. } => {
             let ior = ComplexIor::new(n.eval(lambda), k.eval(lambda));
             let h = microfacet_normal(normal, wo, wi, smooth, true, 1.0, 1.0);
@@ -206,6 +208,22 @@ pub fn trace_path_polarized<const N: usize>(
     config: &PathConfig,
     camera_reference: Vec3<f64>,
 ) -> [Stokes; N] {
+    if scene.is_extended() {
+        let camera = Frame::new(-ray.dir, camera_reference);
+        let mut config = *config;
+        config.light_split = false;
+        return super::extended::trace::<N, true>(
+            scene,
+            ray,
+            wavelengths,
+            rng,
+            pixel,
+            sample,
+            &config,
+            camera_reference,
+        )
+        .map(|s| Stokes::new(s, camera));
+    }
     assert!(
         !config.light_split,
         "the caustic split is not implemented for polarized light"

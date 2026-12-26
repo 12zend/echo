@@ -169,6 +169,10 @@ pub fn trace_light_sample<C: CameraConnector>(
     seed: u64,
     index: u32,
 ) -> Option<LightSample> {
+    // This tracer knows neither density fields nor curved rays; the path tracer keeps the class.
+    if !scene.volumes().is_empty() || !scene.benders().is_empty() {
+        return None;
+    }
     let sun = scene.sun()?;
     let rng = Rng::new(seed, STREAM_LIGHT);
     let eye_rng = Rng::new(seed, STREAM_EYE);

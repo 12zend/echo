@@ -45,6 +45,14 @@ impl Rng {
         }
     }
 
+    /// The generator of another stream with the same seed.
+    pub fn with_stream(&self, stream: u32) -> Self {
+        Self {
+            key: self.key,
+            stream,
+        }
+    }
+
     /// Returns 128 random bits for the given work item, sample and dimension.
     ///
     /// Terms: PH-30-037

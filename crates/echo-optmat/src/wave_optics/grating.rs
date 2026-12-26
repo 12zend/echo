@@ -102,6 +102,22 @@ pub fn sawtooth_efficiency_numeric(cycles: f64, order: i32, samples: usize) -> f
     acc.norm_sqr()
 }
 
+/// Scalar efficiency of order `order` of a rectangular (lamellar) profile that fills the share
+/// `duty` of the period with the phase step `cycles`: `c_0 = 1 + w (e^{iφ} − 1)`,
+/// `c_m = w sinc(m w) (e^{iφ} − 1)` up to a unit phase, with `φ = 2π · cycles`. The tracks of an
+/// optical disc are close to this profile.
+///
+/// Terms: PH-08-077
+pub fn lamellar_efficiency(cycles: f64, duty: f64, order: i32) -> f64 {
+    let step = 2.0 * (1.0 - (2.0 * PI * cycles).cos());
+    if order == 0 {
+        1.0 - duty * (1.0 - duty) * step
+    } else {
+        let s = duty * sinc(f64::from(order) * duty);
+        s * s * step
+    }
+}
+
 /// Average of `f(dx, dy)` over a uniform disk of radius `radius` (the apparent
 /// solar disk, as a direction offset in radians), by polar midpoint quadrature
 /// with `rings` radial and `spokes` azimuthal nodes.

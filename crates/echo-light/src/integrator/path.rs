@@ -247,6 +247,34 @@ pub fn trace_path_mapped<const N: usize>(
     config: &PathConfig,
     map: Option<&CausticMap>,
 ) -> [SpectralRadiance; N] {
+    if scene.is_extended() {
+        // Any axis across the ray: the radiance does not depend on it.
+        let axis = crate::polarization::vertex::scattering_normal(ray.dir, ray.dir);
+        let s = if scene.needs_polarization() {
+            super::extended::trace::<N, true>(
+                scene,
+                ray,
+                wavelengths,
+                rng,
+                pixel,
+                sample,
+                config,
+                axis,
+            )
+        } else {
+            super::extended::trace::<N, false>(
+                scene,
+                ray,
+                wavelengths,
+                rng,
+                pixel,
+                sample,
+                config,
+                axis,
+            )
+        };
+        return s.map(|s| SpectralRadiance::new(s[0]));
+    }
     assert!(
         map.is_none() || config.manifold.is_none(),
         "the caustic map and the manifold search classify the same paths; enable one of them"
@@ -1097,7 +1125,7 @@ pub(crate) fn bsdf_hit_weight(
 }
 
 /// Balance-exponent-2 (power) heuristic of two strategies with densities `p` and `q`.
-fn power_heuristic(p: f64, q: f64) -> f64 {
+pub(crate) fn power_heuristic(p: f64, q: f64) -> f64 {
     let (p2, q2) = (p * p, q * q);
     if p2 + q2 > 0.0 { p2 / (p2 + q2) } else { 0.0 }
 }

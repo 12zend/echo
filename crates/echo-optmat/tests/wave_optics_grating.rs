@@ -145,3 +145,28 @@ fn invalid_grating_inputs_are_rejected() {
         Err(WaveError::InvalidWavelength)
     );
 }
+
+#[test]
+fn lamellar_orders_share_the_light_and_match_the_sum_over_the_profile() {
+    use echo_optmat::wave_optics::grating::lamellar_efficiency;
+    for (cycles, duty) in [(0.25, 0.5), (0.4, 0.3)] {
+        let total: f64 = (-20_000..=20_000)
+            .map(|m| lamellar_efficiency(cycles, duty, m))
+            .sum();
+        assert!((total - 1.0).abs() < 1e-4, "{total}");
+        for m in -3..=3 {
+            // Fourier coefficient of the phase profile, by the midpoint rule.
+            let n = 100_000;
+            let (mut re, mut im) = (0.0, 0.0);
+            for k in 0..n {
+                let x = (f64::from(k) + 0.5) / f64::from(n);
+                let step = if x < duty { cycles } else { 0.0 };
+                let a = 2.0 * std::f64::consts::PI * (step - f64::from(m) * x);
+                re += a.cos() / f64::from(n);
+                im += a.sin() / f64::from(n);
+            }
+            let got = lamellar_efficiency(cycles, duty, m);
+            assert!((re * re + im * im - got).abs() < 1e-6);
+        }
+    }
+}
