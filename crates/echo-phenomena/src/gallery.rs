@@ -231,7 +231,7 @@ impl Shot {
         lit.sort_by(f64::total_cmp);
         let at = |permille: usize| lit.get(lit.len() * permille / 1000).copied().unwrap_or(1.0);
         // A small bright thing in the dark must not burn out.
-        let bright = at(900).max(0.25 * at(993));
+        let bright = at(900).max(0.4 * at(993));
         let gain = 0.6 * stops.exp2() / bright.max(1e-300);
         self.xyz
             .iter()
