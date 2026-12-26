@@ -178,7 +178,9 @@ mod tests {
             }
         }
         q[3][3] = 0.5
-            * (ja[0][0] * jb[1][1] + ja[1][1] * jb[0][0] - ja[0][1] * jb[1][0] - ja[1][0] * jb[0][1]);
+            * (ja[0][0] * jb[1][1] + ja[1][1] * jb[0][0]
+                - ja[0][1] * jb[1][0]
+                - ja[1][0] * jb[0][1]);
         q
     }
 
@@ -248,10 +250,7 @@ mod tests {
                 let u = k as f64 / 100.0;
                 let mu = sample_cos_theta(u, king);
                 let err = (scattering_cdf(mu, king) - u).abs();
-                assert!(
-                    err < 1e-14,
-                    "king={king} u={u}: mu={mu} err={err:e}"
-                );
+                assert!(err < 1e-14, "king={king} u={u}: mu={mu} err={err:e}");
             }
         }
     }

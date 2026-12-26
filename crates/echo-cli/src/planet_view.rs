@@ -44,6 +44,7 @@ use echo_core::rng::Rng;
 use echo_core::spectral::cie::cie1931_2deg;
 use echo_core::units::{Length, Power, Pressure, Radiance, Velocity};
 use echo_cosmos::earth::EarthModel;
+use echo_geo::field::LongitudeTrig;
 use echo_geo::surface_climate::Irradiance;
 use echo_geo::surface_climate::classes::{
     ClassParams, LAPSE_RATE_K_PER_M, PlaceClimate, SECONDS_PER_YEAR, classify, dryness_index,
@@ -56,7 +57,6 @@ use echo_geo::surface_climate::moisture::{
     solve_steady_budget_2d,
 };
 use echo_geo::surface_climate::orbit::Orbit;
-use echo_geo::field::LongitudeTrig;
 use echo_geo::terrain::{TerrainModel, TerrainParams};
 use echo_light::atmosphere::space::{ViewPath, space_radiance, view_path};
 use echo_light::atmosphere::trace::{GroundReflectance, Lambertian, SkySettings, SunBeam};

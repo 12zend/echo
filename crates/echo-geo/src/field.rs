@@ -284,7 +284,9 @@ mod tests {
     #[test]
     fn sample_ring_matches_sample() {
         let field = Field::power_law(7, 32, 2.16);
-        let phis: Vec<f64> = (0..40).map(|j| (j as f64 + 0.5) * std::f64::consts::TAU / 40.0).collect();
+        let phis: Vec<f64> = (0..40)
+            .map(|j| (j as f64 + 0.5) * std::f64::consts::TAU / 40.0)
+            .collect();
         let trig = LongitudeTrig::new(field.lmax(), &phis);
         let mut p_scratch = Vec::new();
         let mut out = vec![0.0; phis.len()];

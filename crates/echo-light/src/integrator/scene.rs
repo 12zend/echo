@@ -388,7 +388,10 @@ fn primitive_bounds(shape: &PrimitiveShape) -> Option<([f64; 3], [f64; 3])> {
         PrimitiveShape::Analytic(Shape::Sphere(s)) => {
             let c = [s.center.x, s.center.y, s.center.z];
             let r = s.radius;
-            Some(pad([c[0] - r, c[1] - r, c[2] - r], [c[0] + r, c[1] + r, c[2] + r]))
+            Some(pad(
+                [c[0] - r, c[1] - r, c[2] - r],
+                [c[0] + r, c[1] + r, c[2] + r],
+            ))
         }
         PrimitiveShape::Analytic(Shape::Plane(_)) => None,
         PrimitiveShape::Analytic(Shape::Triangle(t)) => {
@@ -419,12 +422,18 @@ fn primitive_bounds(shape: &PrimitiveShape) -> Option<([f64; 3], [f64; 3])> {
         PrimitiveShape::Analytic(Shape::Annulus(a)) => {
             let c = [a.center.x, a.center.y, a.center.z];
             let r = a.outer_radius;
-            Some(pad([c[0] - r, c[1] - r, c[2] - r], [c[0] + r, c[1] + r, c[2] + r]))
+            Some(pad(
+                [c[0] - r, c[1] - r, c[2] - r],
+                [c[0] + r, c[1] + r, c[2] + r],
+            ))
         }
         PrimitiveShape::Analytic(Shape::Torus(t)) => {
             let c = [t.center.x, t.center.y, t.center.z];
             let r = t.major_radius + t.minor_radius;
-            Some(pad([c[0] - r, c[1] - r, c[2] - r], [c[0] + r, c[1] + r, c[2] + r]))
+            Some(pad(
+                [c[0] - r, c[1] - r, c[2] - r],
+                [c[0] + r, c[1] + r, c[2] + r],
+            ))
         }
         PrimitiveShape::Mesh(mesh) => mesh.bounds().map(|(lo, hi)| pad(lo, hi)),
     }

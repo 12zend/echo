@@ -242,7 +242,8 @@ pub fn render_dome(
     let s = w.min(h) as f64;
 
     let white_lum = file.dome.white_luminance_cd_m2;
-    let rows: Vec<(Vec<u8>, Vec<u8>, Vec<u8>, Vec<f64>)> = (0..h)
+    type DomeRow = (Vec<u8>, Vec<u8>, Vec<u8>, Vec<f64>);
+    let rows: Vec<DomeRow> = (0..h)
         .into_par_iter()
         .map(|py| {
             let mut ppm_row = Vec::with_capacity(w * 3);

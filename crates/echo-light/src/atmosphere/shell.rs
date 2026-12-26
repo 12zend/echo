@@ -698,13 +698,7 @@ impl SphericalAtmosphere {
     #[inline]
     fn interpolate(&self, values: &[f64], ln_values: &[f64], h: f64) -> f64 {
         let (k, t) = self.locate(h);
-        log_linear_precomp(
-            values[k],
-            values[k + 1],
-            ln_values[k],
-            ln_values[k + 1],
-            t,
-        )
+        log_linear_precomp(values[k], values[k + 1], ln_values[k], ln_values[k + 1], t)
     }
 }
 

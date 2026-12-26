@@ -252,7 +252,17 @@ pub fn trace_path_mapped<const N: usize>(
         "the caustic map and the manifold search classify the same paths; enable one of them"
     );
     if config.camera_branch == 0 {
-        return match walk(scene, ray, wavelengths, rng, pixel, sample, config, map, &[]) {
+        return match walk(
+            scene,
+            ray,
+            wavelengths,
+            rng,
+            pixel,
+            sample,
+            config,
+            map,
+            &[],
+        ) {
             Walk::Done(l) => l,
             Walk::Need(_) => unreachable!("camera_branch == 0 never requests a branch"),
         };

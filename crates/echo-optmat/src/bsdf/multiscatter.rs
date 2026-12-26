@@ -562,7 +562,9 @@ fn fresnel_dielectric(n_from: f64, n_to: f64, cos_i: f64) -> f64 {
 fn fresnel_conductor(f: ConductorFresnel, cos_i: f64) -> f64 {
     match f {
         ConductorFresnel::Constant(r) => r,
-        ConductorFresnel::Complex(ior) => energy_cos(ComplexIor::real(1.0), ior, cos_i).reflectance(),
+        ConductorFresnel::Complex(ior) => {
+            energy_cos(ComplexIor::real(1.0), ior, cos_i).reflectance()
+        }
     }
 }
 

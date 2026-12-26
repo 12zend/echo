@@ -215,7 +215,10 @@ impl EnvironmentMap {
     #[inline]
     fn local_angles(&self, d: Vec3<f64>) -> (f64, f64) {
         let elev = d.dot(self.zenith).clamp(-1.0, 1.0).asin();
-        let azim = d.dot(self.y_axis).atan2(d.dot(self.reference)).rem_euclid(TAU);
+        let azim = d
+            .dot(self.y_axis)
+            .atan2(d.dot(self.reference))
+            .rem_euclid(TAU);
         // `rem_euclid` can return `TAU` for a tiny negative input.
         (elev, if azim >= TAU { 0.0 } else { azim })
     }
