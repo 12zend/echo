@@ -3,6 +3,7 @@
 use std::f64::consts::PI;
 use std::sync::Arc;
 
+use echo_atmos::air::{Obstacle, Place, Source};
 use echo_chem::combustion::diffusion::{buoyant, hankel, mixture, soot};
 use echo_core::rng::Rng;
 use echo_core::spectral::Spectrum;
@@ -10,6 +11,7 @@ use echo_core::units::Quantity;
 use echo_light::integrator::extended::{ScalarField, Volume, VolumeEmission};
 use echo_light::volume::heterogeneous::Lattice;
 
+use crate::air::{LAMP_HEAT, SOOT, smoke, warm_body};
 use crate::fields::{cloud, tabulate};
 use crate::gallery::{Light, View};
 use crate::gas::{Rise, mapped, rise};
@@ -76,7 +78,7 @@ fn shining(field: Lattice, light: Spectrum) -> Result<Volume, String> {
 }
 
 fn candle(cx: &Cx) -> Result<Parts, String> {
-    let smoke = cx.get("soot") * 1e-6;
+    let soot_share = cx.get("soot") * 1e-6;
     let wax = 0.06;
     let base = wax + 0.008;
     let jet = buoyant::BuoyantJet::new(
@@ -128,7 +130,7 @@ fn candle(cx: &Cx) -> Result<Parts, String> {
         if x <= 0.0 {
             0.0
         } else {
-            smoke * (x * (1.0 - x)).max(0.0) * 4.0 * ((p.y - base) / (0.6 * tall)).min(1.0)
+            soot_share * (x * (1.0 - x)).max(0.0) * 4.0 * ((p.y - base) / (0.6 * tall)).min(1.0)
         }
     })?;
     let kelvin = tabulate(lo, hi, 129, |p| heat(mix(p)))?;
@@ -166,6 +168,22 @@ fn candle(cx: &Cx) -> Result<Parts, String> {
             sooty(cx, share, kelvin)?,
             shining(blue, bands(&radicals(1.0), 60.0))?,
         ],
+        // A candle burns 0.1 g of wax a minute (43 MJ/kg); a quarter of the heat leaves as radiation.
+        // Wax (CH2) gives 1.3 times its mass of water. A calm flame burns its soot (unverified).
+        sources: vec![{
+            let wax_rate = 1.7e-6 * cx.get("speed") / 0.75;
+            Source {
+                place: Place::Column {
+                    foot: [0.0, base + 0.4 * tall, 0.0],
+                    radius: 0.004,
+                    height: 0.6 * tall,
+                },
+                heat: 0.75 * 43e6 * wax_rate,
+                vapour: 1.3 * wax_rate,
+                smoke: [0.0; 2],
+            }
+        }],
+        obstacles: vec![Obstacle::Can([0.0; 3], [0.0, wax, 0.0], 0.011)],
         ..Parts::default()
     })
 }
@@ -209,6 +227,24 @@ fn bunsen(cx: &Cx, base: f64) -> Result<(Lattice, Lattice), String> {
     Ok((inner, outer))
 }
 
+/// Heat and vapour of a gas flame on the tube at the height `base`. Methane gives 35.8 MJ/m³ and two
+/// parts of water; about 15 % of the heat leaves as radiation (unverified).
+fn burnt_gas(cx: &Cx, base: f64) -> Source {
+    let ratio = cx.get("ratio");
+    let share = 1.0 / (1.0 + 9.52 / ratio);
+    let methane = PI * 0.006f64.powi(2) * cx.get("speed") * share;
+    Source {
+        place: Place::Column {
+            foot: [0.0, base + 0.01, 0.0],
+            radius: 0.008,
+            height: 0.03,
+        },
+        heat: 0.85 * 35.8e6 * methane,
+        vapour: 2.0 * 0.748 * methane,
+        smoke: [0.0; 2],
+    }
+}
+
 /// Tube of a burner.
 fn burner_tube(h: f64) -> Surf {
     let profile = [(0.0062, h), (0.0062, 0.012), (0.0075, 0.012), (0.0075, h)];
@@ -249,6 +285,8 @@ fn gas_burner(cx: &Cx) -> Result<Parts, String> {
             shining(inner, bands(&radicals(ratio), light))?,
             shining(outer, pale)?,
         ],
+        sources: vec![burnt_gas(cx, h)],
+        obstacles: vec![Obstacle::Can([0.0; 3], [0.0, h, 0.0], 0.0075)],
         ..Parts::default()
     })
 }
@@ -323,6 +361,8 @@ fn flame_test(cx: &Cx) -> Result<Parts, String> {
             shining(inner, bands(&radicals(cx.get("ratio")), light))?,
             shining(coloured, bands(SALTS[k].1, 0.3 * light * amount))?,
         ],
+        sources: vec![burnt_gas(cx, h)],
+        obstacles: vec![Obstacle::Can([0.0; 3], [0.0, h, 0.0], 0.0075)],
         ..Parts::default()
     })
 }
@@ -351,7 +391,10 @@ fn campfire(cx: &Cx) -> Result<Parts, String> {
             height,
             cells: 36,
             mixing: 0.005 * r * (g * r).sqrt(),
-            wind: cx.get("wind"),
+            wind: [
+                cx.of_air("wind", |a| a.wind[0])?,
+                cx.air.as_ref().map_or(0.0, |a| a.wind[1]),
+            ],
             duration: time * (r / 0.15).sqrt(),
             steps: 4000,
         },
@@ -367,13 +410,13 @@ fn campfire(cx: &Cx) -> Result<Parts, String> {
         },
         |_| 0.0,
     )?;
-    let smoke = cx.get("soot") * 1e-6;
+    let soot_share = cx.get("soot") * 1e-6;
     let share = mapped(&field, |p, z| {
         let x = (z / zs - 0.9) / 1.6;
         if x <= 0.0 || p.y < 0.1 * r {
             0.0
         } else {
-            smoke * 4.0 * (x * (1.0 - x)).max(0.0)
+            soot_share * 4.0 * (x * (1.0 - x)).max(0.0)
         }
     })?;
     let kelvin = mapped(&field, |_, z| heat(z))?;
@@ -406,9 +449,25 @@ fn campfire(cx: &Cx) -> Result<Parts, String> {
         0.16 * r * (1.0 - q * q).max(0.0) * (1.0 + 0.5 * n) + 1e-4
     });
     let coal = matte([0.04, 0.035, 0.03]).with_thermal(glow(cx, embers)?);
+    // 0.9 MW/m², three tenths of it radiation; wood gives 15 MJ/kg, half its mass of water and 1.5 % of
+    // its mass of soot (order of magnitude, unverified). Heskestad's law for the height of the flame.
+    let power = cx.get("supply") * 0.9e6 * PI * r * r;
+    let wood = power / 15e6;
+    let flame = (0.235 * (power / 1e3).powf(0.4) - 1.02 * 2.0 * r).max(r);
+    let fire = Source {
+        place: Place::Column {
+            foot: [0.0, 0.2 * r, 0.0],
+            radius: 0.8 * r,
+            height: 0.6 * flame,
+        },
+        heat: 0.7 * power,
+        vapour: 0.5 * wood,
+        smoke: smoke(0.015 * wood, SOOT),
+    };
     Ok(Parts {
         primitives: vec![logs.with(coal.clone())?, bed.with(coal)?],
         volumes: vec![sooty(cx, share, kelvin)?],
+        sources: vec![fire],
         ..Parts::default()
     })
 }
@@ -441,24 +500,43 @@ fn hot_bar(cx: &Cx) -> Result<Parts, String> {
             t[i] += dt * (flow - lost) / (rho_c * area);
         }
     }
+    let y = 0.03;
+    // The bar in tenths, each as warm as its middle.
+    let around = |i: usize| {
+        let x = (0.1 * i as f64 - 0.5) * length;
+        Obstacle::Box(
+            [x, y, -0.5 * side],
+            [x + 0.1 * length, y + side, 0.5 * side],
+        )
+    };
+    let air = cx.air.as_ref().map_or(20.0, |a| a.celsius);
+    let sources = (0..10)
+        .map(|i| {
+            let celsius = t[(i * 10 + 5).min(t.len() - 1)] - 273.15;
+            warm_body(around(i), celsius, 0.1 * length * edge, side, air)
+        })
+        .collect();
     let field = ScalarField::Axial {
         origin: v(-0.5 * length, 0.0, 0.0),
         axis: v(1.0, 0.0, 0.0),
         step: dx,
         values: t.into(),
     };
-    let y = 0.03;
     let bar = Surf::cuboid(
         v(-0.5 * length, y, -0.5 * side),
         v(0.5 * length, y + side, 0.5 * side),
     );
     let mut stand = Surf::cuboid(v(-0.12, 0.0, -0.04), v(-0.09, y, 0.04));
     stand.add(Surf::cuboid(v(0.15, 0.0, -0.04), v(0.18, y, 0.04)));
-    Ok(vec![
-        bar.with(matte([0.18, 0.17, 0.16]).with_thermal(glow(cx, field)?))?,
-        stand.with(matte([0.35, 0.33, 0.3]))?,
-    ]
-    .into())
+    Ok(Parts {
+        primitives: vec![
+            bar.with(matte([0.18, 0.17, 0.16]).with_thermal(glow(cx, field)?))?,
+            stand.with(matte([0.35, 0.33, 0.3]))?,
+        ],
+        sources,
+        obstacles: (0..10).map(around).collect(),
+        ..Parts::default()
+    })
 }
 
 fn temper_bar(cx: &Cx) -> Result<Parts, String> {
@@ -600,6 +678,10 @@ fn light_bulb(cx: &Cx) -> Result<Parts, String> {
         8,
         |_| 3e-4,
     ));
+    // Power of the filament.
+    let long: f64 = coil.windows(2).map(|p| (p[1] - p[0]).norm()).sum();
+    let power = e * cx.si("const.sigma_SB")? * kelvin.powi(4) * long * 2.0 * PI * 6e-5;
+    let globe = Obstacle::Ball([0.0, c, 0.0], r);
     let base = [
         (0.0, 0.0),
         (0.006, 0.0),
@@ -607,13 +689,22 @@ fn light_bulb(cx: &Cx) -> Result<Parts, String> {
         (0.0135, 0.0298),
         (0.0, 0.0298),
     ];
-    Ok(vec![
-        glass.with(bare(vec![wall]))?,
-        wire.with(matte([0.0; 3]).with_emission_spectrum(light))?,
-        posts.with(metal("Fe", 0.2)?)?,
-        Surf::lathe(&base, 48).with(metal("Al", 0.2)?)?,
-    ]
-    .into())
+    Ok(Parts {
+        primitives: vec![
+            glass.with(bare(vec![wall]))?,
+            wire.with(matte([0.0; 3]).with_emission_spectrum(light))?,
+            posts.with(metal("Fe", 0.2)?)?,
+            Surf::lathe(&base, 48).with(metal("Al", 0.2)?)?,
+        ],
+        sources: vec![Source {
+            place: Place::Around(globe),
+            heat: LAMP_HEAT * power,
+            vapour: 0.0,
+            smoke: [0.0; 2],
+        }],
+        obstacles: vec![globe],
+        ..Parts::default()
+    })
 }
 
 fn fireball(cx: &Cx) -> Result<Parts, String> {
@@ -628,7 +719,7 @@ fn fireball(cx: &Cx) -> Result<Parts, String> {
             height: 11.0 * r,
             cells: 60,
             mixing: 0.004 * r * (g * r).sqrt(),
-            wind: 0.0,
+            wind: [0.0; 2],
             duration: cx.time.max(1e-3),
             steps: 4000,
         },

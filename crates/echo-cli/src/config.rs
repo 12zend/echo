@@ -50,6 +50,10 @@ pub struct SceneFile {
     /// Entries of the catalogue of phenomena (`echo-cli phenomena` lists them).
     #[serde(default, rename = "phenomenon")]
     pub phenomena: Vec<PhenomenonSection>,
+    /// Air that all things of the scene share. Absent means that the phenomena which need air move
+    /// their own.
+    #[serde(default)]
+    pub air: Option<AirSection>,
     /// Spectral sky radiance seen through the windows (provisional, T-0063). Absent means a
     /// black sky, as before.
     #[serde(default)]
@@ -317,6 +321,80 @@ pub struct PhenomenonSection {
     /// Inputs that differ from the real defaults, in the units of the catalogue.
     #[serde(default)]
     pub inputs: BTreeMap<String, f64>,
+}
+
+/// Air of the scene: a room, a garden or a landscape. Every flame, lamp, hot body, cup of water and
+/// stick of incense gives its heat, vapour and smoke to it, all solid things stand in its way, and
+/// the sunlit ground warms it.
+///
+/// Terms: PH-05-029, PH-05-054, PH-08-108, PH-09-013
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct AirSection {
+    /// Lowest corner (m). Its height is that of the floor. Absent, together with `max`, means a box
+    /// around the things.
+    pub min: Option<[f64; 3]>,
+    /// Highest corner (m).
+    pub max: Option<[f64; 3]>,
+    /// Cells along the longest side.
+    pub cells: usize,
+    /// `"open"`: fresh air at the sides and above. `"repeat"`: the scene goes on in the same way
+    /// sideways, as a wide landscape does.
+    pub sides: String,
+    /// Temperature at the ground (°C).
+    pub temperature_c: f64,
+    /// Relative humidity at the ground (%).
+    pub humidity_percent: f64,
+    /// Pressure at the ground (Pa).
+    pub pressure_pa: f64,
+    /// Wind along x and z (m/s).
+    pub wind_m_s: [f64; 2],
+    /// Height of the well-mixed air (m).
+    pub mixed_height_m: f64,
+    /// Rise of the potential temperature above it (K/km).
+    pub stability_k_per_km: f64,
+    /// Roughness length of the ground (m).
+    pub roughness_m: f64,
+    /// Whether the Sun of the scene warms the ground and the tops of things.
+    pub sun_warms: bool,
+    /// Share of the heat of the ground that evaporates water: 0 for dry sand, about 0.5 for grass.
+    pub ground_wet: f64,
+    /// Heat of the ground (W/m²) in place of that from the Sun.
+    pub ground_heat_w_m2: Option<f64>,
+    /// Droplets per m³ of cloudy air. Absent means 3e8 for clouds and 5e10 for steam.
+    pub nuclei_per_m3: Option<f64>,
+    /// Whether warm air bends the light.
+    pub haze: bool,
+    /// Time that the air has moved before the picture (s). Absent means until the plumes have
+    /// filled the box.
+    pub time_s: Option<f64>,
+    /// Seed of the turbulence.
+    pub seed: u64,
+}
+
+impl Default for AirSection {
+    fn default() -> Self {
+        Self {
+            min: None,
+            max: None,
+            cells: 72,
+            sides: "open".into(),
+            temperature_c: 20.0,
+            humidity_percent: 50.0,
+            pressure_pa: 101_325.0,
+            wind_m_s: [0.0; 2],
+            mixed_height_m: 0.0,
+            stability_k_per_km: 0.0,
+            roughness_m: 1e-3,
+            sun_warms: true,
+            ground_wet: 0.5,
+            ground_heat_w_m2: None,
+            nuclei_per_m3: None,
+            haze: true,
+            time_s: None,
+            seed: 1,
+        }
+    }
 }
 
 fn default_scale() -> f64 {

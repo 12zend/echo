@@ -1,0 +1,70 @@
+# One air for everything on the table: the heat of the candle and of the coffee, the smoke of the
+# incense and the steam move in the same draught, and bend each other's way.
+[meta]
+title = "一つの空気を分け合う机の上"
+note = "ろうそくの熱、線香の煙、コーヒーの湯気が、同じすきま風の中で動く"
+
+[render]
+width = 480
+height = 320
+spp = 64
+seed = 1
+
+[camera]
+eye = [0.05, 0.27, 0.95]
+target = [0.03, 0.17, 0.0]
+up = [0.0, 1.0, 0.0]
+model = "thin_lens"
+focal_length_m = 0.050
+f_number = 11.0
+focus_distance_m = 0.95
+sensor_width_m = 0.036
+sensor_height_m = 0.024
+
+[sun]
+zenith_deg = 40.0
+azimuth_deg = 200.0
+enabled = false
+
+[sky]
+temperature_k = 5772.0
+horizontal_ratio = 0.002
+
+[ground]
+albedo = 0.12
+
+[air]
+min = [-0.3, 0.0, -0.18]
+max = [0.42, 0.5, 0.18]
+cells = 100
+temperature_c = 15.0
+humidity_percent = 60.0
+wind_m_s = [0.06, 0.0]
+time_s = 6.0
+
+[[phenomenon]]
+kind = "candle"
+position = [0.02, 0.0, 0.0]
+
+[[phenomenon]]
+kind = "incense"
+position = [-0.13, 0.0, 0.0]
+[phenomenon.inputs]
+burn = 2.0
+
+[[phenomenon]]
+kind = "hot_drink"
+position = [0.17, 0.0, 0.0]
+
+[sensor]
+qe = 0.5
+gain_e_per_dn = 2.0
+full_well_e = 30000.0
+read_noise_e_rms = 3.0
+dark_rate_e_per_s = 0.1
+black_level_dn = 512
+adc_bits = 14
+
+[exposure]
+rule = "auto"
+iso = 100.0

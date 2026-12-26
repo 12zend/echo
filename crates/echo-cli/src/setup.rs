@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use echo_atmos::air::Obstacle;
 use echo_core::math::Vec3;
 use echo_core::spectral::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, LAMBDA_RANGE_NM, Spectrum};
 use echo_core::units::{Area, Density, Frequency, Length, SpectralRadiance, Temperature, Time};
@@ -435,6 +436,10 @@ fn build_inner(
             }
         }
     }
+    let mut air = match &file.air {
+        Some(section) => Some(crate::phenomena::SharedAir::new(section)?),
+        None => None,
+    };
     for sphere in &file.spheres {
         if !sphere.radius_m.is_finite() || sphere.radius_m <= 0.0 {
             return Err(CliError("sphere radius must be positive".into()));
@@ -484,6 +489,16 @@ fn build_inner(
             }
             other => return Err(CliError(format!("unknown sphere material: {other}"))),
         };
+        if let Some(air) = &mut air {
+            let r = sphere.radius_m;
+            let size = (4.0 * std::f64::consts::PI * r * r, 2.0 * r);
+            air.body(
+                Obstacle::Ball(sphere.center, r),
+                sphere.finish.as_ref(),
+                size,
+                &params,
+            )?;
+        }
         let material = match &sphere.interior {
             None => material,
             Some(interior) => {
@@ -506,6 +521,12 @@ fn build_inner(
     // Each provisional albedo is recorded as a non-physical input in the metadata.
     for b in &file.boxes {
         let solid = box_solid(b.min, b.max)?;
+        if let Some(air) = &mut air {
+            let [x, y, z]: [f64; 3] = std::array::from_fn(|k| b.max[k] - b.min[k]);
+            let size = (2.0 * (x * y + y * z + z * x), x.max(y).max(z));
+            let body = Obstacle::Box(b.min, b.max);
+            air.body(body, b.finish.as_ref(), size, &params)?;
+        }
         if let Some(f) = &b.finish {
             let m = crate::phenomena::finish(f, &params, (v3(b.min), v3(b.max)), &mut materials)?;
             scene.push(Primitive::new(Mesh::new(solid.mesh()), m));
@@ -522,6 +543,12 @@ fn build_inner(
         ));
     }
     for q in &file.quads {
+        if let Some(air) = &mut air {
+            let (u, w) = (v3(q.edge_u), v3(q.edge_v));
+            let size = (2.0 * u.cross(w).norm(), u.norm().max(w.norm()));
+            let sheet = Obstacle::Sheet(q.origin, [q.edge_u, q.edge_v]);
+            air.body(sheet, q.finish.as_ref(), size, &params)?;
+        }
         if let Some(f) = &q.finish {
             let mesh = quad_mesh(q.origin, q.edge_u, q.edge_v)?;
             let (lo, hi) =
@@ -555,12 +582,15 @@ fn build_inner(
     }
 
     for p in &file.phenomena {
-        crate::phenomena::add(p, &params, &mut scene, &mut materials)?;
+        crate::phenomena::add(p, &params, air.as_mut(), &mut scene, &mut materials)?;
     }
 
     // Cups with water and ice (T-0063). The cup frame is mapped to the scene in `objects`.
     let mut cup_points: Vec<Vec3<f64>> = Vec::new();
     for c in &file.cups {
+        if let Some(air) = &mut air {
+            air.cup(c);
+        }
         let frame = CupFrame::new(c.base);
         let spec = cup_spec(c);
         let glass = Glass::load(&base_dir.join(&c.glass_file)).map_err(err)?;
@@ -730,6 +760,17 @@ fn build_inner(
     };
     if let Some(sun) = sun_disk.clone() {
         scene.set_sun(sun);
+    }
+    if let Some(air) = air {
+        let day = daylight(
+            &params,
+            &sun_model_disk,
+            file.sun.enabled,
+            physical.as_ref().map(|p| &p.record.summary),
+            file.sky.as_ref().map(|s| s.horizontal_ratio),
+        )?;
+        let ground = file.ground.enabled.then_some(albedo);
+        air.blow(&params, ground, &day, &mut scene, &mut materials)?;
     }
 
     // Caustic estimator (ADR-0004). The emission disk of the light tracer covers the bounding
@@ -1013,6 +1054,43 @@ fn wavelengths() -> Vec<Length> {
 }
 
 /// Box `min ≤ x ≤ max` as a closed convex solid (six facets).
+/// Light of the Sun and the sky on level ground over all wavelengths. The share of the light outside
+/// 360–830 nm is that of sunlight above the atmosphere.
+fn daylight(
+    params: &ParamSet,
+    sun: &SunDisk,
+    shines: bool,
+    physical: Option<&atmos::SkySummary>,
+    sky_ratio: Option<f64>,
+) -> Result<crate::phenomena::Daylight, CliError> {
+    let si = |id: &str| params.si_value(id).map_err(err);
+    let kelvin = si("astro.sun.effective_temperature")?;
+    // Irradiance of a disk with the mean radiance σ T⁴/π.
+    let normal = si("const.sigma_SB")? * kelvin.powi(4) * sun.half_angle().sin().powi(2);
+    let (direct, sky) = match physical {
+        Some(s) => {
+            let nm = sky::wavelengths_nm();
+            let band: f64 = atmos::solar_normal_irradiance(sun, &nm).iter().sum::<f64>()
+                * (nm[1] - nm[0])
+                * 1e-9;
+            let whole = normal / band;
+            (
+                s.direct_horizontal_w_m2 * whole,
+                s.scattered_horizontal_w_m2 * whole,
+            )
+        }
+        None => {
+            let direct = normal * sun.direction().y.max(0.0);
+            (direct, sky_ratio.unwrap_or(0.0) * direct)
+        }
+    };
+    Ok(crate::phenomena::Daylight {
+        direction: sun.direction(),
+        direct: if shines { direct } else { 0.0 },
+        sky,
+    })
+}
+
 fn box_solid(min: [f64; 3], max: [f64; 3]) -> Result<ConvexSolid, CliError> {
     if (0..3).any(|k| max[k].partial_cmp(&min[k]) != Some(std::cmp::Ordering::Greater)) {
         return Err(CliError("box max must exceed min on every axis".into()));

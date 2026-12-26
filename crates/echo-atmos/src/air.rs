@@ -92,25 +92,53 @@ pub struct Floor {
     pub vapour: f64,
     /// Roughness length, m. Zero: no friction.
     pub roughness: f64,
+    /// The Sun that warms the ground. Without it the ground is as warm everywhere.
+    pub sun: Option<Sunshine>,
 }
 
-/// Upright cylinder that gives heat, vapour and smoke to the air inside it.
+/// Sunshine on the ground and on the things in the air.
+///
+/// Terms: PH-06-004, PH-09-013
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sunshine {
+    /// Direction to the Sun, with a positive height.
+    pub direction: [f64; 3],
+    /// Share of the heat (and vapour) of the ground that is left in the shade: light of the sky.
+    pub shade: f64,
+    /// Heat that the sunlit tops of things give to the air, W/m².
+    pub tops: f64,
+}
+
+/// Where a source gives to the air.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Place {
+    /// The air inside an upright cylinder.
+    Column {
+        /// Middle of its foot, m.
+        foot: [f64; 3],
+        /// Radius, m.
+        radius: f64,
+        /// Height, m.
+        height: f64,
+    },
+    /// The air that touches a warm or cold thing.
+    Around(Obstacle),
+}
+
+/// Thing that gives heat, vapour and smoke to the air.
 ///
 /// Terms: PH-05-054
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Source {
-    /// Middle of its foot, m.
-    pub foot: [f64; 3],
-    /// Radius, m.
-    pub radius: f64,
-    /// Height, m.
-    pub height: f64,
-    /// Heat, W.
+    /// Air that gets it.
+    pub place: Place,
+    /// Heat, W. Negative for cold things.
     pub heat: f64,
     /// Water vapour, kg/s.
     pub vapour: f64,
-    /// Smoke, kg/s.
-    pub smoke: f64,
+    /// Smoke, as the cross-section for absorption and for scattering that is given off per second,
+    /// m²/s: the mass per second times the mass coefficient. Different smokes add up in one air.
+    pub smoke: [f64; 2],
 }
 
 /// Thing that the air flows around.
@@ -120,14 +148,116 @@ pub enum Obstacle {
     Box([f64; 3], [f64; 3]),
     /// Ball with its centre and radius, m.
     Ball([f64; 3], f64),
+    /// Cylinder: middle of its foot, vector from the foot to the top, radius, m.
+    Can([f64; 3], [f64; 3], f64),
+    /// Box that is turned: its middle and the vectors from there to the middles of three faces, m.
+    Turned([f64; 3], [[f64; 3]; 3]),
+    /// Wall without thickness, with a corner and its two edges, m. It fills the cells it crosses.
+    Sheet([f64; 3], [[f64; 3]; 2]),
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn minus(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|k| a[k] - b[k])
 }
 
 impl Obstacle {
-    fn holds(&self, p: [f64; 3]) -> bool {
-        match self {
+    /// Whether it fills the cell of the size `h` around `p`.
+    fn holds(&self, p: [f64; 3], h: f64) -> bool {
+        match *self {
             Self::Box(lo, hi) => (0..3).all(|k| lo[k] <= p[k] && p[k] <= hi[k]),
-            Self::Ball(c, r) => (0..3).map(|k| (p[k] - c[k]).powi(2)).sum::<f64>() <= r * r,
+            Self::Ball(c, r) => dot(minus(p, c), minus(p, c)) <= r * r,
+            Self::Can(foot, up, r) => {
+                let q = minus(p, foot);
+                let along = dot(q, up) / dot(up, up);
+                let side: [f64; 3] = std::array::from_fn(|k| q[k] - along * up[k]);
+                (0.0..=1.0).contains(&along) && dot(side, side) <= r * r
+            }
+            Self::Turned(c, axes) => {
+                let q = minus(p, c);
+                axes.iter().all(|&a| dot(q, a).abs() <= dot(a, a))
+            }
+            Self::Sheet(corner, [u, w]) => {
+                let n = [
+                    u[1] * w[2] - u[2] * w[1],
+                    u[2] * w[0] - u[0] * w[2],
+                    u[0] * w[1] - u[1] * w[0],
+                ];
+                let area = dot(n, n).sqrt();
+                let q = minus(p, corner);
+                // Half a cell in the direction in which the cells are crossed: no gaps.
+                let thick = n.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+                if area <= 0.0 || dot(q, n).abs() > 0.5 * h * thick * (1.0 + 1e-9) {
+                    return false;
+                }
+                // Coordinates along the edges.
+                let (uu, uw, ww) = (dot(u, u), dot(u, w), dot(w, w));
+                let (qu, qw) = (dot(q, u), dot(q, w));
+                let det = uu * ww - uw * uw;
+                let (a, b) = ((qu * ww - qw * uw) / det, (qw * uu - qu * uw) / det);
+                let (ea, eb) = (0.5 * h / uu.sqrt(), 0.5 * h / ww.sqrt());
+                (-ea..=1.0 + ea).contains(&a) && (-eb..=1.0 + eb).contains(&b)
+            }
         }
+    }
+
+    /// Smallest box around it, m.
+    pub fn bounds(&self) -> ([f64; 3], [f64; 3]) {
+        // Middle and half the extent along each axis.
+        let (c, e): ([f64; 3], [f64; 3]) = match *self {
+            Self::Box(lo, hi) => return (lo, hi),
+            Self::Ball(c, r) => (c, [r; 3]),
+            Self::Can(foot, up, r) => {
+                let long = dot(up, up);
+                (
+                    std::array::from_fn(|k| foot[k] + 0.5 * up[k]),
+                    std::array::from_fn(|k| {
+                        0.5 * up[k].abs() + r * (1.0 - up[k] * up[k] / long).max(0.0).sqrt()
+                    }),
+                )
+            }
+            Self::Turned(c, axes) => (
+                c,
+                std::array::from_fn(|k| axes.iter().map(|a| a[k].abs()).sum()),
+            ),
+            Self::Sheet(o, [u, w]) => (
+                std::array::from_fn(|k| o[k] + 0.5 * (u[k] + w[k])),
+                std::array::from_fn(|k| 0.5 * (u[k].abs() + w[k].abs())),
+            ),
+        };
+        (
+            std::array::from_fn(|k| c[k] - e[k]),
+            std::array::from_fn(|k| c[k] + e[k]),
+        )
+    }
+
+    /// Point in the middle.
+    pub fn middle(&self) -> [f64; 3] {
+        let (lo, hi) = self.bounds();
+        std::array::from_fn(|k| 0.5 * (lo[k] + hi[k]))
+    }
+}
+
+impl Place {
+    /// Smallest box around it, m.
+    pub fn bounds(&self) -> ([f64; 3], [f64; 3]) {
+        match *self {
+            Self::Column {
+                foot: [x, y, z],
+                radius: r,
+                height,
+            } => ([x - r, y, z - r], [x + r, y + height, z + r]),
+            Self::Around(o) => o.bounds(),
+        }
+    }
+
+    /// Point in the middle.
+    pub fn middle(&self) -> [f64; 3] {
+        let (lo, hi) = self.bounds();
+        std::array::from_fn(|k| 0.5 * (lo[k] + hi[k]))
     }
 }
 
@@ -167,6 +297,106 @@ impl Region {
         let q = [i % nx, i / nx % ny, i / (nx * ny)];
         std::array::from_fn(|k| self.lo[k] + (q[k] as f64 + 0.5) * self.cell)
     }
+
+    /// Whether the point is in the box.
+    pub fn contains(&self, p: [f64; 3]) -> bool {
+        self.cell_at(p).is_some()
+    }
+
+    /// Cell that holds a point.
+    fn cell_at(&self, p: [f64; 3]) -> Option<usize> {
+        let mut q = [0; 3];
+        for (k, q) in q.iter_mut().enumerate() {
+            let x = (p[k] - self.lo[k]) / self.cell;
+            if !(0.0..self.cells[k] as f64).contains(&x) {
+                return None;
+            }
+            *q = x as usize;
+        }
+        let [nx, ny, _] = self.cells;
+        Some(q[0] + nx * (q[1] + ny * q[2]))
+    }
+
+    /// Open cells that get what a source gives.
+    fn reach(&self, place: &Place, solid: &[bool]) -> Option<Vec<usize>> {
+        let [nx, ny, nz] = self.cells;
+        let h = self.cell;
+        let cells = 0..solid.len();
+        let inside: Vec<usize> = match place {
+            Place::Column {
+                foot,
+                radius,
+                height,
+            } => cells
+                .filter(|&i| {
+                    let p = self.center(i);
+                    !solid[i]
+                        && (p[0] - foot[0]).hypot(p[2] - foot[2]) <= *radius
+                        && (foot[1]..=foot[1] + height).contains(&p[1])
+                })
+                .collect(),
+            Place::Around(body) => {
+                let held: Vec<bool> = cells
+                    .clone()
+                    .map(|i| body.holds(self.center(i), h))
+                    .collect();
+                cells
+                    .filter(|&i| {
+                        let q = [i % nx, i / nx % ny, i / (nx * ny)];
+                        let stride = [1, nx, nx * ny];
+                        let n = [nx, ny, nz];
+                        !solid[i]
+                            && !held[i]
+                            && (0..3).any(|a| {
+                                q[a] > 0 && held[i - stride[a]]
+                                    || q[a] + 1 < n[a] && held[i + stride[a]]
+                            })
+                    })
+                    .collect()
+            }
+        };
+        if !inside.is_empty() {
+            return Some(inside);
+        }
+        // Smaller than a cell: the cell that holds its middle, or the first open one above.
+        let mut i = self.cell_at(place.middle())?;
+        while solid[i] {
+            if i / nx % ny + 1 == ny {
+                return None;
+            }
+            i += nx;
+        }
+        Some(vec![i])
+    }
+
+    /// Cells next to the ground (`false`) and above things (`true`) with the share of the heat they
+    /// get: 1 in the sun, `shade` where a thing is in the way.
+    fn warmed(&self, solid: &[bool], sun: Option<Sunshine>) -> Vec<(usize, bool, f64)> {
+        let [nx, ny, _] = self.cells;
+        (0..solid.len())
+            .into_par_iter()
+            .filter_map(|i| {
+                let above = i / nx % ny > 0;
+                if solid[i] || above && (sun.is_none() || !solid[i - nx]) {
+                    return None;
+                }
+                let Some(s) = sun else {
+                    return Some((i, above, 1.0));
+                };
+                let d = s.direction;
+                let step = 0.5 * self.cell / dot(d, d).sqrt();
+                let mut p = self.center(i);
+                loop {
+                    p = std::array::from_fn(|k| p[k] + step * d[k]);
+                    match self.cell_at(p) {
+                        None => return Some((i, above, 1.0)),
+                        Some(j) if solid[j] => return Some((i, above, s.shade)),
+                        Some(_) => {}
+                    }
+                }
+            })
+            .collect()
+    }
 }
 
 /// Reference values of a level.
@@ -192,6 +422,8 @@ pub struct Air {
     levels: Vec<Level>,
     floor: Floor,
     sources: Vec<(Source, Vec<usize>)>,
+    /// Cells warmed from below, whether by a thing, and their share of the heat.
+    warmed: Vec<(usize, bool, f64)>,
     solid: Vec<bool>,
     edges: Vec<f64>,
     flow: PeriodicFlow,
@@ -219,7 +451,8 @@ fn edge(region: &Region, i: usize) -> f64 {
 
 const HEAT: usize = 0;
 const WATER: usize = 1;
-const SMOKE: usize = 2;
+/// Absorption and scattering of the smoke, 1/m. Only carried when there is any.
+const SMOKE: [usize; 2] = [2, 3];
 
 impl Air {
     /// Air at rest or in an even wind. `seed` sets the small differences of temperature
@@ -300,7 +533,11 @@ impl Air {
             &grid,
             KinematicViscosity::new(NU),
             KinematicViscosity::new(ALPHA),
-            3,
+            if sources.iter().any(|s| s.smoke != [0.0; 2]) {
+                4
+            } else {
+                2
+            },
         )
         .map_err(|e| fail(format!("{e:?}")))?;
         flow.velocity[0].fill(weather.wind[0]);
@@ -316,33 +553,25 @@ impl Air {
             flow.scalars[HEAT][i] = levels[j].theta + shake;
             flow.scalars[WATER][i] = levels[j].water;
         }
-        let solid = (0..nx * ny * nz)
-            .map(|i| obstacles.iter().any(|o| o.holds(region.center(i))))
+        if let Some(s) = floor.sun
+            && s.direction[1].partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
+        {
+            return Err(fail(
+                "the Sun that warms the ground must be above the horizon",
+            ));
+        }
+        let solid: Vec<bool> = (0..nx * ny * nz)
+            .into_par_iter()
+            .map(|i| obstacles.iter().any(|o| o.holds(region.center(i), h)))
             .collect();
+        let warmed = region.warmed(&solid, floor.sun);
         let sources = sources
             .iter()
             .map(|s| {
-                let inside: Vec<usize> = (0..nx * ny * nz)
-                    .filter(|&i| {
-                        let p = region.center(i);
-                        (p[0] - s.foot[0]).hypot(p[2] - s.foot[2]) <= s.radius
-                            && (s.foot[1]..=s.foot[1] + s.height).contains(&p[1])
-                    })
-                    .collect();
-                if !inside.is_empty() {
-                    return Ok((*s, inside));
-                }
-                // Smaller than a cell: the cell that holds its middle.
-                let mut q = [0; 3];
-                for (k, q) in q.iter_mut().enumerate() {
-                    let up = if k == 1 { 0.5 * s.height } else { 0.0 };
-                    let x = (s.foot[k] + up - region.lo[k]) / h;
-                    if !(0.0..region.cells[k] as f64).contains(&x) {
-                        return Err(fail("a source of heat lies outside the box of air"));
-                    }
-                    *q = x as usize;
-                }
-                Ok((*s, vec![q[0] + nx * (q[1] + ny * q[2])]))
+                let inside = region
+                    .reach(&s.place, &solid)
+                    .ok_or_else(|| fail("a source of heat lies outside the box of air"))?;
+                Ok((*s, inside))
             })
             .collect::<Result<Vec<_>, _>>()?;
         // Time in which freshly heated air crosses half a cell: its lift grows evenly.
@@ -351,7 +580,10 @@ impl Air {
             .map(|(s, inside): &(Source, Vec<usize>)| {
                 s.heat.abs() / (inside.len() as f64 * h * h * h)
             })
-            .fold(floor.heat.abs() / h, f64::max)
+            .fold(
+                floor.heat.abs().max(floor.sun.map_or(0.0, |s| s.tops)) / h,
+                f64::max,
+            )
             / (levels[0].density * cp);
         let first = (3.0 * h * weather.temperature / (g * hottest).max(1e-300)).cbrt();
         Ok(Self {
@@ -362,6 +594,7 @@ impl Air {
             levels,
             floor,
             sources,
+            warmed,
             solid,
             edges: (0..nx * ny * nz).map(|i| edge(&region, i)).collect(),
             flow,
@@ -490,17 +723,24 @@ impl Air {
                 let l = &self.levels[i / nx % ny];
                 self.flow.scalars[HEAT][i] += share * s.heat / (l.density * cp * l.exner);
                 self.flow.scalars[WATER][i] += share * s.vapour / l.density;
-                self.flow.scalars[SMOKE][i] += share * s.smoke;
+                for (field, given) in SMOKE.into_iter().zip(s.smoke) {
+                    if given != 0.0 {
+                        self.flow.scalars[field][i] += share * given;
+                    }
+                }
             }
         }
-        let bottom = self.levels[0];
-        let up = dt / (bottom.density * h);
-        for k in 0..self.region.cells[2] {
-            for i in 0..nx {
-                let i = i + nx * ny * k;
-                self.flow.scalars[HEAT][i] += up * self.floor.heat / (cp * bottom.exner);
-                self.flow.scalars[WATER][i] += up * self.floor.vapour;
-            }
+        let tops = self.floor.sun.map_or(0.0, |s| s.tops);
+        for &(i, thing, share) in &self.warmed {
+            let l = &self.levels[i / nx % ny];
+            let up = share * dt / (l.density * h);
+            let (heat, vapour) = if thing {
+                (tops, 0.0)
+            } else {
+                (self.floor.heat, self.floor.vapour)
+            };
+            self.flow.scalars[HEAT][i] += up * heat / (cp * l.exner);
+            self.flow.scalars[WATER][i] += up * vapour;
         }
 
         // Forces: lift, friction of the ground, things in the way, and the edges.
@@ -579,7 +819,7 @@ impl Air {
                     .for_each(|(i, (x, k))| {
                         if *k < 1.0 {
                             let l = &self.levels[i / nx % ny];
-                            let fresh = [l.theta, l.water, 0.0][f];
+                            let fresh = [l.theta, l.water, 0.0, 0.0][f];
                             *x = fresh + (*x - fresh) * k;
                         }
                     });
@@ -613,9 +853,9 @@ impl Air {
         self.state(i).1 * self.level(i).density
     }
 
-    /// Mass of smoke in the air, kg/m³.
-    pub fn smoke(&self, i: usize) -> f64 {
-        self.flow.scalars[SMOKE][i].max(0.0)
+    /// Absorption and scattering coefficients of the smoke in the air, 1/m.
+    pub fn smoke(&self, i: usize) -> [f64; 2] {
+        SMOKE.map(|f| self.flow.scalars.get(f).map_or(0.0, |s| s[i].max(0.0)))
     }
 
     /// Velocity in the middle of a cell, m/s.
@@ -708,12 +948,14 @@ mod tests {
     #[test]
     fn a_plume_rises_as_measured() {
         let source = Source {
-            foot: [0.0, 0.0, 0.0],
-            radius: 0.1,
-            height: 0.1,
+            place: Place::Column {
+                foot: [0.0, 0.0, 0.0],
+                radius: 0.1,
+                height: 0.1,
+            },
             heat: 500.0,
             vapour: 0.0,
-            smoke: 0.0,
+            smoke: [0.0; 2],
         };
         let r = region(0.05, [40, 60, 40], false);
         let n = 40 * 60 * 40;
@@ -765,12 +1007,14 @@ mod tests {
         let dew = 243.04 * l / (17.625 - l);
         let base = 125.0 * (20.0 - dew);
         let source = Source {
-            foot: [0.0, 0.0, 0.0],
-            radius: 200.0,
-            height: 100.0,
+            place: Place::Column {
+                foot: [0.0, 0.0, 0.0],
+                radius: 200.0,
+                height: 100.0,
+            },
             heat: 3e8,
             vapour: 0.0,
-            smoke: 0.0,
+            smoke: [0.0; 2],
         };
         let mut weather = w;
         weather.mixed_height = 1100.0;
@@ -805,5 +1049,88 @@ mod tests {
         assert!(at(0.1, 1.1, 0.1).abs() < 0.05);
         assert!(at(1.6, 0.9, 0.1) < 1.0, "lee {}", at(1.6, 0.9, 0.1));
         assert!(at(0.1, 2.9, 0.1) > 2.1, "roof {}", at(0.1, 2.9, 0.1));
+    }
+
+    /// A hot ball warms the air at its surface, none of the heat gets lost inside it, and the warm
+    /// air rises above it.
+    #[test]
+    fn a_hot_ball_warms_the_air_around_it() {
+        let ball = Obstacle::Ball([0.0, 0.3, 0.0], 0.15);
+        let s = Source {
+            place: Place::Around(ball),
+            heat: 200.0,
+            vapour: 0.0,
+            smoke: [0.0; 2],
+        };
+        let r = region(0.05, [24, 30, 24], false);
+        let mut a = Air::new(r, weather(0.0), Floor::default(), &[s], &[ball], (1, 0.0)).unwrap();
+        a.run(1.5, 1000).unwrap();
+        let share = a.stored_heat() / 300.0;
+        assert!((share - 1.0).abs() < 0.03, "{share}");
+        a.run(4.0, 1000).unwrap();
+        // The plume meanders: means over discs above the ball and beside it.
+        let mean = |x: f64| {
+            let near: Vec<usize> = (0..24 * 30 * 24)
+                .filter(|&i| {
+                    let p = r.center(i);
+                    (p[1] - 0.725).abs() < 0.03 && (p[0] - x).hypot(p[2]) < 0.12
+                })
+                .collect();
+            let n = near.len() as f64;
+            near.iter().fold([0.0; 2], |m, &i| {
+                [m[0] + a.warmth(i) / n, m[1] + a.velocity(i)[1] / n]
+            })
+        };
+        let (above, beside) = (mean(0.0), mean(0.45));
+        assert!(above[0] > 2.0 && above[1] > 0.2, "{above:?} {beside:?}");
+        assert!(beside[0] < 0.3 * above[0], "{above:?} {beside:?}");
+    }
+
+    /// The ground in the shade of a wall stays cooler than the ground in the sun.
+    #[test]
+    fn shade_keeps_the_ground_cool() {
+        let r = region(0.25, [24, 16, 24], false);
+        let wall = Obstacle::Sheet([0.0, 0.0, -3.0], [[0.0, 2.0, 0.0], [0.0, 0.0, 6.0]]);
+        let floor = Floor {
+            heat: 300.0,
+            sun: Some(Sunshine {
+                direction: [1.0, 1.0, 0.0],
+                shade: 0.2,
+                tops: 0.0,
+            }),
+            ..Floor::default()
+        };
+        let mut a = Air::new(r, weather(0.0), floor, &[], &[wall], (1, 0.0)).unwrap();
+        let at = |x: f64| r.cell_at([x, 0.1, 0.1]).unwrap();
+        a.run(1.0, 200).unwrap();
+        let (sunny, shady) = (a.warmth(at(1.6)), a.warmth(at(-0.9)));
+        assert!(sunny > 3.0 * shady && shady > 0.0, "{sunny} {shady}");
+        // Beyond the shadow of the wall the sun shines again.
+        assert!(a.warmth(at(-2.6)) > 3.0 * shady);
+    }
+
+    #[test]
+    fn shapes_hold_their_points() {
+        let s = std::f64::consts::FRAC_1_SQRT_2;
+        let turned = Obstacle::Turned(
+            [0.0; 3],
+            [
+                [2.0 * s, 0.0, 2.0 * s],
+                [0.0, 1.0, 0.0],
+                [-0.5 * s, 0.0, 0.5 * s],
+            ],
+        );
+        assert!(turned.holds([1.3, 0.5, 1.3], 0.1));
+        assert!(!turned.holds([1.3, 0.5, -1.3], 0.1));
+        let can = Obstacle::Can([0.0; 3], [0.0, 2.0, 0.0], 0.5);
+        assert!(can.holds([0.3, 1.9, 0.3], 0.1) && !can.holds([0.4, 1.0, 0.4], 0.1));
+        assert_eq!(can.bounds(), ([-0.5, 0.0, -0.5], [0.5, 2.0, 0.5]));
+        // A slanted sheet leaves no gap between the cells on its two sides.
+        let sheet = Obstacle::Sheet([-1.0, -1.0, -1.0], [[2.0, 1.4, 0.0], [0.0, 0.0, 2.0]]);
+        for i in 0..20 {
+            let x = -0.95 + 0.1 * f64::from(i);
+            let filled = (0..20).any(|j| sheet.holds([x, -0.95 + 0.1 * f64::from(j), 0.05], 0.1));
+            assert!(filled, "{x}");
+        }
     }
 }

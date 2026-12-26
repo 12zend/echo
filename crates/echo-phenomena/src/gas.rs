@@ -21,8 +21,8 @@ pub(crate) struct Rise {
     pub(crate) cells: usize,
     /// Effective viscosity and diffusivity of the unresolved motion, m²/s.
     pub(crate) mixing: f64,
-    /// Wind along x, m/s.
-    pub(crate) wind: f64,
+    /// Wind along x and z, m/s.
+    pub(crate) wind: [f64; 2],
     /// Length of the run, s.
     pub(crate) duration: f64,
     /// Largest number of steps.
@@ -60,7 +60,8 @@ pub(crate) fn rise(
     let grid = Grid::new(n, [Length::new(h); 3], [true; 3]).map_err(text)?;
     let nu = KinematicViscosity::new(r.mixing);
     let mut flow = PeriodicFlow::new(&grid, nu, nu, 1).map_err(text)?;
-    flow.velocity[0].fill(r.wind);
+    flow.velocity[0].fill(r.wind[0]);
+    flow.velocity[2].fill(r.wind[1]);
     let corner = v(0.5 * (h - r.width), 0.5 * h, 0.5 * (h - r.width));
     let row = |i: usize| i / n[0] % ny;
     let place =
@@ -99,7 +100,7 @@ pub(crate) fn rise(
         // the open sky.
         let (s, u) = (&flow.scalars[0], &flow.velocity);
         let force: [Vec<f64>; 3] = std::array::from_fn(|c| {
-            let still = if c == 0 { r.wind } else { 0.0 };
+            let still = [r.wind[0], 0.0, r.wind[1]][c];
             (0..s.len())
                 .into_par_iter()
                 .map(|i| {

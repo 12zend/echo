@@ -5,18 +5,21 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
+use echo_atmos::air::{Obstacle, Source};
 use echo_core::math::{Mat3, Vec3};
 use echo_light::integrator::{Material, Scene};
 use echo_params::ParamSet;
+use echo_phenomena::air::{Setup, open_water};
 use echo_phenomena::surfaces::{self, Body};
 use echo_phenomena::{Group, Input, Placement};
 
 use crate::CliError;
-use crate::config::{FinishSection, PhenomenonSection, SceneFile};
+use crate::config::{AirSection, CupSection, FinishSection, PhenomenonSection, SceneFile};
 
 /// Whether the scene has anything of the catalogue.
 pub(crate) fn used(file: &SceneFile) -> bool {
     !file.phenomena.is_empty()
+        || file.air.is_some()
         || file.spheres.iter().any(|s| s.finish.is_some())
         || file.boxes.iter().any(|b| b.finish.is_some())
         || file.quads.iter().any(|q| q.finish.is_some())
@@ -56,10 +59,157 @@ pub(crate) fn finish(
         .map_err(CliError)
 }
 
-/// Computes a phenomenon and puts it into the scene.
+/// The one air of a scene while the things are put into it.
+pub(crate) struct SharedAir<'a> {
+    section: &'a AirSection,
+    setup: Setup,
+    sources: Vec<Source>,
+    obstacles: Vec<Obstacle>,
+}
+
+/// Light of the Sun and of the sky on level ground, W/m² over all wavelengths.
+pub(crate) struct Daylight {
+    pub(crate) direction: Vec3<f64>,
+    pub(crate) direct: f64,
+    pub(crate) sky: f64,
+}
+
+impl<'a> SharedAir<'a> {
+    /// Air of the section, still empty.
+    pub(crate) fn new(section: &'a AirSection) -> Result<Self, CliError> {
+        let bad = |what: &str| Err(CliError(format!("[air] {what}")));
+        let open = match section.sides.as_str() {
+            "open" => true,
+            "repeat" => false,
+            other => return bad(&format!("sides must be open or repeat, got {other}")),
+        };
+        if section.min.is_some() != section.max.is_some() {
+            return bad("needs both min and max, or none of them");
+        }
+        if !(0.0..=100.0).contains(&section.humidity_percent) {
+            return bad("humidity_percent must be between 0 and 100");
+        }
+        if !(0.0..=1.0).contains(&section.ground_wet) {
+            return bad("ground_wet must be between 0 and 1");
+        }
+        if section.time_s.is_some_and(|t| !(t >= 0.0 && t.is_finite())) {
+            return bad("time_s must not be negative");
+        }
+        Ok(Self {
+            section,
+            setup: Setup {
+                cells: section.cells,
+                open,
+                celsius: section.temperature_c,
+                humidity: section.humidity_percent / 100.0,
+                pressure: section.pressure_pa,
+                wind: section.wind_m_s,
+                layers: (section.mixed_height_m, section.stability_k_per_km * 1e-3),
+                roughness: section.roughness_m,
+                haze: section.haze,
+                start: (section.seed, 0.05),
+                ..Setup::default()
+            },
+            sources: Vec::new(),
+            obstacles: Vec::new(),
+        })
+    }
+
+    /// Solid thing in the scene, with its finish if it has one, its surface (m²) and size (m).
+    pub(crate) fn body(
+        &mut self,
+        body: Obstacle,
+        finish: Option<&FinishSection>,
+        size: (f64, f64),
+        params: &ParamSet,
+    ) -> Result<(), CliError> {
+        self.obstacles.push(body);
+        if let Some(section) = finish
+            && let Some(f) = surfaces::find(&section.id)
+        {
+            let source = f
+                .warms(
+                    params,
+                    &pairs(&section.inputs),
+                    body,
+                    size,
+                    self.setup.celsius,
+                )
+                .map_err(CliError)?;
+            self.sources.extend(source);
+        }
+        Ok(())
+    }
+
+    /// Glass cup, and the water in it, which steams when it is hot.
+    pub(crate) fn cup(&mut self, c: &CupSection) {
+        let up = |y: f64| [c.base[0], c.base[1] + y, c.base[2]];
+        self.obstacles.push(Obstacle::Can(
+            c.base,
+            [0.0, c.height_m, 0.0],
+            c.outer_radius_m,
+        ));
+        if let Some(w) = &c.water {
+            self.sources.push(open_water(
+                up(c.height_m),
+                c.inner_radius_m,
+                w.temperature_c,
+                self.setup.celsius,
+                self.setup.humidity,
+            ));
+        }
+    }
+
+    /// Runs the air and puts what can be seen of it into the scene.
+    pub(crate) fn blow(
+        mut self,
+        params: &ParamSet,
+        ground: Option<f64>,
+        day: &Daylight,
+        scene: &mut Scene,
+        materials: &mut Vec<String>,
+    ) -> Result<(), CliError> {
+        let s = self.section;
+        match (s.min, s.max) {
+            (Some(lo), Some(hi)) => (self.setup.lo, self.setup.hi) = (lo, hi),
+            _ => self
+                .setup
+                .surround(&self.sources, &self.obstacles)
+                .map_err(CliError)?,
+        }
+        if let (true, Some(albedo)) = (s.sun_warms, ground) {
+            let d = day.direction;
+            self.setup
+                .sunlit([d.x, d.y, d.z], day.direct, day.sky, albedo, s.ground_wet);
+        }
+        if let Some(heat) = s.ground_heat_w_m2 {
+            self.setup.ground.0 = heat;
+        }
+        let size = (0..3)
+            .map(|k| self.setup.hi[k] - self.setup.lo[k])
+            .fold(0.0, f64::max);
+        let wide = size > 200.0;
+        self.setup.nuclei = s.nuclei_per_m3.unwrap_or(if wide { 3e8 } else { 5e10 });
+        if wide {
+            // The air over a landscape is never as even as that in a room.
+            self.setup.start.1 = 0.3;
+        }
+        self.setup.time = s.time_s.unwrap_or(self.setup.settling(&self.sources));
+        let (parts, notes) = self
+            .setup
+            .share(params, &self.sources, &self.obstacles)
+            .map_err(CliError)?;
+        parts.add_to(scene);
+        materials.extend(notes);
+        Ok(())
+    }
+}
+
+/// Computes a phenomenon and puts it into the scene. What it gives to a shared air goes there.
 pub(crate) fn add(
     section: &PhenomenonSection,
     params: &ParamSet,
+    air: Option<&mut SharedAir>,
     scene: &mut Scene,
     materials: &mut Vec<String>,
 ) -> Result<(), CliError> {
@@ -72,11 +222,16 @@ pub(crate) fn add(
         rotation: rotation(section.rotation_deg),
         scale: section.scale,
     };
-    entry
-        .build(params, &given, section.time_s)
+    let shared = air.as_ref().map(|a| (&a.setup, &at));
+    let mut parts = entry
+        .build_in(params, &given, section.time_s, shared)
         .and_then(|parts| parts.placed(&at))
-        .map_err(CliError)?
-        .add_to(scene);
+        .map_err(CliError)?;
+    if let Some(air) = air {
+        air.sources.append(&mut parts.sources);
+        air.obstacles.append(&mut parts.obstacles);
+    }
+    parts.add_to(scene);
     materials.push(format!(
         "phenomenon: {} at {} s ({}), scale {} [{}]",
         entry.id,

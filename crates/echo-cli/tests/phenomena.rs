@@ -68,3 +68,72 @@ fn mistakes_are_named() {
         assert!(e.contains(what), "{e}");
     }
 }
+
+/// Scene with one air: a stick of incense and a candle.
+fn table(air: &str, extra: &str) -> String {
+    let text = small("incense");
+    let (head, rest) = text.split_once("[[phenomenon]]").unwrap();
+    let tail = &rest[rest.find("[sensor]").unwrap()..];
+    format!(
+        "{head}[air]\ncells = 40\n{air}\n{extra}\n[[phenomenon]]\nkind = \"incense\"\n\
+         [phenomenon.inputs]\nburn = 5.0\n\n{tail}"
+    )
+}
+
+fn note(s: &setup::RenderSetup) -> &str {
+    s.materials.iter().find(|m| m.starts_with("air:")).unwrap()
+}
+
+/// The smoke of an entry goes where the wind of the scene blows.
+#[test]
+fn smoke_follows_the_wind_of_the_scene() {
+    // Middle of the box that the smoke fills.
+    let mean = |wind: f64| {
+        let s = build(&table(
+            &format!("wind_m_s = [{wind:?}, 0.0]\nhaze = false"),
+            "",
+        ))
+        .unwrap();
+        let smoke = s.scene.volumes().last().expect("there is smoke");
+        let b = smoke.local_box().0;
+        0.5 * (b.min.x + b.max.x)
+    };
+    let (left, right) = (mean(-0.15), mean(0.15));
+    assert!(left < -0.01 && right > 0.01, "{left} {right}");
+}
+
+/// Everything warm gives its heat to the one air: entries, finishes and hot water.
+#[test]
+fn all_warm_things_share_the_air() {
+    let ball = "[[sphere]]\ncenter = [0.1, 0.03, 0.0]\nradius_m = 0.03\nmaterial = \"finish\"\n\
+                finish = { id = \"hot_scale\", inputs = { temperature = 500.0 } }\n\
+                [[phenomenon]]\nkind = \"candle\"\nposition = [-0.1, 0.0, 0.0]";
+    let s = build(&table("time_s = 0.05", ball)).unwrap();
+    assert!(note(&s).contains("3 sources"), "{}", note(&s));
+    assert!(note(&s).contains("2 bodies"), "{}", note(&s));
+}
+
+/// The Sun of the scene warms the ground, dry ground more than wet.
+#[test]
+fn the_sun_warms_the_ground() {
+    let heat = |air: &str| {
+        let text = table(&format!("time_s = 0.05\n{air}"), "")
+            .replace("enabled = false", "enabled = true");
+        let s = build(&text).unwrap();
+        let n = note(&s).split("ground ").nth(1).unwrap().to_string();
+        n.split(' ').next().unwrap().parse::<f64>().unwrap()
+    };
+    let (dry, wet) = (heat("ground_wet = 0.0"), heat("ground_wet = 0.8"));
+    assert!((wet / dry - 0.2).abs() < 0.01 && dry > 200.0, "{dry} {wet}");
+    assert_eq!(heat("sun_warms = false"), 0.0);
+}
+
+/// What the shared air decides cannot be said twice.
+#[test]
+fn the_air_is_described_in_one_place() {
+    let text = table("time_s = 0.05", "").replace("burn = 5.0", "draught = 0.1");
+    let e = build(&text).err().unwrap();
+    assert!(e.contains("draught") && e.contains("[air]"), "{e}");
+    let e = build(&table("sides = \"shut\"", "")).err().unwrap();
+    assert!(e.contains("shut"), "{e}");
+}

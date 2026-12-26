@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use echo_atmos::air::{Obstacle, Place, Source};
 use echo_body::skin_optics::{bruise, optics::SkinState, sunburn};
 use echo_core::math::Vec3;
 use echo_core::spectral::Spectrum;
@@ -70,6 +71,46 @@ impl Finish {
     ) -> Result<Material, String> {
         (self.build)(&Cx::new(params, self.inputs, given, time)?, body)
             .map_err(|e| format!("{}: {e}", self.label))
+    }
+}
+
+impl Finish {
+    /// Heat that a body with this finish gives to the air at `room` °C, for the hot ones. `area` is
+    /// its surface (m²) and `length` its size (m).
+    ///
+    /// # Errors
+    /// Fails for an unknown input.
+    ///
+    /// Terms: PH-06-003, PH-05-029
+    pub fn warms(
+        &self,
+        params: &ParamSet,
+        given: &[(String, f64)],
+        body: Obstacle,
+        (area, length): (f64, f64),
+        room: f64,
+    ) -> Result<Option<Source>, String> {
+        let cx = Cx::new(params, self.inputs, given, 0.0)?;
+        Ok(match self.id {
+            "hot_steel" | "hot_scale" => Some(crate::air::warm_body(
+                body,
+                cx.get("temperature"),
+                area,
+                length,
+                room,
+            )),
+            "filament" => {
+                let e = cx.si("optmat.luminescence.tungsten_emissivity")?;
+                let power = e * cx.si("const.sigma_SB")? * cx.get("temperature").powi(4);
+                Some(Source {
+                    place: Place::Around(body),
+                    heat: crate::air::LAMP_HEAT * power * cx.get("spread") * area,
+                    vapour: 0.0,
+                    smoke: [0.0; 2],
+                })
+            }
+            _ => None,
+        })
     }
 }
 

@@ -29,6 +29,7 @@ mod light;
 
 use std::sync::Arc;
 
+use echo_atmos::air::{Obstacle, Place, Source};
 use echo_core::math::{Mat3, Vec3};
 use echo_core::spectral::Spectrum;
 use echo_core::units::Length;
@@ -159,8 +160,13 @@ pub struct Cx<'a> {
     /// Inputs of the entry.
     inputs: &'static [Input],
     values: Vec<f64>,
+    /// Which inputs the user has set.
+    given: Vec<bool>,
     /// Time since the start, s.
     pub time: f64,
+    /// Air that the whole scene shares, seen from the entry. Without it an entry that needs air
+    /// moves its own.
+    air: Option<air::Setup>,
 }
 
 impl<'a> Cx<'a> {
@@ -172,6 +178,7 @@ impl<'a> Cx<'a> {
         time: f64,
     ) -> Result<Self, String> {
         let mut values: Vec<f64> = inputs.iter().map(|i| i.default).collect();
+        let mut set = vec![false; inputs.len()];
         for (key, value) in given {
             let i = inputs.iter().position(|i| i.key == key).ok_or_else(|| {
                 let known: Vec<&str> = inputs.iter().map(|i| i.key).collect();
@@ -181,23 +188,47 @@ impl<'a> Cx<'a> {
                 return Err(format!("入力 `{key}` が数でない"));
             }
             values[i] = value.clamp(inputs[i].min, inputs[i].max);
+            set[i] = true;
         }
         Ok(Self {
             params,
             inputs,
             values,
+            given: set,
             time,
+            air: None,
         })
+    }
+
+    fn position(&self, key: &str) -> usize {
+        self.inputs
+            .iter()
+            .position(|i| i.key == key)
+            .unwrap_or_else(|| panic!("the entry has no input `{key}`"))
     }
 
     /// Value of an input.
     pub(crate) fn get(&self, key: &str) -> f64 {
-        let i = self
-            .inputs
-            .iter()
-            .position(|i| i.key == key)
-            .unwrap_or_else(|| panic!("the entry has no input `{key}`"));
-        self.values[i]
+        self.values[self.position(key)]
+    }
+
+    /// Input that describes the air. The air of the scene, when there is one, replaces it.
+    ///
+    /// # Errors
+    /// Fails when both are given.
+    pub(crate) fn of_air(
+        &self,
+        key: &str,
+        shared: impl Fn(&air::Setup) -> f64,
+    ) -> Result<f64, String> {
+        let i = self.position(key);
+        match &self.air {
+            None => Ok(self.values[i]),
+            Some(_) if self.given[i] => Err(format!(
+                "入力 `{key}` は場面全体の空気（[air]）が決めるので、ここでは指定できない"
+            )),
+            Some(a) => Ok(shared(a)),
+        }
     }
 
     /// Input that counts.
@@ -235,6 +266,10 @@ pub struct Parts {
     pub volumes: Vec<Volume>,
     /// Regions with curved light paths.
     pub benders: Vec<Bender>,
+    /// Heat, vapour and smoke that the entry gives to the air of the scene.
+    pub sources: Vec<Source>,
+    /// Bodies that the air flows around.
+    pub obstacles: Vec<Obstacle>,
 }
 
 impl From<Vec<Primitive>> for Parts {
@@ -272,6 +307,59 @@ impl Placement {
     /// World point of a point of the entry.
     pub fn point(&self, p: Vec3<f64>) -> Vec3<f64> {
         self.rotation.mul_vec(p) * self.scale + self.position
+    }
+
+    /// The same for a direction with a length.
+    fn vector(&self, d: Vec3<f64>) -> Vec3<f64> {
+        self.rotation.mul_vec(d) * self.scale
+    }
+
+    /// Body of the entry in the scene.
+    fn obstacle(&self, o: &Obstacle) -> Obstacle {
+        let p = |a: [f64; 3]| {
+            let q = self.point(Vec3::new(a[0], a[1], a[2]));
+            [q.x, q.y, q.z]
+        };
+        let d = |a: [f64; 3]| {
+            let q = self.vector(Vec3::new(a[0], a[1], a[2]));
+            [q.x, q.y, q.z]
+        };
+        match *o {
+            Obstacle::Ball(c, r) => Obstacle::Ball(p(c), r * self.scale),
+            Obstacle::Can(foot, up, r) => Obstacle::Can(p(foot), d(up), r * self.scale),
+            Obstacle::Sheet(c, edges) => Obstacle::Sheet(p(c), edges.map(d)),
+            Obstacle::Turned(c, axes) => Obstacle::Turned(p(c), axes.map(d)),
+            Obstacle::Box(lo, hi) => {
+                let half: [f64; 3] = std::array::from_fn(|k| 0.5 * (hi[k] - lo[k]));
+                let axis = |k: usize| std::array::from_fn(|j| if j == k { half[k] } else { 0.0 });
+                Obstacle::Turned(p(o.middle()), [0, 1, 2].map(|k| d(axis(k))))
+            }
+        }
+    }
+
+    /// Source of the entry in the scene. A model of another size gives as much as makes its plume
+    /// a scaled copy (Froude): heat goes with the length to 5/2, and the smoke keeps its optical
+    /// depth. A column stays upright.
+    fn source(&self, s: &Source) -> Source {
+        let k = self.scale;
+        let place = match s.place {
+            Place::Around(o) => Place::Around(self.obstacle(&o)),
+            Place::Column { radius, height, .. } => {
+                let m = s.place.middle();
+                let m = self.point(Vec3::new(m[0], m[1], m[2]));
+                Place::Column {
+                    foot: [m.x, m.y - 0.5 * height * k, m.z],
+                    radius: radius * k,
+                    height: height * k,
+                }
+            }
+        };
+        Source {
+            place,
+            heat: s.heat * k.powf(2.5),
+            vapour: s.vapour * k.powf(2.5),
+            smoke: s.smoke.map(|x| x * k.powf(1.5)),
+        }
     }
 
     /// Map from the world into the entry.
@@ -343,10 +431,13 @@ impl Parts {
                 .map(|v| v.placed(&map).thinned(1.0 / at.scale))
                 .collect(),
             benders: self.benders.into_iter().map(|b| b.placed(&map)).collect(),
+            sources: self.sources.iter().map(|s| at.source(s)).collect(),
+            obstacles: self.obstacles.iter().map(|o| at.obstacle(o)).collect(),
         })
     }
 
-    /// Adds everything to a scene.
+    /// Adds everything that can be seen to a scene. `sources` and `obstacles` are for
+    /// [`air::Setup::share`].
     pub fn add_to(self, scene: &mut echo_light::integrator::Scene) {
         self.primitives.into_iter().for_each(|p| scene.push(p));
         self.volumes.into_iter().for_each(|v| scene.add_volume(v));
@@ -366,8 +457,25 @@ impl Phenomenon {
         given: &[(String, f64)],
         time: f64,
     ) -> Result<Parts, String> {
-        (self.build)(&Cx::new(params, self.inputs, given, time)?)
-            .map_err(|e| format!("{}: {e}", self.label))
+        self.build_in(params, given, time, None)
+    }
+
+    /// The same in the air of a scene, placed at `at`. The entry then moves no air of its own but
+    /// tells what it gives to the air: [`Parts::sources`] and [`Parts::obstacles`]. Its inputs for
+    /// wind, temperature and the like come from the air.
+    ///
+    /// # Errors
+    /// Like [`Phenomenon::build`], and for inputs that the air decides.
+    pub fn build_in(
+        &self,
+        params: &ParamSet,
+        given: &[(String, f64)],
+        time: f64,
+        shared: Option<(&air::Setup, &Placement)>,
+    ) -> Result<Parts, String> {
+        let mut cx = Cx::new(params, self.inputs, given, time)?;
+        cx.air = shared.map(|(a, at)| a.seen_from(at));
+        (self.build)(&cx).map_err(|e| format!("{}: {e}", self.label))
     }
 }
 
