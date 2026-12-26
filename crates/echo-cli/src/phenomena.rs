@@ -9,7 +9,7 @@ use echo_atmos::air::{Obstacle, Source};
 use echo_core::math::{Mat3, Vec3};
 use echo_light::integrator::{Material, Scene};
 use echo_params::ParamSet;
-use echo_phenomena::air::{Setup, open_water};
+use echo_phenomena::air::{self, Setup, Shared, open_water};
 use echo_phenomena::surfaces::{self, Body};
 use echo_phenomena::{Group, Input, Placement};
 
@@ -162,7 +162,7 @@ impl<'a> SharedAir<'a> {
 
     /// Runs the air and puts what can be seen of it into the scene.
     pub(crate) fn blow(
-        mut self,
+        self,
         params: &ParamSet,
         ground: Option<f64>,
         day: &Daylight,
@@ -170,34 +170,23 @@ impl<'a> SharedAir<'a> {
         materials: &mut Vec<String>,
     ) -> Result<(), CliError> {
         let s = self.section;
-        match (s.min, s.max) {
-            (Some(lo), Some(hi)) => (self.setup.lo, self.setup.hi) = (lo, hi),
-            _ => self
-                .setup
-                .surround(&self.sources, &self.obstacles)
-                .map_err(CliError)?,
-        }
-        if let (true, Some(albedo)) = (s.sun_warms, ground) {
-            let d = day.direction;
-            self.setup
-                .sunlit([d.x, d.y, d.z], day.direct, day.sky, albedo, s.ground_wet);
-        }
-        if let Some(heat) = s.ground_heat_w_m2 {
-            self.setup.ground.0 = heat;
-        }
-        let size = (0..3)
-            .map(|k| self.setup.hi[k] - self.setup.lo[k])
-            .fold(0.0, f64::max);
-        let wide = size > 200.0;
-        self.setup.nuclei = s.nuclei_per_m3.unwrap_or(if wide { 3e8 } else { 5e10 });
-        if wide {
-            // The air over a landscape is never as even as that in a room.
-            self.setup.start.1 = 0.3;
-        }
-        self.setup.time = s.time_s.unwrap_or(self.setup.settling(&self.sources));
-        let (parts, notes) = self
-            .setup
-            .share(params, &self.sources, &self.obstacles)
+        let d = day.direction;
+        let shared = Shared {
+            range: s.min.zip(s.max),
+            time: s.time_s,
+            nuclei: s.nuclei_per_m3,
+            heat: s.ground_heat_w_m2,
+            day: ground.filter(|_| s.sun_warms).map(|albedo| air::Daylight {
+                direction: [d.x, d.y, d.z],
+                direct: day.direct,
+                sky: day.sky,
+                albedo,
+                wet: s.ground_wet,
+            }),
+            setup: self.setup,
+        };
+        let (parts, notes) = shared
+            .blow(params, &self.sources, &self.obstacles)
             .map_err(CliError)?;
         parts.add_to(scene);
         materials.extend(notes);

@@ -1178,6 +1178,7 @@ version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
  "bytemuck",
+ "echo-atmos",
  "echo-cli",
  "echo-core",
  "echo-cosmos",

@@ -4,6 +4,7 @@
 //! - [`doc`]: the document (objects, materials, world, camera) and undo.
 //! - [`library`]: measured optical data that a material can refer to, shared with `echo-phenomena`.
 //! - [`import`]: OBJ/MTL and glTF/GLB, and the conversion of their materials to physical ones.
+//! - [`phenomena`]: flames, water, clouds, lightning, ... of `echo-phenomena` as objects.
 //! - [`render`]: document to the `RenderSetup` of `echo-cli` (whose renderer does all the light
 //!   transport), progressive passes, photometric development.
 //! - [`project`]: project file.
@@ -12,6 +13,7 @@
 pub mod doc;
 pub mod gui;
 pub mod import;
+pub mod phenomena;
 pub mod project;
 pub mod render;
 

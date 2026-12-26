@@ -4,6 +4,7 @@ use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
 use glam::{DQuat, DVec3};
 
 use crate::doc::{Camera, Document, ObjectKind, Transform};
+use crate::phenomena;
 use crate::render::build::lamp_mesh;
 
 /// Points `c` at a box from its current side, far enough to see all of it. `aspect` is width over
@@ -138,12 +139,22 @@ pub fn pick(doc: &Document, lens: &Lens, p: Pos2) -> Option<(u64, DVec3)> {
         if t1.min(t2).max_element() > t1.max(t2).min_element() + 1e-9 {
             continue;
         }
-        let lamp;
+        let (lamp, entry);
         let meshes: Vec<&crate::doc::MeshData> = match &ob.kind {
             ObjectKind::Model(parts) => parts.iter().map(|p| &*doc.meshes[p.mesh]).collect(),
             ObjectKind::Lamp(l) => {
                 lamp = lamp_mesh(l.shape);
                 vec![&lamp]
+            }
+            ObjectKind::Phenomenon(u) => {
+                let at = phenomena::placement(&ob.transform);
+                match phenomena::peek(ob.id, u, doc.air().as_ref(), &at) {
+                    Some(Ok(b)) => {
+                        entry = b;
+                        entry.pieces.iter().map(|p| &*p.mesh).collect()
+                    }
+                    _ => Vec::new(),
+                }
             }
         };
         for m in meshes {

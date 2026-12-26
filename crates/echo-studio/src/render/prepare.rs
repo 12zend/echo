@@ -301,6 +301,40 @@ fn placement(image: Arc<Image>, t: &TexUse, uvs: &Arc<Vec<[[f32; 2]; 3]>>) -> Pl
     }
 }
 
+/// Part with a finish of the catalogue.
+fn finished(
+    f: &crate::phenomena::Finish,
+    data: &MeshData,
+    at: DAffine3,
+) -> Result<Vec<Primitive>, String> {
+    let finish = echo_phenomena::surfaces::find(&f.id)
+        .ok_or_else(|| format!("仕上げ「{}」はこの版にありません", f.id))?;
+    if finish.clear && !data.is_closed() {
+        return Err(format!(
+            "仕上げ「{}」は光が中を通るので、閉じた形にだけ使えます",
+            finish.label
+        ));
+    }
+    let mesh = plain(data, at)?;
+    let v = &mesh.mesh().vertices;
+    let edge = |start: f64, pick: fn(f64, f64) -> f64| {
+        v.iter().fold(Vec3::new(start, start, start), |m, p| {
+            Vec3::new(pick(m.x, p.x), pick(m.y, p.y), pick(m.z, p.z))
+        })
+    };
+    let body = echo_phenomena::surfaces::Body {
+        lo: edge(f64::INFINITY, f64::min),
+        hi: edge(f64::NEG_INFINITY, f64::max),
+    };
+    let surface = finish.build(
+        library::params(),
+        &crate::phenomena::pairs(&f.inputs),
+        0.0,
+        &body,
+    )?;
+    Ok(vec![Primitive::new(mesh, surface)])
+}
+
 /// Primitives of a part.
 pub fn primitives(
     doc: &Document,
@@ -312,6 +346,9 @@ pub fn primitives(
     let mut tris = corners(data, at);
     if tris.is_empty() {
         return Ok(Vec::new());
+    }
+    if let Some(f) = &m.finish {
+        return finished(f, data, at);
     }
     let has_uv = data.uvs.is_some();
     // Mean of a scalar over the image it uses.

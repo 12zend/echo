@@ -100,6 +100,10 @@ impl App {
         let ctx = cc.egui_ctx.clone();
         let (tx, rx) = channel();
         let doc = Document::default();
+        crate::phenomena::on_change({
+            let ctx = ctx.clone();
+            move || ctx.request_repaint()
+        });
         let mut app = Self {
             saved: doc.clone(),
             doc,
@@ -381,6 +385,31 @@ impl App {
             color: EmissionColor::Blackbody(4000.0),
         };
         self.selected = Some(self.doc.add(name, t, ObjectKind::Lamp(lamp)));
+        self.page = Page::Object;
+    }
+
+    /// Adds a phenomenon. The first object of a document also sets camera and light.
+    pub fn add_phenomenon(&mut self, p: &echo_phenomena::Phenomenon) {
+        let first = self.doc.objects.is_empty();
+        let v = self.view().target;
+        let t = Transform {
+            position: if first {
+                DVec3::ZERO
+            } else {
+                DVec3::new(v.x, 0.0, v.z)
+            },
+            ..Transform::default()
+        };
+        let kind = ObjectKind::Phenomenon(crate::phenomena::Use {
+            id: p.id.into(),
+            inputs: std::collections::BTreeMap::new(),
+            time: 0.5 * p.duration.unwrap_or(0.0),
+        });
+        let id = self.doc.add(p.label, t, kind);
+        if first {
+            self.doc.show(id);
+        }
+        self.selected = Some(id);
         self.page = Page::Object;
     }
 

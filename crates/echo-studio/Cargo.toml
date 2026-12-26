@@ -17,6 +17,7 @@ echo-cosmos = { path = "../echo-cosmos" }
 echo-cli = { path = "../echo-cli" }
 echo-scene = { path = "../echo-scene" }
 echo-phenomena = { path = "../echo-phenomena" }
+echo-atmos = { path = "../echo-atmos" }
 serde.workspace = true
 serde_json.workspace = true
 bytemuck.workspace = true

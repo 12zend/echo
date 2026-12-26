@@ -100,6 +100,13 @@ impl SunDisk {
         }
     }
 
+    /// Transmittance of the air in front of the disk, if there is any.
+    ///
+    /// Terms: PH-08-027
+    pub fn transmittance(&self) -> Option<&Spectrum> {
+        self.transmittance.as_ref()
+    }
+
     /// Multiplies the disk's spectral radiance by a uniform spectral transmittance `t(λ)` in
     /// `[0, 1]`. Every estimator sees the disk through [`Self::radiance`], so next-event
     /// estimation, BSDF sampling and the light tracer all scale by the same factor.

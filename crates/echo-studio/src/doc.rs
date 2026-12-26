@@ -296,6 +296,9 @@ impl Suggestion {
 pub struct Material {
     /// Name.
     pub name: String,
+    /// Finish of the catalogue (soap film, varnish, glowing steel, ...), in place of all below.
+    #[serde(default)]
+    pub finish: Option<crate::phenomena::Finish>,
     /// Reflectance.
     pub base: BaseColor,
     /// Metal share.
@@ -335,6 +338,7 @@ impl Material {
     pub fn matte(name: impl Into<String>, color: [f32; 3]) -> Self {
         Self {
             name: name.into(),
+            finish: None,
             base: BaseColor::Rgb {
                 color,
                 texture: None,
@@ -502,6 +506,8 @@ pub enum ObjectKind {
     Model(Vec<Part>),
     /// Lamp.
     Lamp(Lamp),
+    /// Phenomenon of the catalogue.
+    Phenomenon(crate::phenomena::Use),
 }
 
 /// Object of the scene.
@@ -546,6 +552,78 @@ pub enum Sky {
     },
     /// No light from outside.
     Black,
+    /// The Sun at the distance of the Earth in a black sky, without air.
+    Space {
+        /// Height above the plane of the ground, degrees.
+        elevation: f64,
+        /// Angle from `+x` towards `+z`, degrees.
+        azimuth: f64,
+    },
+}
+
+/// Air that all things of the scene share.
+///
+/// Terms: PH-05-029, PH-05-054, PH-08-108
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Air {
+    /// Box of air, lowest and highest corner, m. `None`: around the things.
+    pub range: Option<[[f64; 3]; 2]>,
+    /// Cells along the longest side of the final picture.
+    pub cells: usize,
+    /// Temperature, °C.
+    pub celsius: f64,
+    /// Relative humidity, %.
+    pub humidity: f64,
+    /// Wind along x and z, m/s.
+    pub wind: [f64; 2],
+    /// Fresh air at the sides. Otherwise the scene goes on in the same way.
+    pub open: bool,
+    /// Height of the well-mixed air (m), and the rise of the potential temperature above it (K/km).
+    pub layers: [f64; 2],
+    /// Share of the heat of the sunlit ground that evaporates water.
+    pub wet: f64,
+    /// Whether warm air bends the light.
+    pub haze: bool,
+    /// Time that the air has moved, s. `None`: until the plumes have filled the box.
+    pub time: Option<f64>,
+    /// Seed of the turbulence.
+    pub seed: u64,
+}
+
+impl Default for Air {
+    fn default() -> Self {
+        Self {
+            range: None,
+            cells: 72,
+            celsius: 20.0,
+            humidity: 50.0,
+            wind: [0.0; 2],
+            open: true,
+            layers: [0.0; 2],
+            wet: 0.5,
+            haze: true,
+            time: None,
+            seed: 1,
+        }
+    }
+}
+
+impl Air {
+    /// For the solver, still without a box.
+    pub fn setup(&self) -> echo_phenomena::air::Setup {
+        echo_phenomena::air::Setup {
+            cells: self.cells.clamp(16, 300),
+            open: self.open,
+            celsius: self.celsius,
+            humidity: self.humidity.clamp(0.0, 100.0) / 100.0,
+            wind: self.wind,
+            layers: (self.layers[0], self.layers[1] * 1e-3),
+            haze: self.haze,
+            start: (self.seed, 0.05),
+            ..echo_phenomena::air::Setup::default()
+        }
+    }
 }
 
 /// World settings.
@@ -555,6 +633,9 @@ pub struct World {
     pub sky: Sky,
     /// Infinite ground plane at `y = 0` with this material.
     pub ground: Option<usize>,
+    /// Air that all things share. `None`: phenomena that need air move their own.
+    #[serde(default)]
+    pub air: Option<Air>,
 }
 
 /// Camera.
@@ -692,6 +773,7 @@ impl Default for Document {
                     north: 0.0,
                 },
                 ground: Some(0),
+                air: None,
             },
             camera: Camera {
                 eye: DVec3::new(2.6, 1.7, 3.6),
@@ -760,6 +842,21 @@ impl Document {
                 ],
                 LampShape::Ball(r) => [DVec3::splat(-r), DVec3::splat(r)],
             }),
+            // Until it is computed, a box as large as the suggested view.
+            ObjectKind::Phenomenon(u) => {
+                let at = crate::phenomena::placement(&o.transform);
+                match crate::phenomena::peek(o.id, u, self.air().as_ref(), &at) {
+                    Some(Ok(b)) => Some(b.bounds),
+                    _ => echo_phenomena::find(&u.id).map(|p| {
+                        let (e, t) = (
+                            DVec3::from_array(p.view.eye),
+                            DVec3::from_array(p.view.target),
+                        );
+                        let r = 0.5 * e.distance(t) * (0.5 * p.view.fov.to_radians()).tan();
+                        [t - DVec3::splat(r), t + DVec3::splat(r)]
+                    }),
+                }
+            }
         }
     }
 
@@ -818,7 +915,7 @@ impl Document {
             .iter_mut()
             .filter_map(|o| match &mut o.kind {
                 ObjectKind::Model(parts) => Some(parts.iter_mut()),
-                ObjectKind::Lamp(_) => None,
+                ObjectKind::Lamp(_) | ObjectKind::Phenomenon(_) => None,
             })
             .flatten()
     }

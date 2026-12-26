@@ -229,7 +229,7 @@ impl Setup {
         let things = sources.iter().map(|s| s.place.bounds()).chain(
             obstacles
                 .iter()
-                .filter(|o| !matches!(o, Obstacle::Sheet(..)))
+                .filter(|o| !matches!(o, Obstacle::Sheet(..) | Obstacle::Triangle(..)))
                 .map(Obstacle::bounds),
         );
         let (mut lo, mut hi) = things
@@ -408,6 +408,74 @@ impl Setup {
 
 fn map(l: &Lattice, f: impl Fn(f64) -> f64 + Sync) -> Result<Lattice, String> {
     crate::gas::mapped(l, |_, x| f(x))
+}
+
+/// The one air of a scene as the user describes it, for scene files and for ECHO Studio.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shared {
+    /// Air. The box, the time, the nuclei and the ground are set by [`Shared::blow`].
+    pub setup: Setup,
+    /// Lowest and highest corner, m. `None`: a box around the things.
+    pub range: Option<([f64; 3], [f64; 3])>,
+    /// Time that the air has moved, s. `None`: until the plumes have filled the box.
+    pub time: Option<f64>,
+    /// Droplets per m³ of cloudy air. `None`: 3e8 for clouds and 5e10 for steam.
+    pub nuclei: Option<f64>,
+    /// Heat of the ground (W/m²) in place of that from the Sun.
+    pub heat: Option<f64>,
+    /// Sunshine on the ground, when the Sun warms it.
+    pub day: Option<Daylight>,
+}
+
+/// Light on level ground over all wavelengths, and the ground.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Daylight {
+    /// Direction to the Sun.
+    pub direction: [f64; 3],
+    /// Light of the Sun, W/m².
+    pub direct: f64,
+    /// Light of the sky, W/m².
+    pub sky: f64,
+    /// Reflectance of the ground.
+    pub albedo: f64,
+    /// Share of the heat of the ground that evaporates water.
+    pub wet: f64,
+}
+
+impl Shared {
+    /// Runs the air among the things of the scene. See [`Setup::share`].
+    ///
+    /// # Errors
+    /// Like [`Setup::surround`] and [`Setup::share`].
+    ///
+    /// Terms: PH-05-029, PH-05-054
+    pub fn blow(
+        &self,
+        params: &ParamSet,
+        sources: &[Source],
+        obstacles: &[Obstacle],
+    ) -> Result<(Parts, Vec<String>), String> {
+        let mut s = self.setup.clone();
+        match self.range {
+            Some((lo, hi)) => (s.lo, s.hi) = (lo, hi),
+            None => s.surround(sources, obstacles)?,
+        }
+        if let Some(d) = &self.day {
+            s.sunlit(d.direction, d.direct, d.sky, d.albedo, d.wet);
+        }
+        if let Some(heat) = self.heat {
+            s.ground.0 = heat;
+        }
+        let size = (0..3).map(|k| s.hi[k] - s.lo[k]).fold(0.0, f64::max);
+        let wide = size > 200.0;
+        s.nuclei = self.nuclei.unwrap_or(if wide { 3e8 } else { 5e10 });
+        if wide {
+            // The air over a landscape is never as even as that in a room.
+            s.start.1 = 0.3;
+        }
+        s.time = self.time.unwrap_or(s.settling(sources));
+        s.share(params, sources, obstacles)
+    }
 }
 
 /// Smallest box of cells `(lowest, highest)` that holds all with `f`, with one more around it.

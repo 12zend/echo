@@ -17,6 +17,7 @@ use crate::doc::{
 };
 use crate::import::length;
 use crate::library;
+use crate::phenomena;
 use crate::render::develop;
 
 /// Kinds of material a user can choose. Each sets the shares; the numbers stay.
@@ -153,6 +154,186 @@ fn emission_color(ui: &mut Ui, c: &mut EmissionColor) {
         }
     });
     ui.end_row();
+}
+
+/// Rows for the inputs of a catalogue entry. Values that equal the default are not stored.
+fn inputs(
+    ui: &mut Ui,
+    list: &[echo_phenomena::Input],
+    given: &mut std::collections::BTreeMap<String, f64>,
+    can_set: impl Fn(&echo_phenomena::Input) -> bool,
+) {
+    for i in list {
+        ui.label(i.label);
+        let mut x = given.get(i.key).copied().unwrap_or(i.default);
+        let unit = if i.unit == "1" {
+            String::new()
+        } else {
+            format!(" {}", i.unit)
+        };
+        let wide = i.min > 0.0 && i.max / i.min > 100.0;
+        let slider = Slider::new(&mut x, i.min..=i.max)
+            .logarithmic(wide)
+            .suffix(unit);
+        let on = can_set(i);
+        let r = ui.add_enabled(on, slider);
+        if r.changed() {
+            if x == i.default {
+                given.remove(i.key);
+            } else {
+                given.insert(i.key.into(), x);
+            }
+        }
+        if on {
+            r.on_hover_text(format!(
+                "現実の値 {} {}。右クリックで戻す",
+                i.default, i.unit
+            ))
+            .context_menu(|ui| {
+                if ui.button("現実の値に戻す").clicked() {
+                    given.remove(i.key);
+                    ui.close();
+                }
+            });
+        } else {
+            r.on_disabled_hover_text("「空と地面」の空気の設定で決まる");
+        }
+        ui.end_row();
+    }
+}
+
+/// Choice of a finish of the catalogue.
+fn finish(ui: &mut Ui, m: &mut Material) {
+    use echo_phenomena::surfaces;
+    let now = m.finish.as_ref().and_then(|f| surfaces::find(&f.id));
+    grid(ui, "finish", |ui| {
+        ui.label("仕上げ");
+        ComboBox::from_id_salt("finish")
+            .selected_text(now.map_or("なし（下の設定）", |f| f.label))
+            .width(200.0)
+            .show_ui(ui, |ui| {
+                if ui
+                    .selectable_label(now.is_none(), "なし（下の設定）")
+                    .clicked()
+                {
+                    m.finish = None;
+                }
+                for f in surfaces::FINISHES {
+                    let on = now.is_some_and(|n| n.id == f.id);
+                    if ui
+                        .selectable_label(on, f.label)
+                        .on_hover_text(f.about)
+                        .clicked()
+                        && !on
+                    {
+                        m.finish = Some(phenomena::Finish {
+                            id: f.id.into(),
+                            inputs: std::collections::BTreeMap::new(),
+                        });
+                    }
+                }
+            });
+        ui.end_row();
+        if let (Some(f), Some(e)) = (&mut m.finish, now)
+            && f.id == e.id
+        {
+            inputs(ui, e.inputs, &mut f.inputs, |_| true);
+        }
+    });
+    if let Some(e) = now {
+        hint(ui, e.about);
+        if e.clear {
+            hint(ui, "光が中を通るので、閉じた形にだけ使えます。");
+        }
+    }
+}
+
+/// Settings of the shared air.
+fn air(ui: &mut Ui, a: &mut crate::doc::Air) {
+    grid(ui, "air", |ui| {
+        ui.label("気温");
+        ui.add(
+            DragValue::new(&mut a.celsius)
+                .speed(0.2)
+                .range(-60.0..=60.0)
+                .suffix(" °C"),
+        );
+        ui.end_row();
+        ui.label("湿度");
+        ui.add(
+            DragValue::new(&mut a.humidity)
+                .speed(0.5)
+                .range(0.0..=100.0)
+                .suffix(" %"),
+        );
+        ui.end_row();
+        ui.label("風（X と Z）");
+        ui.horizontal(|ui| {
+            for w in &mut a.wind {
+                ui.add(
+                    DragValue::new(w)
+                        .speed(0.02)
+                        .range(-40.0..=40.0)
+                        .suffix(" m/s"),
+                );
+            }
+        });
+        ui.end_row();
+        ui.label("動かす時間");
+        ui.horizontal(|ui| {
+            let mut auto = a.time.is_none();
+            if ui.checkbox(&mut auto, "自動").changed() {
+                a.time = (!auto).then_some(5.0);
+            }
+            if let Some(t) = &mut a.time {
+                ui.add(DragValue::new(t).speed(0.1).range(0.0..=1e5).suffix(" 秒"));
+            }
+        });
+        ui.end_row();
+        ui.label("範囲");
+        let mut auto = a.range.is_none();
+        if ui.checkbox(&mut auto, "物のまわりに合わせる").changed() {
+            a.range = (!auto).then_some([[-1.0, 0.0, -1.0], [1.0, 2.0, 1.0]]);
+        }
+        ui.end_row();
+        if let Some(r) = &mut a.range {
+            for (c, name) in r.iter_mut().zip(["低い角", "高い角"]) {
+                ui.label(name);
+                ui.horizontal(|ui| {
+                    for x in c {
+                        ui.add(DragValue::new(x).speed(0.05).suffix(" m"));
+                    }
+                });
+                ui.end_row();
+            }
+        }
+        ui.label("細かさ");
+        ui.add(Slider::new(&mut a.cells, 24..=200).suffix(" 升"))
+            .on_hover_text("一番長い辺の升の数。2 倍にすると時間は 10 倍ほどになる");
+        ui.end_row();
+        ui.label("陽炎");
+        ui.checkbox(&mut a.haze, "暖かい空気で光を曲げる");
+        ui.end_row();
+        ui.label("横の端");
+        let mut open = a.open;
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut open, true, "外の空気");
+            ui.selectable_value(&mut open, false, "同じ景色が続く");
+        });
+        a.open = open;
+        ui.end_row();
+        ui.label("地面の湿り");
+        ui.add(Slider::new(&mut a.wet, 0.0..=1.0))
+            .on_hover_text("日なたの熱のうち水の蒸発に使われる割合。乾いた砂 0、草地 約 0.5");
+        ui.end_row();
+        ui.label("乱れの種");
+        ui.add(DragValue::new(&mut a.seed).range(0..=999));
+        ui.end_row();
+    });
+    hint(
+        ui,
+        "炎、電球、熱い物、湯気、線香が同じ空気を動かします。編集中は粗く、書き出しでは細かく計算します。",
+    );
 }
 
 impl App {
@@ -348,9 +529,22 @@ impl App {
                 self.add_lamp(LampShape::Ball(0.05));
             }
         });
+        ui.menu_button("＋ 現象を足す", |ui| {
+            for g in echo_phenomena::Group::ALL {
+                ui.menu_button(g.label(), |ui| {
+                    for p in echo_phenomena::entries().filter(|p| p.group == g) {
+                        if ui.button(p.label).on_hover_text(p.about).clicked() {
+                            self.add_phenomenon(p);
+                            ui.close();
+                        }
+                    }
+                });
+            }
+        });
         ui.separator();
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             let mut select = None;
+            let air = self.doc.air();
             for o in &mut self.doc.objects {
                 let on = self.selected == Some(o.id);
                 ui.horizontal(|ui| {
@@ -358,7 +552,21 @@ impl App {
                     let icon = match o.kind {
                         ObjectKind::Model(_) => "",
                         ObjectKind::Lamp(_) => "照明: ",
+                        ObjectKind::Phenomenon(_) => "現象: ",
                     };
+                    if let ObjectKind::Phenomenon(u) = &o.kind {
+                        let at = phenomena::placement(&o.transform);
+                        match phenomena::peek(o.id, u, air.as_ref(), &at) {
+                            None => {
+                                ui.spinner().on_hover_text("計算しています");
+                            }
+                            Some(Err(e)) => {
+                                ui.colored_label(Color32::from_rgb(240, 120, 110), "!")
+                                    .on_hover_text(e);
+                            }
+                            Some(Ok(_)) => {}
+                        }
+                    }
                     let r = ui
                         .add(egui::Button::selectable(on, format!("{icon}{}", o.name)).truncate());
                     if r.clicked() {
@@ -435,8 +643,10 @@ impl App {
         let bounds = self.doc.world_bounds(&self.doc.objects[index]);
         let materials: Vec<usize> = match &self.doc.objects[index].kind {
             ObjectKind::Model(parts) => parts.iter().map(|p| p.material).collect(),
-            ObjectKind::Lamp(_) => Vec::new(),
+            ObjectKind::Lamp(_) | ObjectKind::Phenomenon(_) => Vec::new(),
         };
+        let shared = self.doc.world.air.is_some();
+        let mut show = None;
         let o = &mut self.doc.objects[index];
         ui.text_edit_singleline(&mut o.name);
         heading(ui, "配置");
@@ -571,6 +781,40 @@ impl App {
                     "60 W の白熱電球が約 800 lm。面の照明は下向きに光ります。小さな照明ほど、ざらつきが消えるのに時間がかかります。",
                 );
             }
+            ObjectKind::Phenomenon(u) => {
+                heading(ui, "現象");
+                let Some(p) = echo_phenomena::find(&u.id) else {
+                    hint(ui, format!("「{}」はこの版にありません。", u.id));
+                    return;
+                };
+                hint(ui, p.about);
+                grid(ui, "phenomenon", |ui| {
+                    // The time of things in the shared air is that of the air.
+                    let clock = !(shared && p.group == echo_phenomena::Group::Air);
+                    if let (Some(d), true) = (p.duration, clock) {
+                        ui.label("時刻");
+                        ui.add(Slider::new(&mut u.time, 0.0..=d).suffix(" 秒"));
+                        ui.end_row();
+                    }
+                    inputs(ui, p.inputs, &mut u.inputs, |i| {
+                        !shared || phenomena::own_input(p, i)
+                    });
+                });
+                if ui
+                    .button("見本の眺めにする")
+                    .on_hover_text("カメラ、空、地面をこの現象に合う設定に変える")
+                    .clicked()
+                {
+                    show = Some(o.id);
+                }
+                hint(
+                    ui,
+                    "既定の値は現実の値です。計算は裏で進み、終わると表示が変わります。",
+                );
+            }
+        }
+        if let Some(id) = show {
+            self.doc.show(id);
         }
     }
 
@@ -580,7 +824,7 @@ impl App {
             .and_then(|id| self.doc.object(id))
             .and_then(|o| match &o.kind {
                 ObjectKind::Model(parts) => parts.get(self.part).or(parts.first()),
-                ObjectKind::Lamp(_) => None,
+                ObjectKind::Lamp(_) | ObjectKind::Phenomenon(_) => None,
             });
         let Some(index) = part.map(|p| p.material) else {
             hint(ui, "モデルを選び、左の一覧から材質を選んでください。");
@@ -606,6 +850,10 @@ impl App {
                             }
                         }
                     });
+            }
+            finish(ui, m);
+            if m.finish.is_some() {
+                return;
             }
             let mut kind = Kind::of(m);
             let was = kind;
@@ -671,12 +919,14 @@ impl App {
             "一様な明るさ",
             "全方位画像 (HDR)",
             "真っ暗",
+            "宇宙（太陽だけ）",
         ];
         let now = match &self.doc.world.sky {
             Sky::Physical { .. } => 0,
             Sky::Uniform(_) => 1,
             Sky::Panorama { .. } => 2,
             Sky::Black => 3,
+            Sky::Space { .. } => 4,
         };
         let mut next = now;
         ComboBox::from_id_salt("sky")
@@ -697,6 +947,12 @@ impl App {
                         .pick_file()
                     {
                         self.load_panorama(&p);
+                    }
+                }
+                4 => {
+                    self.doc.world.sky = Sky::Space {
+                        elevation: 30.0,
+                        azimuth: 0.0,
                     }
                 }
                 _ => self.doc.world.sky = Sky::Black,
@@ -767,6 +1023,36 @@ impl App {
                 );
             }
             Sky::Black => hint(ui, "光は照明と発光する材質だけになります。"),
+            Sky::Space { elevation, azimuth } => {
+                grid(ui, "space", |ui| {
+                    ui.label("太陽の高さ");
+                    ui.add(
+                        DragValue::new(elevation)
+                            .speed(0.5)
+                            .range(-90.0..=90.0)
+                            .suffix("°"),
+                    );
+                    ui.end_row();
+                    ui.label("太陽の方角");
+                    ui.add(DragValue::new(azimuth).speed(0.5).suffix("°"))
+                        .on_hover_text("+X から +Z へ測る");
+                    ui.end_row();
+                });
+                hint(ui, "空気のない場所の太陽です。地球と同じ距離にあります。");
+            }
+        }
+
+        heading(ui, "空気");
+        let mut on = self.doc.world.air.is_some();
+        if ui
+            .checkbox(&mut on, "全ての物が一つの空気を分け合う")
+            .on_hover_text("熱い物の上に空気が昇り、煙と湯気が風に流れ、物の後ろで渦を巻く")
+            .changed()
+        {
+            self.doc.world.air = on.then(Default::default);
+        }
+        if let Some(a) = &mut self.doc.world.air {
+            air(ui, a);
         }
 
         heading(ui, "地面");

@@ -334,6 +334,7 @@ impl Placement {
             Obstacle::Ball(c, r) => Obstacle::Ball(p(c), r * self.scale),
             Obstacle::Can(foot, up, r) => Obstacle::Can(p(foot), d(up), r * self.scale),
             Obstacle::Sheet(c, edges) => Obstacle::Sheet(p(c), edges.map(d)),
+            Obstacle::Triangle(c, edges) => Obstacle::Triangle(p(c), edges.map(d)),
             Obstacle::Turned(c, axes) => Obstacle::Turned(p(c), axes.map(d)),
             Obstacle::Box(lo, hi) => {
                 let half: [f64; 3] = std::array::from_fn(|k| 0.5 * (hi[k] - lo[k]));

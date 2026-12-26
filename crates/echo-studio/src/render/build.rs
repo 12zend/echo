@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
+use echo_atmos::air::{Obstacle, Source};
 use echo_cli::atmos::{self, Place};
 use echo_cli::caustics::bounding_sphere_with_points;
 use echo_cli::config::AtmosphereSection;
@@ -20,6 +21,8 @@ use echo_light::integrator::{
 };
 use echo_optmat::emission::planck::{PlanckConstants, spectral_radiance};
 use echo_optmat::emission::sun::SunModel;
+use echo_phenomena::air::{Daylight, Shared};
+use echo_phenomena::{Parts, Placement, surfaces};
 use glam::DAffine3;
 
 use super::prepare;
@@ -27,6 +30,7 @@ use super::texture::Cache;
 use crate::doc::{
     BaseColor, Camera, Document, EmissionColor, LampShape, Material, MeshData, ObjectKind, Sky,
 };
+use crate::phenomena::{self, Built};
 use crate::{library, rgb};
 
 /// Luminous efficacy constant of the SI, lm/W (for the CIE 1931 `ȳ`).
@@ -46,6 +50,10 @@ struct Prepared {
 pub struct Builder {
     textures: Cache,
     parts: HashMap<PartKey, Vec<Prepared>>,
+    /// Phenomena in their places, by object.
+    placed: HashMap<u64, (Arc<Built>, Placement, Parts)>,
+    /// Last run of the shared air, with what it came from.
+    air: Option<(Shared, Vec<Source>, Vec<Obstacle>, Parts)>,
     sky: Option<(Sky, usize, u32, u64, Scene)>,
 }
 
@@ -91,10 +99,14 @@ impl Builder {
         (width, height): (usize, usize),
         sky_paths: u64,
     ) -> Result<RenderSetup, String> {
+        let draft = sky_paths < SKY_FINAL;
         let mut setup = camera_setup(camera, width, height)?;
         setup.scene = self.sky(doc, sky_paths)?;
         let mut parts = std::mem::take(&mut self.parts);
         let mut kept: HashMap<PartKey, Vec<Prepared>> = HashMap::new();
+        let mut placed = HashMap::new();
+        let (mut sources, mut obstacles) = (Vec::new(), Vec::new());
+        let shared = doc.air();
         for o in doc.objects.iter().filter(|o| o.visible) {
             let at = o.transform.affine();
             if at.matrix3.determinant().abs() < 1e-18 {
@@ -104,6 +116,9 @@ impl Builder {
                 ObjectKind::Model(list) => {
                     for p in list {
                         let (data, m) = (&doc.meshes[p.mesh], &doc.materials[p.material]);
+                        if let Some(air) = &shared {
+                            in_the_air(data, m, at, air.celsius, &mut sources, &mut obstacles)?;
+                        }
                         let key = (
                             Arc::as_ptr(data) as usize,
                             at.to_cols_array().map(f64::to_bits),
@@ -130,15 +145,39 @@ impl Builder {
                 ObjectKind::Lamp(lamp) => lamp_primitives(lamp, at)?
                     .into_iter()
                     .for_each(|p| setup.scene.push(p)),
+                ObjectKind::Phenomenon(u) => {
+                    let place = phenomena::placement(&o.transform);
+                    let done = phenomena::wait(u, shared.as_ref(), &place)
+                        .map_err(|e| format!("「{}」{e}", o.name))?;
+                    let parts = match self.placed.remove(&o.id) {
+                        Some((b, p, parts)) if Arc::ptr_eq(&b, &done) && p == place => parts,
+                        _ => done.parts.clone().placed(&place)?,
+                    };
+                    sources.extend(parts.sources.iter().copied());
+                    obstacles.extend(parts.obstacles.iter().copied());
+                    parts.clone().add_to(&mut setup.scene);
+                    placed.insert(o.id, (done, place, parts));
+                }
             }
         }
         self.parts = kept;
+        self.placed = placed;
         if let Some(g) = doc.world.ground {
             let plane = Plane::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
             setup.scene.push(Primitive::new(
                 Shape::Plane(plane),
                 prepare::ground(&doc.materials[g])?,
             ));
+        }
+        if let Some(air) = shared {
+            self.blow(doc, air, draft, (sources, obstacles), &mut setup.scene)?;
+        }
+        if setup.scene.is_extended() {
+            if setup.polarizer.is_some() {
+                return Err("偏光フィルターは、現象や仕上げのある場面ではまだ使えません".into());
+            }
+            // The extended path tracer has no light tracer beside it.
+            return Ok(setup);
         }
         // Light tracer for the caustics of the Sun (ADR-0004). It is scalar: not behind a polarizer.
         let points: Vec<Vec3<f64>> = setup
@@ -166,6 +205,45 @@ impl Builder {
         Ok(setup)
     }
 
+    /// Runs the air that all things share, unless nothing changed, and puts it into the scene.
+    fn blow(
+        &mut self,
+        doc: &Document,
+        mut setup: echo_phenomena::air::Setup,
+        draft: bool,
+        (sources, obstacles): (Vec<Source>, Vec<Obstacle>),
+        scene: &mut Scene,
+    ) -> Result<(), String> {
+        let Some(air) = &doc.world.air else {
+            return Ok(());
+        };
+        if draft {
+            setup.cells = setup.cells * 3 / 5;
+        }
+        let shared = Shared {
+            setup,
+            range: air.range.map(|[lo, hi]| (lo, hi)),
+            time: air.time,
+            nuclei: None,
+            heat: None,
+            day: daylight(doc, scene, air.wet)?,
+        };
+        if let Some((s, a, b, parts)) = &self.air
+            && *s == shared
+            && *a == sources
+            && *b == obstacles
+        {
+            parts.clone().add_to(scene);
+            return Ok(());
+        }
+        let (parts, _) = shared
+            .blow(library::params(), &sources, &obstacles)
+            .map_err(|e| format!("空気: {e}"))?;
+        parts.clone().add_to(scene);
+        self.air = Some((shared, sources, obstacles, parts));
+        Ok(())
+    }
+
     fn sky(&mut self, doc: &Document, paths: u64) -> Result<Scene, String> {
         let image = match &doc.world.sky {
             Sky::Panorama { image, .. } => Arc::as_ptr(&doc.images[*image].encoded) as usize,
@@ -187,6 +265,11 @@ impl Builder {
         }
         let scene = match &doc.world.sky {
             Sky::Black => Scene::new(SpectralRadiance::new(0.0)),
+            Sky::Space { elevation, azimuth } => {
+                let mut s = Scene::new(SpectralRadiance::new(0.0));
+                s.set_sun(bare_sun(*elevation, *azimuth)?);
+                s
+            }
             Sky::Uniform(l) => {
                 let mut s = Scene::new(SpectralRadiance::new(0.0));
                 s.set_environment(emission_spectrum(EmissionColor::Rgb([1.0; 3]), *l)?);
@@ -286,6 +369,105 @@ impl Builder {
             &values,
         ))
     }
+}
+
+/// Sun at one astronomical unit without air in between.
+fn bare_sun(elevation: f64, azimuth: f64) -> Result<SunDisk, String> {
+    let params = library::params();
+    let length = |id: &str| params.get::<Length>(id).map_err(|e| e.to_string());
+    let ((se, ce), (sa, ca)) = (
+        elevation.to_radians().sin_cos(),
+        azimuth.to_radians().sin_cos(),
+    );
+    Ok(SunDisk::new(
+        SunModel::from_params(params).map_err(|e| e.to_string())?,
+        PlanckConstants::from_params(params).map_err(|e| e.to_string())?,
+        Vec3::new(ce * ca, se, ce * sa),
+        angular_radius(length("astro.sun.radius")?, length("astro.au")?),
+    ))
+}
+
+/// Light of the Sun of the scene on the ground, over all wavelengths. The light of the sky is counted as
+/// a sixth of it, as under a clear sky.
+fn daylight(doc: &Document, scene: &Scene, wet: f64) -> Result<Option<Daylight>, String> {
+    let (Some(sun), Some(ground)) = (scene.sun(), doc.world.ground) else {
+        return Ok(None);
+    };
+    let d = sun.direction();
+    if d.y <= 0.0 {
+        return Ok(None);
+    }
+    let nm: Vec<f64> = (0..=94).map(|k| 360.0 + 5.0 * f64::from(k)).collect();
+    let band = |f: &dyn Fn(f64) -> f64| nm.iter().map(|&x| f(x)).sum::<f64>();
+    let params = library::params();
+    let si = |id: &str| params.si_value(id).map_err(|e| e.to_string());
+    let normal = si("const.sigma_SB")?
+        * si("astro.sun.effective_temperature")?.powi(4)
+        * sun.half_angle().sin().powi(2);
+    // The share that the air lets through, as a mean over the visible range.
+    let through = sun.transmittance().map_or(1.0, |t| {
+        band(&|x| t.eval(Length::new(x * 1e-9))) / nm.len() as f64
+    });
+    let direct = normal * through * d.y;
+    let albedo = match &doc.materials[ground].base {
+        BaseColor::Rgb { color, .. } => f64::from(crate::import::luma(*color)).clamp(0.0, 1.0),
+        BaseColor::Measured(_) => 0.2,
+    };
+    Ok(Some(Daylight {
+        direction: [d.x, d.y, d.z],
+        direct,
+        sky: if through < 1.0 { direct / 6.0 } else { 0.0 },
+        albedo,
+        wet,
+    }))
+}
+
+/// A part of a model in the shared air: its triangles stand in the way, and a hot finish warms it.
+fn in_the_air(
+    data: &MeshData,
+    m: &Material,
+    at: DAffine3,
+    room: f64,
+    sources: &mut Vec<Source>,
+    obstacles: &mut Vec<Obstacle>,
+) -> Result<(), String> {
+    let p: Vec<glam::DVec3> = data
+        .positions
+        .iter()
+        .map(|p| at.transform_point3(glam::Vec3::from(*p).as_dvec3()))
+        .collect();
+    let mut area = 0.0;
+    for t in &data.triangles {
+        let [a, b, c] = t.map(|i| p[i as usize]);
+        area += 0.5 * (b - a).cross(c - a).length();
+        obstacles.push(Obstacle::Triangle(
+            a.to_array(),
+            [(b - a).to_array(), (c - a).to_array()],
+        ));
+    }
+    let Some(f) = &m.finish else { return Ok(()) };
+    let finish =
+        surfaces::find(&f.id).ok_or_else(|| format!("仕上げ「{}」はこの版にありません", f.id))?;
+    let lo = p
+        .iter()
+        .copied()
+        .fold(glam::DVec3::INFINITY, glam::DVec3::min);
+    let hi = p
+        .iter()
+        .copied()
+        .fold(glam::DVec3::NEG_INFINITY, glam::DVec3::max);
+    if lo.is_finite() {
+        let body = Obstacle::Box(lo.to_array(), hi.to_array());
+        let size = (area, (hi - lo).max_element().max(1e-6));
+        sources.extend(finish.warms(
+            library::params(),
+            &phenomena::pairs(&f.inputs),
+            body,
+            size,
+            room,
+        )?);
+    }
+    Ok(())
 }
 
 /// Camera and sensor through the scene format of `echo-cli`. The scene itself is replaced by the caller.

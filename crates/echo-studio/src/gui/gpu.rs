@@ -388,6 +388,33 @@ impl Raster {
                     let d = uniforms(clip, at, camera.eye, [r, g, b, 1.0], [0.0, 1.0, 2.0, hot]);
                     list.push((Arc::as_ptr(&mesh) as usize, None, d));
                 }
+                ObjectKind::Phenomenon(u) => {
+                    let place = crate::phenomena::placement(&o.transform);
+                    let done = crate::phenomena::peek(o.id, u, doc.air().as_ref(), &place);
+                    // Still being computed, or impossible: nothing to draw. The list says which.
+                    let Some(Ok(b)) = done else { continue };
+                    let at = DAffine3::from_scale_rotation_translation(
+                        glam::DVec3::splat(place.scale),
+                        o.transform.rotation(),
+                        o.transform.position,
+                    );
+                    for p in b.pieces.iter().filter(|p| !p.mesh.triangles.is_empty()) {
+                        self.upload(rs, &p.mesh);
+                        let [r, g, b] = p.color;
+                        let kind = if p.shines { 2.0 } else { 0.0 };
+                        let color = if p.shines {
+                            [1.0, 0.75, 0.4, 1.0]
+                        } else {
+                            [r, g, b, 1.0]
+                        };
+                        let info = [f32::from(u8::from(p.metal)), 0.6, kind, hot];
+                        list.push((
+                            Arc::as_ptr(&p.mesh) as usize,
+                            None,
+                            uniforms(clip, at, camera.eye, color, info),
+                        ));
+                    }
+                }
             }
         }
         // Forget what left the document (undo may bring it back: it is uploaded again).

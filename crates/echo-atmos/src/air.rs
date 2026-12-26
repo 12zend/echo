@@ -154,6 +154,8 @@ pub enum Obstacle {
     Turned([f64; 3], [[f64; 3]; 3]),
     /// Wall without thickness, with a corner and its two edges, m. It fills the cells it crosses.
     Sheet([f64; 3], [[f64; 3]; 2]),
+    /// Half of such a sheet: a triangle of a mesh.
+    Triangle([f64; 3], [[f64; 3]; 2]),
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -180,7 +182,7 @@ impl Obstacle {
                 let q = minus(p, c);
                 axes.iter().all(|&a| dot(q, a).abs() <= dot(a, a))
             }
-            Self::Sheet(corner, [u, w]) => {
+            Self::Sheet(corner, [u, w]) | Self::Triangle(corner, [u, w]) => {
                 let n = [
                     u[1] * w[2] - u[2] * w[1],
                     u[2] * w[0] - u[0] * w[2],
@@ -199,7 +201,10 @@ impl Obstacle {
                 let det = uu * ww - uw * uw;
                 let (a, b) = ((qu * ww - qw * uw) / det, (qw * uu - qu * uw) / det);
                 let (ea, eb) = (0.5 * h / uu.sqrt(), 0.5 * h / ww.sqrt());
-                (-ea..=1.0 + ea).contains(&a) && (-eb..=1.0 + eb).contains(&b)
+                let whole = matches!(self, Self::Sheet(..));
+                (-ea..=1.0 + ea).contains(&a)
+                    && (-eb..=1.0 + eb).contains(&b)
+                    && (whole || a + b <= 1.0 + ea.max(eb))
             }
         }
     }
@@ -223,6 +228,13 @@ impl Obstacle {
                 c,
                 std::array::from_fn(|k| axes.iter().map(|a| a[k].abs()).sum()),
             ),
+            Self::Triangle(o, [u, w]) => {
+                let q = |k: usize| [o[k], o[k] + u[k], o[k] + w[k]];
+                return (
+                    std::array::from_fn(|k| q(k).into_iter().fold(f64::INFINITY, f64::min)),
+                    std::array::from_fn(|k| q(k).into_iter().fold(f64::NEG_INFINITY, f64::max)),
+                );
+            }
             Self::Sheet(o, [u, w]) => (
                 std::array::from_fn(|k| o[k] + 0.5 * (u[k] + w[k])),
                 std::array::from_fn(|k| 0.5 * (u[k].abs() + w[k].abs())),
@@ -317,10 +329,30 @@ impl Region {
         Some(q[0] + nx * (q[1] + ny * q[2]))
     }
 
+    /// Marks the cells that a thing fills.
+    fn fill(&self, o: &Obstacle, solid: &mut [bool]) {
+        let (lo, hi) = o.bounds();
+        let h = self.cell;
+        let range = |k: usize| {
+            let at = |x: f64| ((x - self.lo[k]) / h).clamp(-1.0, self.cells[k] as f64 + 1.0);
+            let first = (at(lo[k]) - 1.0).floor().max(0.0) as usize;
+            let end = ((at(hi[k]) + 1.0).ceil().max(0.0) as usize).min(self.cells[k]);
+            first.min(end)..end
+        };
+        let [nx, ny, _] = self.cells;
+        for k in range(2) {
+            for j in range(1) {
+                for i in range(0) {
+                    let i = i + nx * (j + ny * k);
+                    solid[i] = solid[i] || o.holds(self.center(i), h);
+                }
+            }
+        }
+    }
+
     /// Open cells that get what a source gives.
     fn reach(&self, place: &Place, solid: &[bool]) -> Option<Vec<usize>> {
         let [nx, ny, nz] = self.cells;
-        let h = self.cell;
         let cells = 0..solid.len();
         let inside: Vec<usize> = match place {
             Place::Column {
@@ -336,10 +368,8 @@ impl Region {
                 })
                 .collect(),
             Place::Around(body) => {
-                let held: Vec<bool> = cells
-                    .clone()
-                    .map(|i| body.holds(self.center(i), h))
-                    .collect();
+                let mut held = vec![false; solid.len()];
+                self.fill(body, &mut held);
                 cells
                     .filter(|&i| {
                         let q = [i % nx, i / nx % ny, i / (nx * ny)];
@@ -560,10 +590,10 @@ impl Air {
                 "the Sun that warms the ground must be above the horizon",
             ));
         }
-        let solid: Vec<bool> = (0..nx * ny * nz)
-            .into_par_iter()
-            .map(|i| obstacles.iter().any(|o| o.holds(region.center(i), h)))
-            .collect();
+        let mut solid = vec![false; nx * ny * nz];
+        for o in obstacles {
+            region.fill(o, &mut solid);
+        }
         let warmed = region.warmed(&solid, floor.sun);
         let sources = sources
             .iter()
