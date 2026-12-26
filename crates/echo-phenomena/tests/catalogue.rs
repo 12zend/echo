@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use echo_core::math::Vec3;
-use echo_phenomena::{Phenomenon, Placement, entries, gallery, library, surfaces};
+use echo_phenomena::{Group, Phenomenon, Placement, entries, gallery, library, surfaces};
 use rayon::prelude::*;
 
 fn time(p: &Phenomenon) -> f64 {
@@ -31,9 +31,10 @@ fn entries_are_consistent() {
     }
 }
 
-#[test]
-fn every_entry_gives_a_picture() {
-    let failed: Vec<String> = entries()
+/// Failures among the entries of a group.
+fn failures(group: Group) -> Vec<String> {
+    entries()
+        .filter(|p| p.group == group)
         .filter_map(|p| {
             let parts = match p.build(library::params(), &[], time(p)) {
                 Ok(parts) => parts,
@@ -46,8 +47,69 @@ fn every_entry_gives_a_picture() {
             let lit = shot.xyz.iter().any(|c| c[1] > 0.0);
             (n == 0 || !good || !lit).then(|| format!("{}: {n} parts, {good}, {lit}", p.id))
         })
-        .collect();
-    assert!(failed.is_empty(), "{failed:#?}");
+        .collect()
+}
+
+macro_rules! every_entry_gives_a_picture {
+    ($($name:ident $group:ident),*) => {
+        $(#[test]
+        fn $name() {
+            let failed = failures(Group::$group);
+            assert!(failed.is_empty(), "{failed:#?}");
+        })*
+    };
+}
+
+every_entry_gives_a_picture!(
+    light Light, fire Fire, air Air, water Water, matter Matter, earth Earth, electric Electric,
+    pattern Pattern, space Space, life Life
+);
+
+/// In the air of a scene no entry moves air of its own, and the warm ones tell what they give.
+#[test]
+fn entries_share_the_air_of_a_scene() {
+    let air = echo_phenomena::air::Setup::default();
+    let at = Placement::default();
+    let build = |id: &str| {
+        let p = echo_phenomena::find(id).unwrap();
+        p.build_in(library::params(), &[], 0.0, Some((&air, &at)))
+    };
+    for id in [
+        "candle",
+        "gas_burner",
+        "light_bulb",
+        "hot_bar",
+        "incense",
+        "hot_drink",
+        "chimney",
+        "gas_tube",
+    ] {
+        let parts = build(id).unwrap();
+        assert!(
+            parts.sources.iter().map(|s| s.heat).sum::<f64>() > 0.0,
+            "{id}"
+        );
+        assert!(parts.benders.is_empty(), "{id}");
+    }
+    assert!(build("levitation").unwrap().sources[0].heat < 0.0);
+    assert!(build("cumulus").is_err());
+}
+
+/// A model of half the size keeps the shape of its plume: its heat is smaller by 2^(5/2).
+#[test]
+fn small_models_give_less_heat() {
+    let air = echo_phenomena::air::Setup::default();
+    let at = Placement {
+        scale: 0.5,
+        ..Placement::default()
+    };
+    let p = echo_phenomena::find("candle").unwrap();
+    let parts = p
+        .build_in(library::params(), &[], 0.0, Some((&air, &at)))
+        .unwrap();
+    let heat = parts.sources[0].heat;
+    let small = parts.placed(&at).unwrap().sources[0].heat;
+    assert!((small / heat - 0.5f64.powf(2.5)).abs() < 1e-12);
 }
 
 #[test]
