@@ -143,7 +143,7 @@ fn bacteria_colony(cx: &Cx) -> Result<Parts, String> {
         let passes = [20, 10, 7, 5][field as usize];
         let gap = [0.0011, 0.0022, 0.0032, 0.0046][field as usize];
         let way = f64::from(passes) * 0.030;
-        let mut gone = 0.0;
+        let mut gone = 0.0f64;
         for k in 0..passes {
             let y = 0.0125 + gap * f64::from(k);
             let half = (r * r * 0.88 - y * y).max(0.0).sqrt().min(0.021);
@@ -151,7 +151,7 @@ fn bacteria_colony(cx: &Cx) -> Result<Parts, String> {
             for i in 0..steps {
                 let t = (f64::from(i) + 0.5) / f64::from(steps);
                 let t = if k % 2 == 0 { t } else { 1.0 - t };
-                let share = 3.2 * ((-3.2 * gone / way) as f64).exp() / way;
+                let share = 3.2 * (-3.2 * gone / way).exp() / way;
                 gone += 2.0 * half / f64::from(steps);
                 let expect = carried * share * 2.0 * half / f64::from(steps);
                 id += 1;

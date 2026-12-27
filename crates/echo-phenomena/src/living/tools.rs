@@ -200,26 +200,6 @@ pub(super) fn projected(
     Sheets { s, uvs }.made(&image, material, false)
 }
 
-/// Any surface whose points have a place `at` on a chart of colours over the unit square.
-pub(super) fn charted(
-    s: Surf,
-    at: &[[f64; 2]],
-    chart: impl Fn(f64, f64) -> [f64; 3] + Sync,
-    material: Material,
-) -> Result<Primitive, String> {
-    const N: [usize; 2] = [256, 128];
-    let q = |x: f64, n: usize| (x * n as f64 - 0.5) / (n - 1) as f64;
-    let image = picture(N, |a, b| chart(q(a, N[0]), q(b, N[1])))?;
-    let place = |i: u32| -> [f32; 2] {
-        let p = at[i as usize];
-        std::array::from_fn(|k| {
-            ((p[k].clamp(0.0, 1.0) * (N[k] - 1) as f64 + 0.5) / N[k] as f64) as f32
-        })
-    };
-    let uvs = s.t.iter().map(|t| t.map(place)).collect();
-    Sheets { s, uvs }.made(&image, material, false)
-}
-
 /// Nearly white ground that a picture colours. `vary` is how much its brightness changes over `size` (m).
 pub(super) fn ground(
     vary: f64,

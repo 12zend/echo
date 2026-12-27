@@ -9,6 +9,7 @@ mod animals;
 mod colonies;
 mod face;
 mod micro;
+mod people;
 mod plants;
 mod skin;
 mod tools;
@@ -39,6 +40,9 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
     face::HAIR,
     animals::CHAMELEON,
     animals::JELLYFISH,
+    people::BREATH_IN_COLD,
+    people::SNEEZE,
+    people::WALKING_FIGURE,
 ];
 
 /// Surroundings of the entries in their sample pictures.
@@ -47,6 +51,7 @@ pub(crate) const SETTINGS: &[(&str, Setting)] = &[
     ("germination", Setting::Place("room")),
     ("wilted_plant", Setting::Place("room")),
     ("veins", Setting::Place("room")),
+    ("walking_figure", Setting::Place("road")),
     ("eye_closeup", Setting::Place("room")),
     ("scab", Setting::Place("room")),
     ("wrinkles", Setting::Place("room")),

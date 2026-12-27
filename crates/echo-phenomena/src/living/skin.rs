@@ -530,7 +530,7 @@ fn sweating_skin(cx: &Cx) -> Result<Parts, String> {
     }
     let wetness = smooth(0.0, 2.0e-11, each);
     let body = sheet(
-        [900, 700],
+        [760, 600],
         |u, w| {
             let (x, z) = (a * (2.0 * u - 1.0), b * (1.0 - 2.0 * w));
             v(x, base(x, z), z)
