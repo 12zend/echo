@@ -111,7 +111,7 @@ fn wildfire(cx: &Cx) -> Result<Parts, String> {
     // The litter at one place flames for about half a minute (unverified).
     let deep = (0.5 * 25.0 * speed).max(0.12);
     let woods = crate::find("woods").ok_or("woods")?;
-    let mut parts = woods.build(cx.params, &[("gap".into(), 4.2)], 0.0)?;
+    let mut parts = woods.build(cx.params, &[("gap".into(), 5.6)], 0.0)?;
     let c = chaos();
     let o = shift(seed);
     // The front runs towards the camera, ahead where the litter is dry.
@@ -202,7 +202,6 @@ fn wildfire(cx: &Cx) -> Result<Parts, String> {
         (at, way, 0.0008 + 0.0012 * u(9), 1050.0 + 350.0 * u(10))
     });
     primitives.extend(embers(cx, sparks)?);
-    primitives.push(dusk(cx.get("sky"), 5.0, 2900.0)?);
     Ok(Parts {
         primitives,
         volumes: vec![flames, veil],
@@ -222,11 +221,15 @@ pub(super) const WILDFIRE: Phenomenon = Phenomenon {
         input("temperature", "炎の温度", "K", 1500.0, 1200.0, 1800.0),
         input("soot", "すすの量", "ppm", 1.6, 0.0, 10.0),
         input("smoke", "煙の濃さ", "g/m³", 0.03, 0.0, 0.5),
-        input("sky", "夕空の明るさ", "cd/m²", 1200.0, 0.0, 4000.0),
         input("seed", "乱れの種", "1", 1.0, 0.0, 999.0),
     ],
     duration: Some(20.0),
-    view: View::new([0.6, 1.9, 5.6], [0.0, 1.35, -3.0], 58.0, Light::Void),
+    view: View::new(
+        [0.6, 1.7, 4.4],
+        [0.0, 1.05, -3.0],
+        56.0,
+        Light::Bare(38.0, 205.0),
+    ),
     build: wildfire,
 };
 
