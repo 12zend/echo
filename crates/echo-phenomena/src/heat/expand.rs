@@ -29,10 +29,14 @@ pub(super) fn rail_gap(long: f64, laid: f64, laid_gap: f64, now: f64) -> Result<
 /// Old rust of a track, darkened by brake dust and oil, in blotches (colours unverified).
 fn old_rust(seed: u32) -> Result<Material, String> {
     Kit {
-        tones: [[0.05, 0.035, 0.027], [0.10, 0.055, 0.032], [0.16, 0.085, 0.045]]
-            .iter()
-            .map(|&c| rgb::reflectance(c))
-            .collect(),
+        tones: [
+            [0.05, 0.035, 0.027],
+            [0.10, 0.055, 0.032],
+            [0.16, 0.085, 0.045],
+        ]
+        .iter()
+        .map(|&c| rgb::reflectance(c))
+        .collect(),
         tone: grain(
             0.4,
             (0.0, 1.0),
@@ -43,7 +47,11 @@ fn old_rust(seed: u32) -> Result<Material, String> {
         ),
         index: 1.5,
         alpha: Grain::even(0.65),
-        relief: Some(grain(0.0, (-1.0, 1.0), vec![fractal([0.004; 3], 3, 1e-4, seed + 2)])),
+        relief: Some(grain(
+            0.0,
+            (-1.0, 1.0),
+            vec![fractal([0.004; 3], 3, 1e-4, seed + 2)],
+        )),
         through: 0.0,
         lying: false,
     }

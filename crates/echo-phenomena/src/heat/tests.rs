@@ -65,7 +65,10 @@ fn joists_show_as_dark_lines() {
     let between = ceiling_temperature(0.0, 21.0, 0.0, 0.105);
     assert!(over < between - 0.5, "{over} {between}");
     // Between the joists: U = 1/(0.2 + 0.043 + 2.6) ≈ 0.35 W m⁻² K⁻¹, 0.7 K below the room.
-    assert!((21.0 - between - 0.1 * 21.0 / 2.868).abs() < 0.1, "{between}");
+    assert!(
+        (21.0 - between - 0.1 * 21.0 / 2.868).abs() < 0.1,
+        "{between}"
+    );
     let v = drift(21.0, between).unwrap();
     let expect = 0.5 * 1.5e-5 * ((21.0 - between) / 0.005) / (between + 273.15);
     assert!((v / expect - 1.0).abs() < 0.05, "{v} {expect}");

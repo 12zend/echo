@@ -59,7 +59,11 @@ fn cloud(diameter: f64, rate: f64, t: f64) -> Cloud {
             // Fresh vapour enters the first cell; no fuel far away.
             let (low, gain) = if i == 0 { (0.0, m) } else { (m + inner, 0.0) };
             let diag = hold + m + outer + if i == 0 { 0.0 } else { inner };
-            let (pc, pd) = if i == 0 { (0.0, 0.0) } else { (c[i - 1], d[i - 1]) };
+            let (pc, pd) = if i == 0 {
+                (0.0, 0.0)
+            } else {
+                (c[i - 1], d[i - 1])
+            };
             // Flux through a face: m Z(left) − outer (Z(right) − Z(left)).
             let w = diag - low * pc;
             c[i] = outer / w;
@@ -167,7 +171,12 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
             .map(|i| {
                 let a = f64::from(i) / 160.0;
                 let (sin, cos) = (2.0 * PI * 8.0 * a).sin_cos();
-                centre + v(s * 0.042 + 0.0012 * cos, 0.006 * (a - 0.5), 0.0012 * sin - 0.012)
+                centre
+                    + v(
+                        s * 0.042 + 0.0012 * cos,
+                        0.006 * (a - 0.5),
+                        0.0012 * sin - 0.012,
+                    )
             })
             .collect();
         tools.add(Surf::tube(&coil, 6, |_| 1.3e-4));
@@ -183,7 +192,11 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
         }
         // Posts of the thread.
         let p = centre + v(half * s, 0.0, 0.0);
-        tools.add(Surf::tube(&[p - v(0.0, 0.05, 0.0), p + v(0.0, 0.01, 0.0)], 16, |_| 0.002));
+        tools.add(Surf::tube(
+            &[p - v(0.0, 0.05, 0.0), p + v(0.0, 0.01, 0.0)],
+            16,
+            |_| 0.002,
+        ));
     }
     primitives.push(tools.with(metal("Fe", 0.3)?)?);
     let mut volumes = Vec::new();

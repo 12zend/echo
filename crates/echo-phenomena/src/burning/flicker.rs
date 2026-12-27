@@ -40,8 +40,7 @@ fn tone(long: f64, up: f64, speed: f64) -> Result<(f64, f64), String> {
     let sound = Velocity::new(SOUND);
     let f = closed_tube_frequency(1, sound, Length::new(long)).map_err(text)?;
     let tall = PORT * ((speed / BURNING).powi(2) - 1.0).sqrt();
-    let strength =
-        0.4 * (PORT / TUBE).powi(2) * DENSITY * CAPACITY * RISE / long;
+    let strength = 0.4 * (PORT / TUBE).powi(2) * DENSITY * CAPACITY * RISE / long;
     // The model is for closed ends; an open tube has the same tones moved by a quarter of a wave.
     let growth = rayleigh_growth_rate(
         1,
@@ -73,7 +72,9 @@ const NODES: usize = 300;
 fn front(speed: f64, f: f64, growth: f64, time: f64) -> Vec<f64> {
     let dr = PORT / NODES as f64;
     let slope = ((speed / BURNING).powi(2) - 1.0).sqrt();
-    let mut y: Vec<f64> = (0..=NODES).map(|i| slope * dr * (NODES - i) as f64).collect();
+    let mut y: Vec<f64> = (0..=NODES)
+        .map(|i| slope * dr * (NODES - i) as f64)
+        .collect();
     // The sheet forgets its past within the time that a wrinkle needs to run along it.
     let past = (3.0 * PORT * slope / speed).min(time);
     let dt = 0.4 * dr / BURNING;
@@ -84,7 +85,11 @@ fn front(speed: f64, f: f64, growth: f64, time: f64) -> Vec<f64> {
         let u = speed * (1.0 + swing(growth, t) * (2.0 * PI * f * t).sin());
         let old = y.clone();
         for i in 0..NODES {
-            let back = if i == 0 { 0.0 } else { (old[i] - old[i - 1]) / dr };
+            let back = if i == 0 {
+                0.0
+            } else {
+                (old[i] - old[i - 1]) / dr
+            };
             let ahead = (old[i + 1] - old[i]) / dr;
             // Godunov's choice for a sheet that moves down into the fresh gas.
             let p = back.max(0.0).max(-ahead.min(0.0));
@@ -106,26 +111,21 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let w = 1.25 * PORT;
     // Distance from the sheet, across it.
     let thick = 0.00030;
-    let sheet = tabulate(
-        v(-w, port, -w),
-        v(w, port + top + 0.002, w),
-        200,
-        |p| {
-            let r = (p.x * p.x + p.z * p.z).sqrt();
-            let (h, i) = (p.y - port, (r / dr) as usize);
-            // Nearest point of the profile: the sheet may be steep and folded.
-            let reach = (3.0 * thick / dr) as usize;
-            let near = (i.saturating_sub(reach)..(i + reach).min(NODES))
-                .map(|k| {
-                    let (a, b) = ((dr * k as f64, y[k]), (dr * (k + 1) as f64, y[k + 1]));
-                    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-                    let s = (((r - a.0) * dx + (h - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-                    (r - a.0 - s * dx).hypot(h - a.1 - s * dy)
-                })
-                .fold(f64::INFINITY, f64::min);
-            (-0.5 * (near / thick).powi(2)).exp()
-        },
-    )?;
+    let sheet = tabulate(v(-w, port, -w), v(w, port + top + 0.002, w), 200, |p| {
+        let r = (p.x * p.x + p.z * p.z).sqrt();
+        let (h, i) = (p.y - port, (r / dr) as usize);
+        // Nearest point of the profile: the sheet may be steep and folded.
+        let reach = (3.0 * thick / dr) as usize;
+        let near = (i.saturating_sub(reach)..(i + reach).min(NODES))
+            .map(|k| {
+                let (a, b) = ((dr * k as f64, y[k]), (dr * (k + 1) as f64, y[k + 1]));
+                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                let s = (((r - a.0) * dx + (h - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                (r - a.0 - s * dx).hypot(h - a.1 - s * dy)
+            })
+            .fold(f64::INFINITY, f64::min);
+        (-0.5 * (near / thick).powi(2)).exp()
+    })?;
     let released = DENSITY * BURNING * CAPACITY * RISE;
     let light = released * GLIMMER / (4.0 * PI) / (thick * (2.0 * PI).sqrt());
     // Behind the sheet CO burns to CO2 with a faint even blue (Gaydon).
@@ -168,13 +168,23 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
         48,
     );
     burner.add(Surf::lathe(
-        &[(0.0, 0.0), (0.05, 0.0), (0.05, 0.008), (0.014, 0.015), (0.0, 0.015)],
+        &[
+            (0.0, 0.0),
+            (0.05, 0.0),
+            (0.05, 0.008),
+            (0.014, 0.015),
+            (0.0, 0.015),
+        ],
         64,
     ));
     // Stand: a rod with two rings around the tube.
     let rod = 0.085;
     let mut stand = Surf::tube(&[v(rod, 0.0, -0.03), v(rod, 0.95, -0.03)], 16, |_| 0.005);
-    stand.add(Surf::block(v(0.055, 0.0, -0.10), v(0.17, 0.012, 0.04), 0.002));
+    stand.add(Surf::block(
+        v(0.055, 0.0, -0.10),
+        v(0.17, 0.012, 0.04),
+        0.002,
+    ));
     for h in [lo + 0.06, lo + 0.5 * long] {
         let ring: Vec<_> = (0..=48)
             .map(|i| {
@@ -236,9 +246,7 @@ mod tests {
         let delay = PORT * ((speed / BURNING).powi(2) - 1.0).sqrt() / (3.0 * speed);
         // Pressure 1 Pa: p = sin(kx) cos(ωt), so ρ ∂u/∂t = −∂p/∂x.
         let speed_of = |t: f64| -k * (k * up).cos() * (w * t).sin() / (DENSITY * w);
-        let heat = |t: f64| {
-            (PORT / TUBE).powi(2) * DENSITY * CAPACITY * RISE * speed_of(t - delay)
-        };
+        let heat = |t: f64| (PORT / TUBE).powi(2) * DENSITY * CAPACITY * RISE * speed_of(t - delay);
         let n = 1000;
         let mean: f64 = (0..n)
             .map(|i| f64::from(i) / f64::from(n) / f)
@@ -248,7 +256,10 @@ mod tests {
         let stiff = DENSITY * SOUND * SOUND;
         // Energy per area L/(4 ρc²); the swing grows at half the rate of the energy.
         let expected = 0.5 * 0.4 / stiff * mean / (long / (4.0 * stiff));
-        assert!(((growth + LOSS) / expected - 1.0).abs() < 1e-6, "{growth} {expected}");
+        assert!(
+            ((growth + LOSS) / expected - 1.0).abs() < 1e-6,
+            "{growth} {expected}"
+        );
     }
 
     /// Without a tone the sheet is a cone whose half angle is `asin(S/U)`.
