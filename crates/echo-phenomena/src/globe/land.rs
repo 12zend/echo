@@ -107,7 +107,7 @@ fn river_plume(cx: &Cx) -> Result<Parts, String> {
             mouth + 7.0 * rough(seed + 33, v(x / 21.0, 0.0, 0.0), 4, 0.5) * ramp(0.0, 14.0, inland);
         0.55 + 1.3 * (-inland / 5.0).exp() - (z - bed).abs()
     };
-    let soil = tone(&library::surface("soil_playa_mud_2001")?);
+    let soil = tone(&library::surface("sand_del2_wet")?);
     let grass = tone(&library::surface("grass_lawn_green")?);
     let trees = tone(&library::surface("canopy_spruce_forest")?);
     let h = half.map(|a| 1e3 * a);
@@ -470,7 +470,7 @@ fn urban_heat_snow(cx: &Cx) -> Result<Parts, String> {
         let bed = 0.42 * x + 7.0 * rough(seed + 9, v(x / 16.0, 0.0, 0.0), 4, 0.5);
         0.16 - (z - bed - 2.0).abs()
     };
-    let soil = tone(&library::surface("soil_playa_mud_2001")?);
+    let soil = tone(&library::surface("sand_del2_wet")?);
     let grass = tone(&library::surface("grass_lawn_green")?);
     let trees = tone(&library::surface("canopy_spruce_forest")?);
     let stone = tone(&library::surface("rock_limestone")?);

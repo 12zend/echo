@@ -102,8 +102,8 @@ struct World {
     seed: u64,
     /// Half width of the belt between the rising air and the deserts, rad.
     belt: f64,
-    /// Measured colours of sand, bare soil, basalt, grass, forest and snow.
-    tones: [[f64; 3]; 6],
+    /// Measured colours of sand, the mud of a dry lake, basalt, damp earth, grass, forest and snow.
+    tones: [[f64; 3]; 7],
 }
 
 /// What lies at a place.
@@ -154,6 +154,7 @@ impl World {
             sample("sand_del2_dry")?,
             sample("soil_playa_mud_2001")?,
             sample("rock_basalt_fresh")?,
+            sample("sand_del2_wet")?,
             sample("grass_lawn_green")?,
             sample("canopy_spruce_forest")?,
             sample("snow_melting_mSnw01a")?,
@@ -225,7 +226,7 @@ impl World {
         // Rain follows the rising air; the belts of sinking air are dry.
         let wet = 0.46 + 0.42 * self.rising(lat - 0.5 * s.rise) + 0.42 * patch;
         let green = ramp(0.22, 0.62, wet);
-        let [sand, soil, rock, grass, trees, snowy] = self.tones;
+        let [sand, soil, rock, damp, grass, trees, snowy] = self.tones;
         let sand = mix(soil, sand, ramp(-0.4, 0.5, fine));
         let stone = mix(rock, soil, 0.35);
         let bare = mix(
@@ -235,10 +236,11 @@ impl World {
         );
         // Plants fade when it is cold or dry.
         let alive = ramp(-4.0, 13.0, t);
-        let steppe = mix(soil, grass, 0.25 + 0.45 * alive);
-        let forest = mix(mix(soil, trees, 0.6), trees, alive);
+        // Where plants grow the earth is damp and dark, not the bright mud of the dry lakes.
+        let steppe = mix(damp, grass, 0.25 + 0.45 * alive);
+        let forest = mix(mix(damp, trees, 0.6), trees, alive);
         let plants = mix(steppe, forest, ramp(0.45, 0.85, wet + 0.2 * fine));
-        let tundra = mix(mix(rock, soil, 0.4), grass, 0.2);
+        let tundra = mix(mix(rock, damp, 0.4), grass, 0.2);
         let ground = mix(
             bare,
             mix(tundra, plants, ramp(-9.0, 1.0, mean - 4.0 * up)),
