@@ -49,7 +49,7 @@ fn dust_plume(cx: &Cx) -> Result<Parts, String> {
     let globe = Globe::new(cx)?;
     let rng = Rng::new(seed, 0xD057);
     let wind = cx.get("wind");
-    // Depth 2.4 in the middle of the plumes at 12 m/s (a strong outbreak; unverified).
+    // Depth 1.6 in the middle of the plumes at 12 m/s (a strong outbreak; unverified).
     let much = moved(cx, wind)? / moved(cx, 12.0)?;
     let coast = |x: f64, z: f64| -> f64 {
         // Distance off the coast to the south-west, km.
@@ -167,7 +167,7 @@ fn dust_plume(cx: &Cx) -> Result<Parts, String> {
             Some((rgb::sampled(|l| share(l.value() * 1e9)), 0.74)),
         ),
         |e, s| {
-            let d = 2.4 * much * load(e / 1e3, s / 1e3);
+            let d = 1.6 * much * load(e / 1e3, s / 1e3);
             [Column {
                 base: 200.0,
                 top: 3200.0 + 500.0 * d.min(2.0),

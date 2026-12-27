@@ -13,7 +13,7 @@ use echo_hydro::circulation::upwelling::ekman_pumping_velocity;
 use echo_hydro::cryosphere::sea_ice::stefan_ice_thickness;
 use rayon::prelude::*;
 
-use super::orbit::{Column, Globe, cells, fair, lot, mix, ramp, rough, tint, tone, water};
+use super::orbit::{Column, Globe, cells, fair, lot, mix, ramp, rough, tint, tone, water, waves};
 use super::{SEED, stir, text};
 use crate::gallery::{Light, View};
 use crate::shapes::v;
@@ -23,14 +23,14 @@ use crate::{Cx, Group, Parts, Phenomenon, input, library};
 const ABOVE: [f64; 3] = [0.0, 705e3, 0.0];
 
 /// Table over places from `-half` to `half`, linear between its nodes.
-struct Sheet {
+pub(super) struct Sheet {
     n: [usize; 2],
     half: [f64; 2],
     values: Vec<[f64; 2]>,
 }
 
 impl Sheet {
-    fn new(half: [f64; 2], step: f64, f: impl Fn(f64, f64) -> [f64; 2] + Sync) -> Self {
+    pub(super) fn new(half: [f64; 2], step: f64, f: impl Fn(f64, f64) -> [f64; 2] + Sync) -> Self {
         let n = half.map(|a| (2.0 * a / step) as usize + 2);
         let at = |k: usize, i: usize| half[k] * (2.0 * i as f64 / (n[k] - 1) as f64 - 1.0);
         let values = (0..n[0] * n[1])
@@ -40,7 +40,7 @@ impl Sheet {
         Self { n, half, values }
     }
 
-    fn at(&self, x: f64, z: f64) -> [f64; 2] {
+    pub(super) fn at(&self, x: f64, z: f64) -> [f64; 2] {
         let cell = |a: f64, k: usize| {
             let m = (self.n[k] - 1) as f64;
             let x = (0.5 * (a / self.half[k] + 1.0) * m).clamp(0.0, m);
@@ -126,8 +126,8 @@ fn ocean_eddies(cx: &Cx) -> Result<Parts, String> {
         let n = rough(seed + 41, v(x / 40.0, 0.0, z / 40.0), 6, 0.6);
         let fields = lot(seed, (x / 1.3) as i64, (z / 1.1) as i64, 7);
         let green = ramp(-0.5, 0.55, n + 0.35 + h / 2400.0);
-        let dry = soil.map(|c| c * (0.42 + 0.10 * n + 0.08 * fields));
-        mix(dry, grass.map(|c| 1.5 * c), green)
+        let dry = soil.map(|c| c * (1.0 + 0.24 * n + 0.2 * (fields - 0.5)));
+        mix(dry, grass, green)
     };
     let sea = |x: f64, z: f64| -> [f64; 3] {
         let d = coast(x, z);
@@ -437,7 +437,10 @@ fn internal_waves(cx: &Cx) -> Result<Parts, String> {
     };
     let start = [-150.0, 22.0];
     let gone = slow * cx.time / 1e3;
-    // Roughness of the sea over the waves, −1 smooth to 1 rough: water runs together in front of each one.
+    // Change of the mean square slope of the sea. The water on top runs with `c h/h₁` over a wave of the
+    // height `h`; where it runs together in front of the wave the short waves grow within the time
+    // `relax` in which the wind would restore them: `−4.5 relax ∂u/∂x` (Alpers 1985; unverified).
+    let relax = cx.get("relax");
     let press = |x: f64, z: f64| -> f64 {
         let (dx, dz) = (x - start[0], z - start[1]);
         let r = dx.hypot(dz) + 5.0 * rough(seed, v(x / 120.0, 0.0, z / 120.0), 3, 0.5);
@@ -457,7 +460,8 @@ fn internal_waves(cx: &Cx) -> Result<Parts, String> {
                     // Slope of sech²: the current on the surface changes along it.
                     let s = 1.0 / q.cosh();
                     let reach = ramp(0.62 - 0.03 * f64::from(i), 0.30, (a + 0.10).abs());
-                    sum += 2.6 * s * s * q.tanh() * (h / high) * reach;
+                    let steep = slow * h / upper / (1e3 * w) * 2.0 * s * s * q.tanh();
+                    sum += 4.5 * relax * steep * reach;
                 }
             }
         }
@@ -468,17 +472,26 @@ fn internal_waves(cx: &Cx) -> Result<Parts, String> {
     let lo = h.map(|a| -a);
     let wind = cx.get("wind");
     let blue = water(0.15, 0.0);
-    let levels = 9;
+    let levels = 13;
+    // Changes of the slope up to this share are drawn.
+    const MOST: f64 = 0.6;
+    // The mean square slope grows evenly with the wind; the wind that has a changed slope.
+    let (calm, ten) = (waves(0.0)?.powi(2), waves(10.0)?.powi(2));
+    let breeze = |change: f64| {
+        let slope = calm + (ten - calm) * wind / 10.0;
+        (10.0 * ((1.0 + change) * slope - calm) / (ten - calm)).max(0.0)
+    };
     // One sheet of water for each step of the roughness, each a little above the last.
     let state = |e: f64, s: f64| -> f64 {
         let (x, z) = (e / 1e3, s / 1e3);
         // Slicks and gusts.
         let gust = 0.5 * rough(seed + 4, v(x / 80.0, 0.0, z / 45.0), 6, 0.62);
-        (0.5 + 0.62 * press(x, z) + 0.22 * gust).clamp(0.0, 0.999) * f64::from(levels)
+        let change = press(x, z) + 0.3 * gust;
+        (0.5 + change / (2.0 * MOST)).clamp(0.0, 0.999) * f64::from(levels)
     };
     let mut primitives = vec![globe.sea(wind, blue)?];
     for k in 0..levels {
-        let w = wind * (0.45 + 1.1 * (f64::from(k) + 0.5) / f64::from(levels));
+        let w = breeze(MOST * (2.0 * (f64::from(k) + 0.5) / f64::from(levels) - 1.0));
         let c = blue;
         primitives.push(globe.patch(
             (lo, h),
@@ -517,11 +530,12 @@ pub(super) const INTERNAL_WAVES_GLINT: Phenomenon = Phenomenon {
     label: "太陽の照り返しに見える内部波",
     group: Group::Water,
     terms: &["PH-05-034"],
-    about: "潮が海峡を通るたびに、暖かい上の水と冷たい下の水の境に高さ数十 m の波の群れが生まれ、弧になって広がる。海面はほとんど動かないが、水が集まる所はざらつき、離れる所は滑らかになって、太陽の照り返しの明るさが変わる。速さと幅は二層の式から、ざらつきの変わり方の強さは代表値、風のむらは乱数。実在の海峡ではない",
+    about: "潮が海峡を通るたびに、暖かい上の水と冷たい下の水の境に高さ数十 m の波の群れが生まれ、弧になって広がる。海面はほとんど動かないが、水が集まる所はざらつき、離れる所は滑らかになって、太陽の照り返しの明るさが変わる。速さと幅は二層の式から、ざらつきは表面の流れの縮む速さと、さざ波が風で戻る時間（代表値）から求める。風のむらは乱数。実在の海峡ではない",
     inputs: &[
         input("height", "波の高さ", "m", 60.0, 5.0, 200.0),
         input("layer", "上の層の厚さ", "m", 120.0, 30.0, 300.0),
         input("wind", "風速", "m/s", 5.0, 2.0, 12.0),
+        input("relax", "さざ波が風で戻る時間", "s", 60.0, 0.0, 200.0),
         input("clouds", "雲の多さ", "1", 0.0, -1.0, 1.0),
         SEED,
     ],

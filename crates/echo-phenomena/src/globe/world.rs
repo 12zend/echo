@@ -21,12 +21,12 @@ use echo_optmat::dispersion::Glass;
 use rayon::prelude::*;
 
 use super::orbit::{
-    Globe, clean, covered, dry, lot, mix, painted, profile, ramp, rough, tint, waves, wet,
+    Globe, clean, covered, dry, lot, mix, painted, profile, ramp, rough, tint, tone, waves, wet,
 };
 use super::{SEED, text};
 use crate::gallery::{Light, View};
 use crate::shapes::{V, v};
-use crate::{Cx, Group, Parts, Phenomenon, flat, input};
+use crate::{Cx, Group, Parts, Phenomenon, flat, input, library};
 
 /// Latitude, rad, of the Sun at noon on the day `day` of the year (day 80 is the equinox).
 ///
@@ -102,6 +102,8 @@ struct World {
     seed: u64,
     /// Half width of the belt between the rising air and the deserts, rad.
     belt: f64,
+    /// Measured colours of sand, bare soil, basalt, grass, forest and snow.
+    tones: [[f64; 3]; 6],
 }
 
 /// What lies at a place.
@@ -142,12 +144,22 @@ impl World {
                 lows.push(Low {
                     at: place(lat, lon),
                     side,
-                    size: 480.0 + 420.0 * u(2),
-                    turn: 1.6 + 3.2 * u(3) + 0.8e-5 * cx.time,
+                    size: 560.0 + 420.0 * u(2),
+                    turn: 1.3 + 1.7 * u(3) + 0.8e-5 * cx.time,
                 });
             }
         }
+        let sample = |id: &str| library::surface(id).map(|s| tone(&s));
+        let tones = [
+            sample("sand_del2_dry")?,
+            sample("soil_playa_mud_2001")?,
+            sample("rock_basalt_fresh")?,
+            sample("grass_lawn_green")?,
+            sample("canopy_spruce_forest")?,
+            sample("snow_melting_mSnw01a")?,
+        ];
         Ok(Self {
+            tones,
             radius,
             heights,
             season: Season {
@@ -213,12 +225,9 @@ impl World {
         // Rain follows the rising air; the belts of sinking air are dry.
         let wet = 0.46 + 0.42 * self.rising(lat - 0.5 * s.rise) + 0.42 * patch;
         let green = ramp(0.22, 0.62, wet);
-        let sand = mix(
-            [0.34, 0.235, 0.135],
-            [0.43, 0.32, 0.20],
-            ramp(-0.4, 0.5, fine),
-        );
-        let stone = [0.17, 0.13, 0.095];
+        let [sand, soil, rock, grass, trees, snowy] = self.tones;
+        let sand = mix(soil, sand, ramp(-0.4, 0.5, fine));
+        let stone = mix(rock, soil, 0.35);
         let bare = mix(
             sand,
             stone,
@@ -226,10 +235,10 @@ impl World {
         );
         // Plants fade when it is cold or dry.
         let alive = ramp(-4.0, 13.0, t);
-        let steppe = mix([0.15, 0.115, 0.06], [0.085, 0.105, 0.035], alive);
-        let forest = mix([0.055, 0.052, 0.030], [0.022, 0.045, 0.014], alive);
+        let steppe = mix(soil, grass, 0.25 + 0.45 * alive);
+        let forest = mix(mix(soil, trees, 0.6), trees, alive);
         let plants = mix(steppe, forest, ramp(0.45, 0.85, wet + 0.2 * fine));
-        let tundra = [0.11, 0.095, 0.065];
+        let tundra = mix(mix(rock, soil, 0.4), grass, 0.2);
         let ground = mix(
             bare,
             mix(tundra, plants, ramp(-9.0, 1.0, mean - 4.0 * up)),
@@ -239,7 +248,7 @@ impl World {
         let snow = ramp(1.0, -7.0, t + 2.0 * fine);
         let cover = snow * (1.0 - 0.45 * green * ramp(0.45, 0.8, wet) * ramp(-24.0, -6.0, t));
         Spot {
-            colour: mix(ground, [0.78, 0.80, 0.83], cover),
+            colour: mix(ground, snowy, cover),
             land: true,
         }
     }
@@ -247,6 +256,8 @@ impl World {
     /// Optical depth of the clouds over a place.
     fn clouds(&self, p: V, lat: f64, land: bool) -> f64 {
         let mut q = p;
+        // Clouds live for hours, the storms for days: the shapes of the clouds are turned less.
+        let mut young = p;
         let mut front: f64 = 0.0;
         let mut gap: f64 = 0.0;
         for low in &self.lows {
@@ -259,14 +270,16 @@ impl World {
             // The whirl of the middle-latitude storm, one turn of `turn` in its middle.
             let turn = low.turn * x.tanh() / (x * x.cosh().powi(2));
             q = turned(q, low.at, -low.side * turn);
+            young = turned(young, low.at, -0.12 * low.side * turn);
             let own = turned(p, low.at, -low.side * turn);
             let east = v(-low.at.z, 0.0, low.at.x) * -1.0;
             let east = east.normalized();
             let north = low.at.cross(east).normalized();
             let (a, b) = (own.dot(east) * 6371.0, own.dot(north) * 6371.0 * low.side);
             let b = b + 110.0 * self.noise(30, own, 900.0, 5, 0.55) + 0.18 * a.abs();
-            let wide = 230.0 + 420.0 * ramp(-500.0, 400.0, a);
-            let rag = 190.0 * self.noise(31, own, 210.0, 6, 0.62);
+            let wide = 240.0 + 760.0 * ramp(-700.0, 300.0, a);
+            let rag = 130.0 * self.noise(31, own, 210.0, 6, 0.62)
+                + 330.0 * self.noise(39, young, 420.0, 7, 0.64);
             let belt = ramp(-55.0, 25.0, b + 0.3 * rag) * (1.0 - ramp(0.5 * wide, wide, b + rag));
             let life = 1.0 - ramp(1.6, 3.4, x);
             front = front.max(belt * life);
@@ -277,8 +290,8 @@ impl World {
         let rise = self.rising(lat);
         // Long noise bends the belts, short noise tears the clouds.
         let big = self.noise(32, q, 2300.0, 3, 0.5);
-        let mid = self.noise(33, v(q.x, 1.9 * q.y, q.z), 900.0, 9, 0.60);
-        let fine = self.noise(34, q, 130.0, 6, 0.66);
+        let mid = self.noise(33, v(young.x, 1.9 * young.y, young.z), 900.0, 9, 0.60);
+        let fine = self.noise(34, young, 130.0, 6, 0.66);
         let warm = 1.0 - ramp(24.0, 38.0, deg.abs());
         // Towers of the tropics stand in clusters.
         let d = deg - self.season.rise.to_degrees() - 5.0 * big;
@@ -297,7 +310,7 @@ impl World {
                 0.75,
                 0.42 * rise + 0.70 * mid + 0.35 * big + 0.10 * fine - 0.3 * gap,
             );
-        let wind = 24.0 * front * ramp(-0.9, 0.5, 0.6 * mid + 0.5 * fine + 0.4);
+        let wind = 24.0 * front * ramp(-0.95, 0.55, 0.9 * mid + 0.7 * fine + 0.3 * big).powi(2);
         // Low clouds over the cool seas below sinking air, small heaps elsewhere.
         let calm = ramp(0.25, -0.55, rise) * f64::from(u8::from(!land));
         let deck = calm

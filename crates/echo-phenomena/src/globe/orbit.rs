@@ -26,6 +26,8 @@ use echo_optmat::molecular::number_density;
 use echo_optmat::molecular::ozone::absorption_cross_section;
 use echo_optmat::molecular::rayleigh::cross_section;
 use echo_optmat::ocean::CoxMunkFit;
+use echo_optmat::ocean::water_body::WaterBody;
+use echo_optmat::transparent::WaterOptics;
 use rayon::prelude::*;
 
 use super::text;
@@ -453,42 +455,72 @@ pub(super) fn dry() -> Result<Material, String> {
     .made()
 }
 
-/// Absorption of pure water every 20 nm from 400 nm, 1/m (Pope & Fry 1997, *Applied Optics* 36, 8710;
-/// written down without the table at hand: unverified).
-const WATER: [f64; 16] = [
-    0.0066, 0.0045, 0.0064, 0.0098, 0.0127, 0.0204, 0.0409, 0.0474, 0.0619, 0.0896, 0.2224, 0.2755,
-    0.3108, 0.410, 0.465, 0.624,
-];
+/// Absorption and scattering of pure water against the wavelength, 1/m: Pope and Fry (1997) and the
+/// scattering by density waves at 20 °C, both from `echo-optmat`.
+fn pure(nm: f64) -> [f64; 2] {
+    static KNOWN: OnceLock<Vec<[f64; 2]>> = OnceLock::new();
+    let t = KNOWN.get_or_init(|| {
+        let at: Vec<Length> = (0..=60)
+            .map(|i| Length::new((400.0 + 5.0 * f64::from(i)) * 1e-9))
+            .collect();
+        let taken = WaterOptics::load()
+            .and_then(|w| w.absorption_spectrum(&at))
+            .expect("the table of water covers the visible");
+        at.iter()
+            .map(|l| {
+                let body = WaterBody::pure_water(*l, 20.0).expect("water at 20 °C");
+                [taken.eval(*l), body.b()]
+            })
+            .collect()
+    });
+    let x = ((nm - 400.0) / 5.0).clamp(0.0, 60.0);
+    let i = (x as usize).min(59);
+    std::array::from_fn(|k| t[i][k] + (t[i + 1][k] - t[i][k]) * (x - i as f64))
+}
 
-/// Colour (linear sRGB) of the light that comes back out of the open sea with `green` mg/m³ of chlorophyll
-/// and `chalk` 1/m of backscattering by white grains (plates of coccolithophores, silt).
+/// Share of the light under the surface that the sea sends back at `nm`, with `green` mg/m³ of chlorophyll,
+/// `chalk` 1/m of backscattering by white grains (plates of coccolithophores) and `silt` g/m³ of soil.
 ///
-/// The reflectance under the surface is `0.33 b_b/a` for small ratios and saturates for large ones
-/// (`b_b/(a + b_b)`). The absorption and the scattering follow the chlorophyll after Morel (1988, 1991); the
-/// coefficients are written down from memory (unverified).
+/// It is `0.33 b_b/a` for small ratios and saturates for large ones (`b_b/(a + b_b)`). The absorption and
+/// the scattering follow the chlorophyll after Morel (1988, 1991). A gram of silt scatters back 0.01 m² and
+/// takes 0.041 m² at 443 nm, less towards the red (order of Babin et al. 2003). These coefficients are
+/// written down from memory (unverified).
+///
+/// Terms: PH-08-026
+fn returned(nm: f64, green: f64, chalk: f64, silt: f64) -> f64 {
+    let c = green.max(0.01);
+    let bell = |l: f64, m: f64, w: f64| (-0.5 * ((l - m) / w).powi(2)).exp();
+    let [taken, thrown] = pure(nm);
+    // Shape of the absorption by algae, 1 at 440 nm.
+    let shape = bell(nm, 435.0, 32.0)
+        + 0.55 * bell(nm, 490.0, 28.0)
+        + 0.38 * bell(nm, 675.0, 12.0)
+        + 0.12 * bell(nm, 620.0, 40.0);
+    let yellow = 0.2 * (-0.014 * (nm - 440.0)).exp();
+    let a = taken
+        + 0.06 * c.powf(0.65) * (shape + yellow)
+        + 0.041 * silt * (-0.0123 * (nm - 443.0)).exp();
+    let share = 0.002 + 0.02 * (0.5 - 0.25 * c.log10()) * (550.0 / nm);
+    let b = 0.5 * thrown + share.max(0.002) * 0.30 * c.powf(0.62) + chalk + 0.01 * silt;
+    // Half of it crosses the surface on the way out; the material does that part.
+    0.5 * b / (a + b)
+}
+
+/// Colour (linear sRGB) of the light that comes back out of the open sea (see [`returned`]).
 ///
 /// Terms: PH-08-026
 pub(super) fn water(green: f64, chalk: f64) -> [f64; 3] {
-    let c = green.max(0.01);
-    let bell = |l: f64, m: f64, w: f64| (-0.5 * ((l - m) / w).powi(2)).exp();
+    muddy(green, chalk, 0.0)
+}
+
+/// The same with `silt` g/m³ of soil.
+///
+/// Terms: PH-08-026, PH-05-084
+pub(super) fn muddy(green: f64, chalk: f64, silt: f64) -> [f64; 3] {
     let (mut xyz, mut white) = ([0.0; 3], 0.0);
     for i in 0..=60 {
         let nm = 400.0 + 5.0 * f64::from(i);
-        let x = (nm - 400.0) / 20.0;
-        let k = (x as usize).min(WATER.len() - 2);
-        let pure = WATER[k] + (WATER[k + 1] - WATER[k]) * (x - k as f64);
-        // Shape of the absorption by algae, 1 at 440 nm.
-        let shape = bell(nm, 435.0, 32.0)
-            + 0.55 * bell(nm, 490.0, 28.0)
-            + 0.38 * bell(nm, 675.0, 12.0)
-            + 0.12 * bell(nm, 620.0, 40.0);
-        let yellow = 0.2 * (-0.014 * (nm - 440.0)).exp();
-        let a = pure + 0.06 * c.powf(0.65) * (shape + yellow);
-        let small = 0.5 * 0.00288 * (nm / 500.0).powf(-4.32);
-        let share = 0.002 + 0.02 * (0.5 - 0.25 * c.log10()) * (550.0 / nm);
-        let b = small + share.max(0.002) * 0.30 * c.powf(0.62) + chalk;
-        // Half of it crosses the surface on the way out; the material does that part.
-        let r = 0.5 * b / (a + b);
+        let r = returned(nm, green, chalk, silt);
         let l = Length::new(nm * 1e-9);
         let (m, w) = (cie1931_2deg().eval(l), rgb::d65(l));
         white += m[1] * w;
@@ -665,16 +697,27 @@ mod tests {
         assert!((p.y + 6.371e6).abs() < 1e-3 && (p.x - 6.371e6).abs() < 1e-3);
     }
 
-    /// Clear sea is blue; algae turn it green and darker in the blue; chalk makes it bright.
+    /// Pure water returns the less the longer the wavelength. White grains without end make the sea white:
+    /// half of the light at every wavelength, as nothing is taken.
     #[test]
     fn colours_of_the_sea() {
-        let (clear, green, chalk) = (water(0.05, 0.0), water(5.0, 0.0), water(0.5, 0.03));
-        assert!(clear[2] > 3.0 * clear[1] && clear[2] > 0.02 && clear[2] < 0.15);
-        assert!(green[1] > green[2] && green[2] < 0.3 * clear[2]);
-        // By hand at 550 nm, near the middle of the green: pure water takes 0.0565 1/m and the algae some
-        // 0.004 1/m, 0.033 1/m is thrown back, so that 0.5·0.033/(0.0605 + 0.033) = 0.18 returns.
-        assert!((chalk[1] - 0.18).abs() < 0.02, "{chalk:?}");
-        assert!(chalk[1] > green[1] && green[1] > clear[1]);
+        let bare = |nm: f64| {
+            let [a, b] = pure(nm);
+            0.5 * 0.5 * b / (a + 0.5 * b)
+        };
+        for w in [440.0, 490.0, 550.0, 600.0, 650.0, 700.0].windows(2) {
+            assert!(bare(w[0]) > bare(w[1]), "{w:?}");
+        }
+        assert!(water(0.5, 1e6).iter().all(|c| (c - 0.5).abs() < 2e-3));
+        // Blue (443 nm) and green (555 nm) are equal somewhere between 0.3 and 6 mg/m³: satellites tell
+        // clear from rich water by this ratio (O'Reilly et al. 1998; the range is from memory, unverified).
+        let ratio = |c: f64| returned(443.0, c, 0.0, 0.0) / returned(555.0, c, 0.0, 0.0);
+        assert!(
+            ratio(0.3) > 1.0 && ratio(6.0) < 1.0,
+            "{} {}",
+            ratio(0.3),
+            ratio(6.0)
+        );
         for (a, b) in [(0.05, 0.0), (1.0, 0.01), (20.0, 0.1)] {
             let (p, q) = (water(a, b), tint(a, b));
             assert!((0..3).all(|k| (p[k] - q[k]).abs() < 0.004), "{p:?} {q:?}");

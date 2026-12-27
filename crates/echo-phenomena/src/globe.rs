@@ -6,6 +6,9 @@ use crate::gallery::Setting;
 mod cyclones;
 mod decks;
 mod dust;
+mod flashes;
+mod jet;
+mod land;
 mod limb;
 mod ocean;
 mod orbit;
@@ -35,6 +38,11 @@ const SEED: crate::Input = crate::input("seed", "乱れの種", "1", 1.0, 0.0, 9
 pub(crate) const ENTRIES: &[Phenomenon] = &[
     cyclones::HURRICANE,
     cyclones::MIDLATITUDE_CYCLONE,
+    jet::JET_CIRRUS,
+    land::MONSOON,
+    land::RIVER_PLUME,
+    land::URBAN_HEAT_SNOW,
+    flashes::THUNDERSTORM_FLASHES,
     dust::DUST_PLUME,
     world::GLOBAL_CLOUDS,
     world::SEASONAL_EARTH,

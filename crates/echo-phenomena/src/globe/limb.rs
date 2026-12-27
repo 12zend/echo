@@ -40,7 +40,7 @@ struct Glow {
 }
 
 /// Green and red lines of oxygen, and sodium (25 R) with the bands of hydroxyl in one layer. Columns of a year of an active Sun
-/// (Leinert et al. 1998, table 13; unverified); the red line is that of the quiet hours after midnight.
+/// (Leinert et al. 1998, table 13; unverified).
 const GLOWS: [Glow; 3] = [
     Glow {
         peak: 97e3,
@@ -57,7 +57,7 @@ const GLOWS: [Glow; 3] = [
         made: 2e6,
         shine: 0.0083,
         quench: 2.6e-17,
-        column: 20.0,
+        column: 60.0,
         lines: &[(630.0, 1.0)],
     },
     Glow {
@@ -122,7 +122,7 @@ fn stars(seed: u64, count: u32) -> Vec<Primitive> {
 }
 
 /// Towns in the dark, in groups along the coasts, with the light of sodium lamps and white lamps.
-fn towns(globe: &Globe, seed: u64, share: f64) -> Vec<Primitive> {
+pub(super) fn towns(globe: &Globe, seed: u64, share: f64) -> Vec<Primitive> {
     let rng = Rng::new(seed, 0x70E5);
     (0..16_000u32)
         .filter_map(|i| {

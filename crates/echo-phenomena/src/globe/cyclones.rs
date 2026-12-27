@@ -182,17 +182,30 @@ fn midlatitude_cyclone(cx: &Cx) -> Result<Parts, String> {
         let wander = rough(seed + 1, at(420.0), 4, 0.5);
         let bumps = rough(seed + 2, at(75.0), 6, 0.62);
         // Threads that the flow has drawn out.
+        // Clouds live for some three hours: their own shapes are that young and not drawn out.
+        let young = a - whirl(r, most, size) * 3.0 * 3600.0 * (growth * (now - full)).exp();
+        let (ax, ay) = (r / 1e3 * young.cos(), r / 1e3 * young.sin());
+        let fresh = |k: u64, l: f64, keep: f64| rough(seed + k, v(ax / l, 0.0, ay / l), 6, keep);
+        let (lumpy, small) = (fresh(20, 150.0, 0.62), fresh(21, 36.0, 0.68));
         let thread = rough(seed + 3, v(px / 330.0, 0.0, py / 34.0), 5, 0.62);
         let far = r / 1e3;
         let north = py + 45.0 * wander;
         // Warm air climbs over the cold: wide clouds to the east, a narrow belt along the cold front.
         let east = ramp(-420.0, 260.0, px);
-        let wide = 90.0 + 270.0 * east;
-        let belt = ramp(-38.0, 6.0, north + 14.0 * bumps)
-            * (1.0 - ramp(0.45 * wide, wide, north + 70.0 * bumps + 30.0 * thread));
+        let wide = 120.0 + 420.0 * east;
+        let belt = ramp(
+            -38.0,
+            6.0,
+            north + 14.0 * bumps + 55.0 * lumpy + 22.0 * small,
+        ) * (1.0
+            - ramp(
+                0.45 * wide,
+                wide,
+                north + 70.0 * bumps + 30.0 * thread + 150.0 * lumpy + 45.0 * small,
+            ));
         let life = 1.0 - ramp(820.0, 1150.0, far + 120.0 * wander);
         let main = belt * life;
-        let texture = 0.55 * bumps + 0.75 * thread;
+        let texture = 0.25 * bumps + 0.55 * thread + 0.85 * lumpy + 0.45 * small;
         let thick = main * ramp(-1.0, 0.5, texture + 1.1 * main - 0.3);
         // Towers in a line at the front itself.
         let line = (-((north - 2.0) / 15.0).powi(2)).exp() * life * ramp(-0.2, 0.5, bumps + 0.2);
@@ -236,12 +249,15 @@ fn midlatitude_cyclone(cx: &Cx) -> Result<Parts, String> {
         let edge = (1.0
             - ramp(1000.0, 1290.0, x.abs() + rag).max(ramp(760.0, 990.0, z.abs() + rag)))
             * (1.0 - ramp(1240.0, 1300.0, x.abs()).max(ramp(940.0, 1000.0, z.abs())));
-        let top = 5.5 + 3.4 * main + 1.6 * line + (2.6 * bumps + 1.3 * thread) * main;
+        let top = 5.5
+            + 3.4 * main
+            + 1.6 * line
+            + (0.8 * bumps + 0.9 * thread + 2.6 * lumpy + 2.0 * small) * main;
         [
             Column {
                 base: 900.0,
                 top: 1e3 * top.clamp(2.0, 11.5),
-                depth: edge * (30.0 * thick * (1.0 + 1.1 * texture).max(0.06) + 26.0 * line),
+                depth: edge * (15.0 * thick * (2.2 * texture).exp().clamp(0.05, 5.0) + 26.0 * line),
             },
             Column {
                 base: 8.2e3,

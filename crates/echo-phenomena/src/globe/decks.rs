@@ -114,11 +114,14 @@ fn ship_tracks(cx: &Cx) -> Result<Parts, String> {
     let seed = cx.count("seed") as u64;
     let globe = Globe::new(cx)?;
     let rng = Rng::new(seed, 0x5419);
-    // Speed at which the smoke of a ship spreads sideways in the layer under the clouds: some 9 km in half
-    // a day (Durkee et al. 2000; unverified).
+    // Speed at which the smoke spreads sideways in the layer under the clouds: tracks are some 9 km wide
+    // after half a day (Durkee et al. 2000; unverified).
     let mixing = 330.0;
     let first = 700.0;
-    let more = cx.get("drops");
+    // Grains that a ship gives off each second and that become drops, spread through a layer 600 m deep,
+    // against the 60 drops per cubic centimetre of clean sea air (Hobbs et al. 2000; unverified).
+    let smoke = 1e16 * cx.get("smoke");
+    let (layer, clean) = (600.0, 60e6);
     let ships: Vec<([f64; 2], [f64; 2], f64)> = (0..cx.count("ships") as u32)
         .map(|i| {
             let u = |k| rng.uniform_f64(i, 0, k);
@@ -157,7 +160,9 @@ fn ship_tracks(cx: &Cx) -> Result<Parts, String> {
                 let wide = (first * first + 2.0 * mixing * age).sqrt() * (1.0 + 0.5 * lump);
                 // The smoke takes half an hour to rise into the clouds.
                 let up = ramp(0.0, 2400.0, age) * ramp(*long, 0.6 * long, age);
-                extra += more * up * (first / wide).powf(0.35) * (-(far / wide).powi(2)).exp();
+                // The same number of grains fills a wider and wider strip.
+                let across = PI.sqrt() * wide * layer * fast;
+                extra += up * smoke / (across * clean) * (-(far / wide).powi(2)).exp();
             }
         }
         let tau = depth(h);
@@ -175,10 +180,10 @@ pub(super) const SHIP_TRACKS: Phenomenon = Phenomenon {
     label: "船の跡の雲",
     group: Group::Air,
     terms: &["PH-09-036", "PH-09-037"],
-    about: "海を覆う薄い低い雲に、船の煙の粒が入って明るい筋になる。同じ量の水がより多く小さい水滴に分かれ、光学的厚さが数の 1/3 乗で増える（トゥーミーの効果）。筋の幅は時間の平方根で広がる。船の数・向き・雲のむらは乱数、混ざる速さは代表値",
+    about: "海を覆う薄い低い雲に、船の煙の粒が入って明るい筋になる。同じ量の水がより多く小さい水滴に分かれ、光学的厚さが数の 1/3 乗で増える（トゥーミーの効果）。筋の幅は時間の平方根で広がり、粒の数は変わらないので薄まる。船の数・向き・雲のむらは乱数、船の出す粒の数と混ざる速さは代表値",
     inputs: &[
         input("ships", "船の数", "隻", 9.0, 0.0, 40.0),
-        input("drops", "水滴の数の増え方", "倍", 9.0, 0.0, 30.0),
+        input("smoke", "船が出す煙の粒", "倍", 1.0, 0.0, 10.0),
         SEED,
     ],
     duration: Some(10_800.0),
@@ -232,8 +237,8 @@ fn shore(
             let n = rough(seed + 8, v(x / 3.0, 0.0, z / 3.0), 5, 0.65);
             let green = ramp(-0.5, 0.4, n + 0.4 - 0.9 * h / high);
             let bare = ramp(0.55, 0.95, h / high + 0.25 * n);
-            let c = mix(dry.map(|x| 0.55 * x), forest.map(|x| 1.6 * x), green);
-            let c = mix(c, rock.map(|x| 1.3 * x), bare);
+            let c = mix(dry, forest, green);
+            let c = mix(c, rock, bare);
             [c[0], c[1], c[2], f64::from(u8::from(h > 0.0))]
         },
     )
@@ -342,14 +347,13 @@ fn gravity_waves(cx: &Cx) -> Result<Parts, String> {
         let sum: f64 = ways
             .iter()
             .map(|(k, a)| {
-                let strength = (-0.5 * (k * small).powi(2)).exp() * k;
-                strength * (k * (x * a.cos() + z * a.sin())).sin()
+                (-0.5 * (k * small).powi(2)).exp() * (k * (x * a.cos() + z * a.sin())).sin()
             })
             .sum();
         // Waves are found behind the mountain only, and leak away upwards.
         sum * (PI / ways.len() as f64) * ramp(-9e3, 9e3, x) * (-x.max(0.0) / 420e3).exp()
     };
-    let scale = cx.get("height") * 1.1 * small;
+    let scale = swing(cx.get("height"), small, PI / m, 1600.0);
     let sky = |e: f64, s: f64| -> [Column; 2] {
         let (x, z) = (e / 1e3, s / 1e3);
         let warp = |k: u64, l: f64| rough(seed + k, v(x / l, 0.0, z / l), 5, 0.6);
@@ -382,6 +386,16 @@ fn gravity_waves(cx: &Cx) -> Result<Parts, String> {
         cx.get("height"),
     )?);
     Ok(parts)
+}
+
+/// Strength of the waves at the height `z` behind a mountain `high·exp(−r²/2a²)` under a lid at `lid` (m).
+/// The flow over it follows `ŵ'' + (l² − k²) ŵ = 0`; far behind only the pole of
+/// `sin μ(H − z)/sin μH` at `μH = π` is left, which gives
+/// `η = −2π (a/H)² high sin(πz/H) ∫ e^(−k²a²/2) sin(k·r) dθ`.
+///
+/// Terms: PH-09-032, PH-09-053
+fn swing(high: f64, a: f64, lid: f64, z: f64) -> f64 {
+    -2.0 * PI * (a / lid).powi(2) * high * (PI * z / lid).sin()
 }
 
 /// Wave numbers (1/m) of the waves in a layer that stand behind a mountain, with the direction of their
