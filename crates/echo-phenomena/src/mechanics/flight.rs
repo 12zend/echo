@@ -154,7 +154,7 @@ pub(super) const AIR: f64 = 1.204;
 /// Drag `½ρC_D A v²` with `C_D` 0.5, lift `½ρC_L A v²` across the path with `C_L = 1/(2 + 1/S)`,
 /// `S = rω/v` (Sawicki, Hubbard and Stronge 2003, fitted for baseballs; unverified for table-tennis
 /// balls). The spin is taken as constant over the flight.
-pub(super) fn spun_flight(
+pub(crate) fn spun_flight(
     g: f64,
     (speed, angle, spin): (f64, f64, f64),
     start: (f64, f64),

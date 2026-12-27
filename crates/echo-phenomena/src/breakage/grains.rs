@@ -346,27 +346,29 @@ pub(super) fn brazil_nut(cx: &Cx) -> Result<Parts, String> {
 }
 
 /// Discs in the plane of a flat hopper: centres, speeds, radii.
-pub(super) struct Flat {
-    pub(super) p: Vec<[f64; 2]>,
-    u: Vec<[f64; 2]>,
+pub(crate) struct Flat {
+    pub(crate) p: Vec<[f64; 2]>,
+    pub(crate) u: Vec<[f64; 2]>,
     spin: Vec<f64>,
     pub(super) turn: Vec<f64>,
-    r: Vec<f64>,
-    m: Vec<f64>,
+    pub(crate) r: Vec<f64>,
+    pub(crate) m: Vec<f64>,
     /// Wall pieces from one point to the other.
     walls: Vec<([f64; 2], [f64; 2])>,
     mu: f64,
     g: f64,
     /// Slip kept in each contact: neighbour, or the number of the balls plus that of a wall.
-    slip: Vec<Vec<(u32, f64)>>,
+    pub(crate) slip: Vec<Vec<(u32, f64)>>,
     near: Vec<Vec<u32>>,
     age: usize,
 }
 
 impl Flat {
+    /// Damping of a contact over √(K m).
+    pub(crate) const DAMP: f64 = 0.45;
     /// Spring of a contact, N/m: soft enough for long steps, dents stay near a hundredth of a ball.
     const K: f64 = 2500.0;
-    pub(super) const DT: f64 = 4.0e-5;
+    pub(crate) const DT: f64 = 4.0e-5;
 
     fn neighbours(&mut self) {
         let big = self.r.iter().copied().fold(0.0, f64::max);
@@ -408,7 +410,7 @@ impl Flat {
         let t = [-n[1], n[0]];
         let un = u[0] * n[0] + u[1] * n[1];
         let ut = u[0] * t[0] + u[1] * t[1] + roll;
-        let damp = 0.45 * (Self::K * m).sqrt();
+        let damp = Self::DAMP * (Self::K * m).sqrt();
         let f = (Self::K * dent - damp * un).max(0.0);
         let mut slip = slip + ut * Self::DT;
         let mut ft = -0.8 * Self::K * slip - 0.5 * damp * ut;
@@ -420,7 +422,7 @@ impl Flat {
         ([f * n[0] + ft * t[0], f * n[1] + ft * t[1]], ft, slip)
     }
 
-    pub(super) fn step(&mut self) {
+    pub(crate) fn step(&mut self) {
         if self.age % 40 == 0 {
             self.neighbours();
         }
@@ -508,7 +510,7 @@ impl Flat {
 }
 
 /// Measures of the hopper, m: height of the mouth, half width of the shaft, top.
-pub(super) const MOUTH: f64 = 0.135;
+pub(crate) const MOUTH: f64 = 0.135;
 const SHAFT: f64 = 0.085;
 const TOP: f64 = 0.38;
 
@@ -590,19 +592,24 @@ pub(super) fn hopper(
     s
 }
 
-pub(super) fn hopper_arch(cx: &Cx) -> Result<Parts, String> {
-    let g = cx.si("env.planet.surface_gravity")?;
+/// The hopper of the entry at `time`.
+pub(crate) fn running(cx: &Cx, time: f64) -> Result<Flat, String> {
     let d = 1e-3 * cx.get("bead");
-    let gap = d * cx.get("outlet");
-    let s = hopper(
-        gap,
+    Ok(hopper(
+        d * cx.get("outlet"),
         d,
         cx.count("count"),
         cx.get("friction") * cx.si("continuum.granular.friction.scale")?,
-        g,
-        cx.time,
+        cx.si("env.planet.surface_gravity")?,
+        time,
         cx.count("seed") as u64,
-    );
+    ))
+}
+
+pub(super) fn hopper_arch(cx: &Cx) -> Result<Parts, String> {
+    let d = 1e-3 * cx.get("bead");
+    let gap = d * cx.get("outlet");
+    let s = running(cx, cx.time)?;
     let half = 0.5 * gap;
     let rise = MOUTH + (SHAFT - half) * 1.1;
     let deep = 0.52 * d;
