@@ -15,6 +15,8 @@ mod log;
 mod paper;
 mod round;
 mod stove;
+mod strike;
+mod whirl;
 mod wool;
 
 /// Entries of the catalogue.
@@ -179,6 +181,45 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         ),
         build: field::build,
     },
+    Phenomenon {
+        id: "fire_whirl",
+        label: "畑の火に立つ火災旋風",
+        group: Group::Fire,
+        terms: &["PH-12-020"],
+        about: "刈り株の燃える畑に立つ、数メートルの炎の渦。まわりは自由渦、中心は一つに回る渦（バーガース渦）で、気体は回りながら上がるため、燃える筋がらせんに巻かれる。炎の高さは火の強さからヘスケスタッドの式で求め、渦で伸びる倍率は与えた値。炎と煙の細かい形は、大きさごとの強さを乱流に合わせた乱数で、流れの計算ではない。渦の軸の曲がりと飛ぶ火の粉も乱数",
+        inputs: &[
+            input("power", "火の強さ", "kW", 1500.0, 500.0, 4000.0),
+            input("circulation", "渦の強さ（循環）", "m²/s", 13.0, 2.0, 40.0),
+            input("temperature", "炎の温度", "K", 1650.0, 1100.0, 1800.0),
+            input("soot", "すすの量", "ppm", 0.32, 0.0, 3.0),
+            input("seed", "形の種", "1", 1.0, 0.0, 999.0),
+        ],
+        duration: Some(3.0),
+        view: View::new(
+            [2.0, 1.6, 15.0],
+            [0.0, 3.4, 0.0],
+            33.0,
+            Light::Bare(4.0, 250.0),
+        ),
+        build: whirl::build,
+    },
+    Phenomenon {
+        id: "match_strike",
+        label: "擦った瞬間のマッチ",
+        group: Group::Fire,
+        terms: &["PH-12-001"],
+        about: "箱で擦られて火がついた直後のマッチ。頭の薬が自分の酸素で一気に燃え、熱いガスが割れ目から四方へ噴き出して炎になり、白い煙が巻く。削れた粒は光りながら飛び、空気の抵抗と重力で曲がる（計算）。炎の大きさ、温度、すす、煙になる割合は与えた値、噴き出す向きと煙の巻き方は乱数。軸を持つ手は写っていない",
+        inputs: &[
+            input("size", "炎の大きさ（半径）", "mm", 8.5, 5.0, 25.0),
+            input("temperature", "炎の温度", "K", 2100.0, 1600.0, 2500.0),
+            input("soot", "すすの量", "ppm", 3.0, 0.0, 5.0),
+            input("sparks", "火花の数", "1", 80.0, 0.0, 300.0),
+            input("seed", "形の種", "1", 1.0, 0.0, 999.0),
+        ],
+        duration: Some(0.3),
+        view: View::new([0.10, 0.20, 1.05], [0.002, 0.030, 0.0], 3.7, Light::Dark),
+        build: strike::build,
+    },
 ];
 
 /// Surroundings of the entries in their sample pictures.
@@ -187,5 +228,6 @@ pub(crate) const SETTINGS: &[(&str, Setting)] = &[
     ("smoulder", Setting::Place("room")),
     ("log_char", Setting::Ground("soil")),
     ("steel_wool", Setting::Place("room")),
+    ("match_strike", Setting::Place("room")),
     ("gas_stove_yellow", Setting::Place("room")),
 ];
