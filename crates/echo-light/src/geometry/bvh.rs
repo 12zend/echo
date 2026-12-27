@@ -188,6 +188,8 @@ pub(crate) struct Bvh {
 struct Build {
     nodes: Vec<Node>,
     order: Vec<u32>,
+    /// Items in a leaf at most.
+    most: usize,
 }
 
 /// Per-triangle build data.
@@ -201,6 +203,15 @@ struct Prim {
 impl Bvh {
     /// Builds the hierarchy over triangles given by their corners.
     pub(crate) fn build(corners: &[[Vec3<f64>; 3]]) -> Self {
+        Self::with_leaves(corners, MAX_LEAF)
+    }
+
+    /// The same with a box of its own around every item, for items that take long to test.
+    pub(crate) fn single(corners: &[[Vec3<f64>; 3]]) -> Self {
+        Self::with_leaves(corners, 1)
+    }
+
+    fn with_leaves(corners: &[[Vec3<f64>; 3]], most: usize) -> Self {
         let mut prims: Vec<Prim> = corners
             .iter()
             .enumerate()
@@ -220,6 +231,7 @@ impl Bvh {
         let mut tree = Build {
             nodes: Vec::new(),
             order: Vec::with_capacity(prims.len()),
+            most,
         };
         let mut nodes = Vec::new();
         if !prims.is_empty() {
@@ -347,7 +359,7 @@ impl Build {
     fn build_range(&mut self, prims: &mut [Prim]) {
         let bounds = prims.iter().fold(Aabb::EMPTY, |acc, p| acc.union(p.bounds));
         let node_index = self.nodes.len();
-        if prims.len() <= MAX_LEAF {
+        if prims.len() <= self.most {
             self.push_leaf(bounds, prims);
             return;
         }
@@ -401,7 +413,7 @@ struct Entry {
 
 /// Nodes still to visit. The first ones need no allocation.
 struct Stack {
-    near: [Entry; 48],
+    near: [Entry; 24],
     len: usize,
     more: Vec<Entry>,
 }
@@ -409,7 +421,7 @@ struct Stack {
 impl Default for Stack {
     fn default() -> Self {
         Self {
-            near: [Entry::default(); 48],
+            near: [Entry::default(); 24],
             len: 0,
             more: Vec::new(),
         }

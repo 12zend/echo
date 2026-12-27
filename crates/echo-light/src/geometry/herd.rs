@@ -76,7 +76,7 @@ impl Herd {
             })
             .collect();
         Self {
-            tree: Bvh::build(&corners),
+            tree: Bvh::single(&corners),
             meshes,
             boxes,
             copies,
