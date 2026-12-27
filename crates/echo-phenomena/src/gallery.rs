@@ -72,20 +72,57 @@ pub enum Setting {
 /// Terms: PH-08-001
 pub fn setting(id: &str) -> Option<Setting> {
     Some(match id {
-        "incense" | "hot_drink" | "ferrofluid" | "iron_filings" | "levitation" | "gas_tube"
-        | "candle" | "gas_burner" | "flame_test" | "light_bulb" | "hot_bar" | "soap_bubble"
-        | "soap_frame" | "compact_disc" | "tablecloth" | "flipping_card" | "dominoes"
-        | "grain_pile" | "pendulum_wave" | "hanging_chain" | "bent_ruler" | "turing_pattern"
-        | "spiral_waves" | "dendrite" | "goosebumps" | "sprouts" | "tap_stream" | "soda"
-        | "laser_beam" => Setting::Place("room"),
+        "incense"
+        | "hot_drink"
+        | "ferrofluid"
+        | "iron_filings"
+        | "levitation"
+        | "gas_tube"
+        | "candle"
+        | "gas_burner"
+        | "flame_test"
+        | "light_bulb"
+        | "hot_bar"
+        | "soap_bubble"
+        | "soap_frame"
+        | "compact_disc"
+        | "tablecloth"
+        | "flipping_card"
+        | "dominoes"
+        | "grain_pile"
+        | "pendulum_wave"
+        | "hanging_chain"
+        | "bent_ruler"
+        | "turing_pattern"
+        | "spiral_waves"
+        | "dendrite"
+        | "goosebumps"
+        | "sprouts"
+        | "tap_stream"
+        | "soda"
+        | "laser_beam"
+        | "capillary_tubes"
+        | "rod_climbing"
+        | "smoke_ring"
+        | "chladni"
+        | "acoustic_levitation"
+        | "climbing_arc" => Setting::Place("room"),
         "campfire" | "dam_break" => Setting::Place("gravel"),
-        "whip" | "mist" | "tree" => Setting::Place("meadow"),
-        "sparks" | "bouncing_ball" | "wall_hit" | "temper_bar" => Setting::Ground("concrete"),
+        "whip" | "mist" | "tree" | "ice_storm" | "dewy_web" | "fault_offset" => {
+            Setting::Place("meadow")
+        }
+        "karman_film" | "sparks" | "bouncing_ball" | "wall_hit" | "temper_bar" => {
+            Setting::Ground("concrete")
+        }
         "oil_slick" | "heat_haze" => Setting::Ground("asphalt"),
-        "fireball" | "lava_lake" | "basalt_columns" | "mud_cracks" => Setting::Ground("soil"),
-        "sand_dunes" | "wind_ripples" => Setting::Ground("sand"),
-        "ice_halo" | "leaf_drops" => Setting::Ground("turf"),
-        "chimney" | "cumulus" | "flock" | "mountains" => Setting::Ground("countryside"),
+        "fireball" | "lava_lake" | "basalt_columns" | "mud_cracks" | "needle_ice" => {
+            Setting::Ground("soil")
+        }
+        "sand_dunes" | "wind_ripples" | "dust_devil" => Setting::Ground("sand"),
+        "ice_halo" | "leaf_drops" | "starry_sky" => Setting::Ground("turf"),
+        "chimney" | "cumulus" | "flock" | "mountains" | "tornado" | "contrail" | "lenticular" => {
+            Setting::Ground("countryside")
+        }
         _ => return None,
     })
 }

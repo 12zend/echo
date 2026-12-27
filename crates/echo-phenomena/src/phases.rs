@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use echo_core::rng::Rng;
 use echo_core::units::Length;
-use echo_light::integrator::extended::{Phase, SpectralPhase};
+use echo_light::integrator::extended::{Phase, Settled, SpectralPhase, SunSky};
 use echo_light::volume::HenyeyGreenstein;
 use echo_light::volume::heterogeneous::TabulatedPhase;
 use echo_optmat::droplet_optics::phase::mixture_phase;
@@ -93,10 +93,7 @@ pub(crate) fn drops(radius: f64, spread: f64) -> Result<Phase, String> {
 /// Terms: PH-08-054
 pub(crate) fn ice() -> Result<Phase, String> {
     cached("ice".into(), || {
-        let table = SpectralTable::from_csv_str(include_str!(
-            "../../../data/optics/liquid/ice_warren2008.csv"
-        ))
-        .map_err(|e| format!("{e:?}"))?;
+        let table = ice_index()?;
         let shape = HexPrism::column(Length::new(20e-6), Length::new(60e-6))
             .map_err(|e| format!("{e:?}"))?;
         let trace = TraceConfig {
@@ -145,6 +142,98 @@ pub(crate) fn ice() -> Result<Phase, String> {
     })
 }
 
+fn ice_index() -> Result<SpectralTable, String> {
+    SpectralTable::from_csv_str(include_str!(
+        "../../../data/optics/liquid/ice_warren2008.csv"
+    ))
+    .map_err(|e| format!("{e:?}"))
+}
+
+/// Flat hexagonal plates that fall with their faces level, tilted by about 2°: sundogs beside the Sun,
+/// the arc around the zenith and the pillar of glints. Light from the sky, which comes from all sides, is
+/// scattered as by crystals in every orientation.
+///
+/// Terms: PH-08-113, PH-08-115
+pub(crate) fn plates() -> Result<Phase, String> {
+    let Phase::Table(around) = ice()? else {
+        return Err("ice has a table".into());
+    };
+    Ok(Phase::Settled(Settled::new(around, |elevation| {
+        static KNOWN: OnceLock<Mutex<HashMap<i32, Arc<SunSky>>>> = OnceLock::new();
+        let key = (elevation.to_degrees() * 10.0).round() as i32;
+        let known = KNOWN.get_or_init(Mutex::default);
+        let lock = || known.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(m) = lock().get(&key) {
+            return Some(m.clone());
+        }
+        let map = Arc::new(plate_sky((f64::from(key) * 0.1).to_radians()).ok()?);
+        lock().insert(key, map.clone());
+        Some(map)
+    })))
+}
+
+/// Map of the sky for level plates with the Sun at `elevation` (rad), by ray tracing.
+fn plate_sky(elevation: f64) -> Result<SunSky, String> {
+    let table = ice_index()?;
+    let text = |e| format!("{e:?}");
+    let shape = HexPrism::plate(Length::new(60e-6), Length::new(20e-6)).map_err(text)?;
+    let trace = TraceConfig {
+        max_internal_hits: 12,
+        min_power: 1e-4,
+    };
+    // Rms tilt √(2/κ).
+    let tilt = 2.0 / 2f64.to_radians().powi(2);
+    let level = OrientationDistribution::around_zenith(tilt).map_err(text)?;
+    let model = HaloModel::new(shape, level, trace).map_err(text)?;
+    let (rows, columns) = (360usize, 360usize);
+    let wavelengths_nm: Vec<f64> = (0..12).map(|i| 375.0 + 35.0 * f64::from(i)).collect();
+    let planes = wavelengths_nm
+        .par_iter()
+        .map(|nm| {
+            let index = |l: Length| table.n_at(l).unwrap_or(1.31);
+            // The same crystals for all wavelengths, so that noise does not make colours.
+            let e = model
+                .scatter_at(
+                    elevation,
+                    Length::new(nm * 1e-9),
+                    &index,
+                    400_000,
+                    &Rng::new(8113, 0),
+                )
+                .map_err(text)?;
+            let mut sum = vec![0.0f64; rows * columns];
+            for r in &e.rays {
+                // Light that goes straight through parallel faces has not been scattered.
+                if r.direction.dot(e.sun_direction) > 0.9998 {
+                    continue;
+                }
+                let d = r.direction;
+                let cell = |x: f64, n: usize| ((x * n as f64).max(0.0) as usize).min(n - 1);
+                let row = cell(d.z.clamp(-1.0, 1.0).asin() / PI + 0.5, rows);
+                sum[cell(d.y.atan2(d.x).abs() / PI, columns) + columns * row] += r.s0;
+            }
+            let all: f64 = sum.iter().sum();
+            Ok(sum
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    let edge = |k: usize| (PI * (k as f64 / rows as f64 - 0.5)).sin();
+                    let row = i / columns;
+                    // Both sides of the Sun share a cell.
+                    let size = (edge(row + 1) - edge(row)) * 2.0 * PI / columns as f64;
+                    (s / all / size) as f32
+                })
+                .collect::<Vec<f32>>())
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(SunSky {
+        wavelengths_nm,
+        rows,
+        columns,
+        values: planes.concat(),
+    })
+}
+
 /// Henyey–Greenstein phase function.
 pub(crate) fn hg(g: f64) -> Result<Phase, String> {
     Ok(Phase::HenyeyGreenstein(
@@ -155,6 +244,30 @@ pub(crate) fn hg(g: f64) -> Result<Phase, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With the Sun at 20° the dogs stand 23.4° beside it in azimuth, at its height, red inside.
+    #[test]
+    fn sundogs_stand_beside_the_sun() {
+        let e = 20f64.to_radians();
+        let sky = plate_sky(e).unwrap();
+        let sun = crate::shapes::v(e.cos(), e.sin(), 0.0);
+        let peak = |nm: f64| {
+            (150..400)
+                .map(|i| f64::from(i) * 0.1)
+                .map(|a| {
+                    let (s, c) = a.to_radians().sin_cos();
+                    let d = crate::shapes::v(e.cos() * c, e.sin(), e.cos() * s);
+                    (a, sky.value(Length::new(nm * 1e-9), d, sun))
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .unwrap()
+        };
+        let (red, blue) = (peak(650.0), peak(450.0));
+        assert!((22.0..25.0).contains(&red.0), "{red:?}");
+        assert!(blue.0 >= red.0, "{red:?} {blue:?}");
+        // Much brighter than light sent evenly to all sides.
+        assert!(red.1 > 10.0 / (4.0 * PI), "{red:?}");
+    }
 
     /// The primary bow of drops of 0.3 mm is at 137.5° in the red and further back in the blue
     /// (Lee & Fraser), and each colour has its own maximum.

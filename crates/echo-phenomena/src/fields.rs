@@ -67,3 +67,40 @@ pub(crate) fn cloud(
 ) -> Result<Volume, String> {
     Volume::lattice(density, absorption, scattering, phase).map_err(|e| format!("{e:?}"))
 }
+
+/// Density `f` on `n` nodes along each side of the box `lo..hi`, whose cells need not be cubes: for wide
+/// or long clouds.
+pub(crate) fn stretched(
+    (lo, hi): (V, V),
+    n: [usize; 3],
+    f: impl Fn(V) -> f64 + Sync,
+    absorption: Spectrum,
+    scattering: Spectrum,
+    phase: Phase,
+) -> Result<Volume, String> {
+    let s = hi - lo;
+    let cell = [s.x, s.y, s.z];
+    let step: [f64; 3] = std::array::from_fn(|k| cell[k] / (n[k] - 1) as f64);
+    let values = (0..n[0] * n[1] * n[2])
+        .into_par_iter()
+        .map(|i| {
+            let k = [i % n[0], i / n[0] % n[1], i / (n[0] * n[1])];
+            f(lo + v(
+                k[0] as f64 * step[0],
+                k[1] as f64 * step[1],
+                k[2] as f64 * step[2],
+            ))
+        })
+        .collect();
+    let l = Lattice::new(v(0.0, 0.0, 0.0), Length::new(1.0), n, values)
+        .map_err(|e| format!("{e:?}"))?;
+    let map = echo_light::integrator::extended::ToLocal {
+        linear: echo_core::math::Mat3::from_rows([
+            [1.0 / step[0], 0.0, 0.0],
+            [0.0, 1.0 / step[1], 0.0],
+            [0.0, 0.0, 1.0 / step[2]],
+        ]),
+        translation: v(-lo.x / step[0], -lo.y / step[1], -lo.z / step[2]),
+    };
+    Ok(cloud(l, absorption, scattering, phase)?.placed(&map))
+}

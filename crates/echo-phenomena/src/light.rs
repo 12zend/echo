@@ -223,12 +223,22 @@ fn mist(cx: &Cx) -> Result<Parts, String> {
 
 fn ice_halo(cx: &Cx) -> Result<Parts, String> {
     let half = 0.5 * cx.get("width");
-    let thick = 0.1 * cx.get("width");
     let y = cx.get("altitude");
-    let s = flat(cx.get("optical_depth") / thick);
+    let thick = (0.1 * cx.get("width")).min(0.2 * y);
+    let level = cx.get("plates") * 1e-2;
     let (lo, hi) = (v(-half, y, -half), v(half, y + thick, half));
+    let mut volumes = Vec::new();
+    for (share, phase) in [
+        (1.0 - level, phases::ice as fn() -> _),
+        (level, phases::plates),
+    ] {
+        if share > 0.0 {
+            let s = flat(share * cx.get("optical_depth") / thick);
+            volumes.push(filled(lo, hi, flat(0.0), s, phase()?)?);
+        }
+    }
     Ok(Parts {
-        volumes: vec![filled(lo, hi, flat(0.0), s, phases::ice()?)?],
+        volumes,
         ..Parts::default()
     })
 }
@@ -518,21 +528,29 @@ pub(crate) static ENTRIES: &[Phenomenon] = &[
     },
     Phenomenon {
         id: "ice_halo",
-        label: "薄い氷の雲（暈）",
+        label: "薄い氷の雲（暈と幻日）",
         group: Group::Light,
-        terms: &["PH-08-054"],
-        about: "向きがばらばらな六角柱の氷。太陽から 22° に輪が出る。向きのそろった氷の幻日は扱わない",
+        terms: &["PH-08-054", "PH-08-113", "PH-08-115"],
+        about: "向きがばらばらな六角柱の氷は太陽から 22° に輪を、水平にそろって落ちる六角板は太陽の横に幻日を作る。太陽が 32° より低いと天頂の近くに虹色の弧も出る",
         inputs: &[
+            input(
+                "plates",
+                "水平にそろった六角板の割合",
+                "%",
+                30.0,
+                0.0,
+                100.0,
+            ),
             input("optical_depth", "光学的厚さ", "1", 0.4, 0.01, 3.0),
             input("altitude", "高さ", "m", 1500.0, 1.0, 12_000.0),
-            input("width", "幅", "m", 8000.0, 5.0, 60_000.0),
+            input("width", "幅", "m", 100_000.0, 5.0, 200_000.0),
         ],
         duration: None,
         view: View::new(
             [0.0, 1.7, 0.0],
-            [0.0, 2.6, -1.0],
+            [0.0, 2.12, -1.0],
             62.0,
-            Light::Day(42.0, -90.0),
+            Light::Day(20.0, -90.0),
         ),
         build: ice_halo,
     },

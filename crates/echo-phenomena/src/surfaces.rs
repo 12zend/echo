@@ -683,7 +683,7 @@ fn photochromic(cx: &Cx, _: &Body) -> Result<Material, String> {
     }))))
 }
 
-fn with_medium(
+pub(crate) fn with_medium(
     id: &str,
     a: impl Fn(Length) -> f64,
     s: impl Fn(Length) -> f64,

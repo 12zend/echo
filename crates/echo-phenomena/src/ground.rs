@@ -37,7 +37,7 @@ fn sheet(half: f64, n: usize, h: impl Fn(usize, usize) -> f64) -> Surf {
 }
 
 /// Splits a mesh into parts by the kind of each triangle.
-fn sorted(
+pub(crate) fn sorted(
     s: &Surf,
     kinds: usize,
     kind: impl Fn([echo_core::math::Vec3<f64>; 3]) -> usize,

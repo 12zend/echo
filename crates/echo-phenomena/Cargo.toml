@@ -13,6 +13,7 @@ echo-params.workspace = true
 echo-optmat.workspace = true
 echo-light.workspace = true
 echo-observer.workspace = true
+echo-acoustics = { path = "../echo-acoustics" }
 echo-atmos = { path = "../echo-atmos" }
 echo-bio = { path = "../echo-bio" }
 echo-body = { path = "../echo-body" }

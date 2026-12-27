@@ -25,10 +25,11 @@ pub const METALS: [(&str, &str); 8] = [
     ("Hg", "水銀"),
 ];
 /// `(id, label)` of the clear media.
-pub const CLEARS: [(&str, &str); 3] = [
+pub const CLEARS: [(&str, &str); 4] = [
     ("N-BK7", "光学ガラス N-BK7"),
     ("fused_silica", "石英ガラス"),
     ("water", "水 (20 °C)"),
+    ("ice", "氷"),
 ];
 /// `(id, label)` of the surfaces with a complete visible range.
 pub const SURFACES: [(&str, &str); 10] = [
@@ -89,6 +90,15 @@ pub fn clear(id: &str) -> Result<Glass, String> {
                     .unwrap_or(f64::NAN)
             };
             Ok(Glass::from_function("water", [0.3, 0.9], n))
+        }
+        // Warren & Brandt (2008).
+        "ice" => {
+            let t = echo_optmat::transparent::table::SpectralTable::from_csv_str(include_str!(
+                "../../../data/optics/liquid/ice_warren2008.csv"
+            ))
+            .map_err(|e| e.to_string())?;
+            let n = move |l: Length| t.n_at(l).unwrap_or(f64::NAN);
+            Ok(Glass::from_function("ice", [0.3, 0.9], n))
         }
         _ => Err(format!("未知の透明体: {id}")),
     }

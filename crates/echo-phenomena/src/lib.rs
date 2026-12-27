@@ -26,7 +26,9 @@ pub mod surfaces;
 
 mod electric;
 mod fire;
+mod flows;
 mod ground;
+mod ice;
 mod light;
 mod matter;
 mod nature;
@@ -34,6 +36,7 @@ mod places;
 mod space;
 mod stuff;
 mod water;
+mod weather;
 
 use std::sync::Arc;
 
@@ -523,12 +526,15 @@ impl Phenomenon {
 
 /// The catalogue, in display order within each group.
 pub fn catalogue() -> &'static [&'static [Phenomenon]] {
-    static ALL: [&[Phenomenon]; 10] = [
+    static ALL: [&[Phenomenon]; 13] = [
         places::ENTRIES,
         light::ENTRIES,
         fire::ENTRIES,
         air::ENTRIES,
+        weather::ENTRIES,
         water::ENTRIES,
+        ice::ENTRIES,
+        flows::ENTRIES,
         matter::ENTRIES,
         ground::ENTRIES,
         electric::ENTRIES,
