@@ -6,6 +6,7 @@
 //!
 //! Terms: PH-28-002, PH-28-003, PH-28-004, PH-28-011
 
+use std::f64::consts::PI;
 use std::fs;
 use std::path::Path;
 
@@ -20,12 +21,16 @@ use crate::config::{MotionSection, PhotoSection, SceneFile};
 use crate::develop::{self, Develop, Exposure, Negative};
 use crate::render::{self, Estimate, Frame};
 use crate::setup::{self, RenderSetup};
-use crate::{CliError, err};
+use crate::{CliError, err, eye};
 
 /// File name of the photograph.
 pub const PHOTO_FILE: &str = "photo.png";
 /// File name of the compressed photograph.
 pub const JPEG_FILE: &str = "photo.jpg";
+/// File name of what an eye sees.
+pub const EYE_FILE: &str = "eye.png";
+/// File name of the record of the eye.
+pub const EYE_RECORD_FILE: &str = "eye.json";
 /// File name of the record of the development.
 pub const PHOTO_RECORD_FILE: &str = "photo.json";
 
@@ -140,6 +145,8 @@ pub struct Taken {
     pub frame: Frame,
     /// Photograph, with `[photo]`.
     pub photo: Option<Photo>,
+    /// What a person sees (sRGB, 8 bit), with `[eye]`.
+    pub eye: Option<(Vec<u8>, eye::Report)>,
 }
 
 /// Renders the scene, with a photograph and a moving world when the scene file asks for them. Without
@@ -155,13 +162,14 @@ pub fn take(
 ) -> Result<Taken, CliError> {
     let build = |f: &SceneFile| setup::build_file_in_world(f, base, registry, extra);
     let (mut setup, params) = build(file)?;
-    if file.photo.is_none() && file.motion.is_none() {
+    if file.photo.is_none() && file.motion.is_none() && file.eye.is_none() {
         let frame = render::render(&setup, threads)?;
         return Ok(Taken {
             setup,
             params,
             frame,
             photo: None,
+            eye: None,
         });
     }
     if let Some(m) = &file.motion {
@@ -210,7 +218,7 @@ pub fn take(
         setup.sensor.exposure = Time::new(shutter);
         setup.spp = spp;
         setup.rows = Some(rows.iter().map(|r| r.contains(&k)).collect());
-        if file.photo.is_some() {
+        if file.photo.is_some() || file.eye.is_some() {
             let samples = 8u32.div_ceil(per_row);
             for (i, l) in render::looks(&setup, samples, threads).iter().enumerate() {
                 let own = &rows[i / setup.width];
@@ -249,27 +257,27 @@ pub fn take(
     }
     setup.rows = None;
     (setup.seed, setup.spp) = (seed, asked);
-    let photo = match &file.photo {
-        None => None,
-        Some(p) => {
+    let (mut photo, mut eye) = (None, None);
+    if file.photo.is_some() || file.eye.is_some() {
+        let mut independent = Parts::default();
+        for picture in &pictures {
+            let rgb: Vec<[f32; 3]> = picture
+                .iter()
+                .map(|&c| xyz_to_linear_srgb(c).map(|v| v as f32))
+                .collect();
+            independent.add(&rgb, spp * per_row, parts as usize);
+        }
+        let xyz: Vec<[f32; 3]> = sum.1.iter().map(|c| c.map(|v| v as f32)).collect();
+        let negative = Negative {
+            size: (setup.width, setup.height),
+            xyz: &xyz,
+            parts: (parts > 1).then_some((&independent, &looks[..])),
+            pixel_area: setup.sensor.pixel_area.value(),
+        };
+        if let Some(p) = &file.photo {
             let settings = settings(p, &setup)?;
-            let mut independent = Parts::default();
-            for picture in &pictures {
-                let rgb: Vec<[f32; 3]> = picture
-                    .iter()
-                    .map(|&c| xyz_to_linear_srgb(c).map(|v| v as f32))
-                    .collect();
-                independent.add(&rgb, spp * per_row, parts as usize);
-            }
-            let xyz: Vec<[f32; 3]> = sum.1.iter().map(|c| c.map(|v| v as f32)).collect();
-            let negative = Negative {
-                size: (setup.width, setup.height),
-                xyz: &xyz,
-                parts: (parts > 1).then_some((&independent, &looks[..])),
-                pixel_area: setup.sensor.pixel_area.value(),
-            };
             let lit = develop::exposed(&negative, &settings);
-            Some(Photo {
+            photo = Some(Photo {
                 width: setup.width,
                 height: setup.height,
                 rgb: develop::rgba8(&lit, &settings)
@@ -278,15 +286,45 @@ pub fn take(
                     .collect(),
                 shutter_s: develop::shutter(&lit, &settings),
                 develop: settings,
-            })
+            });
         }
-    };
+        if let Some(e) = &file.eye {
+            // The eye takes the place of the lens and the sensor: only the grain of the computation goes.
+            let clean = develop::exposed(
+                &negative,
+                &Develop {
+                    glare: 0.0,
+                    local: 0.0,
+                    grain: false,
+                    ..settings(&PhotoSection::default(), &setup)?
+                },
+            );
+            let cam = &setup.camera;
+            let v = cam.sensor_distance().value();
+            // Inverse of the camera equation: luminance from the illuminance on the sensor.
+            let opening = 4.0 * (cam.f_number() * (1.0 + cam.magnification())).powi(2) / PI;
+            let (px, py) = (setup.pitch.0.value(), setup.pitch.1.value());
+            let (w, h) = (setup.width, setup.height);
+            let light: Vec<[f64; 3]> = clean
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let x = ((i % w) as f64 + 0.5 - 0.5 * w as f64) * px;
+                    let y = ((i / w) as f64 + 0.5 - 0.5 * h as f64) * py;
+                    let cos2 = v * v / (v * v + x * x + y * y);
+                    c.map(|c| f64::from(c) * develop::K_M * opening / (cos2 * cos2))
+                })
+                .collect();
+            eye = Some(eye::seen(&light, (w, h), (px / v).atan().to_degrees(), e)?);
+        }
+    }
     let frame = render::expose(&setup, sum)?;
     Ok(Taken {
         setup,
         params,
         frame,
         photo,
+        eye,
     })
 }
 
@@ -328,6 +366,23 @@ fn settings(p: &PhotoSection, setup: &RenderSetup) -> Result<Develop, CliError> 
         grain: p.grain,
         tone: p.tone,
     })
+}
+
+/// Writes what the eye sees into `dir`.
+///
+/// Terms: PH-16-010
+pub fn write_eye(
+    dir: &Path,
+    size: (usize, usize),
+    (rgb, report): &(Vec<u8>, eye::Report),
+) -> Result<(), CliError> {
+    fs::create_dir_all(dir).map_err(err)?;
+    image::RgbImage::from_raw(size.0 as u32, size.1 as u32, rgb.clone())
+        .ok_or_else(|| CliError("the picture has the wrong size".into()))?
+        .save(dir.join(EYE_FILE))
+        .map_err(err)?;
+    let text = serde_json::to_string_pretty(report).map_err(err)?;
+    fs::write(dir.join(EYE_RECORD_FILE), text + "\n").map_err(err)
 }
 
 /// Writes the photograph into `dir`: PNG, the record of its development, and JPEG when a quality is given.

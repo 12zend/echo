@@ -15,6 +15,7 @@ pub mod caustics;
 pub mod config;
 pub mod develop;
 pub mod dome;
+pub mod eye;
 pub mod film;
 pub mod lab;
 pub mod moon;

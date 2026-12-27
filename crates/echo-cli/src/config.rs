@@ -68,6 +68,9 @@ pub struct SceneFile {
     /// Photograph, developed as a camera does it. Absent means none.
     #[serde(default)]
     pub photo: Option<PhotoSection>,
+    /// What a person at the place of the camera sees (`eye.png`). Absent means none.
+    #[serde(default)]
+    pub eye: Option<EyeSection>,
     /// Movement while the shutter is open. Absent means that everything stands still.
     #[serde(default)]
     pub motion: Option<MotionSection>,
@@ -114,6 +117,33 @@ impl Default for PhotoSection {
             grain: true,
             tone: crate::develop::Tone::Camera,
             jpeg_quality: None,
+        }
+    }
+}
+
+/// Eye of a person at the place of the camera.
+///
+/// Terms: PH-16-010, PH-16-017, PH-16-031
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EyeSection {
+    /// Age (years). The lens scatters more with the years.
+    pub age: f64,
+    /// Colour of the iris: 0 black, 0.5 brown, 1 blue, 1.2 very light.
+    pub pigment: f64,
+    /// Luminance (cd/m²) that the eye had been adapted to before. Absent: adapted to the scene.
+    pub before_cd_m2: Option<f64>,
+    /// Time (s) since then.
+    pub seconds: f64,
+}
+
+impl Default for EyeSection {
+    fn default() -> Self {
+        Self {
+            age: 30.0,
+            pigment: 0.5,
+            before_cd_m2: None,
+            seconds: 0.0,
         }
     }
 }

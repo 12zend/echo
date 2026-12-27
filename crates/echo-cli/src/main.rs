@@ -77,6 +77,9 @@ fn run_render(args: &[String], world: &World) -> Result<(), CliError> {
     if let (Some(photo), Some(section)) = (&taken.photo, &file.photo) {
         film::write_photo(&a.out, photo, section.jpeg_quality)?;
     }
+    if let Some(eye) = &taken.eye {
+        film::write_eye(&a.out, (setup.width, setup.height), eye)?;
+    }
     eprintln!(
         "rendered {}x{} at {} spp in {:.2} s with {} thread(s) -> {}",
         setup.width,

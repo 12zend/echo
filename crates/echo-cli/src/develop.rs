@@ -77,7 +77,7 @@ pub struct Develop {
 
 const MID_GREY: f64 = 0.18;
 /// XYZ of D65 with `Y = 1` (IEC 61966-2-1: x = 0.3127, y = 0.3290).
-const D65: [f64; 3] = [0.3127 / 0.3290, 1.0, 0.3583 / 0.3290];
+pub(crate) const D65: [f64; 3] = [0.3127 / 0.3290, 1.0, 0.3583 / 0.3290];
 
 /// Shutter time in effect, s.
 pub fn shutter(xyz: &[[f32; 3]], d: &Develop) -> f64 {
@@ -259,7 +259,7 @@ pub fn rgba8(xyz: &[[f32; 3]], d: &Develop) -> Vec<u8> {
         .collect()
 }
 
-fn blackbody_xyz(kelvin: f64) -> Option<[f64; 3]> {
+pub(crate) fn blackbody_xyz(kelvin: f64) -> Option<[f64; 3]> {
     let c = PlanckConstants::from_params(library::params()).ok()?;
     let mut xyz = [0.0; 3];
     for nm in (360..=830).step_by(2) {
