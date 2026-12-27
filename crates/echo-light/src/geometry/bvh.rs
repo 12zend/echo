@@ -86,16 +86,34 @@ impl Node {
     }
 }
 
+/// The next single towards plus (`up`) or minus infinity.
+fn beside(r: f32, up: bool) -> f32 {
+    if r.is_nan() || r == if up { f32::INFINITY } else { f32::NEG_INFINITY } {
+        return r;
+    }
+    if r == 0.0 {
+        let least = f32::from_bits(1);
+        return if up { least } else { -least };
+    }
+    // The bit patterns of a sign are in the order of the magnitude.
+    let bits = r.to_bits();
+    f32::from_bits(if (r > 0.0) == up { bits + 1 } else { bits - 1 })
+}
+
 /// Largest single at or below `v`.
 fn below(v: f64) -> f32 {
     let r = v as f32;
-    if f64::from(r) > v { r.next_down() } else { r }
+    if f64::from(r) > v {
+        beside(r, false)
+    } else {
+        r
+    }
 }
 
 /// Smallest single at or above `v`.
 fn above(v: f64) -> f32 {
     let r = v as f32;
-    if f64::from(r) < v { r.next_up() } else { r }
+    if f64::from(r) < v { beside(r, true) } else { r }
 }
 
 /// Four children: their boxes by axis, and where they are.
@@ -412,20 +430,11 @@ struct Entry {
 }
 
 /// Nodes still to visit. The first ones need no allocation.
+#[derive(Default)]
 struct Stack {
     near: [Entry; 24],
     len: usize,
     more: Vec<Entry>,
-}
-
-impl Default for Stack {
-    fn default() -> Self {
-        Self {
-            near: [Entry::default(); 24],
-            len: 0,
-            more: Vec::new(),
-        }
-    }
 }
 
 impl Stack {
@@ -493,4 +502,28 @@ fn sah_split(prims: &mut [Prim], axis: usize, cb: &Aabb) -> Option<usize> {
         }
     }
     (mid > 0 && mid < prims.len()).then_some(mid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn singles_enclose_the_number() {
+        for v in [
+            0.1,
+            -0.1,
+            1e-60,
+            -1e-60,
+            3.0,
+            1e300,
+            -1e300,
+            0.0,
+            16_777_217.0,
+        ] {
+            let (a, b) = (below(v), above(v));
+            assert!(f64::from(a) <= v && v <= f64::from(b), "{a} {v} {b}");
+            assert!(a == b || beside(a, true) == b, "{a} {v} {b}");
+        }
+    }
 }

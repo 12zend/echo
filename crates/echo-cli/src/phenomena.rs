@@ -496,5 +496,13 @@ iso = 100.0
 [photo]
 "#
     );
+    // Nothing in the black sky tells the camera what is white, so it stays at daylight, and the exposure
+    // keeps the colours of the bright middle.
+    if matches!(v.light, Light::Void | Light::Space(..)) {
+        s.push_str("white_k = 6500.0\n");
+        if matches!(v.light, Light::Void) {
+            s.push_str("stops = -1.0\n");
+        }
+    }
     Ok(s)
 }
