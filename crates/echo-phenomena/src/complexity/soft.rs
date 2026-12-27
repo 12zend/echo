@@ -483,16 +483,10 @@ fn electrophoresis(cx: &Cx) -> Result<Parts, String> {
         let k = q.floor();
         if q >= 0.0 && (k as usize) < bands.len() {
             let e = q - k - 0.5;
-            // Bands bow at the ends and fade at the edges of the lane.
             let edge = smooth(0.39, 0.33, e.abs());
             for &(at, w, ng) in &bands[k as usize] {
-                let d = y - at + 0.0016 * e * e * 4.0
-                    - 2.0e-4 * noise(212, v(q * 3.0, at * 900.0, 0.0), 2);
+                let d = y - at;
                 s += edge * ng / 42.0 * 4.0e-4 / w * 0.42 * (-0.5 * (d / w).powi(2)).exp();
-                // Smear of broken pieces ahead of the band.
-                if d > 0.0 {
-                    s += edge * ng / 42.0 * 0.006 * (-d / 0.006).exp();
-                }
             }
             // Slot of the lane.
             if e.abs() < 0.36 && (y - from).abs() < 6.0e-4 {
@@ -600,6 +594,11 @@ fn brownian_grains(cx: &Cx) -> Result<Parts, String> {
     let rng = Rng::new(seed, 0xB21);
     let field = 40.0;
     let open = cx.get("exposure");
+    // Spot of green light of 0.55 µm (the Gaussian closest to Airy's disc, 0.21 λ/NA), and the half angle of
+    // the cone in water: `sin = NA / 1.33`.
+    let aperture = cx.get("aperture");
+    let core = 0.21 * 0.55 / aperture;
+    let cone = (aperture / 1.33).asin().tan();
     // Picture of the field, 0.05 µm a point.
     let n = 1700usize;
     let step = 2.0 * field / n as f64;
@@ -630,12 +629,16 @@ fn brownian_grains(cx: &Cx) -> Result<Parts, String> {
         let share = 1.0 / path.len().max(2) as f64;
         for (p, part) in points {
             let p: [f64; 3] = p;
-            // In focus the spot is as wide as the waves allow (0.61 λ/NA); away from the focus it is the cone
-            // of light cut across: a disc with a bright rim.
-            let core = 0.2;
-            let disc = 0.42 * p[2].abs();
+            // In focus the spot is as wide as the waves allow; away from the focus it is the cone of light
+            // cut across: an even disc with an edge as soft as the spot.
+            let disc = cone * p[2].abs();
             let reach = disc + 3.0 * core;
-            let whole = PI * (disc + 1.4 * core).powi(2);
+            let wide = (core * core + 0.25 * disc * disc).sqrt();
+            let whole = if disc > 2.0 * core {
+                PI * disc * disc
+            } else {
+                2.0 * PI * wide * wide
+            };
             let (cx0, cy0) = ((p[0] + field) / step, (field - p[1]) / step);
             let m = reach / step;
             let span = |c: f64| {
@@ -650,9 +653,9 @@ fn brownian_grains(cx: &Cx) -> Result<Parts, String> {
                     let l = (x as f64 + 0.5 - cx0).hypot(y as f64 + 0.5 - cy0) * step;
                     let e = (l - disc) / core;
                     let f = if disc > 2.0 * core {
-                        smooth(1.0, -1.0, e) * (0.75 + 0.8 * (-(e + 1.0).powi(2)).exp())
+                        smooth(1.0, -1.0, e)
                     } else {
-                        (-0.5 * (l / (core + 0.6 * disc)).powi(2)).exp()
+                        (-0.5 * (l / wide).powi(2)).exp()
                     };
                     light[y * n + x] += (strong * share * part * f / whole) as f32;
                 }
@@ -667,8 +670,8 @@ fn brownian_grains(cx: &Cx) -> Result<Parts, String> {
         let s = f64::from(light[k(b) * n + k(a)]);
         let haze = 0.0011 * (1.0 + 0.5 * noise(241, v(x / 18.0, y / 18.0, 0.05 * cx.time), 2));
         let edge = smooth(field - 0.5, field - 1.1, q);
-        // The camera is full at 1.
-        let s = 1.0 - (-0.55 * s).exp();
+        // The camera is full at 1; its gain is set for grains that move.
+        let s = (0.45 * s).min(1.0);
         [
             edge * (s + 0.6 * haze),
             edge * (0.94 * s + 0.8 * haze),
@@ -690,7 +693,7 @@ pub(super) const CHEESE_CURD: Phenomenon = Phenomenon {
     label: "固まる牛乳とカード（チーズ作り）",
     group: Group::Matter,
     terms: &["PH-23-002", "PH-23-003", "PH-23-009"],
-    about: "レンネットを入れた温かい牛乳。カゼインの粒が熱運動でぶつかって付き、隙間の多い塊（フラクタル次元 2.1）に育って、塊が全体を満たした時に流れなくなる。その時刻をスモルコフスキーの式で求め、2 倍の時刻に包丁で角切りにする。切られたゲルは縮んで黄緑の乳清（ホエー）を出し、角が丸くなって沈む。付きにくさの倍率と縮む速さは、実際の作業時間に合う程度の仮の値（unverified）。角切りの向きとずれは乱数",
+    about: "レンネットを入れた温かい牛乳。カゼインの粒が熱運動でぶつかって付き、隙間の多い塊（フラクタル次元 2.1）に育って、塊が全体を満たした時に流れなくなる。その時刻をスモルコフスキーの式で求め、2 倍の時刻に包丁で角切りにする。切られたゲルは縮んで黄緑の乳清（ホエー）を出し、角が丸くなって沈む。付きにくさの倍率、縮む量と速さ、沈む量は、実際の作業時間に合う程度の仮の値（unverified）。角切りの向きとずれは乱数",
     inputs: &[
         input("casein", "カゼインの粒の体積の割合", "%", 10.0, 4.0, 20.0),
         input("temperature", "温度", "°C", 32.0, 5.0, 45.0),
@@ -708,7 +711,7 @@ pub(super) const SOAP_FOAM: Phenomenon = Phenomenon {
     label: "消えていく泡の山",
     group: Group::Water,
     terms: &["PH-05-046"],
-    about: "皿に盛った石けんの泡。隣り合う泡は平らな膜で仕切られ、膜の集まる所に水の筋（プラトー境界）ができる。膜は乱数で決まる寿命で破れ、破れた泡は隣と合体して体積の和の大きな泡になるので、時間とともに粗くなる。泡の配置は球の押し合いで決め、膜の面は二つの球の交わる平面、膜の色は厚さによる干渉。寿命の平均は仮の値（unverified）。膜の曲がりと気体の拡散による粗大化は入れない",
+    about: "皿に盛った石けんの泡。隣り合う泡は平らな膜で仕切られ、膜の集まる所に水の筋（プラトー境界）ができる。膜は乱数で決まる寿命で破れ、破れた泡は隣と合体して体積の和の大きな泡になるので、時間とともに粗くなる。泡の配置は球の押し合いで決め、膜の面は二つの球の交わる平面、膜の色は厚さによる干渉。寿命の平均、泡の大きさのばらつき、水の筋の太さ、上ほど薄い膜の厚さの分布は仮の値（unverified）。膜の曲がりと気体の拡散による粗大化は入れない",
     inputs: &[
         input("bubbles", "初めの泡の数", "個", 330.0, 1.0, 400.0),
         input("size", "泡の直径", "mm", 10.0, 5.0, 30.0),
@@ -727,7 +730,7 @@ pub(super) const ELECTROPHORESIS: Phenomenon = Phenomenon {
     label: "ゲルの中を進む DNA の帯",
     group: Group::Electric,
     terms: &["PH-23-014"],
-    about: "寒天のゲルに電圧をかけると、負の電気を持つ DNA が＋極へ動く。短いものほど網目をすり抜けて速く進むので、長さごとの帯に分かれる。暗い部屋で青紫の光を当て、色素の蛍光を見る。速さは移動度と電場の積、移動度は長さとの関係の式（van Winkle ら 2002、係数は unverified）。帯は拡散で広がる。両端は長さの分かっている混合物。色素の明るさと帯の量は決めた値",
+    about: "寒天のゲルに電圧をかけると、負の電気を持つ DNA が＋極へ動く。短いものほど網目をすり抜けて速く進むので、長さごとの帯に分かれる。暗い部屋で青紫の光を当て、色素の蛍光を見る。速さは移動度と電場の積、移動度は長さとの関係の式（van Winkle ら 2002、係数は unverified）。帯は拡散で広がる。両端は長さの分かっている混合物。色素の明るさ、残った色素の地の光、青紫の光の漏れ、帯の量は決めた値。帯の曲がりと尾は入れない",
     inputs: &[
         input("field", "電場", "V/cm", 5.0, 0.0, 12.0),
         input("glow", "蛍光の強さ", "cd/m²", 60.0, 1.0, 500.0),
@@ -742,11 +745,12 @@ pub(super) const BROWNIAN_GRAINS: Phenomenon = Phenomenon {
     label: "暗視野顕微鏡で見るブラウン運動",
     group: Group::Matter,
     terms: &["PH-06-015", "PH-19-019", "PH-06-001"],
-    about: "水に散らした 0.5 µm の粒を横から照らし、顕微鏡で見た視野（直径 80 µm を 80 m に拡大して置く）。水の分子の熱運動に押されて、粒は次々に向きを変えて歩く。シャッターを開けている間の道が光の筋に写る。動く幅はストークス・アインシュタインの式の拡散係数から決まり、温かいほど、小さいほど大きい。焦点から外れた粒は大きくぼけた円になる。歩みと粒の明るさのばらつきは乱数。視野は、粒ごとの光の広がりを足し合わせた像として出す（ぼけの円の明るさの分布は近似）",
+    about: "水に散らした 0.5 µm の粒を横から照らし、顕微鏡で見た視野（直径 80 µm を 80 m に拡大して置く）。水の分子の熱運動に押されて、粒は次々に向きを変えて歩く。シャッターを開けている間の道が光の筋に写る。動く幅はストークス・アインシュタインの式の拡散係数から決まり、温かいほど、小さいほど大きい。焦点から外れた粒は大きくぼけた円になる。歩みと粒の明るさのばらつきは乱数。視野は、粒ごとの光の広がりを足し合わせた像として出す（ぼけの円は開口数から決まる一様な円で近似）。カメラの感度と背景のかすかな光は決めた値",
     inputs: &[
         input("diameter", "粒の直径", "µm", 0.5, 0.1, 5.0),
         input("temperature", "水の温度", "°C", 25.0, 1.0, 90.0),
         input("exposure", "シャッターの時間", "s", 3.0, 0.025, 10.0),
+        input("aperture", "対物レンズの開口数", "1", 0.5, 0.1, 0.9),
         input("grains", "粒の数", "個", 170.0, 1.0, 600.0),
         input("seed", "乱数の種", "1", 1.0, 0.0, 999.0),
     ],

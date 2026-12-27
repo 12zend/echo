@@ -105,7 +105,9 @@ fn rice_pile(cx: &Cx) -> Result<Parts, String> {
         }
     }
     // A unit is a handful: 6 grains of 6.9 × 1.8 mm between plates 9 mm apart.
-    let (dx, dy, gap) = (0.0062, 0.0029, 0.009);
+    // The height of a unit follows from the volume of its grains, packed to 60 % (unverified).
+    let (dx, gap) = (0.005, 0.009);
+    let dy = 6.0 * 4.0 / 3.0 * PI * 0.0009 * 0.0034 * 0.0008 / (0.6 * dx * gap);
     let wide = dx * long as f64;
     let x0 = -0.5 * wide;
     let base = 0.018;
@@ -406,7 +408,7 @@ fn percolation(cx: &Cx) -> Result<Parts, String> {
         .flatten()
         .filter(|&&t| f64::from(t) + 1.0 < steps)
         .count() as f64;
-    let level = high - 0.008 - used * 0.35 * d * d * d / (2.0 * gap * 2.0 * edge);
+    let level = high - 0.008 - used * 0.35 * PI / 6.0 * d * d * d / (2.0 * gap * 2.0 * edge);
     let floor = base + tall + 0.0002;
     if level > floor + 1e-3 {
         parts.push(
@@ -445,7 +447,7 @@ pub(super) const RICE_PILE: Phenomenon = Phenomenon {
     label: "米粒の山のなだれ",
     group: Group::Pattern,
     terms: &["PH-19-030", "PH-19-015"],
-    about: "二枚のガラス板の間へ米粒を一定に落とし続ける実験（Frette ら 1996）。山はなだれを起こしながら、ひとりでに崩れる寸前の傾きを保つ。なだれの大きさは一握りから山全体までべき乗則で分布する。場所ごとの崩れる傾きを、崩れるたびに引き直す模型（Oslo 模型）で解く。一粒ずつの力は解かず、粒の向きと位置は乱数。ガラスの映り込みは入れない。滑りの途中の粒は、最後のなだれが通った所の表面を浮かせて示す",
+    about: "二枚のガラス板の間へ米粒を一定に落とし続ける実験（Frette ら 1996）。山はなだれを起こしながら、ひとりでに崩れる寸前の傾きを保つ。なだれの大きさは一握りから山全体までべき乗則で分布する。場所ごとの崩れる傾きを、崩れるたびに引き直す模型（Oslo 模型）で解く。一単位は 6 粒で、高さは粒の体積から、幅 5 mm は仮の値（unverified、見える傾きを決める）。一粒ずつの力は解かず、粒の向きと位置は乱数。ガラスの映り込みは入れない。滑りの途中の粒は、最後のなだれが通った所の表面を浮かせて示す",
     inputs: &[
         input("length", "山の長さ（場所の数）", "1", 48.0, 16.0, 90.0),
         input("feed", "加える速さ（6 粒ずつ）", "1/s", 4.0, 0.0, 50.0),
@@ -462,7 +464,7 @@ pub(super) const PERCOLATION: Phenomenon = Phenomenon {
     label: "ビーズの層にしみ通る水（浸透）",
     group: Group::Pattern,
     terms: &["PH-19-013"],
-    about: "素焼きのビーズ（白）と、ろうを塗って水をはじくビーズ（黒）を混ぜて一層に詰め、上から青い水をしみ込ませる。水は隣り合う白いビーズだけを伝う。白の割合が 1/2（三角格子の浸透の閾値）を超えると、つながりが上から下まで届いて水が抜け、少し下回ると途中で止まる。並びは乱数。一粒に移る時間は一定とし、毛管と重力の力は解かない。ガラスの映り込みは入れない",
+    about: "素焼きのビーズ（白）と、ろうを塗って水をはじくビーズ（黒）を混ぜて一層に詰め、上から青い水をしみ込ませる。水は隣り合う白いビーズだけを伝う。白の割合が 1/2（三角格子の浸透の閾値）を超えると、つながりが上から下まで届いて水が抜け、少し下回ると途中で止まる。並びは乱数。ビーズのすき間 35 % は仮の値（unverified）。一粒に移る時間は一定とし、毛管と重力の力は解かない。ガラスの映り込みは入れない",
     inputs: &[
         input("share", "水を通すビーズの割合", "1", 0.54, 0.0, 1.0),
         input("pace", "隣の粒へ移る時間", "s", 1.0, 0.1, 10.0),

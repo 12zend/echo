@@ -12,8 +12,7 @@ use echo_thermo::phase_field::cahn_hilliard::{CahnHilliard, CahnHilliardParams};
 use rayon::prelude::*;
 
 use super::kit::{
-    BACKDROP, canvas, clear, copy, dice, joined, normal, paint, pictured, smooth, stage, still,
-    text,
+    BACKDROP, canvas, clear, copy, dice, joined, normal, paint, pictured, stage, still, text,
 };
 use crate::gallery::{Light, View};
 use crate::places::{herd, shared, upright};
@@ -320,9 +319,7 @@ fn snowflake(cx: &Cx) -> Result<Parts, String> {
     let (flake, _) = grown(&rule, radius, reach as i32);
     let half = 0.5e-3 * cx.get("size");
     let h = half / full;
-    let mesh = flake.body(h, |m| {
-        0.0045 * half * (0.4 + 1.6 * (m - 0.6).clamp(0.0, 2.0))
-    })?;
+    let mesh = flake.body(h, |m| 0.005 * half * m)?;
     let mut parts: Vec<Primitive> = Vec::new();
     // It leans on the fibres.
     let lean = upright(v(0.10, 1.0, 0.07), 0.2);
@@ -468,15 +465,12 @@ fn phase_separation(cx: &Cx) -> Result<Parts, String> {
         [900, 900],
         |a, b| {
             let (x, z) = (r * (2.0 * a - 1.0), r * (2.0 * b - 1.0));
-            let s = smooth(0.12, 0.88, share(x, z));
+            let s = share(x, z).clamp(0.0, 1.0);
             // Beer's law between the two colours.
             let c: [f64; 3] = std::array::from_fn(|k| {
                 (f64::ln(light[k]) * (1.0 - s) + f64::ln(dark[k]) * s).exp()
             });
-            // The drop's rim bends the light: a thin bright and dark line.
-            let e = 2e-4;
-            let slope = (share(x + e, z + e) - share(x - e, z - e)) / (2.0 * e) * 6e-5;
-            c.map(|c| (c * (1.0 + slope.clamp(-0.35, 0.35))).clamp(0.0, 1.0))
+            c
         },
         |p| [0.5 + 0.5 * p.x / r, 0.5 + 0.5 * p.z / r],
         top,
@@ -730,7 +724,7 @@ pub(super) const SNOWFLAKE: Phenomenon = Phenomenon {
     label: "手袋に落ちた雪の結晶",
     group: Group::Pattern,
     terms: &["PH-19-004", "PH-09-016", "PH-19-016"],
-    about: "水蒸気が六角の格子の上を広がり、縁に凍りつく規則だけから、枝が枝を出す六方対称の結晶が育つ（Gravner と Griffeath 2008 の模型）。突き出た所ほど蒸気がよく届くので枝になり、枝の横にまた枝が出る。氷の厚さは各格子に凍った量から決める。規則の数値は同論文の樹枝状の例に近い値（unverified）で、気温や湿度との対応は解かない。背景の毛糸の繊維は乱数。全体を 100 倍に拡大して置く",
+    about: "水蒸気が六角の格子の上を広がり、縁に凍りつく規則だけから、枝が枝を出す六方対称の結晶が育つ（Gravner と Griffeath 2008 の模型）。突き出た所ほど蒸気がよく届くので枝になり、枝の横にまた枝が出る。氷の厚さは各格子に凍った量に比例させ、格子の段を均す（比例の係数は仮の値で、厚さ 15 µm ほど、unverified）。規則の数値は同論文の樹枝状の例に近い値（unverified）で、気温や湿度との対応は解かない。背景の毛糸の繊維は乱数。全体を 100 倍に拡大して置く",
     inputs: &[
         input("size", "結晶の直径", "mm", 3.0, 0.5, 8.0),
         input("vapour", "遠くの水蒸気 ρ", "1", 0.5, 0.3, 0.9),
@@ -748,7 +742,7 @@ pub(super) const PHASE_SEPARATION: Phenomenon = Phenomenon {
     label: "混ざった二つの液が分かれる",
     group: Group::Pattern,
     terms: &["PH-19-012", "PH-06-051", "PH-06-052"],
-    about: "一様に混ぜた二つの液（色素が片方だけに溶ける）が、薄い層の中で分かれていく。はじめは至る所で濃さのむらが育ち（スピノーダル分解）、決まった幅の模様になる。後は小さい所がやせて大きい所が太る（オストワルド熟成）。カーン・ヒリアード方程式の計算。液の流れと重さは入れない。長さと時間の目盛りは、高分子の水溶液どうしを想定した仮の値（unverified）。はじめのゆらぎは乱数",
+    about: "一様に混ぜた二つの液（色素が片方だけに溶ける）が、薄い層の中で分かれていく。はじめは至る所で濃さのむらが育ち（スピノーダル分解）、決まった幅の模様になる。後は小さい所がやせて大きい所が太る（オストワルド熟成）。カーン・ヒリアード方程式の計算。色は、濃さに比例した色素の吸収（両端の色は決めた色）。液の流れと重さは入れない。長さと時間の目盛りは、高分子の水溶液どうしを想定した仮の値（unverified）。はじめのゆらぎは乱数",
     inputs: &[
         input(
             "mean",
@@ -771,7 +765,7 @@ pub(super) const BUBBLE_RAFT: Phenomenon = Phenomenon {
     label: "シャボン玉のいかだと結晶の欠陥",
     group: Group::Pattern,
     terms: &["PH-19-034"],
-    about: "石けん水に浮かべた同じ大きさの小さな泡は、引き合って六角にすき間なく並ぶ。向きの違う並びが出会う所には、5 個や 7 個の隣を持つ泡の列（転位）や空きが残り、並べ直さない限り消えない。金属の結晶の模型として使われる（Bragg と Nye 1947）。泡どうしの力は短い距離の押し合いと弱い引き合いで近似し、落ち着くまで動かす。初めの並びの向きと空きは乱数。泡の下半分は黒い水の中のつやのある面で代用する",
+    about: "石けん水に浮かべた同じ大きさの小さな泡は、引き合って六角にすき間なく並ぶ。向きの違う並びが出会う所には、5 個や 7 個の隣を持つ泡の列（転位）や空きが残り、並べ直さない限り消えない。金属の結晶の模型として使われる（Bragg と Nye 1947）。泡どうしの力は短い距離の押し合いと弱い引き合いで近似し（強さは仮の値、unverified）、落ち着くまで動かす。初めの並びの向きと空きは乱数。泡の下半分は黒い水の中のつやのある面で代用する",
     inputs: &[
         input("bubble", "泡の直径", "mm", 2.2, 1.2, 6.0),
         input("grains", "並びの向きの数", "1", 4.0, 1.0, 12.0),

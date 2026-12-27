@@ -224,15 +224,14 @@ fn turned(a: f64) -> Mat3<f64> {
     Mat3::from_rows([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
 }
 
-/// Drivers of the ring: 30 km/h wanted, one second behind the car in front, two metres at rest, and a mild
-/// foot on the pedal.
+/// Drivers of the ring: 30 km/h wanted, one second behind the car in front, two metres at rest.
 pub(super) fn drivers(accelerate: f64) -> IdmParams {
     IdmParams {
         desired_speed: Velocity::new(30.0 / 3.6),
-        time_headway: Time::new(0.9),
-        min_gap: Length::new(1.6),
+        time_headway: Time::new(1.0),
+        min_gap: Length::new(2.0),
         max_acceleration: Acceleration::new(accelerate),
-        comfortable_deceleration: Acceleration::new(1.6),
+        comfortable_deceleration: Acceleration::new(3.0),
         vehicle_length: Length::new(4.0),
         exponent: Dimensionless::new(4.0),
     }
@@ -397,6 +396,26 @@ pub(super) struct Walker {
     pub(super) walked: f64,
 }
 
+/// Push (m/s²) away from a walker at the distance `d` who goes with the velocity `u`: Helbing & Molnár (1995),
+/// `−∇ V₀ exp(−b/σ)` with `V₀` = 2.1 m²/s² and `σ` = 0.3 m, where `b` is the small half axis of the ellipse
+/// that has the place of the other now and in two seconds as its foci.
+pub(super) fn shun(d: [f64; 2], u: [f64; 2]) -> [f64; 2] {
+    let next = [2.0 * u[0], 2.0 * u[1]];
+    let level = |x: f64, y: f64| {
+        let sum = x.hypot(y) + (x - next[0]).hypot(y - next[1]);
+        let b = 0.5
+            * (sum * sum - next[0].powi(2) - next[1].powi(2))
+                .max(0.0)
+                .sqrt();
+        2.1 * (-b / 0.3).exp()
+    };
+    let e = 1e-4;
+    [
+        (level(d[0] - e, d[1]) - level(d[0] + e, d[1])) / (2.0 * e),
+        (level(d[0], d[1] - e) - level(d[0], d[1] + e)) / (2.0 * e),
+    ]
+}
+
 /// People who wait on both sides of a street of the width `street` and cross it when the light turns.
 /// Helbing & Molnár (1995), Phys. Rev. E 51, 4282, with the push of Helbing, Farkas & Vicsek (2000), Nature
 /// 407, 487: `v' = (v₀ − v)/τ + Σ A exp((2R − d)/B)`; what lies behind counts less.
@@ -440,25 +459,20 @@ pub(super) fn crossing(count: usize, street: f64, wide: f64, time: f64, seed: u6
                     }
                     let d = [p.at[0] - q.at[0], p.at[1] - q.at[1]];
                     let l = d[0].hypot(d[1]).max(1e-3);
-                    if l > 3.0 {
+                    if l > 5.0 {
                         continue;
                     }
+                    // Those who come from behind (more than 100° off the way) count half.
                     let ahead = -(d[0] * p.way) / l;
-                    let look = 0.3 + 0.7 * 0.5 * (1.0 + ahead);
-                    // Those who come towards each other step aside in time.
-                    let meets = p.way != q.way;
-                    let push = 25.0 * ((0.5 - l) / 0.08).exp().min(3.0)
-                        + if meets { 2.6 } else { 0.7 } * ((0.5 - l) / 0.55).exp();
-                    f[0] += push * look * d[0] / l;
-                    f[1] += push * look * d[1] / l;
-                    if meets && ahead > 0.5 {
-                        let side = if d[1].abs() > 0.02 {
-                            d[1].signum()
-                        } else {
-                            p.way
-                        };
-                        f[1] += 1.8 * (-l / 1.6).exp() * side;
-                    }
+                    let look = if ahead >= 100f64.to_radians().cos() {
+                        1.0
+                    } else {
+                        0.5
+                    };
+                    let push = 25.0 * ((0.5 - l) / 0.08).exp().min(3.0);
+                    let away = shun(d, q.speed);
+                    f[0] += push * d[0] / l + look * away[0];
+                    f[1] += push * d[1] / l + look * away[1];
                 }
                 let over = p.at[1].abs() - 0.5 * wide;
                 if over > 0.0 {
@@ -1059,13 +1073,13 @@ pub(super) const TRAFFIC_JAM: Phenomenon = Phenomenon {
     label: "ひとりでに生まれる渋滞（輪の道）",
     group: Group::Pattern,
     terms: &["PH-19-011"],
-    about: "一周 230 m の輪を 22 台が時速 30 km を目標に走る実験（Sugiyama ら 2008）を上空から見る。事故も信号も無いのに、わずかな間隔の乱れ（初めに ±0.6 m、乱数）が後ろの車ほど強いブレーキになり、止まる車の塊が生まれて後ろへ進む。追従の模型 IDM（Treiber ら 2000）で解き、強く減速している車と止まった車のブレーキ灯をつける。運転者の数値は代表値（unverified）。車の形と色、周りの木は決まった形",
+    about: "一周 230 m の輪を 22 台が時速 30 km を目標に走る実験（Sugiyama ら 2008）を上空から見る。事故も信号も無いのに、わずかな間隔の乱れ（初めに ±0.6 m、乱数）が後ろの車ほど強いブレーキになり、止まる車の塊が生まれて後ろへ進む。追従の模型 IDM（Treiber ら 2000）で解き、強く減速している車と止まった車のブレーキ灯をつける。運転者の数値は代表値（unverified）で、渋滞が後ろへ進む速さは時速 12 km ほどになり、実験の約 20 km より遅い。車の形と色、周りの木は決まった形",
     inputs: &[
         input("cars", "走る車の数", "台", 22.0, 4.0, 34.0),
         input("ring", "一周の長さ", "m", 230.0, 100.0, 260.0),
-        input("accelerate", "加速の強さ", "m/s²", 0.4, 0.2, 3.0),
+        input("accelerate", "加速の強さ", "m/s²", 1.0, 0.2, 3.0),
     ],
-    duration: Some(400.0),
+    duration: Some(520.0),
     view: View::new(
         [-6.0, 36.0, 60.0],
         [0.0, 0.0, 3.0],
@@ -1080,7 +1094,7 @@ pub(super) const CROWD: Phenomenon = Phenomenon {
     label: "横断歩道の人の流れ",
     group: Group::Pattern,
     terms: &["PH-19-037"],
-    about: "両側で待っていた人が、信号が変わると一斉に渡る。互いに近づきすぎまいとする力（社会力模型、Helbing と Molnár 1995）だけで、向かい合う流れが細い列に分かれてすれ違う。行きたい速さは 1.34 ± 0.26 m/s（unverified）。人の姿は 10 通りの歩幅の決まった形で、服の色は乱数。車は止まっている",
+    about: "両側で待っていた人が、信号が変わると一斉に渡る。互いに近づきすぎまいとする力（社会力模型、Helbing と Molnár 1995）で、向かい合う流れが列に分かれながらすれ違う（列のまとまりは実際より弱い）。力の強さと届く距離は同論文の値、体の触れ合いは Helbing ら（2000）の値（どちらも unverified）。後ろの列ほど遅れて歩き出す時間と、道幅から出ない力は仮の値。行きたい速さは 1.34 ± 0.26 m/s（unverified）。人の姿は 10 通りの歩幅の決まった形で、服の色は乱数。車は止まっている",
     inputs: &[
         input("people", "人の数", "人", 150.0, 2.0, 260.0),
         input("width", "横断歩道の幅", "m", 9.0, 3.0, 16.0),
@@ -1101,7 +1115,7 @@ pub(super) const MIGRATING_GEESE: Phenomenon = Phenomenon {
     label: "V 字で渡るガン",
     group: Group::Life,
     terms: &["PH-26-011"],
-    about: "渡りの途中のカナダガンの群れ。前の鳥の翼の端から出る渦の外側では空気が昇るので、斜め後ろの、翼の幅の約 π/4 だけ横にずれた所が楽に飛べる。そこに並ぶと V 字になる。横の間隔は渦の対の昇る風を翼の幅で平均して最大になる所、速さは同じ脂肪で最も遠くへ行ける速さ（Pennycuick 2008 の式、係数は unverified）。羽ばたきは前の翼の先が通った跡をなぞる（Portugal ら 2014）。前後の間隔とゆらぎは乱数",
+    about: "渡りの途中のカナダガンの群れ。前の鳥の翼の端から出る渦の外側では空気が昇るので、斜め後ろの、翼の幅の約 π/4 だけ横にずれた所が楽に飛べる。そこに並ぶと V 字になる。横の間隔は渦の対の昇る風を翼の幅で平均して最大になる所、速さは同じ脂肪で最も遠くへ行ける速さ（Pennycuick 2008 の式、係数は unverified）。羽ばたきは前の翼の先が通った跡をなぞる（Portugal ら 2014）。前後の間隔とゆらぎは乱数、羽ばたきの速さ（毎秒 4.4 回）と振れ方、渦の芯の太さは仮の値（unverified）",
     inputs: &[
         input("count", "手前の群れの数", "羽", 17.0, 1.0, 60.0),
         input("mass", "体重", "kg", 3.6, 0.5, 8.0),

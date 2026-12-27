@@ -161,13 +161,26 @@ fn bubbles_of_one_grain_have_six_neighbours_and_borders_have_defects() {
 #[test]
 fn jam_appears_on_the_crowded_ring_only() {
     let speeds = |n: usize| {
-        let r = ring(n, 230.0, drivers(0.4), 200.0).unwrap();
+        let r = ring(n, 230.0, drivers(1.0), 300.0).unwrap();
         r.iter()
             .map(|c| c.1)
             .fold((f64::INFINITY, 0.0f64), |(a, b), u| (a.min(u), b.max(u)))
     };
     let (slow, fast) = speeds(22);
     assert!(slow < 1.0 && fast > 4.0, "{slow} {fast}");
+    // The jam runs against the traffic. The experiment has some 20 km/h (Sugiyama et al. 2008); this model of
+    // the driver is slower to start again and stays within a factor of two and a bit.
+    let middle = |time: f64| {
+        let r = ring(22, 230.0, drivers(1.0), time).unwrap();
+        let (x, y) = r.iter().fold((0.0, 0.0), |(x, y), c| {
+            let (s, k) = (2.0 * PI * c.0 / 230.0).sin_cos();
+            let w = (3.0 - c.1).max(0.0);
+            (x + w * k, y + w * s)
+        });
+        f64::atan2(y, x) * 230.0 / (2.0 * PI)
+    };
+    let back = ((middle(320.0) - middle(300.0) + 115.0).rem_euclid(230.0) - 115.0) / 20.0 * 3.6;
+    assert!((-28.0..-9.0).contains(&back), "{back}");
     let (slow, fast) = speeds(8);
     assert!(fast - slow < 0.2, "{slow} {fast}");
 }
@@ -176,8 +189,26 @@ fn jam_appears_on_the_crowded_ring_only() {
 fn people_who_cross_form_lanes_and_do_not_overlap() {
     let w = crossing(150, 13.0, 9.0, 7.0, 1);
     assert_eq!(w.len(), 150);
-    let l = lanes(&w, 13.0);
-    assert!(l > 0.25, "{l}");
+    // Against people who would walk through each other: the same start, each at the own pace.
+    let (mut real, mut ghosts) = (0.0, 0.0);
+    for seed in 0..12 {
+        real += lanes(&crossing(150, 13.0, 9.0, 8.0, seed), 13.0) / 12.0;
+        let mut g = crossing(150, 13.0, 9.0, 0.0, seed);
+        for p in &mut g {
+            p.at[0] += p.way * p.pace * 8.0;
+        }
+        ghosts += lanes(&g, 13.0) / 12.0;
+    }
+    println!("lanes {real} {ghosts}");
+    assert!(real > ghosts + 0.1, "{real} {ghosts}");
+    // Shoulders are half a metre: nobody stands in another.
+    let near = w.iter().enumerate().flat_map(|(i, p)| {
+        w[..i]
+            .iter()
+            .map(move |q| (p.at[0] - q.at[0]).hypot(p.at[1] - q.at[1]))
+    });
+    let near = near.fold(f64::INFINITY, f64::min);
+    assert!(near > 0.25, "{near}");
     // Free walkers go at their own pace.
     let one = crossing(1, 13.0, 9.0, 8.0, 1);
     assert!((one[0].speed[0].abs() - one[0].pace).abs() < 0.02);
@@ -199,7 +230,13 @@ fn goose_gains_most_beside_the_wing_in_front() {
 
 #[test]
 fn rich_lakes_turn_green() {
-    assert!((chlorophyll(100.0, 1e3, 0.5) / (0.073 * 100f64.powf(1.449)) - 1.0).abs() < 1e-9);
+    // Carlson (1977), Limnol. Oceanogr. 22, 361: the trophic state from chlorophyll, 9.81 ln c + 30.6, and
+    // from phosphorus, 14.42 ln P + 4.15, are the same.
+    for tp in [20.0f64, 50.0, 100.0] {
+        let carlson = ((14.42 * tp.ln() + 4.15 - 30.6) / 9.81).exp();
+        let c = chlorophyll(tp, 1e3, 0.5);
+        assert!((c / carlson - 1.0).abs() < 0.25, "{tp} {c} {carlson}");
+    }
     let green = |c: f64| lake(c, 550.0) / lake(c, 450.0);
     assert!(
         green(0.1) < 1.0 && green(60.0) > 2.0,
@@ -294,8 +331,30 @@ fn milk_sets_within_the_time_of_cheese_makers() {
         "{}",
         t(0.10, 600.0)
     );
-    // Time goes with the difficulty of sticking, and thick milk sets sooner.
-    assert!((t(0.10, 1200.0) / t(0.10, 600.0) - 2.0).abs() < 1e-9);
+    // Clusters counted by size, each pair joining at 8 k T / (3 μ W): when the milk sets, the volume that they
+    // take up, `Σ n_i i^(3/2.1)` micelles, is of the order of the whole.
+    let (share, slower) = (0.10, 600.0);
+    let single = 4.0 / 3.0 * PI * 100e-9f64.powi(3);
+    let rate = 8.0 * 1.380_649e-23 * 305.15 / (3.0 * 0.8e-3 * slower) * share / single;
+    let end = t(share, slower) * rate;
+    let (mut n, steps) = (vec![0.0f64; 1500], 3000);
+    n[0] = 1.0;
+    let dt = end / f64::from(steps);
+    for _ in 0..steps {
+        let all: f64 = n.iter().sum();
+        let top = n.iter().rposition(|x| *x > 1e-12).unwrap();
+        let old = n.clone();
+        for k in 0..n.len().min(2 * top + 2) {
+            let made: f64 = (0..k).map(|i| old[i] * old[k - 1 - i]).sum();
+            n[k] += dt * (0.5 * made - old[k] * all);
+        }
+    }
+    let full: f64 = share
+        * n.iter()
+            .enumerate()
+            .map(|(i, x)| x * ((i + 1) as f64).powf(3.0 / 2.1))
+            .sum::<f64>();
+    assert!((0.7..2.0).contains(&full), "{full}");
     assert!(t(0.15, 600.0) < t(0.10, 600.0));
 }
 
@@ -317,10 +376,16 @@ fn foam_keeps_its_air_while_bubbles_join() {
 fn short_dna_is_faster() {
     let m: Vec<f64> = [0.5, 1.0, 2.0, 5.0, 10.0, 48.0].map(mobility).to_vec();
     assert!(m.windows(2).all(|w| w[0] > w[1]));
-    // Ends of the formula.
-    assert!(
-        (mobility(0.0) / 3.0e-8 - 1.0).abs() < 1e-9 && (mobility(1e3) / 0.55e-8 - 1.0).abs() < 1e-9
-    );
+    // Nothing in a gel is faster than in free water: 3.7e-8 m²/(V s) (Stellwagen et al. 1997).
+    assert!(m[0] < 3.7e-8);
+    // From 0.5 to 5 kbp the way goes with the logarithm of the length, as on every ladder.
+    let p: Vec<(f64, f64)> = [0.5f64, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0]
+        .map(|l| (l.ln(), mobility(l) * 1e8))
+        .to_vec();
+    let (x, y) = (mean(p.iter().map(|a| a.0)), mean(p.iter().map(|a| a.1)));
+    let sum = |f: &dyn Fn(f64, f64) -> f64| p.iter().map(|a| f(a.0 - x, a.1 - y)).sum::<f64>();
+    let r = sum(&|a, b| a * b) / (sum(&|a, _| a * a) * sum(&|_, b| b * b)).sqrt();
+    assert!(r < -0.97, "{r}");
 }
 
 #[test]

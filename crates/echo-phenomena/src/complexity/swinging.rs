@@ -6,7 +6,7 @@ use echo_complex::dynamics::ode::rk4_step;
 use echo_core::rng::Rng;
 use echo_light::integrator::Primitive;
 
-use super::kit::{ball, ceiling, glowing, gravity, paint, put};
+use super::kit::{ceiling, glowing, gravity, paint, put};
 use crate::gallery::{Light, View};
 use crate::shapes::{Surf, V, noise, v};
 use crate::surfaces::{matte, metal};
@@ -412,8 +412,6 @@ fn metronomes(cx: &Cx) -> Result<Parts, String> {
         scales.with(paint([0.75, 0.73, 0.66], 0.3)?)?,
         rods.with(metal("Fe", 0.16)?)?,
         knobs.with(matte([0.03, 0.03, 0.03]))?,
-        // Rubber feet keep the cases from sliding.
-        ball(v(0.0, -0.01, 0.0), v(1e-3, 1e-3, 1e-3), 4).with(matte([0.02; 3]))?,
     ]);
     Ok(parts.into())
 }
