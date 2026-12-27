@@ -76,7 +76,7 @@ fn life(r: f64, oxygen: f64, sigma: f64, dt: f64, n: usize) -> Vec<Moment> {
 
 /// Sparks: drops of melted oxide on their way, seen as short streaks for a shutter of 1/125 s.
 fn sparks(cx: &Cx, rng: &Rng, front: &[V]) -> Result<Vec<Primitive>, String> {
-    let (count, shutter) = (14u32, 0.008);
+    let (count, shutter) = (2u32, 0.008);
     let mut bright = Surf::default();
     let mut dim = Surf::default();
     for i in 0..count.min(front.len() as u32) {
@@ -90,7 +90,7 @@ fn sparks(cx: &Cx, rng: &Rng, front: &[V]) -> Result<Vec<Primitive>, String> {
         let path: Vec<V> = (0..=4)
             .map(|k| at(age + shutter * f64::from(k) / 4.0))
             .collect();
-        let r = 3.0e-5 + 5.0e-5 * u(5);
+        let r = 1.5e-5 + 2.0e-5 * u(5);
         let s = Surf::tube(&path, 5, |_| r);
         if u(6) > 0.5 {
             bright.add(s)
@@ -158,9 +158,9 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let rng = Rng::new(seed, 4_911);
     let sigma = cx.si("const.sigma_SB")?;
     let dt = 0.01;
-    // The fibres take the oxygen from each other: between that of fresh air (mass share 0.232) outside and a
-    // third of it inside, in patches by chance (assumed).
-    let courses = [0.08, 0.11, 0.14, 0.17, 0.20, 0.232].map(|o| life(r, o, sigma, dt, 1500));
+    // The fibres take the oxygen from each other: a little less than fresh air (mass share 0.232) outside and a
+    // quarter of it inside, in patches by chance (assumed).
+    let courses = [0.06, 0.08, 0.09, 0.10, 0.12, 0.16].map(|o| life(r, o, sigma, dt, 1500));
     let peak = courses[4].iter().map(|m| m.kelvin).fold(0.0, f64::max);
     let centre = v(0.0, FLOOR + 0.92 * TUFT.y, 0.0);
     // Lit at the right edge in front.
@@ -176,14 +176,14 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let mut power = 0.0;
     let state = |q: V| -> usize {
         let way = (q - lit).norm();
-        let uneven = 1.0 + 0.8 * noise(seed + 3, q * 150.0, 2);
+        let uneven = 1.0 + 0.8 * noise(seed + 3, q * 70.0, 2);
         let since = time - way / speed * uneven;
         if since < 0.0 {
             return 0;
         }
         let p = q - centre;
         let deep = 1.0 - v(p.x / TUFT.x, p.y / TUFT.y, p.z / TUFT.z).norm().min(1.0);
-        let draught = 3.4 - 3.0 * deep + 5.0 * noise(seed + 9, q * 110.0, 3);
+        let draught = 3.4 - 3.0 * deep + 4.0 * noise(seed + 9, q * 60.0, 2);
         let course = &courses[draught.clamp(0.0, 5.0) as usize];
         let m = course[((since / dt) as usize).min(course.len() - 1)];
         if m.kelvin < low {
@@ -237,8 +237,8 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
             if kind > 0 && peak > 1650.0 {
                 for q in &piece[1..] {
                     let at = (q.x * 1e6) as i32 as u32;
-                    if rng.uniform_f64(i, 901, at) < 0.035 {
-                        let long = 0.0024 * (0.3 + 0.9 * rng.uniform_f64(i, 902, at));
+                    if rng.uniform_f64(i, 901, at) < 0.006 {
+                        let long = 0.0012 * (0.3 + 0.9 * rng.uniform_f64(i, 902, at));
                         let bead = (0.75 * r * r * long * SWELL).cbrt();
                         let arc: Vec<(f64, f64)> = (0..=6)
                             .map(|j| {
@@ -286,7 +286,7 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     }
     // Drops of glowing oxide that jump off the front (their number, way and size by chance).
     primitives.extend(sparks(cx, &rng, &front)?);
-    primitives.push(evening(cx, 700.0)?);
+    primitives.push(evening(cx, 2500.0)?);
     // Dish of spun aluminium with a low rim.
     let dish = [
         (0.0, 0.0),

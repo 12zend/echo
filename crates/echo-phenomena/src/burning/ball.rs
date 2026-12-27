@@ -23,7 +23,7 @@ const TRANSFER: f64 = 5.8;
 const GAS: f64 = 0.50;
 
 /// Width of the shining mixtures against that of the sheet.
-const THIN: f64 = 0.04;
+const THIN: f64 = 0.16;
 
 /// Fuel in the gas around a drop, from the ignition to the time `t`.
 struct Cloud {
@@ -227,6 +227,10 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
             power / (4.0 * PI * flame * flame) * GLIMMER / (4.0 * PI) / (thick * (2.0 * PI).sqrt());
         let soot = cx.get("soot") * 1e-6;
         let w = v(1.0, 1.0, 1.0) * (1.6 * flame + 0.002);
+        // Soot gathers in a shell between the drop and the sheet, where the vapour that flows out and the
+        // heat that drives grains towards the cold hold it (seen at about 0.4 of the way in backlit
+        // pictures of drops; unverified).
+        let shell = c.drop + 0.30 * (flame - c.drop);
         volumes = show(cx, (centre - w, centre + w), 161, (light, 0.2), |p| {
             let r = (p - centre).norm();
             if r < c.drop {
@@ -234,7 +238,7 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
             }
             let x = c.at(r) / SHEET - 1.0;
             [
-                soot * 4.0 * (x * (1.0 - x)).max(0.0),
+                soot * ((-0.5 * ((r - shell) / (0.10 * flame)).powi(2)).exp() - 0.01).max(0.0),
                 kelvin(r),
                 ((-0.5 * (x / THIN).powi(2)).exp() - 0.01).max(0.0),
             ]
