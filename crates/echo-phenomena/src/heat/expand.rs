@@ -376,8 +376,15 @@ pub(super) fn rail_joint(cx: &Cx) -> Result<Parts, String> {
                 [0.0, 0.1035],
             ];
             let m = line.len() - 1;
-            let mut bar = Surf::grid(m, 120, false, |u, q| {
-                let [d, h] = line[(u * m as f64).round() as usize];
+            // Fine enough for the ragged edge of the grease.
+            let mut bar = Surf::grid(8 * m, 240, false, |u, q| {
+                let at = u * m as f64 + 1e-9;
+                let (i, f) = (
+                    (at as usize).min(m - 1),
+                    at - (at as usize).min(m - 1) as f64,
+                );
+                let [d, h]: [f64; 2] =
+                    std::array::from_fn(|k| line[i][k] * (1.0 - f) + line[i + 1][k] * f);
                 let x = 0.30 * (2.0 * q - 1.0);
                 let rough = 3e-4 * noise(650, v(x, h, d) * 50.0, 2);
                 v(x, foot + h + rough, face + w * (d + rough))
