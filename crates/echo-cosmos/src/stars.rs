@@ -12,6 +12,7 @@
 //!
 //! Terms: PH-18-049
 
+use rayon::prelude::*;
 use std::f64::consts::PI;
 
 use echo_core::rng::Rng;
@@ -463,12 +464,12 @@ impl SkyGrid {
     /// Terms: PH-18-049
     pub fn sample(&self, model: &GalaxyModel, seed: u64, m_lim: f64) -> Vec<Star> {
         let rng = Rng::new(seed, 0);
-        let mut stars = Vec::new();
-        for cell in self.cells() {
+        let draw = |cell: &Cell| {
+            let mut stars = Vec::new();
             let nodes = model.nodes(cell.l_center, cell.b_center, m_lim);
             let lambda: f64 = nodes.iter().map(|n| n.weight).sum::<f64>() * cell.solid_angle;
             if lambda <= 0.0 {
-                continue;
+                return stars;
             }
             let mut cdf = Vec::with_capacity(nodes.len());
             let mut acc = 0.0;
@@ -500,7 +501,10 @@ impl SkyGrid {
                     distance_pc: t.exp(),
                 });
             }
-        }
+            stars
+        };
+        // Every cell has random numbers of its own: the order of the work does not matter.
+        let mut stars: Vec<Star> = self.cells().par_iter().map(draw).flatten().collect();
         stars.sort_by(|a, c| a.v_mag.total_cmp(&c.v_mag));
         stars
     }

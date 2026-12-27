@@ -959,6 +959,7 @@ dependencies = [
  "echo-core",
  "echo-lab",
  "echo-params",
+ "rayon",
  "serde",
  "toml 0.8.23",
  "typenum",
@@ -1122,6 +1123,7 @@ dependencies = [
 name = "echo-phenomena"
 version = "0.0.0"
 dependencies = [
+ "echo-acoustics",
  "echo-atmos",
  "echo-bio",
  "echo-body",
