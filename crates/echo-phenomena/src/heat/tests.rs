@@ -33,7 +33,10 @@ fn the_thermometer_stays_at_zero_while_ice_is_left() {
     let (i, c) = mix.at(0.95 * gone).unwrap();
     assert!(i > 0.0 && c.abs() < 0.01);
     let (i, c) = mix.at(1.05 * gone).unwrap();
-    assert!(i == 0.0 && c > 0.0 && c < 1.0, "{c}");
+    // The last twentieth of the time warms 265 g of water: 0.05 · ice · 333.5 kJ/kg / (m c), less what
+    // the smaller difference to the room takes off (some 3 %).
+    let expect = 0.05 * ice * 333.5e3 / (0.265 * 4192.0);
+    assert!(i == 0.0 && (c / expect - 0.97).abs() < 0.03, "{c} {expect}");
     // Long after, the room.
     assert!((mix.at(1e7).unwrap().1 - 22.0).abs() < 0.01);
 }
@@ -73,4 +76,27 @@ fn joists_show_as_dark_lines() {
     let expect = 0.5 * 1.5e-5 * ((21.0 - between) / 0.005) / (between + 273.15);
     assert!((v / expect - 1.0).abs() < 0.05, "{v} {expect}");
     assert!(drift(21.0, over).unwrap() > 2.0 * v);
+}
+
+/// The drawn section of the rail weighs what its name says: 50.4 kg/m (JIS E 1101).
+#[test]
+fn the_rail_weighs_fifty_kilograms_a_metre() {
+    let p = super::expand::half_rail();
+    let area: f64 = p
+        .windows(2)
+        .map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1])
+        .sum::<f64>();
+    let mass = area.abs() * 7850.0;
+    assert!((mass - 50.4).abs() < 2.5, "{mass}");
+    let top = p.iter().map(|q| q[1]).fold(0.0, f64::max);
+    assert!((top - 0.153).abs() < 1e-6);
+}
+
+/// Water that wets a wall completely climbs `√2` capillary lengths, some 3.9 mm.
+#[test]
+fn water_climbs_a_clean_wall() {
+    use super::tools::climb;
+    let length = (0.0756 / (999.8 * 9.807_f64)).sqrt();
+    assert!((climb(0.0) / (2f64.sqrt() * length) - 1.0).abs() < 0.01);
+    assert!(climb(0.5 * std::f64::consts::PI).abs() < 1e-9);
 }

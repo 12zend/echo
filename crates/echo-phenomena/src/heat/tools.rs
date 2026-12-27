@@ -71,53 +71,147 @@ pub(super) fn rounded_cube(half: f64, e: f64, n: usize) -> Surf {
     s
 }
 
-/// Tumbler of the inner radius `r` with a wall `wall`, a bottom `base` thick and the height `high`.
-pub(super) fn tumbler(r: f64, wall: f64, base: f64, high: f64) -> Surf {
-    Surf::lathe(
-        &[
-            (0.0, 0.0),
-            (r + wall - 0.001, 0.0),
-            (r + wall, 0.001),
-            (r + wall, high),
-            (r + 0.5 * wall, high + 0.0008),
-            (r, high),
-            (r, base + 0.002),
-            (r - 0.002, base),
-            (0.0, base),
-        ],
-        120,
-    )
+/// Capillary length of water at 0 °C, m: `√(γ/ρg)` with 75.6 mN/m.
+pub(super) const CAPILLARY: f64 = 2.78e-3;
+
+/// Height that water climbs at an upright wall which it meets at the angle `contact` (radians).
+pub(super) fn climb(contact: f64) -> f64 {
+    CAPILLARY * (2.0 * (1.0 - contact.sin())).sqrt()
 }
 
-/// Liquid that fills a tumbler of [`tumbler`] up to `level`, a hair inside of the glass, without
-/// its top.
-pub(super) fn contents(r: f64, base: f64, level: f64) -> Surf {
-    let gap = 2e-5;
-    Surf::lathe(
-        &[
-            (0.0, base + gap),
-            (r - 0.002, base + gap),
-            (r - gap, base + 0.002),
-            (r - gap, level),
-        ],
-        120,
-    )
+/// Straight tumbler of the inner radius `r` with a wall `wall`, a bottom `base` thick and the height
+/// `high`, wet inside up to `edge`: the glass itself, and the face between water and glass, with no air
+/// between them.
+pub(super) fn tumbler(
+    r: f64,
+    wall: f64,
+    base: f64,
+    high: f64,
+    edge: f64,
+) -> Result<Vec<Primitive>, String> {
+    let round = 0.004;
+    let turn = |k: i32, n: f64| (0.5 * PI * f64::from(k) / n).sin_cos();
+    let mut inner = vec![(0.0, base)];
+    inner.extend((0..=8).map(|k| {
+        let (s, c) = turn(k, 8.0);
+        (r - round + round * s, base + round - round * c)
+    }));
+    inner.push((r, edge));
+    // Pressed foot with a hollow under it, rolled rim.
+    let out = r + wall;
+    let mut shell = vec![(0.0, 0.0022), (0.55 * r, 0.0014), (0.8 * r, 0.0)];
+    shell.extend((0..=6).map(|k| {
+        let (s, c) = turn(k, 6.0);
+        (out - 0.003 + 0.003 * s, 0.003 - 0.003 * c)
+    }));
+    shell.push((out, high));
+    shell.extend((1..8).map(|k| {
+        let (s, c) = turn(2 * k, 8.0);
+        (r + 0.5 * wall * (1.0 + c), high + 0.5 * wall * s)
+    }));
+    shell.extend([(r, high), (r, edge)]);
+    let water = Material::surface(SpectralSurface::Dielectric {
+        glass: library::clear("water")?,
+        alpha: 0.0,
+        exterior: Some(library::clear("N-BK7")?),
+        scattering: Scattering::Single,
+    });
+    Ok(vec![
+        Surf::lathe(&shell, 180).round(clear("N-BK7")?)?,
+        Surf::lathe(&inner, 180).round(water)?,
+    ])
 }
 
-/// Level disc of the radius `r` at the height `y`, facing up, without the triangles whose middle
-/// is in `hole`.
-pub(super) fn surface(r: f64, y: f64, hole: impl Fn(f64, f64) -> bool) -> Surf {
-    let mut s = Surf::grid(160, 60, true, |u, w| {
+/// Surface of water within the radius `r`, facing up, at `height(x, z)`; triangles whose middle is in
+/// `hole` are left out.
+pub(super) fn surface(r: f64, height: impl Fn(f64, f64) -> f64, hole: impl Fn(V) -> bool) -> Surf {
+    let mut s = Surf::grid(320, 150, true, |u, w| {
         let (sin, cos) = (2.0 * PI * u).sin_cos();
-        v(r * w * cos, y, -r * w * sin)
+        // Finer towards the wall, where the surface bends.
+        let q = r * (1.0 - (1.0 - w).powf(1.35));
+        v(q * cos, 0.0, -q * sin)
     });
+    s.map(|p| v(p.x, height(p.x, p.z), p.z));
     let v = s.v.clone();
-    s.t.retain(|t| {
-        let m = (v[t[0] as usize] + v[t[1] as usize] + v[t[2] as usize]) * (1.0 / 3.0);
-        !hole(m.x, m.z)
-    });
+    s.t.retain(|t| !hole((v[t[0] as usize] + v[t[1] as usize] + v[t[2] as usize]) * (1.0 / 3.0)));
     s.t.iter_mut().for_each(|t| t.swap(1, 2));
     s
+}
+
+/// Strokes of a digit in a box one wide and two high, as polylines.
+fn strokes(digit: u8) -> &'static [&'static [[f64; 2]]] {
+    match digit {
+        b'0' => &[&[
+            [0.3, 0.0],
+            [0.0, 0.5],
+            [0.0, 1.5],
+            [0.3, 2.0],
+            [0.7, 2.0],
+            [1.0, 1.5],
+            [1.0, 0.5],
+            [0.7, 0.0],
+            [0.3, 0.0],
+        ]],
+        b'1' => &[&[[0.2, 1.5], [0.6, 2.0], [0.6, 0.0]]],
+        b'2' => &[&[
+            [0.0, 1.5],
+            [0.3, 2.0],
+            [0.8, 2.0],
+            [1.0, 1.4],
+            [0.0, 0.0],
+            [1.0, 0.0],
+        ]],
+        b'3' => &[&[
+            [0.0, 1.8],
+            [0.5, 2.0],
+            [1.0, 1.5],
+            [0.4, 1.05],
+            [1.0, 0.5],
+            [0.5, 0.0],
+            [0.0, 0.2],
+        ]],
+        b'4' => &[&[[0.8, 0.0], [0.8, 2.0], [0.0, 0.6], [1.0, 0.6]]],
+        b'5' => &[&[
+            [0.9, 2.0],
+            [0.1, 2.0],
+            [0.0, 1.1],
+            [0.7, 1.2],
+            [1.0, 0.6],
+            [0.6, 0.0],
+            [0.0, 0.1],
+        ]],
+        b'6' => &[&[
+            [0.8, 2.0],
+            [0.1, 1.1],
+            [0.0, 0.5],
+            [0.4, 0.0],
+            [1.0, 0.4],
+            [0.8, 1.0],
+            [0.1, 0.9],
+        ]],
+        b'7' => &[&[[0.0, 2.0], [1.0, 2.0], [0.4, 0.0]]],
+        b'8' => &[&[
+            [0.5, 1.05],
+            [0.05, 1.5],
+            [0.5, 2.0],
+            [0.95, 1.5],
+            [0.5, 1.05],
+            [0.0, 0.5],
+            [0.5, 0.0],
+            [1.0, 0.5],
+            [0.5, 1.05],
+        ]],
+        b'9' => &[&[
+            [0.2, 0.0],
+            [0.9, 0.9],
+            [1.0, 1.5],
+            [0.6, 2.0],
+            [0.0, 1.6],
+            [0.2, 1.0],
+            [0.9, 1.1],
+        ]],
+        _ => &[&[[0.1, 1.0], [0.9, 1.0]]],
+    }
 }
 
 /// Length of a liquid thermometer, m.
@@ -163,30 +257,64 @@ pub(super) fn thermometer(
             (0.0, 0.0015),
             (0.0021, 0.003),
             (0.0021, 0.013),
-            (0.0004, 0.016),
-            (0.0004, column(celsius)),
+            (0.0005, 0.016),
+            (0.0005, column(celsius)),
             (0.0, column(celsius)),
         ],
         24,
     );
     red.map(at);
-    // White enamel stripe behind the bore, with the scale printed on it.
-    let mut stripe = Surf::cuboid(v(-0.0013, 0.016, -0.0016), v(0.0013, 0.29, -0.0011));
+    // White enamel behind the bore, bent with the glass.
+    let back = Surf::grid(8, 1, false, |a, b| {
+        let (sin, cos) = (1.1 * (2.0 * a - 1.0)).sin_cos();
+        let q = STEM - 5e-4;
+        v(-q * sin, 0.020 + 0.274 * b, -q * cos)
+    });
+    let mut stripe = back.clone();
+    // Its other side, for who looks from behind.
+    let mut rear = back;
+    rear.t.iter_mut().for_each(|t| t.swap(1, 2));
+    rear.map(|p| v(p.x * 1.02, p.y, p.z * 1.02));
+    stripe.add(rear);
     stripe.map(at);
+    // Black print on the front of the glass, burnt in.
     let mut ticks = Surf::default();
-    for d in -10..=110 {
-        let long = if d % 10 == 0 {
-            0.0011
-        } else if d % 5 == 0 {
-            0.0008
-        } else {
-            0.0005
+    let mut line = |a: [f64; 2], b: [f64; 2], w: f64| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l = dx.hypot(dy).max(1e-9);
+        let (tx, ty) = (dx / l * 0.5 * w, dy / l * 0.5 * w);
+        let on = |x: f64, y: f64| v(x, y, ((STEM + 1.5e-5).powi(2) - x * x).max(0.0).sqrt());
+        ticks.add(Surf::grid(4, 1, false, |u, q| {
+            let (x, y) = (
+                a[0] - tx + (dx + 2.0 * tx) * u,
+                a[1] - ty + (dy + 2.0 * ty) * u,
+            );
+            let q = 2.0 * q - 1.0;
+            on(x - ty * q, y + tx * q)
+        }));
+    };
+    for d in -10i32..=110 {
+        let long = match d {
+            _ if d % 10 == 0 => 0.0020,
+            _ if d % 5 == 0 => 0.0015,
+            _ => 0.0010,
         };
         let h = column(f64::from(d));
-        ticks.add(Surf::cuboid(
-            v(0.0005, h - 0.00012, -0.00112),
-            v(0.0005 + long, h + 0.00012, -0.00105),
-        ));
+        line([0.0005, h], [0.0005 + long, h], 1.7e-4);
+        if d % 10 == 0 {
+            let text = d.to_string();
+            let (wide, gap) = (6.0e-4, 2.6e-4);
+            let whole = text.len() as f64 * (wide + gap) - gap;
+            for (k, c) in text.bytes().enumerate() {
+                let x0 = -5.5e-4 - whole + k as f64 * (wide + gap);
+                for stroke in strokes(c) {
+                    for p in stroke.windows(2) {
+                        let m = |q: [f64; 2]| [x0 + wide * q[0], h + wide * (q[1] - 1.0)];
+                        line(m(p[0]), m(p[1]), 1.5e-4);
+                    }
+                }
+            }
+        }
     }
     ticks.map(at);
     let tinted = crate::spectrum(&[(400.0, 0.04), (560.0, 0.03), (600.0, 0.35), (700.0, 0.6)])?;
@@ -195,7 +323,7 @@ pub(super) fn thermometer(
         None => vec![glass.round(clear("N-BK7")?)?],
     };
     out.push(red.round(Material::lambertian(tinted))?);
-    out.push(stripe.with(matte([0.8, 0.8, 0.78]))?);
+    out.push(stripe.with(matte([0.84, 0.83, 0.78]))?);
     out.push(ticks.with(matte([0.02, 0.02, 0.02]))?);
     Ok(out)
 }

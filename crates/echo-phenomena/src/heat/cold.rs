@@ -2,14 +2,21 @@
 
 use std::f64::consts::PI;
 
+use echo_core::math::Mat3;
 use echo_core::rng::Rng;
 use echo_core::units::{Pressure, Temperature};
+use echo_light::geometry::HerdCopy;
+use echo_light::integrator::{Material, Primitive, Scattering, SpectralSurface};
+use echo_optmat::dispersion::Glass;
 use echo_thermo::water::{ice, liquid, phase};
 
-use super::tools::{STEM, contents, in_water, rounded_cube, split, surface, thermometer, tumbler};
-use crate::shapes::v;
+use super::tools::{
+    CAPILLARY, STEM, climb, in_water, rounded_cube, split, surface, thermometer, tumbler,
+};
+use crate::places::{herd, shared, upright};
+use crate::shapes::{Surf, V, noise, v};
 use crate::surfaces::clear;
-use crate::{Cx, Parts};
+use crate::{Cx, Parts, library};
 
 fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -92,6 +99,105 @@ pub(super) fn wall_coefficient(sigma: f64, high: f64, cold: f64, warm: f64) -> f
     1.42 * (dt / high).powf(0.25) + 4.0 * 0.92 * sigma * mean.powi(3)
 }
 
+/// Bubble or crack of air inside of ice.
+fn hollow() -> Result<Material, String> {
+    Ok(Material::surface(SpectralSurface::Dielectric {
+        glass: Glass::from_function("air", [0.3, 0.9], |_| 1.0003),
+        alpha: 0.0,
+        exterior: Some(library::clear("ice")?),
+        scattering: Scattering::Single,
+    }))
+}
+
+/// Ice cube in the glass.
+struct Cube {
+    middle: V,
+    turn: Mat3<f64>,
+    seed: u32,
+}
+
+/// Air that the freezing ice pushed before it: strings of bubbles that point at the middle of the cube,
+/// where the last water froze, and a few cracks from the shock of warm water. Numbers and sizes are
+/// made up after tray ice.
+fn trapped(rng: &Rng, cubes: &[Cube], s: f64) -> Result<Vec<Primitive>, String> {
+    let ball = |long: f64| {
+        Surf::lathe(
+            &(0..=10)
+                .map(|k| {
+                    let (sin, cos) = (PI * (f64::from(k) / 10.0 - 0.5)).sin_cos();
+                    (if k % 10 == 0 { 0.0 } else { cos }, long * sin)
+                })
+                .collect::<Vec<_>>(),
+            12,
+        )
+    };
+    let mut meshes = vec![
+        shared(ball(1.0), true)?,
+        shared(ball(3.0), true)?,
+        shared(ball(9.0), true)?,
+    ];
+    // Cracks: lenses of air a hundredth of a millimetre thin, bent and with a ragged edge.
+    for k in 0..6u64 {
+        let mut c = Surf::lathe(
+            &(0..=24)
+                .map(|i| {
+                    let (sin, cos) = (PI * (f64::from(i) / 24.0 - 0.5)).sin_cos();
+                    (if i % 24 == 0 { 0.0 } else { cos }, 0.006 * sin)
+                })
+                .collect::<Vec<_>>(),
+            48,
+        );
+        c.map(|p| {
+            let edge = 1.0 + 0.5 * noise(900 + k, v(p.x, 0.0, p.z) * 1.6, 3);
+            let (x, z) = (p.x * edge, p.z * edge * 0.75);
+            v(x, p.y + 0.16 * noise(910 + k, v(x, 0.0, z) * 1.3, 3), z)
+        });
+        meshes.push(shared(c, true)?);
+    }
+    let mut copies = Vec::new();
+    for c in cubes {
+        let cloudy = 0.35 + 0.65 * rng.uniform_f64(c.seed, 8, 0);
+        // The middle froze last, a little below the middle of the tray.
+        let core = v(0.05, -0.08, 0.04) * s;
+        for k in 0..(2600.0 * cloudy) as u32 {
+            let u = |i| rng.uniform_f64(c.seed * 10_000 + k, 9, i);
+            let y = 2.0 * u(0) - 1.0;
+            let (sin, cos) = (2.0 * PI * u(1)).sin_cos();
+            let flat = (1.0 - y * y).sqrt();
+            let ray = v(flat * cos, y, flat * sin);
+            let far = s * (0.02 + 0.30 * u(2).powf(0.8));
+            let string = u(3) < 0.45 && far > 0.10 * s;
+            let mesh = match u(4) {
+                _ if !string => 0,
+                x if x < 0.5 => 1,
+                _ => 2,
+            };
+            let size = if string {
+                4.5e-5 + 7e-5 * u(5)
+            } else {
+                4e-5 + 2.6e-4 * u(5).powi(4)
+            };
+            copies.push(HerdCopy {
+                mesh,
+                rotation: c.turn * upright(ray, 0.0),
+                scale: size,
+                position: c.middle + c.turn.mul_vec(core + ray * far),
+            });
+        }
+        for k in 0..3u32 {
+            let u = |i| rng.uniform_f64(c.seed * 10 + k, 10, i);
+            let side = v(u(0) - 0.5, 0.8 * (u(1) - 0.5), u(2) - 0.5);
+            copies.push(HerdCopy {
+                mesh: 3 + (c.seed + 2 * k) % 6,
+                rotation: c.turn * upright(v(u(3) - 0.5, u(4) - 0.5, u(5) - 0.5), 6.0 * u(6)),
+                scale: s * (0.09 + 0.12 * u(7)),
+                position: c.middle + c.turn.mul_vec(side * (0.42 * s)),
+            });
+        }
+    }
+    Ok(vec![herd(meshes, copies, hollow()?)])
+}
+
 pub(super) fn ice_water(cx: &Cx) -> Result<Parts, String> {
     let n = cx.count("cubes").max(1);
     let side = cx.get("side") * 1e-2;
@@ -121,39 +227,38 @@ pub(super) fn ice_water(cx: &Cx) -> Result<Parts, String> {
         conductance: h * 2.0 * PI * outer * wet,
     };
     let (left, celsius) = mix.at(cx.time)?;
-    let mut parts: Vec<echo_light::integrator::Primitive> = Vec::new();
-    parts.push(tumbler(r, wall, base, high).round(clear("N-BK7")?)?);
-    parts.push(contents(r, base, level).with(clear("water")?)?);
+    let at_glass = climb(20f64.to_radians());
+    let mut parts = tumbler(r, wall, base, high, level + at_glass)?;
     // The cubes, three to a layer, stacked as they float.
     let rng = Rng::new(cx.count("seed") as u64, 0x0610);
     let fraction = left / mix.ice;
     let s = side * fraction.cbrt();
-    let mut cubes: Vec<(f64, f64, f64, f64, usize)> = Vec::new();
-    // Cubes that the water surface cuts: middle and turn.
-    let mut pierce: Vec<(f64, f64, f64)> = Vec::new();
+    let sharp = 4.0 + 9.0 * fraction.powi(2);
+    let mut cubes: Vec<Cube> = Vec::new();
     if left > 0.0 {
         let ring = 0.66 * side;
         for i in 0..n {
             let (layer, slot) = (i / 3, i % 3);
             let u = |k| rng.uniform_f64(i as u32, 1, k) - 0.5;
-            let angle = (105.0 + 120.0 * slot as f64 + 14.0 * u(0)).to_radians();
-            let radius = ring * (1.0 + 0.12 * u(1)) - 0.25 * (side - s);
-            cubes.push((
-                radius * angle.cos(),
-                radius * angle.sin(),
-                angle + 0.3 * u(2),
-                0.004 * u(3),
-                layer,
-            ));
+            let angle = (105.0 + 120.0 * slot as f64 + 12.0 * u(0)).to_radians();
+            let radius = ring * (1.0 + 0.10 * u(1)) - 0.25 * (side - s);
+            // Those on top lie more loosely.
+            let loose = if i + 3 >= n { 0.32 } else { 0.10 };
+            cubes.push(Cube {
+                middle: v(
+                    radius * angle.cos(),
+                    (layer as f64 + 0.5) * 1.04 * s + 0.0024 * u(3),
+                    radius * angle.sin(),
+                ),
+                turn: upright(v(loose * u(4), 1.0, loose * u(5)), 0.3 * u(2) - angle),
+                seed: i as u32,
+            });
         }
         // Height of the bottom of the stack at which the water bears the ice.
         let under = |bottom: f64| -> f64 {
             cubes
                 .iter()
-                .map(|c| {
-                    let lo = bottom + c.4 as f64 * s + c.3;
-                    (level - lo).clamp(0.0, s) * s * s
-                })
+                .map(|c| (level - bottom - c.middle.y + 0.5 * s).clamp(0.0, s) * s * s)
                 .sum()
         };
         let need = left / rho_water;
@@ -166,46 +271,69 @@ pub(super) fn ice_water(cx: &Cx) -> Result<Parts, String> {
                 hi = mid;
             }
         }
-        let bottom = lo.max(base + 0.0005);
-        let sharp = 3.0 + 7.0 * fraction;
-        for (i, c) in cubes.iter().enumerate() {
-            let u = |k| rng.uniform_f64(i as u32, 2, k) - 0.5;
-            let mut cube = rounded_cube(0.5 * s, sharp, 10);
-            let (tilt_a, tilt_b) = (0.2 * u(0), 0.2 * u(1));
-            let (sy, cy) = c.2.sin_cos();
-            let centre = v(c.0, bottom + (c.4 as f64 + 0.5) * s + c.3, c.1);
-            if (centre.y - level).abs() < 0.5 * s {
-                pierce.push((c.0, c.1, c.2));
-            }
-            cube.map(|p| {
-                // Small tilts, then the turn about the vertical.
-                let p = v(p.x, p.y + tilt_a * p.x + tilt_b * p.z, p.z - tilt_b * p.y);
-                v(cy * p.x - sy * p.z, p.y, sy * p.x + cy * p.z) + centre
-            });
-            parts.extend(split(cube, level, in_water("ice")?, clear("ice")?)?);
+        let bottom = lo.max(base + 0.0008);
+        for c in &mut cubes {
+            c.middle.y += bottom;
         }
+    }
+    // Outside of the cube `c` by this much (m), along the rounded cubes round its middle.
+    let half = 0.5 * s;
+    let beyond = |c: &Cube, p: V| {
+        let q = c.turn.transpose().mul_vec(p - c.middle);
+        let norm = [q.x, q.y, q.z]
+            .iter()
+            .map(|x| (x.abs() / half).powf(sharp))
+            .sum::<f64>()
+            .powf(1.0 / sharp);
+        (norm - 1.0) * half
+    };
+    // Water climbs the ice too, but not over its top.
+    let rises: Vec<f64> = cubes
+        .iter()
+        .map(|c| (0.45 * (c.middle.y + half - level)).clamp(0.0, climb(0.1)))
+        .collect();
+    for (c, rise) in cubes.iter().zip(&rises) {
+        let mut cube = rounded_cube(half, sharp, 40);
+        let id = 930 + u64::from(c.seed);
+        cube.map(|p| {
+            // Melting hollows the faces and rounds the edges unevenly.
+            let q = p * (1.0 + 0.045 * noise(id, p * (1.9 / side), 2) - 0.012);
+            c.turn.mul_vec(q) + c.middle
+        });
+        parts.extend(split(cube, level + rise, in_water("ice")?, clear("ice")?)?);
+    }
+    if !cubes.is_empty() {
+        parts.extend(trapped(&rng, &cubes, s)?);
     }
     // A thermometer stands in the gap of the stack and leans on the rim.
     let toward = 45f64.to_radians();
     let (dx, dz) = (toward.cos(), toward.sin());
-    let foot = v(0.012 * dx, base + 0.0004, 0.012 * dz);
+    let foot = v(0.024 * dx, base + 0.0004, 0.024 * dz);
     let rim = v((r - STEM) * dx, high, (r - STEM) * dz);
     let along = (rim - foot).normalized();
-    let front = v(0.3, 0.0, 1.0);
-    parts.extend(thermometer(foot, along, front, celsius, Some(level))?);
+    parts.extend(thermometer(
+        foot,
+        along,
+        v(0.12, 0.0, 1.0),
+        celsius,
+        Some(level),
+    )?);
     let at_level = foot + along * ((level - foot.y) / along.y);
-    let s_eff = 0.5 * s * 0.97;
-    let hole = |x: f64, z: f64| {
-        if (x - at_level.x).hypot(z - at_level.z) < STEM / along.y {
-            return true;
+    let height = |x: f64, z: f64| {
+        let away = |d: f64| (-d.max(0.0) / CAPILLARY).exp();
+        let p = v(x, level, z);
+        let stem = (x - at_level.x).hypot(z - at_level.z) - STEM;
+        // Round a thin stem the water climbs less than at a wall.
+        let mut rise = at_glass * away(r - x.hypot(z)) + 0.0014 * away(1.6 * stem);
+        for (c, up) in cubes.iter().zip(&rises) {
+            rise += up * away(beyond(c, p));
         }
-        pierce.iter().any(|c| {
-            let (sy, cy) = c.2.sin_cos();
-            let (px, pz) = (x - c.0, z - c.1);
-            let (lx, lz) = (cy * px + sy * pz, -sy * px + cy * pz);
-            lx.abs() < s_eff && lz.abs() < s_eff
-        })
+        level + rise.min(0.0035)
     };
-    parts.push(surface(r - 2e-5, level, hole).with(clear("water")?)?);
+    let hole = |p: V| {
+        (p.x - at_level.x).hypot(p.z - at_level.z) < 0.97 * STEM
+            || cubes.iter().any(|c| beyond(c, p) < -0.0006)
+    };
+    parts.push(surface(r, height, hole).round(clear("water")?)?);
     Ok(parts.into())
 }

@@ -258,7 +258,7 @@ fn old_zinc(seed: u32) -> Result<Material, String> {
 }
 
 /// Something dark and used: iron with old scale, a sooty floor. `tones` from the darkest.
-fn grimy(
+pub(crate) fn grimy(
     tones: &[[f64; 3]],
     size: f64,
     alpha: f64,
@@ -564,7 +564,11 @@ fn smithy(rng: &Rng) -> Result<Vec<Primitive>, String> {
         ],
         copies,
         grimy(
-            &[[0.012, 0.012, 0.012], [0.03, 0.028, 0.027], [0.08, 0.072, 0.066]],
+            &[
+                [0.012, 0.012, 0.012],
+                [0.03, 0.028, 0.027],
+                [0.08, 0.072, 0.066],
+            ],
             0.01,
             0.35,
             1e-4,
@@ -660,7 +664,8 @@ fn quench_bucket(cx: &Cx) -> Result<Parts, String> {
                 radius: 2.5 * r,
                 height: 0.01,
             },
-            heat: 0.3 * boil,
+            // Steam at 100 °C brings its own heat (1.9 kJ kg⁻¹ K⁻¹) and nothing else of the steel's.
+            heat: boil / LATENT * 1.9e3 * (100.0 - room),
             vapour: boil / LATENT,
             smoke: [0.0; 2],
         },
@@ -746,11 +751,11 @@ fn quench_bucket(cx: &Cx) -> Result<Parts, String> {
         let (x, z) = (edge * b * cos, -edge * b * sin);
         let d = x.hypot(z);
         let still = 1.0 - (d / edge).powi(8);
-        // It boils where it meets the steel.
-        let boiling = 1.8e-3 * (-(d - r).max(0.0) / 0.010).exp();
+        // It simmers where it meets the skin of steam round the steel.
+        let boiling = 1.1e-3 * (-(d - r).max(0.0) / 0.012).exp();
         let p = v(x, 0.0, z);
         let y = rings(d, seconds) * (1.0 + 0.5 * noise(46, p * 18.0, 2))
-            + boiling * noise(47, p * 210.0 + v(0.0, 9.0 * seconds, 0.0), 2)
+            + boiling * noise(47, p * 120.0 + v(0.0, 9.0 * seconds, 0.0), 1)
             + 2.5e-4 * noise(48, p * 45.0, 2);
         v(x, level + still * y, z)
     });
@@ -832,7 +837,7 @@ pub(crate) static ENTRIES: &[Phenomenon] = &[Phenomenon {
     label: "焼入れ（水に入れた赤い鋼）",
     group: Group::Fire,
     terms: &["PH-04-036"],
-    about: "赤熱した鋼の棒をバケツの水に入れる。約 600 °C より熱い間は水が蒸気の膜でへだてられてゆっくり、それより下では水が直接触れて速く冷える（どちらも熱伝達係数、膜の値と境の温度は unverified）。外では放射と対流で冷え、棒に沿って熱が流れる。水面近くの熱が水を沸かして湯気になる（湯気になる割合は代表値）。蒸気膜そのものの形は入れない。はがれかけた酸化皮膜は 140 K 低いとした（unverified）。波は短い水面波の速さで広がるが、高さは決めた値。水の濁り、バケツのへこみ、鍛冶場の床・壁・道具・光は決まった形と乱数",
+    about: "赤熱した鋼の棒をバケツの水に入れる。約 600 °C より熱い間は水が蒸気の膜でへだてられてゆっくり、それより下では水が直接触れて速く冷える（どちらも熱伝達係数、膜の値と境の温度は unverified）。外では放射と対流で冷え、棒に沿って熱が流れる。水面近くの熱が水を沸かして湯気になる（湯気になる割合は代表値）。棒の熱で空気も温まるので、白く見えるのは寒く湿った朝だけで、乾いた暖かい部屋ではすぐ消える。蒸気膜そのものの形は入れない。はがれかけた酸化皮膜は 140 K 低いとした（unverified）。波は短い水面波の速さで広がるが、高さは決めた値。水の濁り、バケツのへこみ、鍛冶場の床・壁・道具・光は決まった形と乱数",
     inputs: &[
         input("hot", "焼入れ温度", "°C", 900.0, 600.0, 1100.0),
         input(
@@ -853,8 +858,8 @@ pub(crate) static ENTRIES: &[Phenomenon] = &[Phenomenon {
         ),
         input("dip", "水に入れた深さ", "cm", 13.0, 1.0, 22.0),
         input("seconds", "水に入れてからの時間", "s", 0.0, 0.0, 120.0),
-        input("room", "気温", "°C", 15.0, -10.0, 35.0),
-        input("humidity", "湿度", "%", 60.0, 5.0, 100.0),
+        input("room", "気温", "°C", 4.0, -10.0, 35.0),
+        input("humidity", "湿度", "%", 80.0, 5.0, 100.0),
         SEED,
     ],
     duration: Some(6.0),
