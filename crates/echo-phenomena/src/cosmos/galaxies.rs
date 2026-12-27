@@ -6,7 +6,9 @@ use std::sync::Arc;
 use echo_core::math::Mat3;
 use echo_core::rng::Rng;
 use echo_core::units::{Frequency, Length, Mass};
-use echo_cosmos::cosmology::{critical_density, nfw_from_mass_concentration, nfw_velocity};
+use echo_cosmos::cosmology::{
+    comoving_distance, critical_density, nfw_from_mass_concentration, nfw_velocity,
+};
 use echo_light::integrator::extended::{ToLocal, Volume, VolumeEmission};
 use echo_light::volume::heterogeneous::Lattice;
 use rayon::prelude::*;
@@ -401,6 +403,125 @@ pub(super) fn galaxy_collision(cx: &Cx) -> Result<Parts, String> {
     })
 }
 
+/// A deep field 1′ high, looking along −z from the origin.
+pub(super) const DEEP_VIEW: View = View::new([0.0; 3], [0.0, 0.0, -MPC], 0.0167, Light::Void);
+
+/// Distances of the flat universe of the parameters at `z`: comoving (transverse) and angular
+/// diameter, m.
+pub(super) fn distances(cx: &Cx, z: f64) -> Result<(f64, f64), String> {
+    let h0 = Frequency::new(cx.si("cosmos.cosmology.h0")?);
+    let dm = comoving_distance(
+        z,
+        h0,
+        cx.si("cosmos.cosmology.omega_m")?,
+        cx.si("cosmos.cosmology.w0")?,
+        cx.si("cosmos.cosmology.wa")?,
+        cx.si("const.c")?,
+    )
+    .map_err(text)?
+    .value();
+    Ok((dm, dm / (1.0 + z)))
+}
+
+/// Spectral radiance seen of a surface that sends `rest(λ)` at the redshift `z`: every wavelength is
+/// stretched by 1 + z, and the radiance per wavelength falls with (1 + z)⁵ (Tolman: four powers for the
+/// bolometric surface brightness, one for the wider band).
+pub(super) fn redshifted(rest: impl Fn(f64) -> f64, z: f64, l: f64) -> f64 {
+    rest(l / (1.0 + z)) / (1.0 + z).powi(5)
+}
+
+/// Deep field.
+pub(super) fn redshift_field(cx: &Cx) -> Result<Parts, String> {
+    let seed = cx.count("seed") as u64;
+    let zmax = cx.get("zmax");
+    let (h, c, k) = super::constants(cx)?;
+    // Number of galaxies in each step of z: the comoving volume, D_M² dD_M.
+    let steps = 300;
+    let table: Vec<(f64, f64, f64)> = (0..=steps)
+        .map(|i| {
+            let z = zmax * f64::from(i) / f64::from(steps);
+            distances(cx, z).map(|(dm, da)| (z, dm, da))
+        })
+        .collect::<Result<_, _>>()?;
+    let mut cdf = vec![0.0];
+    for w in table.windows(2) {
+        let shell = w[1].1.powi(3) - w[0].1.powi(3);
+        cdf.push(cdf.last().copied().unwrap_or(0.0) + shell);
+    }
+    let all = cdf.last().copied().unwrap_or(1.0);
+    // One galaxy: an exponential disc of 3 kpc with a bulge, 2e10 L☉ (unverified), on a small lattice.
+    let rd = 3.0 * KPC;
+    let e = 4.5 * rd;
+    let template = crate::fields::tabulate(v(-e, -e, -0.25 * e), v(e, e, 0.25 * e), 41, |p| {
+        let r = p.x.hypot(p.y);
+        let disc = (-r / rd).exp()
+            / (2.0 * PI * rd * rd)
+            / (2.0 * 0.4 * KPC * (p.z / (0.4 * KPC)).cosh().powi(2));
+        let s = p.norm().max(0.05 * KPC);
+        let bulge = 0.3 * BULGE_SCALE / (2.0 * PI * s * (s + BULGE_SCALE).powi(3));
+        (0.7 * disc + bulge) * 2e10 * SUN_LUMINOSITY / (4.0 * PI)
+    })?;
+    let rng = Rng::new(seed, 0xDEE9);
+    let half = (0.5 * DEEP_VIEW.fov).to_radians();
+    let shape = |t: f64| {
+        let peak = planck_with_rest(h, c, k, t);
+        move |l: f64| super::planck_with(h, c, k, l, t) / peak
+    };
+    let mut volumes = Vec::new();
+    for i in 0..cx.count("count") as u32 {
+        let u = |j| rng.uniform_f64(i, 0, j);
+        let want = u(0) * all;
+        let j = cdf
+            .iter()
+            .position(|&x| x >= want)
+            .unwrap_or(steps as usize)
+            .max(1);
+        let (z, _, da) = table[j];
+        let z = z.max(1e-3);
+        // Direction in the picture, and the turn of the galaxy.
+        let (x, y) = (
+            (2.0 * u(1) - 1.0) * 1.6 * half,
+            (2.0 * u(2) - 1.0) * 1.1 * half,
+        );
+        let dir = v(x.tan(), y.tan(), -1.0).normalized();
+        let at = dir * da;
+        let (a, b) = (2.0 * PI * u(3), (2.0 * u(4) - 1.0).acos());
+        let (sa, ca) = a.sin_cos();
+        let (sb, cb) = b.sin_cos();
+        let turn = Mat3::from_rows([
+            [ca, sa, 0.0],
+            [-sa * cb, ca * cb, sb],
+            [sa * sb, -ca * sb, cb],
+        ]);
+        let map = ToLocal {
+            linear: turn,
+            translation: turn.mul_vec(at) * -1.0,
+        };
+        // A third are old and red, the others mix old stars with young blue ones (unverified).
+        let (old, young) = if u(5) < 0.3 { (1.0, 0.0) } else { (0.6, 0.4) };
+        let (o, y) = (shape(4500.0), shape(15000.0));
+        let spectrum = crate::rgb::sampled(|l| {
+            redshifted(|l| old * o(l) + young * y(l), z, l.value()) / 400e-9
+        });
+        let field = Arc::new(template.clone());
+        volumes.push(
+            cloud(template.clone(), flat(0.0), flat(0.0), phases::hg(0.0)?)?
+                .with_emission(VolumeEmission::Field(field, spectrum))
+                .placed(&map),
+        );
+    }
+    Ok(Parts {
+        primitives: field_stars(cx, &DEEP_VIEW, 60.0, 24.0, 12, seed)?,
+        volumes,
+        ..Parts::default()
+    })
+}
+
+/// Planck's law at 550 nm at the rest frame, for scaling shapes.
+fn planck_with_rest(h: f64, c: f64, k: f64, t: f64) -> f64 {
+    super::planck_with(h, c, k, 550e-9, t)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,5 +608,50 @@ mod tests {
         let retro = run(PI);
         let (a, b) = (flung(&pro), flung(&retro));
         assert!(a > 0.05 && a > 3.0 * b, "{a} {b}");
+    }
+    /// The angular diameter distance of the Planck universe is largest near z = 1.6, some 1.75 Gpc,
+    /// and the comoving distance to z = 1 is about 3.4 Gpc (Wright's calculator; unverified).
+    ///
+    /// Terms: PH-18-012
+    #[test]
+    fn distances_of_the_expanding_universe() {
+        let cx = cx();
+        let (dm1, _) = distances(&cx, 1.0).unwrap();
+        assert!((dm1 / (1e3 * MPC) - 3.4).abs() < 0.15, "{}", dm1 / MPC);
+        let peak = (1..60)
+            .map(|i| f64::from(i) * 0.1)
+            .max_by(|a, b| {
+                distances(&cx, *a)
+                    .unwrap()
+                    .1
+                    .total_cmp(&distances(&cx, *b).unwrap().1)
+            })
+            .unwrap();
+        assert!((1.3..2.0).contains(&peak), "{peak}");
+    }
+
+    /// Over all wavelengths the surface brightness falls with (1 + z)⁴ (Tolman), and the peak of a
+    /// black body moves to (1 + z) times its wavelength.
+    ///
+    /// Terms: PH-18-010
+    #[test]
+    fn redshift_dims_and_reddens() {
+        let (h, c, k) = (6.626_070_15e-34, 299_792_458.0, 1.380_649e-23);
+        let rest = |l: f64| super::super::planck_with(h, c, k, l, 6000.0);
+        let total = |z: f64| -> f64 {
+            (1..40000)
+                .map(|i| f64::from(i) * 1e-9)
+                .map(|l| redshifted(rest, z, l) * 1e-9)
+                .sum()
+        };
+        let ratio = total(1.5) / total(0.0);
+        assert!((ratio * 2.5f64.powi(4) - 1.0).abs() < 0.01, "{ratio}");
+        let peak = |z: f64| {
+            (200..3000)
+                .map(|i| f64::from(i) * 1e-9)
+                .max_by(|a, b| redshifted(rest, z, *a).total_cmp(&redshifted(rest, z, *b)))
+                .unwrap()
+        };
+        assert!((peak(1.0) / peak(0.0) - 2.0).abs() < 0.01);
     }
 }

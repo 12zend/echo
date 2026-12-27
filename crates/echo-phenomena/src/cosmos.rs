@@ -5,7 +5,8 @@
 //! dwarf or a star of the foreground, are drawn as the disc that the air of a good night smears
 //! them into, with their real flux.
 //!
-//! Terms: PH-18-015, PH-18-016, PH-18-017, PH-18-018, PH-18-024, PH-18-025, PH-18-044, PH-18-050
+//! Terms: PH-18-015, PH-18-016, PH-18-017, PH-18-018, PH-18-010, PH-18-012, PH-18-024, PH-18-025,
+//! PH-18-044, PH-18-050, PH-18-006
 
 use std::f64::consts::PI;
 use std::sync::Arc;
@@ -27,6 +28,7 @@ use crate::surfaces::matte;
 use crate::{Cx, Group, Phenomenon, flat, input, phases, rgb};
 
 mod galaxies;
+mod lens;
 mod nebulae;
 mod sun;
 
@@ -315,6 +317,46 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         duration: Some(40.0),
         view: galaxies::COLLISION_VIEW,
         build: galaxies::galaxy_collision,
+    },
+    Phenomenon {
+        id: "lensed_arcs",
+        label: "銀河団の重力レンズと弧",
+        group: Group::Space,
+        terms: &["PH-18-025", "PH-18-006"],
+        about: "銀河団の暗黒物質のハロー（NFW）の重力が、遠くの青い銀河の光を曲げて弧や多重の像にする。弱い重力の中の光の道は屈折率 n = 1 − 2Φ/c² の媒質の中と同じなので、ハローの重力ポテンシャルを屈折率の場にして光線を追う。距離は膨張宇宙の角径距離で、角度が変わらないように平らな場面に置き直す。手前の銀河団の黄色い銀河の場所と、背景の銀河の星の塊は乱数",
+        inputs: &[
+            input(
+                "mass",
+                "銀河団のハローの質量 M₂₀₀",
+                "10¹⁵ M☉",
+                1.0,
+                0.05,
+                3.0,
+            ),
+            input("concentration", "ハローの集中度 c₂₀₀", "1", 6.0, 2.0, 15.0),
+            input("zl", "銀河団の赤方偏移", "1", 0.3, 0.05, 1.0),
+            input("zs", "背景の銀河の赤方偏移", "1", 1.5, 0.5, 5.0),
+            input("offset", "背景の銀河のずれ", "″", 3.0, 0.0, 30.0),
+            SEED,
+        ],
+        duration: None,
+        view: lens::VIEW,
+        build: lens::lensed_arcs,
+    },
+    Phenomenon {
+        id: "redshift_field",
+        label: "遠い銀河ほど赤く小さい深宇宙の写真",
+        group: Group::Space,
+        terms: &["PH-18-012", "PH-18-010"],
+        about: "銀河を共動体積に一様に散らす。膨張する宇宙（ΛCDM）の距離から、見かけの大きさは角径距離で決まり（赤方偏移 1.6 あたりより遠いとかえって大きく見える）、光は波長が 1+z 倍に伸び、面の明るさは (1+z)⁴ で暗くなる。どの銀河も大きさと明るさは同じで、古い星だけの赤い銀河と若い星をまぜた銀河の二種類。場所・向き・種類は乱数。銀河の進化と銀河間の水素の吸収は扱わない",
+        inputs: &[
+            input("count", "銀河の数", "1", 60.0, 5.0, 400.0),
+            input("zmax", "いちばん遠い赤方偏移", "1", 3.0, 0.2, 6.0),
+            SEED,
+        ],
+        duration: None,
+        view: galaxies::DEEP_VIEW,
+        build: galaxies::redshift_field,
     },
     Phenomenon {
         id: "planetary_nebula",
