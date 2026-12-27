@@ -1,10 +1,42 @@
 //! Plants, cells, skin and bodies.
+//!
+//! What grows and moves follows simple laws of the domain crates (heat sums, turgor, pigments, blood in the
+//! skin); shapes of leaves, faces and limbs are plain forms made for this purpose.
+//!
+//! Terms: PH-14-065, PH-15-033
+
+mod colonies;
+mod micro;
+mod plants;
+mod tools;
 
 use crate::Phenomenon;
 use crate::gallery::Setting;
 
 /// Entries of the catalogue.
-pub(crate) const ENTRIES: &[Phenomenon] = &[];
+pub(crate) const ENTRIES: &[Phenomenon] = &[
+    plants::OPENING_FLOWER,
+    plants::GERMINATION,
+    plants::LEAF_STOMATA,
+    plants::WILTED_PLANT,
+    plants::AUTUMN_LEAVES,
+    plants::PHOTOSYNTHESIS_BUBBLES,
+    micro::CELL_DIVISION,
+    micro::BLOOD_SMEAR,
+    micro::OSMOSIS_CELLS,
+    micro::CILIA,
+    colonies::BACTERIA_COLONY,
+    colonies::MYCELIUM,
+    colonies::LICHEN_SYMBIOSIS,
+];
 
 /// Surroundings of the entries in their sample pictures.
-pub(crate) const SETTINGS: &[(&str, Setting)] = &[];
+pub(crate) const SETTINGS: &[(&str, Setting)] = &[
+    ("opening_flower", Setting::Place("room")),
+    ("germination", Setting::Place("room")),
+    ("wilted_plant", Setting::Place("room")),
+    ("bacteria_colony", Setting::Place("room")),
+    ("mycelium", Setting::Ground("turf")),
+    ("lichen_symbiosis", Setting::Ground("soil")),
+    ("autumn_leaves", Setting::Ground("concrete")),
+];
