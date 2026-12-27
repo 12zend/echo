@@ -477,6 +477,7 @@ fn run_phenomena(args: &[String]) -> Result<(), CliError> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let text = match words.as_slice() {
         [] => echo_cli::phenomena::list(None)?,
+        ["write-docs"] => echo_cli::docs::write(std::path::Path::new("."))?,
         ["example", id] => echo_cli::phenomena::example(id)?,
         [id] => echo_cli::phenomena::list(Some(id))?,
         _ => return Err(CliError(format!("phenomena [id] | example <id>\n{USAGE}"))),

@@ -14,6 +14,7 @@ pub mod atmos;
 pub mod caustics;
 pub mod config;
 pub mod develop;
+pub mod docs;
 pub mod dome;
 pub mod ears;
 pub mod eye;
