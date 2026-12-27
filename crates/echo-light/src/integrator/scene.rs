@@ -14,7 +14,7 @@ use super::extended::{Bender, Haze, Lights, Thermal, Volume};
 use super::sun::SunDisk;
 use super::surface::SpectralSurface;
 use super::texture::{Mask, SpectralMap};
-use crate::geometry::{ConvexSolid, Herd, Hit, Mesh, Ray, Shape};
+use crate::geometry::{Bvh, ConvexSolid, Herd, Hit, Mesh, Ray, RaySetup, Shape};
 use crate::volume::MediumSpec;
 
 /// Surface attributes used by the path tracer.
@@ -407,7 +407,7 @@ impl Portal {
 
 /// Scene for the path tracer: primitives plus a uniform environment.
 ///
-/// Rays that miss every primitive see the environment radiance. Linear search (BVH later).
+/// Rays that miss every primitive see the environment radiance.
 ///
 /// Terms: PH-08-002, PH-08-001
 #[derive(Debug, Clone, PartialEq)]
@@ -431,6 +431,54 @@ pub struct Scene {
     /// Holds curtains.
     veiled: bool,
     lights: Cache,
+    top: TopCache,
+}
+
+/// Boxes around the meshes in one tree, so that a ray only asks those it comes near. Made at the first
+/// use.
+#[derive(Debug, Clone)]
+struct Top {
+    tree: Bvh,
+    /// Primitive of each box.
+    boxed: Vec<u32>,
+    /// Primitives without a box: planes, balls and the like.
+    loose: Vec<u32>,
+}
+
+impl Top {
+    fn new(primitives: &[Primitive]) -> Self {
+        let (mut corners, mut boxed, mut loose) = (Vec::new(), Vec::new(), Vec::new());
+        for (i, p) in primitives.iter().enumerate() {
+            let bounds = match &p.shape {
+                PrimitiveShape::Mesh(m) => m.bounds(),
+                PrimitiveShape::Many(h) => h.bounds(),
+                PrimitiveShape::Analytic(_) => {
+                    loose.push(i as u32);
+                    continue;
+                }
+            };
+            // A mesh without triangles is never hit.
+            if let Some((lo, hi)) = bounds {
+                corners.push([lo, hi, lo]);
+                boxed.push(i as u32);
+            }
+        }
+        Self {
+            tree: Bvh::build(&corners),
+            boxed,
+            loose,
+        }
+    }
+}
+
+/// See [`Top`].
+#[derive(Debug, Clone, Default)]
+struct TopCache(OnceLock<Arc<Top>>);
+
+impl PartialEq for TopCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 /// Table of the lamps, made at the first use.
@@ -465,7 +513,14 @@ impl Scene {
             polarizing: false,
             veiled: false,
             lights: Cache::default(),
+            top: TopCache::default(),
         }
+    }
+
+    fn top(&self) -> &Top {
+        self.top
+            .0
+            .get_or_init(|| Arc::new(Top::new(&self.primitives)))
     }
 
     /// Adds a cloud, smoke, a flame or another density field.
@@ -682,6 +737,7 @@ impl Scene {
         );
         self.clear |= !primitive.is_opaque();
         self.lights = Cache::default();
+        self.top = TopCache::default();
         self.primitives.push(primitive);
     }
 
@@ -750,14 +806,26 @@ impl Scene {
     ///
     /// Terms: PH-08-087
     pub(crate) fn is_blocked(&self, ray: &Ray) -> bool {
-        self.primitives
-            .iter()
-            .filter(|p| p.is_opaque())
-            .any(|p| match &p.shape {
-                PrimitiveShape::Mesh(m) => m.blocks(ray),
-                PrimitiveShape::Many(h) => h.blocks(ray),
-                PrimitiveShape::Analytic(s) => s.intersect(ray).is_some(),
-            })
+        let blocks = |i: u32| {
+            let p = &self.primitives[i as usize];
+            p.is_opaque()
+                && match &p.shape {
+                    PrimitiveShape::Mesh(m) => m.blocks(ray),
+                    PrimitiveShape::Many(h) => h.blocks(ray),
+                    PrimitiveShape::Analytic(s) => s.intersect(ray).is_some(),
+                }
+        };
+        let top = self.top();
+        if top.loose.iter().any(|&i| blocks(i)) {
+            return true;
+        }
+        let mut met = false;
+        top.tree.visit(&RaySetup::new(ray), ray.t_max, |k, _| {
+            met = met || blocks(top.boxed[top.tree.order()[k] as usize]);
+            // No box is left on an empty interval.
+            met.then_some(f64::NEG_INFINITY)
+        });
+        met
     }
 
     /// Whether there are surfaces that are not [`Primitive::is_opaque`].
@@ -768,13 +836,26 @@ impl Scene {
     /// As [`Self::intersect`], with the index of the primitive.
     pub(crate) fn intersect_indexed(&self, ray: &Ray) -> Option<(Hit, usize)> {
         let mut query = *ray;
-        let mut best = None;
-        for (i, primitive) in self.primitives.iter().enumerate() {
-            if let Some(hit) = primitive.intersect(&query) {
-                query.t_max = hit.t;
-                best = Some((hit, i));
+        let mut best: Option<(Hit, usize)> = None;
+        // Of equal hits the last primitive counts, in whatever order they are met.
+        let mut offer = |i: u32, query: &mut Ray| {
+            let i = i as usize;
+            let hit = self.primitives[i].intersect(query)?;
+            if best.is_some_and(|(b, j)| hit.t == b.t && i < j) {
+                return None;
             }
+            query.t_max = hit.t;
+            best = Some((hit, i));
+            Some(hit.t)
+        };
+        let top = self.top();
+        for &i in &top.loose {
+            offer(i, &mut query);
         }
+        let limit = query.t_max;
+        top.tree.visit(&RaySetup::new(ray), limit, |k, _| {
+            offer(top.boxed[top.tree.order()[k] as usize], &mut query)
+        });
         best
     }
 }
