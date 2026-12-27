@@ -8,17 +8,18 @@ use std::sync::Arc;
 
 use echo_atmos::air::{Place, Source};
 use echo_chem::fire_dynamics::{arrhenius_rate, ash_mass};
-use echo_core::units::{Length, Quantity};
-use echo_light::integrator::extended::ScalarField;
-use echo_light::volume::heterogeneous::Lattice;
+use echo_core::spectral::Spectrum;
+use echo_core::units::{Length, Quantity, SpectralRadiance};
+use echo_light::integrator::Material;
+use echo_light::integrator::texture::{Image, Placement, SpectralMap, Wrap};
+use echo_optmat::emission::planck::spectral_radiance;
 use rayon::prelude::*;
 
-use super::flame::{blow, text};
+use super::flame::{black, blow, evening, text};
 use crate::air::{PALE, Setup, smoke};
-use crate::shapes::{Surf, noise, v};
-use crate::stuff::leaf_of_paper;
-use crate::surfaces::{glow, matte};
-use crate::{Cx, Parts};
+use crate::shapes::{Surf, V, noise, v};
+use crate::stuff::glaze;
+use crate::{Cx, Parts, flat, rgb};
 
 /// Weight of the paper, kg/m².
 const PAPER: f64 = 0.08;
@@ -38,15 +39,21 @@ fn warmth(s: f64, speed: f64, peak: f64) -> f64 {
     }
 }
 
-/// Share of the cellulose that has turned to char and gas, `s` seconds after the front has passed: a table
+/// Share of a kind of fibre (frequency, energy) that has turned to char and gas, `s` seconds after the front has passed: a table
 /// from `-first` on with the step `ds`.
-fn pyrolysis(speed: f64, peak: f64, first: f64, ds: f64, n: usize) -> Result<Vec<f64>, String> {
+fn pyrolysis(
+    (often, energy): (f64, f64),
+    speed: f64,
+    peak: f64,
+    first: f64,
+    ds: f64,
+    n: usize,
+) -> Result<Vec<f64>, String> {
     let mut left = 1.0f64;
     (0..n)
         .map(|i| {
             let t = warmth(-first + ds * i as f64, speed, peak);
-            // Cellulose: 7e13 1/s and 198 kJ/mol (Antal & Várhegyi 1995; unverified).
-            let k = arrhenius_rate(7e13, Quantity::new(198e3), Quantity::new(t)).map_err(text)?;
+            let k = arrhenius_rate(often, Quantity::new(energy), Quantity::new(t)).map_err(text)?;
             left *= (-k.value() * ds).exp();
             Ok(1.0 - left)
         })
@@ -99,137 +106,312 @@ fn arrivals(
     t
 }
 
+/// Fibres that turn to char: frequency (1/s) and energy (J/mol). The easy part (hemicellulose; Miller &
+/// Bellan 1997, unverified) goes before the cellulose (Antal & Várhegyi 1995, unverified), so a tan band
+/// runs ahead of the char.
+const EASY: (f64, f64) = (2.1e16, 186.7e3);
+const FIRM: (f64, f64) = (7e13, 198e3);
+
+/// Temperatures whose light is mixed for the glow, K.
+const LIGHTS: [f64; 3] = [800.0, 980.0, 1200.0];
+
+/// Shares of the light of the black bodies [`LIGHTS`] that together equal the spectrum `own` (of the
+/// wavelength in nm) at 600 and 680 nm.
+fn mixed(light: &[Spectrum; 3], own: impl Fn(f64) -> f64) -> [f64; 3] {
+    let at = |k: usize, nm: f64| light[k].eval(Length::new(nm * 1e-9));
+    let (a, b) = (own(600.0), own(680.0));
+    let mut out = [0.0; 3];
+    for k in 0..2 {
+        let (p, q, r, s) = (
+            at(k, 600.0),
+            at(k + 1, 600.0),
+            at(k, 680.0),
+            at(k + 1, 680.0),
+        );
+        let det = p * s - q * r;
+        let (x, y) = ((a * s - q * b) / det, (p * b - a * r) / det);
+        if x >= 0.0 && y >= 0.0 {
+            (out[k], out[k + 1]) = (x, y);
+            return out;
+        }
+    }
+    // Cooler or hotter than all of them.
+    let k = if b < at(0, 680.0) { 0 } else { 2 };
+    out[k] = b / at(k, 680.0);
+    out
+}
+
+/// Image over the sheet for its triangles, whose points lie in rows of `nx`.
+fn image(
+    triangles: &[[u32; 3]],
+    (nx, nz): (usize, usize),
+    texels: Vec<[f32; 4]>,
+    size: (usize, usize),
+    basis: [Spectrum; 3],
+) -> Result<SpectralMap, String> {
+    let uvs = triangles
+        .iter()
+        .map(|t| {
+            t.map(|i| {
+                let (x, z) = (i as usize % nx, i as usize / nx);
+                [x as f32 / (nx - 1) as f32, z as f32 / (nz - 1) as f32]
+            })
+        })
+        .collect();
+    Ok(SpectralMap {
+        placement: Placement {
+            image: Arc::new(Image::new(size.0, size.1, texels).ok_or("像の大きさ")?),
+            uvs: Arc::new(uvs),
+            transform: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            wrap: [Wrap::Clamp; 2],
+        },
+        basis: Arc::new(basis),
+    })
+}
+
+/// Half sides of the sheet and the step of its grid, m.
+const HALF: (f64, f64) = (0.075, 0.05);
+const STEP: f64 = 2.5e-4;
+/// Texels per step.
+const FINE: usize = 2;
+
+/// History of every place of the sheet. Places are in steps of the grid from the corner at the left.
+struct Course {
+    nx: usize,
+    nz: usize,
+    seed: u64,
+    time: f64,
+    speed: f64,
+    peak: f64,
+    arrive: Vec<f64>,
+}
+
+impl Course {
+    /// Seconds since the front passed.
+    fn since(&self, x: f64, z: f64) -> f64 {
+        let x = x.clamp(0.0, (self.nx - 1) as f64 - 1e-6);
+        let z = z.clamp(0.0, (self.nz - 1) as f64 - 1e-6);
+        let (i, j) = (x as usize, z as usize);
+        let (u, w) = (x - i as f64, z - j as f64);
+        let q = |i: usize, j: usize| self.arrive[j * self.nx + i];
+        self.time
+            - (1.0 - w) * ((1.0 - u) * q(i, j) + u * q(i + 1, j))
+            - w * ((1.0 - u) * q(i, j + 1) + u * q(i + 1, j + 1))
+    }
+
+    /// Temperature. Air reaches the char unevenly: brighter and darker spots along the front.
+    fn heat(&self, x: f64, z: f64) -> f64 {
+        let p = v(x * STEP * 800.0, 0.7 * self.time, z * STEP * 800.0);
+        let q = noise(self.seed + 4, p, 3);
+        293.0 + (warmth(self.since(x, z), self.speed, self.peak) - 293.0) * (1.0 + 0.08 * q)
+    }
+
+    /// How firmly the ash still holds: it falls off in flakes the longer ago the front passed. Below zero
+    /// there is a hole; thin cracks run through what is left.
+    fn hold(&self, x: f64, z: f64) -> f64 {
+        let s = self.since(x, z);
+        if s < 5.0 {
+            return 1.0;
+        }
+        let p = v(x * STEP, 0.0, z * STEP);
+        let age = ((s - 5.0) / 55.0).clamp(0.0, 1.0);
+        let flake = noise(self.seed + 9, p * 95.0, 4) + 0.62 - 1.25 * age.powf(0.7);
+        let crack = 1.6 * noise(self.seed + 10, p * 150.0, 3).abs() - 0.10 * (3.0 * age).min(1.0);
+        flake.min(crack)
+    }
+
+    /// Point of the sheet. It lies a little wavy; behind the front it shrinks, wrinkles and curls up at its
+    /// new edges (shape by noise). `char` is the share that has turned to char.
+    fn place(&self, i: usize, j: usize, char: f64) -> V {
+        let (a, b) = HALF;
+        let (x, z) = (i as f64 * STEP - a, j as f64 * STEP - b);
+        let n = |f: f64, k: u64, o: u32| noise(self.seed + k, v(x * f, 0.0, z * f), o);
+        let old = (self.since(i as f64, j as f64) / 14.0).clamp(0.0, 1.0);
+        let edge = (-self.hold(i as f64, j as f64).max(0.0) / 0.16).exp();
+        let lift = 0.0016 * (1.0 + n(25.0, 5, 3))
+            + 0.0012 * char * (1.0 + n(170.0, 6, 3))
+            + old
+                * (0.0022 * (1.0 + n(110.0, 7, 3))
+                    + 0.0010 * n(420.0, 11, 2).abs()
+                    + 0.0026 * edge);
+        // Free corners of a sheet that was rolled up.
+        let bow = 0.010 * ((x.max(0.0) / a).powi(2) * (z / b).powi(2));
+        v(x, 0.0004 + lift + bow, z)
+    }
+}
+
 pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let speed = cx.get("speed") * 1e-3;
     let peak = cx.get("temperature") + 273.15;
     let ash = cx.get("ash") / 100.0;
     let seed = cx.count("seed") as u64;
-    let (a, b, h) = (0.075, 0.05, 3.0e-4);
-    let (nx, nz) = ((2.0 * a / h) as usize + 1, (2.0 * b / h) as usize + 1);
-    let time = cx.time + 45.0;
+    let h = STEP;
+    let (nx, nz) = (
+        (2.0 * HALF.0 / h).round() as usize + 1,
+        (2.0 * HALF.1 / h).round() as usize + 1,
+    );
     let arrive = arrivals(
         (nx, nz),
         h,
         |j| 18.0 * (1.0 + noise(seed, v(j as f64 * h * 60.0, 0.0, 0.0), 2)),
         |i, j| {
             let p = v(i as f64 * h, 0.0, j as f64 * h);
-            speed * (1.0 + 0.55 * noise(seed + 1, p * 160.0, 4)).max(0.3)
+            speed * (1.0 + 0.62 * noise(seed + 1, p * 210.0, 5)).max(0.3)
         },
     );
-    let since = |i: usize, j: usize| time - arrive[j.min(nz - 1) * nx + i.min(nx - 1)];
-    let (first, ds) = (30.0 * AHEAD / (speed * speed) / 3.0, 0.02);
-    let changed = pyrolysis(speed, peak, first, ds, ((first + 20.0) / ds) as usize)?;
-    let gone = |s: f64| {
+    let course = Course {
+        nx,
+        nz,
+        seed,
+        time: cx.time + 45.0,
+        speed,
+        peak,
+        arrive,
+    };
+    let (first, ds) = (10.0 * AHEAD / (speed * speed), 0.02);
+    let count = ((first + 20.0) / ds) as usize;
+    let firm = pyrolysis(FIRM, speed, peak, first, ds, count)?;
+    let easy = pyrolysis(EASY, speed, peak, first, ds, count)?;
+    let gone = |table: &[f64], s: f64| {
         let k = (s + first) / ds;
         if k < 0.0 {
             0.0
         } else {
-            changed[(k as usize).min(changed.len() - 1)]
+            table[(k as usize).min(count - 1)]
         }
     };
-    // Share of the char that has burnt.
-    let burnt = |s: f64| 1.0 - (-(s.max(0.0) / AFTER).powf(1.5)).exp();
-    // The sheet lies a little wavy; behind the front it shrinks and curls up (shape by noise).
-    let place = |i: usize, j: usize| {
-        let (x, z) = (i as f64 * h - a, j as f64 * h - b);
-        let s = since(i, j);
-        let n = |f: f64, k: u64| noise(seed + k, v(x * f, 0.0, z * f), 3);
-        let char = gone(s);
-        let curl = (s / 25.0).clamp(0.0, 1.0);
-        let lift = 0.0016 * (1.0 + n(25.0, 5))
-            + char * 0.0010 * (1.0 + n(180.0, 6))
-            + curl * 0.0032 * (1.0 + n(90.0, 7));
-        // Free corners of a sheet that was rolled up.
-        let bow = 0.010 * ((x.max(0.0) / a).powi(2) * (z / b).powi(2));
-        v(x, 0.0004 + lift + bow, z)
-    };
-    // White, tan, brown, black; then from black to the grey of the mineral that is left.
-    let paper = [0.80, 0.78, 0.72];
-    let steps = 9usize;
-    let grey = 7usize;
-    let mut sheets: Vec<Surf> = vec![Surf::default(); steps + grey];
-    let points: Vec<_> = (0..nx * nz)
-        .into_par_iter()
-        .map(|k| place(k % nx, k / nx))
-        .collect();
-    sheets.iter_mut().for_each(|s| s.v = points.clone());
-    let rng = echo_core::rng::Rng::new(seed, 4_912);
-    let mut front = Vec::new();
-    for j in 0..nz - 1 {
-        for i in 0..nx - 1 {
-            let s = since(i, j);
-            let u = rng.uniform_f64(i as u32, j as u32, 0);
-            let (g, f) = (gone(s), burnt(s));
-            let p = v(i as f64 * h, 0.0, j as f64 * h);
-            if s > 6.0 {
-                // The ash that is left is thin and falls apart into flakes.
-                let hold = noise(seed + 9, p * 330.0, 3) + 0.35;
-                if hold < 0.55 * ((s - 6.0) / 60.0).min(1.0) {
-                    continue;
-                }
-            }
-            let class = if f < 0.05 {
-                ((g * steps as f64 + u - 0.5).max(0.0) as usize).min(steps - 1)
-            } else {
-                // Char that lies cool under other flakes stays black in places.
-                let dark = 0.45 * noise(seed + 8, p * 240.0, 4).max(0.0);
-                let f = (f - dark).max(0.0);
-                steps + ((f * grey as f64 + u - 0.5).max(0.0) as usize).min(grey - 1)
-            };
-            if s.abs() < 0.5 * h / speed && (i + j) % 40 == 0 {
-                front.push(points[j * nx + i]);
-            }
-            let at = |i: usize, j: usize| (j * nx + i) as u32;
-            let (q, r, t, w) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
-            sheets[class].push(q, w, t);
-            sheets[class].push(q, t, r);
-        }
-    }
-    // Air reaches the char unevenly: brighter and darker spots along the front.
-    let warm: Vec<f64> = (0..nx * nz)
+    let points: Vec<V> = (0..nx * nz)
         .into_par_iter()
         .map(|k| {
-            let p = v((k % nx) as f64 * h, 0.0, (k / nx) as f64 * h);
-            let q = noise(seed + 4, p * 700.0 + v(0.0, 0.7 * cx.time, 0.0), 2);
-            293.0 + (warmth(time - arrive[k], speed, peak) - 293.0) * (1.0 + 0.16 * q)
+            let (i, j) = (k % nx, k / nx);
+            course.place(i, j, gone(&firm, course.since(i as f64, j as f64)))
         })
         .collect();
-    let layers = 60;
-    let values: Vec<f64> = (0..nz * layers)
-        .flat_map(|k| warm[k / layers * nx..][..nx].iter().copied())
+    // Triangles that are left, and whether they glow: only those give light.
+    let faces: Vec<Option<bool>> = (0..nx * nz)
+        .into_par_iter()
+        .map(|k| {
+            let (i, j) = (k % nx, k / nx);
+            let (x, z) = (i as f64 + 0.5, j as f64 + 0.5);
+            let there = i + 1 < nx && j + 1 < nz && course.hold(x, z) >= 0.0;
+            there.then(|| course.heat(x, z) > 680.0)
+        })
         .collect();
-    let kelvin =
-        Lattice::new(v(-a, -0.001, -b), Length::new(h), [nx, layers, nz], values).map_err(text)?;
-    let kelvin = ScalarField::Grid(Arc::new(kelvin));
-    let mut primitives = Vec::new();
-    // Colour of the ash by the mineral filler, white chalk or clay.
+    let mut sheets = [Vec::new(), Vec::new()];
+    for (k, f) in faces.iter().enumerate() {
+        if let Some(hot) = f {
+            let (q, n) = (k as u32, nx as u32);
+            sheets[usize::from(*hot)].push([q, q + n, q + n + 1]);
+            sheets[usize::from(*hot)].push([q, q + n + 1, q + 1]);
+        }
+    }
+    let front: Vec<V> = (0..nx * nz)
+        .filter(|k| (k % nx + k / nx) % 40 == 0)
+        .filter(|k| course.since((k % nx) as f64, (k / nx) as f64).abs() < 0.5 * h / speed)
+        .map(|k| points[k])
+        .collect();
+    // Colour of every spot of the paper: white fibres, tan, brown, black; the mineral that is left is grey.
+    let size = (FINE * (nx - 1), FINE * (nz - 1));
+    let spot = |k: usize| {
+        let f = 1.0 / FINE as f64;
+        (
+            ((k % size.0) as f64 + 0.5) * f,
+            ((k / size.0) as f64 + 0.5) * f,
+        )
+    };
     let left = ash_mass(Quantity::new(PAPER), ash).map_err(text)?.value() / PAPER;
-    for (k, mut s) in sheets.into_iter().enumerate() {
-        if s.t.is_empty() {
+    let white = 0.62 * left / (left + 0.20);
+    let colours: Vec<[f32; 4]> = (0..size.0 * size.1)
+        .into_par_iter()
+        .map(|k| {
+            let (x, z) = spot(k);
+            let p = v(x * h, 0.0, z * h);
+            let n = |f: f64, k: u64, o: u32| noise(seed + k, p * f, o);
+            let s = course.since(x, z);
+            // Fibres and clouds of the sheet let it brown unevenly.
+            let near = s + 1.6 * n(500.0, 12, 3);
+            let (e, f) = (gone(&easy, near), gone(&firm, near));
+            // Ruled writing paper: blue lines every 7 mm.
+            let line = ((p.z / 0.007 + 0.35).fract() - 0.5).abs() * 0.007 < 1.5e-4;
+            let plain = if line {
+                [0.42, 0.55, 0.72]
+            } else {
+                [0.80, 0.77, 0.69]
+            };
+            // Light goes through ever more char in the fibres: the reflectance falls as a power.
+            let deep = 0.42 * e + 1.75 * f;
+            // Char that lies cool or thick stays dark: along wrinkles and in spots.
+            let dark = 0.55 * n(420.0, 8, 4).abs() + 0.35 * n(120.0, 14, 3).max(0.0);
+            // Share of the char that has burnt.
+            let burnt = 1.0 - (-(s.max(0.0) / AFTER).powf(1.5)).exp();
+            let grey = white * (burnt - 1.9 * dark).clamp(0.0, 1.0);
+            let cloud = 1.0 + 0.035 * n(900.0, 13, 3);
+            let c = |k: usize| {
+                let paper = plain[k] * cloud * (-[1.5, 2.6, 4.2][k] * deep).exp();
+                (paper + 0.011 * f + [1.0, 0.98, 0.94][k] * grey) as f32
+            };
+            [c(0), c(1), c(2), 1.0]
+        })
+        .collect();
+    let mut primitives = Vec::new();
+    for (glows, t) in [false, true].into_iter().zip(sheets) {
+        if t.is_empty() {
             continue;
         }
-        compact(&mut s);
-        let material = if k == 0 {
-            leaf_of_paper(paper, 81)?
-        } else if k < steps {
-            // Light goes through ever more char in the fibres: the reflectance falls as a power.
-            let f = k as f64 / (steps - 1) as f64;
-            matte([1.6, 2.6, 4.0].map(|e: f64| 0.78 * (-e * 1.9 * f).exp() + 0.012 * f))
-        } else {
-            let f = (k - steps) as f64 / (grey - 1) as f64;
-            let white = 0.62 * left / (left + 0.06);
-            matte([1.0, 0.98, 0.94].map(|c: f64| c * (0.016 + white * f * f)))
+        let tint = std::array::from_fn(|k| rgb::sampled(|l| rgb::basis_at(l)[k]));
+        let mut material = Material::lambertian(flat(1.0)).with_reflectance_map(image(
+            &t,
+            (nx, nz),
+            colours.clone(),
+            size,
+            tint,
+        )?);
+        if glows {
+            let planck = cx.planck()?;
+            let lights = [
+                black(cx, LIGHTS[0])?,
+                black(cx, LIGHTS[1])?,
+                black(cx, LIGHTS[2])?,
+            ];
+            let texels = (0..size.0 * size.1)
+                .into_par_iter()
+                .map(|k| {
+                    let (x, z) = spot(k);
+                    let kelvin = course.heat(x, z);
+                    if kelvin < 650.0 {
+                        return [0.0, 0.0, 0.0, 1.0];
+                    }
+                    let own = |nm: f64| {
+                        spectral_radiance(&planck, Length::new(nm * 1e-9), Quantity::new(kelvin))
+                            .value()
+                    };
+                    // Char gives off about 0.9 of the light of a black body.
+                    let m = mixed(&lights, own).map(|x| (0.9 * x) as f32);
+                    [m[0], m[1], m[2], 1.0]
+                })
+                .collect();
+            material = material
+                .with_emission(SpectralRadiance::new(1.0))
+                .with_emission_map(image(&t, (nx, nz), texels, size, lights)?);
+        }
+        let s = Surf {
+            v: points.clone(),
+            t,
         };
-        primitives.push(s.round(material.with_thermal(glow(cx, kelvin.clone())?))?);
+        primitives.push(s.round(material)?);
     }
-    // Dark slate below.
+    // Dark slate below, and the light of the room.
     primitives.push(
-        Surf::block(v(-0.11, -0.012, -0.08), v(0.11, 0.0, 0.08), 0.0015)
-            .with(crate::stuff::glaze([0.045, 0.047, 0.05], 0.5, 84)?)?,
+        Surf::block(v(-0.13, -0.012, -0.09), v(0.13, 0.0, 0.09), 0.0015).with(glaze(
+            [0.045, 0.047, 0.05],
+            0.5,
+            84,
+        )?)?,
     );
+    primitives.push(evening(cx, 90.0)?);
     // The paper turns to gas and smoke at the front: about a sixth of its mass becomes pale smoke, and most
     // of the heat stays in the char (order of magnitude, unverified).
-    let rate = PAPER * speed * 2.0 * b;
+    let rate = PAPER * speed * 2.0 * HALF.1;
     let n = front.len().clamp(1, 5);
     let sources = (0..n)
         .filter_map(|k| front.get(k * front.len() / n))
@@ -254,23 +436,6 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
         ..Setup::default()
     };
     blow(cx, &setup, sources, Vec::new(), primitives.into())
-}
-
-/// Drops the points that no triangle uses.
-fn compact(s: &mut Surf) {
-    let mut new = vec![u32::MAX; s.v.len()];
-    let mut points = Vec::new();
-    for t in &mut s.t {
-        for i in t.iter_mut() {
-            let k = *i as usize;
-            if new[k] == u32::MAX {
-                new[k] = points.len() as u32;
-                points.push(s.v[k]);
-            }
-            *i = new[k];
-        }
-    }
-    s.v = points;
 }
 
 #[cfg(test)]
@@ -304,7 +469,7 @@ mod tests {
         let x = AHEAD / speed;
         let fall = (warmth(-x / speed, speed, peak) - 293.0) / (peak - 293.0);
         assert!((fall - (-1.0f64).exp()).abs() < 1e-9 && (x - 3.33e-3).abs() < 1e-5);
-        let g = pyrolysis(speed, peak, 60.0, 0.02, 4000).unwrap();
+        let g = pyrolysis(FIRM, speed, peak, 60.0, 0.02, 4000).unwrap();
         let half = g.iter().position(|&x| x > 0.6).unwrap() as f64 * 0.02 - 60.0;
         let t = warmth(half, speed, peak);
         // Kissinger: E β/(R T²) = A exp(−E/(R T)) where the change is fastest, near 60 %.
@@ -316,5 +481,22 @@ mod tests {
             .unwrap();
         assert!((t / k - 1.0).abs() < 0.03, "{t} {k}");
         assert!((0.5e-3..5e-3).contains(&(-half * speed)), "{half}");
+    }
+
+    /// The mixture of the black bodies looks like the one between them: within 5 % from 560 to 720 nm.
+    #[test]
+    fn mixed_light_is_that_of_the_temperature() {
+        let radiance = |t: f64, nm: f64| {
+            let m = nm * 1e-9;
+            m.powi(-5) / ((0.014_388 / (m * t)).exp() - 1.0)
+        };
+        let light = LIGHTS.map(|t| rgb::sampled(|l| radiance(t, l.value() * 1e9)));
+        for t in [850.0, 950.0, 1100.0] {
+            let m = mixed(&light, |nm| radiance(t, nm));
+            for nm in [560.0, 640.0, 720.0] {
+                let sum: f64 = (0..3).map(|k| m[k] * radiance(LIGHTS[k], nm)).sum();
+                assert!((sum / radiance(t, nm) - 1.0).abs() < 0.05, "{t} {nm} {sum}");
+            }
+        }
     }
 }

@@ -4,8 +4,9 @@
 
 use std::f64::consts::PI;
 
-use super::flame::{GLIMMER, heat, show};
+use super::flame::{GLIMMER, evening, heat, show};
 use crate::shapes::{Surf, V, v};
+use crate::stuff::glaze;
 use crate::surfaces::{clear, glow, matte, metal};
 use crate::{Cx, Parts};
 use echo_light::geometry::{Shape, Sphere};
@@ -22,7 +23,7 @@ const TRANSFER: f64 = 5.8;
 const GAS: f64 = 0.50;
 
 /// Width of the shining mixtures against that of the sheet.
-const THIN: f64 = 0.1;
+const THIN: f64 = 0.04;
 
 /// Fuel in the gas around a drop, from the ignition to the time `t`.
 struct Cloud {
@@ -199,12 +200,28 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
         ));
     }
     primitives.push(tools.with(metal("Fe", 0.3)?)?);
+    // The dark wall of the chamber with the ring of a window, in weak light from the cabin.
+    let wall = [
+        (0.0, -0.004),
+        (0.060, -0.004),
+        (0.061, 0.0),
+        (0.061, 0.005),
+        (0.063, 0.006),
+        (0.080, 0.006),
+        (0.081, 0.005),
+        (0.081, 0.0),
+        (0.40, 0.0),
+    ];
+    let mut wall = Surf::lathe(&wall, 128);
+    wall.map(|p| centre + v(p.x, -p.z, p.y - 0.12));
+    primitives.push(wall.with(glaze([0.035, 0.035, 0.038], 0.45, 97)?)?);
+    primitives.push(evening(cx, 15.0)?);
     let mut volumes = Vec::new();
     if c.supply > 0.0 && flame > 0.0 {
         // All the vapour burns in the sheet.
         let power = c.supply * HEAT;
         let slope = (c.at(flame - 3e-4) - c.at(flame + 3e-4)).max(1e-9) / 6e-4;
-        // The light comes from mixtures within a tenth of that of the sheet (unverified).
+        // The light comes from mixtures within some percent of that of the sheet (unverified).
         let thick = THIN * SHEET / slope;
         let light =
             power / (4.0 * PI * flame * flame) * GLIMMER / (4.0 * PI) / (thick * (2.0 * PI).sqrt());

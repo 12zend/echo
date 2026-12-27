@@ -11,16 +11,18 @@ use std::sync::Arc;
 
 use echo_atmos::air::{Obstacle, Source};
 use echo_chem::combustion::diffusion::{buoyant, hankel};
-use echo_core::spectral::Spectrum;
+use echo_core::spectral::{Spectrum, cie1931_2deg};
 use echo_core::units::{Length, Quantity};
 use echo_light::integrator::extended::{Volume, VolumeEmission};
+use echo_light::integrator::{Material, Primitive};
 use echo_light::volume::heterogeneous::Lattice;
+use echo_optmat::emission::planck::spectral_radiance;
 use rayon::prelude::*;
 
 use crate::air::Setup;
 use crate::fields::{cloud, tabulate};
 use crate::fire::sooty;
-use crate::shapes::V;
+use crate::shapes::{Surf, V, v};
 use crate::{Cx, Parts, flat, phases, rgb};
 
 pub(super) fn text(e: impl std::fmt::Debug) -> String {
@@ -30,17 +32,22 @@ pub(super) fn text(e: impl std::fmt::Debug) -> String {
 /// Heat of a cubic metre of methane at room temperature, J/m³ (lower heating value 35.8 MJ/m³).
 pub(super) const GAS_HEAT: f64 = 35.8e6;
 /// Mixture fraction of the sheet when methane burns in air.
-pub(super) const PURE: f64 = 0.055;
+#[cfg(test)]
+const PURE: f64 = 0.055;
 
-/// Light of the radicals whose integral over the wavelength is `total`, W m⁻³ sr⁻¹: CH* at 431 and 390 nm
-/// and `swan` parts of C2* at 473, 516 and 563 nm, as in the candle, where `swan` is 0.6.
+/// Light of the radicals whose integral over the wavelength is `total`, W m⁻³ sr⁻¹: CH* with
+/// heads at 431 and 390 nm and `swan` parts of C2* with heads at 474, 516 and 563 nm, as in the candle, where
+/// `swan` is 0.6. The lines of a sequence run some 20 to 30 nm from its head to the violet (widths unverified),
+/// so the bands stand short of the heads. Under them is the broad glow of CO2*, about twice as
+/// strong as the bands together (order of magnitude, unverified).
 pub(super) fn blue(total: f64, swan: f64) -> Spectrum {
     let radicals = [
-        (431.4, 4.0, 1.0),
-        (388.9, 3.0, 0.15),
-        (473.7, 5.0, 0.25 * swan),
-        (516.5, 5.0, 0.8 * swan),
-        (563.5, 6.0, 0.35 * swan),
+        (429.0, 7.0, 1.0),
+        (388.5, 4.0, 0.15),
+        (467.0, 9.0, 0.25 * swan),
+        (510.0, 9.0, 0.8 * swan),
+        (555.0, 11.0, 0.35 * swan),
+        (430.0, 70.0, 2.3 + 2.8 * swan),
     ];
     let sum: f64 = radicals.iter().map(|b| b.2).sum();
     rgb::sampled(|l| {
@@ -103,7 +110,7 @@ pub(super) struct Jet {
     pub(super) radius: f64,
     /// Speed of the gas there, m/s.
     pub(super) speed: f64,
-    /// Mixture fraction of the sheet: [`PURE`], or more when air is mixed in before.
+    /// Mixture fraction of the sheet, 0.055 for pure methane and more when air is mixed in before.
     pub(super) sheet: f64,
     /// Temperature of the fuel and of the sheet, K.
     pub(super) kelvin: (f64, f64),
@@ -111,10 +118,11 @@ pub(super) struct Jet {
     pub(super) soot: f64,
 }
 
+#[cfg(test)]
 impl Jet {
     /// Jet of pure fuel gas with the power `watts`. The model needs `radius · speed ≥ 10 D`, which limits
     /// the radius of weak jets; the height does not depend on the radius.
-    pub(super) fn of_power(watts: f64, radius: f64, soot: f64) -> Self {
+    fn of_power(watts: f64, radius: f64, soot: f64) -> Self {
         let flow = watts / GAS_HEAT;
         let radius = radius.min(0.95 * flow / (PI * 1e-3));
         Self {
@@ -131,7 +139,6 @@ impl Jet {
 pub(super) struct Flame {
     /// Height of the tip of the sheet, m.
     pub(super) tall: f64,
-    wide: f64,
     step: (f64, f64),
     /// Volume share of soot, temperature (K), and the light of the radicals against that near the port.
     nodes: Vec<[f64; 3]>,
@@ -221,15 +228,9 @@ impl Flame {
         nodes.iter_mut().for_each(|n| n[2] = (n[2] / foot).min(1.0));
         Ok(Self {
             tall,
-            wide,
             step: (dr, dy),
             nodes,
         })
-    }
-
-    /// Largest distance from the axis, m.
-    pub(super) fn wide(&self) -> f64 {
-        self.wide
     }
 
     /// Soot, temperature and blue light at the distance `r` from the axis and the height `y`.
@@ -308,6 +309,37 @@ pub(super) fn blow(
     parts.volumes.extend(seen.volumes);
     parts.benders.extend(seen.benders);
     Ok(parts)
+}
+
+/// Spectral radiance of a black body, W m⁻² sr⁻¹ m⁻¹.
+pub(super) fn black(cx: &Cx, kelvin: f64) -> Result<Spectrum, String> {
+    let planck = cx.planck()?;
+    Ok(rgb::sampled(|l| {
+        spectral_radiance(&planck, l, Quantity::new(kelvin)).value()
+    }))
+}
+
+/// Lamp of a room in the evening: a square panel of half a metre, 1.7 m above the table at the left in
+/// front, that gives `lux` of light like that of a black body of 3000 K on the origin.
+pub(super) fn evening(cx: &Cx, lux: f64) -> Result<Primitive, String> {
+    let (at, half) = (v(-0.35, 1.70, 0.55), 0.25);
+    let light = black(cx, 3000.0)?;
+    let y: f64 = (360..=830)
+        .map(|nm| {
+            let l = Length::new(f64::from(nm) * 1e-9);
+            683.0 * light.eval(l) * cie1931_2deg().eval(l)[1] * 1e-9
+        })
+        .sum();
+    // E = L A cos² / d².
+    let d2 = at.norm_sq();
+    let nits = lux * d2 * d2 / (4.0 * half * half * at.y * at.y);
+    let panel = Surf::grid(1, 1, false, |a, b| {
+        at + v(half * (2.0 * b - 1.0), 0.0, half * (2.0 * a - 1.0))
+    });
+    panel.with(
+        Material::lambertian(flat(0.8))
+            .with_emission_spectrum(rgb::sampled(|l| nits / y * light.eval(l))),
+    )
 }
 
 #[cfg(test)]
