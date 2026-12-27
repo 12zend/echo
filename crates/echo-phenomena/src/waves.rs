@@ -3,8 +3,16 @@
 use crate::Phenomenon;
 use crate::gallery::Setting;
 
+mod vibration;
+
 /// Entries of the catalogue.
-pub(crate) const ENTRIES: &[Phenomenon] = &[];
+pub(crate) const ENTRIES: &[Phenomenon] = &[
+    vibration::GUITAR_STRING,
+    vibration::RUBENS_TUBE,
+    vibration::KUNDT_TUBE,
+    vibration::TUNING_FORK_WATER,
+    vibration::DRUM_HEAD,
+];
 
 /// Surroundings of the entries in their sample pictures.
-pub(crate) const SETTINGS: &[(&str, Setting)] = &[];
+pub(crate) const SETTINGS: &[(&str, Setting)] = &[("rubens_tube", Setting::Place("room"))];
