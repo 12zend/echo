@@ -15,8 +15,9 @@ use super::tools::{
 };
 use crate::places::{herd, shared, upright};
 use crate::shapes::{Surf, V, noise, v};
-use crate::surfaces::clear;
-use crate::{Cx, Parts, library};
+use crate::stuff;
+use crate::surfaces::{clear, matte};
+use crate::{Cx, Parts, library, rgb};
 
 fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -198,6 +199,122 @@ fn trapped(rng: &Rng, cubes: &[Cube], s: f64) -> Result<Vec<Primitive>, String> 
     Ok(vec![herd(meshes, copies, hollow()?)])
 }
 
+/// Oak table by a large window on a dull day: light that has to find its way through glass and water
+/// comes from all of the window, which the tracer finds more easily than the small disc of the Sun.
+/// Behind the glass a bowl with more ice and a cloth, out of focus.
+fn by_the_window(rng: &Rng) -> Result<Vec<Primitive>, String> {
+    let mut out = Vec::new();
+    // Boards of the table with a narrow joint between them.
+    let mut table = Surf::default();
+    for k in 0..7 {
+        let z = -0.62 + 0.16 * f64::from(k);
+        table.add(Surf::block(
+            v(-0.75, -0.032, z + 0.0006),
+            v(0.95, 0.0, z + 0.1594),
+            0.0012,
+        ));
+    }
+    out.push(table.with(stuff::oak(0.55, 941)?)?);
+    // Walls, floor and ceiling of the kitchen; the window is above the picture, behind the glass, so
+    // that the ice is lit from behind.
+    let mut walls = Surf::default();
+    for (a, b) in [
+        (v(-1.3, -0.75, -1.25), v(2.4, 0.36, -1.15)),
+        (v(-1.3, 1.62, -1.25), v(2.4, 1.85, -1.15)),
+        (v(-1.3, 0.36, -1.25), v(-1.05, 1.62, -1.15)),
+        (v(1.05, 0.36, -1.25), v(2.4, 1.62, -1.15)),
+        (v(2.3, -0.75, -1.25), v(2.4, 1.85, 2.2)),
+        (v(-1.3, -0.75, 2.1), v(2.4, 1.85, 2.2)),
+        (v(-1.3, -0.75, -1.25), v(-1.2, 1.85, 2.2)),
+    ] {
+        walls.add(Surf::cuboid(a, b));
+    }
+    out.push(walls.with(stuff::plaster([0.52, 0.52, 0.48], 942)?)?);
+    let mut rest = Surf::cuboid(v(-1.3, -0.85, -1.25), v(2.4, -0.75, 2.2));
+    rest.add(Surf::cuboid(v(-1.3, 1.75, -1.25), v(2.4, 1.85, 2.2)));
+    out.push(rest.with(matte([0.42, 0.40, 0.37]))?);
+    let mut frame = Surf::default();
+    for x in [-1.05, -0.03, 0.99] {
+        frame.add(Surf::block(
+            v(x, 0.36, -1.20),
+            v(x + 0.06, 1.62, -1.14),
+            0.004,
+        ));
+    }
+    for y in [0.36, 1.10, 1.57] {
+        frame.add(Surf::block(
+            v(-1.05, y, -1.20),
+            v(1.05, y + 0.045, -1.14),
+            0.004,
+        ));
+    }
+    out.push(frame.with(stuff::glaze([0.70, 0.69, 0.65], 0.3, 943)?)?);
+    // A cloudy sky of some 3000 cd/m² (unverified).
+    let sky = Surf::grid(1, 1, false, |a, b| {
+        v(-1.05 + 2.1 * a, 0.36 + 1.26 * b, -1.23)
+    });
+    let dull = rgb::sampled(|l| 6.0e7 * rgb::d65(l) / 100.0);
+    let mut both = sky.clone();
+    both.t.iter_mut().for_each(|t| t.swap(1, 2));
+    both.add(sky);
+    out.push(both.with(matte([0.0; 3]).with_emission_spectrum(dull))?);
+    // Bowl of white china with ice left over.
+    let at = v(0.155, 0.0, -0.27);
+    let mut bowl = Surf::lathe(
+        &[
+            (0.0, 0.004),
+            (0.028, 0.004),
+            (0.030, 0.0),
+            (0.034, 0.0),
+            (0.036, 0.007),
+            (0.058, 0.024),
+            (0.071, 0.052),
+            (0.0735, 0.0545),
+            (0.0725, 0.0565),
+            (0.0695, 0.054),
+            (0.055, 0.027),
+            (0.032, 0.0115),
+            (0.0, 0.010),
+        ],
+        120,
+    );
+    bowl.map(|p| p + at);
+    out.push(bowl.round(stuff::glaze([0.76, 0.75, 0.71], 0.06, 944)?)?);
+    let mut spare = Surf::default();
+    for (k, p) in [
+        v(-0.022, 0.030, 0.008),
+        v(0.016, 0.029, -0.020),
+        v(0.013, 0.034, 0.024),
+        v(-0.004, 0.055, 0.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let u = |i| rng.uniform_f64(k as u32, 30, i) - 0.5;
+        let mut c = rounded_cube(0.0115, 9.0, 16);
+        let m = upright(v(0.7 * u(0), 1.0, 0.7 * u(1)), 6.0 * u(2));
+        c.map(|q| m.mul_vec(q) + p + at);
+        spare.add(c);
+    }
+    out.push(spare.round(clear("ice")?)?);
+    // Cloth that somebody dropped there.
+    let mut cloth = Surf::heights((0.12, 0.085), (150, 110), |x, z| {
+        let p = v(x, 0.0, z);
+        let fold = noise(945, v(p.x * 9.0 + p.z * 5.0, 0.0, p.z * 16.0), 3);
+        let edge = ((0.12 - x.abs()).min(0.085 - z.abs()) / 0.03).clamp(0.0, 1.0);
+        0.0012 + (0.005 + 0.024 * fold.abs() + 0.0015 * noise(946, p * 60.0, 2)) * edge.sqrt()
+    });
+    cloth.map(|p| {
+        v(
+            p.x + 0.35 * p.z - 0.20,
+            p.y.max(0.001),
+            p.z - 0.2 * p.x - 0.22,
+        )
+    });
+    out.push(cloth.round(stuff::linen([0.20, 0.27, 0.36], 0.0009, 947)?)?);
+    Ok(out)
+}
+
 pub(super) fn ice_water(cx: &Cx) -> Result<Parts, String> {
     let n = cx.count("cubes").max(1);
     let side = cx.get("side") * 1e-2;
@@ -334,6 +451,7 @@ pub(super) fn ice_water(cx: &Cx) -> Result<Parts, String> {
         (p.x - at_level.x).hypot(p.z - at_level.z) < 0.97 * STEM
             || cubes.iter().any(|c| beyond(c, p) < -0.0006)
     };
+    parts.extend(by_the_window(&rng)?);
     parts.push(surface(r, height, hole).round(clear("water")?)?);
     Ok(parts.into())
 }
