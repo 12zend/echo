@@ -172,3 +172,37 @@ fn pucks_keep_momentum_and_lose_energy() {
         "{before} {after} {lost}"
     );
 }
+
+use super::flight::spun_flight;
+use super::rub::{IRON, cheek};
+
+/// Without air the ball flies the parabola; topspin makes it land sooner than no spin.
+#[test]
+fn topspin_brings_the_ball_down() {
+    let plain = spun_flight(G, (11.0, 0.1, 0.0), (0.0, 1.0), 0.01, 0.0);
+    let spun = spun_flight(G, (11.0, 0.1, 2.0 * PI * 60.0), (0.0, 1.0), 0.01, 0.0);
+    let reach = |p: &[(f64, f64)]| p.last().unwrap().0;
+    assert!(
+        reach(&spun) < 0.8 * reach(&plain),
+        "{} {}",
+        reach(&spun),
+        reach(&plain)
+    );
+    // Dropped from rest it reaches the speed at which drag bears the weight: `√(2mg/(ρ C_D A))`.
+    let fall = spun_flight(G, (0.0, 0.0, 0.0), (0.0, 100.0), 0.01, 0.0);
+    let n = fall.len();
+    let speed = (fall[n - 2].1 - fall[n - 1].1) / 0.01;
+    let want = (2.0 * 2.7e-3 * G / (1.204 * 0.5 * PI * 0.02 * 0.02)).sqrt();
+    assert!((speed / want - 1.0).abs() < 0.01, "{speed} {want}");
+}
+
+/// A constant flux on the face of a thick plate warms it as a half-space, `2q√(t/π)/e`.
+#[test]
+fn cheek_warms_as_a_half_space() {
+    let q = 1.0e6;
+    let t = 0.2;
+    let face = cheek(|_| q, 0.011, 300.0, 300.0, 0.0, t)[0] - 300.0;
+    let e = (IRON.0 * IRON.1).sqrt();
+    let want = 2.0 * q * (t / PI).sqrt() / e;
+    assert!((face / want - 1.0).abs() < 0.06, "{face} {want}");
+}

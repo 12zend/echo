@@ -12,6 +12,7 @@ use crate::shapes::{Surf, V, perpendicular, v};
 use crate::{Cx, Group, Phenomenon, input};
 
 mod flight;
+mod rub;
 mod spin;
 mod swing;
 
@@ -203,6 +204,44 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         duration: Some(3.0),
         view: View::new([0.0, 1.3, 0.45], [0.0, 0.0, 0.0], 40.0, Light::Studio),
         build: flight::ballistic_trail,
+    },
+    Phenomenon {
+        id: "curve_ball",
+        label: "回転で曲がる卓球の球（連続写真）",
+        group: Group::Matter,
+        terms: &["PH-05-051"],
+        about: "同じ速さと向きで打った二つの球を等しい時間ごとに写す。回さない橙の球は台を越え、前に回る白い球は回転で下へ押されて台に落ちる（マグヌス効果）。抵抗係数 0.5 と、揚力係数を回転の速さの比で表す式は野球の球の測定から（unverified）。回転は飛ぶ間に変わらないとする。弾んだ後は写さない",
+        inputs: &[
+            input("speed", "打ち出す速さ", "m/s", 11.0, 4.0, 25.0),
+            input("angle", "打ち出す角度", "°", 6.0, -10.0, 30.0),
+            input("spin", "白い球の前回転", "回/s", 60.0, 0.0, 150.0),
+            input("flash", "ストロボの回数", "回/s", 60.0, 20.0, 200.0),
+        ],
+        duration: Some(0.8),
+        view: View::new([-0.3, 1.05, 3.4], [-0.3, 0.84, 0.0], 38.0, Light::Studio),
+        build: flight::curve_ball,
+    },
+    Phenomenon {
+        id: "brake_disc",
+        label: "強いブレーキで赤く光るディスク",
+        group: Group::Matter,
+        terms: &["PH-25-009"],
+        about: "1400 kg の車が 1.2 g で減速するとき、前の一枚が受け持つ仕事を摩擦の熱としてこすれる面に入れる。熱はパッドより鉄に多く入り（熱浸透率の比）、外ほど速くこすれるので外ほど熱い。面の温度は板の厚さ方向の熱伝導と、放射と空気で冷える分から解き、その温度の熱放射で光る。車とディスクの値は代表値（unverified）",
+        inputs: &[
+            input("from", "ブレーキ前の速さ", "km/h", 250.0, 100.0, 330.0),
+            input("decel", "減速度", "g", 1.2, 0.3, 1.6),
+            input(
+                "before",
+                "ブレーキ前のディスクの温度",
+                "°C",
+                350.0,
+                20.0,
+                600.0,
+            ),
+        ],
+        duration: Some(8.0),
+        view: View::new([0.3, 0.42, 0.8], [0.0, 0.31, 0.0], 32.0, Light::Dark),
+        build: rub::brake_disc,
     },
 ];
 

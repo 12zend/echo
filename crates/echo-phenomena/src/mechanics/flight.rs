@@ -144,3 +144,159 @@ pub(super) fn ballistic_trail(cx: &Cx) -> Result<Parts, String> {
     ]
     .into())
 }
+
+/// Air at 20 °C, kg/m³.
+const AIR: f64 = 1.204;
+
+/// Flight of a table-tennis ball (2.7 g, 40 mm, ITTF rules) launched at `speed` m/s and `angle` with
+/// topspin `spin` rad/s: points `(x, y)` every `every` s until it falls to `floor`.
+///
+/// Drag `½ρC_D A v²` with `C_D` 0.5, lift `½ρC_L A v²` across the path with `C_L = 1/(2 + 1/S)`,
+/// `S = rω/v` (Sawicki, Hubbard and Stronge 2003, fitted for baseballs; unverified for table-tennis
+/// balls). The spin is taken as constant over the flight.
+pub(super) fn spun_flight(
+    g: f64,
+    (speed, angle, spin): (f64, f64, f64),
+    start: (f64, f64),
+    every: f64,
+    floor: f64,
+) -> Vec<(f64, f64)> {
+    let (m, r) = (2.7e-3, 0.02);
+    let area = std::f64::consts::PI * r * r;
+    let accel = |u: f64, w: f64| -> (f64, f64) {
+        let s = u.hypot(w);
+        let q = 0.5 * AIR * area * s / m;
+        let lift = if spin == 0.0 {
+            0.0
+        } else {
+            1.0 / (2.0 + s / (r * spin.abs())) * spin.signum()
+        };
+        // Topspin pushes down across the path (the path turns clockwise seen from +z).
+        (-q * (0.5 * u - lift * w), -g - q * (0.5 * w + lift * u))
+    };
+    let (mut x, mut y) = start;
+    let (mut u, mut w) = (speed * angle.cos(), speed * angle.sin());
+    let dt = 1e-4;
+    let per = (every / dt).round().max(1.0) as usize;
+    let mut out = vec![(x, y)];
+    let mut i = 0usize;
+    while y > floor && out.len() < 400 {
+        let (ax, ay) = accel(u, w);
+        let (hx, hy) = (u + 0.5 * dt * ax, w + 0.5 * dt * ay);
+        let (bx, by) = accel(hx, hy);
+        x += dt * hx;
+        y += dt * hy;
+        u += dt * bx;
+        w += dt * by;
+        i += 1;
+        if i % per == 0 && y > floor {
+            out.push((x, y));
+        }
+    }
+    out
+}
+
+pub(super) fn curve_ball(cx: &Cx) -> Result<Parts, String> {
+    let g = super::gravity(cx)?;
+    let speed = cx.get("speed");
+    let angle = cx.get("angle").to_radians();
+    let spin = 2.0 * std::f64::consts::PI * cx.get("spin");
+    let every = 1.0 / cx.get("flash");
+    // Table of 2.74 × 1.525 m with its top at 0.76 m; net 15.25 cm high (ITTF).
+    let (long, wide, top) = (2.74, 1.525, 0.76);
+    let r = 0.02;
+    let start = (-0.5 * long - 0.25, top + 0.3);
+    let mut parts = Vec::new();
+    let mut balls = [Surf::default(), Surf::default()];
+    for (k, w) in [0.0, spin].into_iter().enumerate() {
+        let path = spun_flight(g, (speed, angle, w), start, every, top + r);
+        let lane = if k == 0 { -0.25 } else { 0.25 };
+        let shown = (cx.time / every).floor() as usize + 1;
+        for &(x, y) in path.iter().take(shown) {
+            if x > 0.5 * long + 0.6 {
+                break;
+            }
+            let mut b = Surf::lathe(
+                &(0..=16)
+                    .map(|i| {
+                        let a = std::f64::consts::PI * (f64::from(i) / 16.0 - 0.5);
+                        (r * a.cos(), r * a.sin())
+                    })
+                    .collect::<Vec<_>>(),
+                24,
+            );
+            b.map(|p| p + v(x, y, lane));
+            balls[k].add(b);
+        }
+    }
+    let blue = coat(
+        rgb::reflectance([0.03, 0.09, 0.24]),
+        "N-BK7",
+        Vec::new(),
+        0.3,
+    )?;
+    let board = Surf::block(
+        v(-0.5 * long, top - 0.025, -0.5 * wide),
+        v(0.5 * long, top, 0.5 * wide),
+        0.002,
+    );
+    let mut lines = Surf::default();
+    let y = top + 0.0002;
+    for (lo, hi) in [
+        (
+            v(-0.5 * long, y, -0.5 * wide),
+            v(0.5 * long, y + 1e-4, -0.5 * wide + 0.02),
+        ),
+        (
+            v(-0.5 * long, y, 0.5 * wide - 0.02),
+            v(0.5 * long, y + 1e-4, 0.5 * wide),
+        ),
+        (
+            v(-0.5 * long, y, -0.5 * wide),
+            v(-0.5 * long + 0.02, y + 1e-4, 0.5 * wide),
+        ),
+        (
+            v(0.5 * long - 0.02, y, -0.5 * wide),
+            v(0.5 * long, y + 1e-4, 0.5 * wide),
+        ),
+        (v(-0.5 * long, y, -0.0015), v(0.5 * long, y + 1e-4, 0.0015)),
+    ] {
+        lines.add(Surf::cuboid(lo, hi));
+    }
+    let net = Surf::block(
+        v(-0.002, top, -0.5 * wide - 0.15),
+        v(0.002, top + 0.1525, 0.5 * wide + 0.15),
+        0.0005,
+    );
+    let mut legs = Surf::default();
+    for x in [-0.5 * long + 0.3, 0.5 * long - 0.3] {
+        for z in [-0.5 * wide + 0.15, 0.5 * wide - 0.15] {
+            legs.add(Surf::block(
+                v(x - 0.025, 0.0, z - 0.025),
+                v(x + 0.025, top - 0.025, z + 0.025),
+                0.003,
+            ));
+        }
+    }
+    parts.push(board.with(blue)?);
+    parts.push(lines.with(matte([0.8, 0.8, 0.78]))?);
+    parts.push(net.with(matte([0.03, 0.03, 0.035]))?);
+    parts.push(legs.with(matte([0.05, 0.05, 0.05]))?);
+    // Orange for the ball without spin, white for the spun one.
+    let orange = coat(
+        rgb::reflectance([0.75, 0.25, 0.02]),
+        "N-BK7",
+        Vec::new(),
+        0.2,
+    )?;
+    let white = coat(
+        rgb::reflectance([0.8, 0.79, 0.74]),
+        "N-BK7",
+        Vec::new(),
+        0.2,
+    )?;
+    let [plain, spun] = balls;
+    parts.push(plain.round(orange)?);
+    parts.push(spun.round(white)?);
+    Ok(parts.into())
+}
