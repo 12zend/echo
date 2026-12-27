@@ -183,6 +183,7 @@ pub fn heat_release_integral(reaction: &OneStepReaction, profile: &FlameProfile)
     let n = profile.theta.len() - 1;
     let h = (profile.x[n] - profile.x[0]) / n as f64;
     let mut total = 0.0;
+    #[allow(clippy::needless_range_loop)]
     for i in 0..=n {
         let weight = if i == 0 || i == n { 0.5 } else { 1.0 };
         total += weight * reaction.rate(profile.theta[i]);
