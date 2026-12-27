@@ -10,6 +10,7 @@ use crate::{Cx, Phenomenon};
 use echo_params::ParamSet;
 
 mod air;
+mod earth;
 mod ground;
 mod impacts;
 mod kit;
@@ -341,6 +342,30 @@ pub const SOUNDS: &[Sound] = &[
         about: "瓶を振るたびに豆が落ちて当たり合う音。振る時刻は絵と同じ。粒ごとの時刻と速さは乱数。豆の硬さは代表値で、大きさは桁の見積もり。瓶の響きは入れていない",
         make: play::brazil_nut,
     },
+    Sound {
+        id: "rockfall",
+        terms: &["PH-17-043"],
+        about: "岩が斜面で跳ねるたびの鈍い音と、砕けた小石が当たる音。跳ねる時刻と強さは絵と同じ計算。小石の速さは乱数。岩の角がつぶれる強さは代表値で、大きさは桁の見積もり",
+        make: earth::rockfall,
+    },
+    Sound {
+        id: "eruption",
+        terms: &["PH-17-041"],
+        about: "火口から音より速く噴き出す灰と気体の噴流の轟音。速さと太さは絵と同じ計算。大部分は低すぎて聞こえず、聞こえるのは高い側の端だけ。強弱の波は決めた形で、大きさは桁の見積もり。岩の落ちる音と雷は入れていない",
+        make: earth::eruption,
+    },
+    Sound {
+        id: "geyser",
+        terms: &["PH-17-041", "PH-17-022"],
+        about: "蒸気と湯の噴流の音と、落ちてくる湯が巻き込む泡の音。速さ、高さ、終わる時刻は絵と同じ計算。落ちる湯はその飛ぶ時間だけ遅れる。大きさは桁の見積もり",
+        make: earth::geyser,
+    },
+    Sound {
+        id: "ice_calving",
+        terms: &["PH-17-022"],
+        about: "回る氷の側面が海をたたいて泡立てる音。回る速さは絵と同じ計算で、泡の量は砕ける波と同じ式。大きさは桁の見積もり。氷が割れる音は、割れ方を計算していないので入れていない",
+        make: earth::ice_calving,
+    },
 ];
 
 /// Sound of the entry `id`.
@@ -529,7 +554,13 @@ mod tests {
     fn every_sound_can_be_made() {
         for s in SOUNDS {
             let e = crate::find(s.id).unwrap();
-            let voices = e.listen(library::params(), &[], 0.0, 3.0).unwrap();
+            // The first crest breaks later than that, and the first bubbles take most of a minute to grow.
+            let time = match s.id {
+                "rogue_wave" => 11.0,
+                "fizzing_acid" => 90.0,
+                _ => 0.0,
+            };
+            let voices = e.listen(library::params(), &[], time, 3.0).unwrap();
             assert!(!voices.is_empty(), "{}", s.id);
             let mut top = 0.0f32;
             for w in &voices {
@@ -550,18 +581,34 @@ mod tests {
         "sandstorm",
         "gust_front",
         "fireball",
+        "rockfall",
+        "eruption",
+        "geyser",
+        "ice_calving",
     ];
 
     /// What is heard from 0.7 s on is the rest of what is heard from the start.
     #[test]
     fn every_sound_goes_on() {
+        // All voices of the time from 0 on; what began earlier is cut off, not moved.
+        let heard = |id: &str, time: f64, seconds: f64| {
+            let e = crate::find(id).unwrap();
+            let mut p = vec![0.0f64; (seconds * RATE).round() as usize];
+            for w in e.listen(library::params(), &[], time, seconds).unwrap() {
+                let first = (w.start * RATE).round() as i64;
+                for (i, x) in w.pressure.iter().enumerate() {
+                    let at = usize::try_from(first + i as i64).ok();
+                    if let Some(q) = at.and_then(|k| p.get_mut(k)) {
+                        *q += f64::from(*x);
+                    }
+                }
+            }
+            p
+        };
         let mut bad = Vec::new();
         for s in SOUNDS {
-            if EARLIER.contains(&s.id) {
-                continue;
-            }
-            let whole = check::heard_from(s.id, &[], 0.0, 1.5);
-            let rest = check::heard_from(s.id, &[], 0.7, 0.8);
+            let whole = heard(s.id, 0.0, 1.5);
+            let rest = heard(s.id, 0.7, 0.8);
             let first = (0.7 * RATE).round() as usize;
             let off = whole[first..].iter().zip(&rest);
             let off = off.fold(0.0f64, |a, (x, y)| a.max((x - y).abs()));

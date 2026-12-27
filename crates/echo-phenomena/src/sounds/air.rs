@@ -291,13 +291,13 @@ pub(super) fn gas_burner(cx: &Cx, seconds: f64) -> Result<Vec<Voice>, String> {
 /// jet, where fast jets stay (order of magnitude, unverified). Most power near 0.2 u/d.
 ///
 /// Terms: PH-17-041
-struct Jet {
-    watts: f64,
-    peak: f64,
+pub(super) struct Jet {
+    pub(super) watts: f64,
+    pub(super) peak: f64,
 }
 
 impl Jet {
-    fn new(u: f64, d: f64, rho: f64) -> Self {
+    pub(super) fn new(u: f64, d: f64, rho: f64) -> Self {
         let power = 0.5 * rho * u.powi(3) * 0.25 * PI * d * d;
         Self {
             watts: jet_noise_power(u, d, rho, AIR.1).min(5e-3 * power),
