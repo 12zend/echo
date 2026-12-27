@@ -48,7 +48,7 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
                 65.0,
             ),
             input("power", "火力", "kW", 4.2, 2.4, 6.0),
-            input("soot", "すすの量", "ppm", 0.35, 0.0, 10.0),
+            input("soot", "すすの量", "ppm", 0.8, 0.0, 10.0),
             input("seed", "揺れの種", "1", 1.0, 0.0, 999.0),
         ],
         duration: Some(2.0),
