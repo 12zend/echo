@@ -390,7 +390,7 @@ pub(crate) fn hit_triangle(
         return None;
     }
     let det = u + v + w;
-    if det == 0.0 {
+    if det == 0.0 || det.is_nan() {
         return None;
     }
     let az = s.sz * a[2];
@@ -406,7 +406,7 @@ pub(crate) fn hit_triangle(
     }
     let rdet = 1.0 / det;
     let t = t_num * rdet;
-    if t < s.t_min || t > t_max {
+    if t < s.t_min || t > t_max || t.is_nan() {
         return None;
     }
     Some((t, [u * rdet, v * rdet, w * rdet]))
@@ -423,5 +423,32 @@ mod tests {
             TriangleMesh::new(v, vec![[0, 1, 3]]),
             Err(MeshError::IndexOutOfRange)
         );
+    }
+
+    /// A ray that is not a number hits nothing, and the search ends.
+    #[test]
+    fn a_ray_that_is_not_a_number_ends() {
+        let step = |i: u32, k: f64| (f64::from(i) * k).sin();
+        let vertices: Vec<_> = (0..90)
+            .map(|i| Vec3::new(step(i, 1.3), step(i, 2.1), step(i, 3.7)))
+            .collect();
+        let triangles = (0..30).map(|i| [3 * i, 3 * i + 1, 3 * i + 2]).collect();
+        let mesh = Mesh::new(TriangleMesh::new(vertices, triangles).unwrap());
+        let (n, inf) = (f64::NAN, f64::INFINITY);
+        for (o, d) in [
+            ([n, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            ([0.0; 3], [n; 3]),
+            ([0.0; 3], [0.0; 3]),
+            ([inf, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            ([0.0, inf, n], [n, 1.0, 0.0]),
+        ] {
+            let v = |a: [f64; 3]| Vec3::new(a[0], a[1], a[2]);
+            let mut ray = Ray::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0));
+            (ray.origin, ray.dir) = (v(o), v(d));
+            assert!(
+                mesh.intersect(&ray).is_none() && !mesh.blocks(&ray),
+                "{o:?} {d:?}"
+            );
+        }
     }
 }

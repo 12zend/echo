@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 use echo_core::math::Vec3;
+use echo_light::integrator::PrimitiveShape;
 use echo_phenomena::{Group, Phenomenon, Placement, entries, gallery, library, surfaces};
 use rayon::prelude::*;
 
@@ -45,6 +46,17 @@ fn failures(group: Group) -> Vec<String> {
                 Ok(parts) => parts,
                 Err(e) => return Some(format!("{}: {e}", p.id)),
             };
+            // A copy without a place is not seen, and the picture does not tell.
+            let lost = parts.primitives.iter().any(|q| match &q.shape {
+                PrimitiveShape::Many(h) => h.copies().iter().any(|c| {
+                    let far = c.position.norm() + c.rotation.mul_vec(c.position).norm();
+                    !(far + c.scale).is_finite()
+                }),
+                _ => false,
+            });
+            if lost {
+                return Some(format!("{}: a copy lies nowhere", p.id));
+            }
             let n = parts.primitives.len() + parts.volumes.len() + parts.benders.len();
             let scene = gallery::stage(parts, &p.view, library::params()).ok()?;
             let shot = gallery::shoot(&scene, &p.view, (24, 18), 4, 1);

@@ -145,8 +145,9 @@ fn rice_pile(cx: &Cx) -> Result<Parts, String> {
         }
     }
     // Grains on their way from the spout to the pile.
-    let spout = base + 0.62 * wide + 0.03;
     let top = base + f64::from(pile.height[0]) * dy;
+    // The spout is held some way above the pile, however high it has grown.
+    let spout = (base + 0.62 * wide).max(top) + 0.03;
     let g = super::kit::gravity(cx)?;
     for i in 0..18u32 {
         let u = dice(&rng, i as usize, 90);
