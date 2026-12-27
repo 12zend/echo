@@ -18,6 +18,7 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
     laser::SPECKLE,
     glass::NEWTON,
     glass::PRISM,
+    glass::FIBRE,
     glow::STARS,
     glow::PENUMBRA,
 ];

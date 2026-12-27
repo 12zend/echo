@@ -253,6 +253,104 @@ fn newton(cx: &Cx) -> Result<Parts, String> {
     .into())
 }
 
+/// Index of PMMA at 589 nm, from the one-term Sellmeier fit of Sultanova et al., Acta Physica
+/// Polonica A 116, 585 (2009): `n² − 1 = 1.1819 λ² / (λ² − 0.011313 µm²)`.
+pub(super) fn pmma() -> f64 {
+    let l2 = 0.5893f64.powi(2);
+    (1.0 + 1.1819 * l2 / (l2 - 0.011_313)).sqrt()
+}
+
+/// Whether a ray that runs parallel to the axis of a rod of the radius `r`, at `offset` from the
+/// axis towards the outside of a bend of the radius `bend` (to the axis), stays inside by total
+/// reflection: it meets the outer face at `sin θ = (bend + offset) / (bend + r)`.
+///
+/// Terms: PH-08-009, PH-08-118
+#[cfg(test)]
+fn guided(n: f64, r: f64, bend: f64, offset: f64) -> bool {
+    (bend + offset) / (bend + r) >= 1.0 / n
+}
+
+/// Path of the rod: a straight run along `+x` from the lamp, a half turn upwards of the radius
+/// `bend`, and a straight run back along `−x`.
+fn rod_path(bend: f64, run: f64, y: f64) -> Vec<V> {
+    let mut path = Vec::new();
+    for i in 0..=20 {
+        path.push(v(-run + run * f64::from(i) / 20.0, y, 0.0));
+    }
+    for i in 1..=60 {
+        let a = PI * f64::from(i) / 60.0;
+        path.push(v(bend * a.sin(), y + bend * (1.0 - a.cos()), 0.0));
+    }
+    for i in 1..=20 {
+        path.push(v(-0.6 * run * f64::from(i) / 20.0, y + 2.0 * bend, 0.0));
+    }
+    path
+}
+
+fn fibre(cx: &Cx) -> Result<Parts, String> {
+    let r = 0.5 * cx.get("diameter") * 1e-3;
+    let bend = cx.get("bend") * 1e-2;
+    let (run, y) = (0.1, 0.03);
+    let path = rod_path(bend, run, y);
+    // Smooth side without ends, and flat polished ends.
+    let tube = Surf::tube(&path, 48, |_| r);
+    let side = Surf {
+        v: tube.v.clone(),
+        t: tube
+            .t
+            .iter()
+            .copied()
+            .filter(|t| {
+                let ring = |i: u32| i as usize / 48;
+                let rings = [ring(t[0]), ring(t[1]), ring(t[2])];
+                rings.iter().min() != rings.iter().max()
+            })
+            .collect(),
+    };
+    let caps = Surf {
+        v: tube.v,
+        t: tube
+            .t
+            .into_iter()
+            .filter(|t| {
+                let ring = |i: u32| i as usize / 48;
+                ring(t[0]) == ring(t[1]) && ring(t[1]) == ring(t[2])
+            })
+            .collect(),
+    };
+    let n = pmma();
+    let acrylic = Glass::from_function("PMMA (589 nm)", [0.3, 2.5], move |_| n);
+    let start = path[0];
+    // LED behind the first end, in a black holder.
+    let led = Surf::grid(24, 1, true, |a, b| {
+        let (s, c) = (2.0 * PI * a).sin_cos();
+        start - v(2e-4, 0.0, 0.0) + v(0.0, s, c) * (r * (1.0 - b))
+    });
+    let holder = Surf::block(
+        start + v(-0.03, -0.012, -0.012),
+        start + v(0.008, 0.012, 0.012),
+        0.002,
+    );
+    let mut p = vec![
+        side.round(body(acrylic.clone()))?,
+        caps.with(body(acrylic))?,
+        led.with(Material::lambertian(flat(0.5)).with_emission_spectrum(white(cx.get("lamp"))))?,
+        holder.with(matte([0.02; 3]))?,
+    ];
+    // The holder stands on a foot; the rod is held by the holder alone.
+    p.push(
+        Surf::block(
+            v(start.x - 0.025, 0.0, -0.01),
+            v(start.x + 0.003, start.y - 0.012, 0.01),
+            0.002,
+        )
+        .with(matte([0.03; 3]))?,
+    );
+    let top = Surf::block(v(-0.5, -0.03, -0.35), v(0.4, 0.0, 0.3), 0.003);
+    p.push(top.with(stuff::walnut(0.4, 6)?)?);
+    Ok(p.into())
+}
+
 pub(super) const PRISM: Phenomenon = Phenomenon {
     id: "prism",
     label: "プリズムで色に分かれる細い光",
@@ -270,6 +368,25 @@ pub(super) const PRISM: Phenomenon = Phenomenon {
     duration: None,
     view: View::new([0.416, 0.068, 0.277], [0.0, 0.06, 0.0], 13.0, Light::Studio),
     build: prism,
+};
+
+pub(super) const FIBRE: Phenomenon = Phenomenon {
+    id: "optical_fibre",
+    label: "曲げたアクリル棒の中を進む光",
+    group: Group::Light,
+    terms: &["PH-08-118", "PH-08-009"],
+    about: "白い LED の光が直径 8 mm のアクリル（PMMA）棒に入り、曲がりでも全反射で外に漏れずに\
+            先の端まで届いて光る。光ファイバーと同じ仕組み。曲げ半径が r(n+1)/(n−1) より小さいと\
+            軸に平行な光の一部が漏れる。屈折率は 589 nm の値で一定（分散は扱わない）。\
+            棒の傷や汚れによる散乱は入れていない",
+    inputs: &[
+        input("diameter", "棒の直径", "mm", 8.0, 2.0, 20.0),
+        input("bend", "曲げ半径", "cm", 4.0, 1.0, 10.0),
+        input("lamp", "LED の輝度", "cd/m²", 50_000.0, 1000.0, 1e6),
+    ],
+    duration: None,
+    view: View::new([-0.32, 0.13, 0.26], [-0.02, 0.06, 0.0], 30.0, Light::Studio),
+    build: fibre,
 };
 
 pub(super) const NEWTON: Phenomenon = Phenomenon {
@@ -360,6 +477,74 @@ mod tests {
             let r = k as f64 * step;
             let expect = (f64::from(m) * lambda * radius).sqrt();
             assert!((r - expect).abs() <= step, "{m}: {r} {expect}");
+        }
+    }
+
+    /// A bend lets every ray along the axis through when `bend/r ≥ (n+1)/(n−1)`; a trace across the
+    /// half turn with reflections at the two faces agrees with the rule for each offset.
+    #[test]
+    fn rays_stay_in_the_rod_when_the_bend_is_wide_enough() {
+        let n = pmma();
+        assert!((n - 1.4906).abs() < 5e-4, "{n}");
+        let r = 0.004;
+        let trace = |bend: f64, offset: f64| {
+            // Bend about the origin, from the polar angle 0 to π; the ray starts on the x axis.
+            let (mut p, mut d) = (V::new(bend + offset, 0.0, 0.0), V::new(0.0, 1.0, 0.0));
+            for _ in 0..10_000 {
+                // Next meeting with a circle of the radius `rho`.
+                let hit = |rho: f64| {
+                    let b = p.dot(d);
+                    let c = p.dot(p) - rho * rho;
+                    let disc = b * b - c;
+                    if disc < 0.0 {
+                        return None;
+                    }
+                    [-b - disc.sqrt(), -b + disc.sqrt()]
+                        .into_iter()
+                        .filter(|t| *t > 1e-12)
+                        .reduce(f64::min)
+                };
+                let t = [hit(bend + r), hit(bend - r)]
+                    .into_iter()
+                    .flatten()
+                    .reduce(f64::min)
+                    .unwrap();
+                p = p + d * t;
+                if p.y.atan2(p.x) < 0.0 {
+                    return true;
+                }
+                let normal = p.normalized();
+                let cos = d.dot(normal).abs();
+                if (1.0 - cos * cos).sqrt() < 1.0 / n {
+                    return false;
+                }
+                d = d - normal * (2.0 * d.dot(normal));
+            }
+            true
+        };
+        for bend in [0.012, 0.016, 0.02, 0.04] {
+            // Rays inside the rod, off its faces.
+            for k in 1..40 {
+                let offset = -r + 2.0 * r * f64::from(k) / 40.0;
+                // Tiny offsets from the edge decide nothing about the rule.
+                let edge = (bend + offset) / (bend + r) - 1.0 / n;
+                if edge.abs() < 1e-6 {
+                    continue;
+                }
+                assert_eq!(
+                    trace(bend, offset),
+                    guided(n, r, bend, offset),
+                    "{bend} {offset}"
+                );
+            }
+            let all = (1..40).all(|k| guided(n, r, bend, -r + 2.0 * r * f64::from(k) / 40.0));
+            let worst = (bend - r + 2.0 * r / 40.0) / (bend + r) >= 1.0 / n;
+            assert_eq!(all, worst, "{bend}");
+            assert_eq!(
+                guided(n, r, bend, -r),
+                bend / r >= (n + 1.0) / (n - 1.0),
+                "{bend}"
+            );
         }
     }
 }
