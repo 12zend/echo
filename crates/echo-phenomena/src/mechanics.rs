@@ -13,6 +13,7 @@ use crate::{Cx, Group, Phenomenon, input};
 
 mod flight;
 mod rub;
+mod sand;
 mod spin;
 mod swing;
 
@@ -243,6 +244,27 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         view: View::new([0.3, 0.42, 0.8], [0.0, 0.31, 0.0], 32.0, Light::Dark),
         build: rub::brake_disc,
     },
+    Phenomenon {
+        id: "foucault",
+        label: "砂を落とす振り子（フーコーの振り子）",
+        group: Group::Matter,
+        terms: &["PH-03-032"],
+        about: "長い振り子のおもりから細い砂が落ち続ける。地球の自転によるコリオリの力で、振れる面は北半球では上から見て時計回りに、一時間に 15° × sin(緯度) だけ回るので、砂の線が扇のように並ぶ。空気で振れは小さくなる（時定数は代表値、unverified）。砂の山の形は落ちた量を流れの幅に広げたもので、崩れは解かない",
+        inputs: &[
+            input("latitude", "緯度", "°", 35.0, -90.0, 90.0),
+            input("length", "糸の長さ", "m", 2.0, 0.5, 20.0),
+            input("swing", "初めの振れ", "cm", 22.0, 5.0, 28.0),
+            input("flow", "砂の流れ", "g/s", 0.03, 0.005, 0.5),
+        ],
+        duration: Some(7200.0),
+        view: View::new(
+            [0.0, 0.75, 0.55],
+            [0.0, 0.02, -0.02],
+            42.0,
+            Light::Day(25.0, 200.0),
+        ),
+        build: sand::foucault,
+    },
 ];
 
 /// Surroundings of the entries in their sample pictures.
@@ -254,6 +276,7 @@ pub(crate) const SETTINGS: &[(&str, Setting)] = &[
     ("spinning_top", Setting::Place("room")),
     ("race_down_ramp", Setting::Ground("concrete")),
     ("ballistic_trail", Setting::Place("room")),
+    ("foucault", Setting::Ground("concrete")),
 ];
 
 #[cfg(test)]

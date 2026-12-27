@@ -206,3 +206,36 @@ fn cheek_warms_as_a_half_space() {
     let want = 2.0 * q * (t / PI).sqrt() / e;
     assert!((face / want - 1.0).abs() < 0.06, "{face} {want}");
 }
+
+use super::sand::foucault_path;
+
+/// The plane of the swing turns clockwise seen from above at `Ω sin φ` in the north.
+#[test]
+fn swing_plane_turns_with_the_latitude() {
+    let lat: f64 = 0.6;
+    let spin = 7.292_115e-5;
+    let (long, time) = (2.0, 1800.0);
+    let path = foucault_path(G, long, 0.2, (lat, spin), 1e9, 0.005, time);
+    // Farthest point of the last swing.
+    let period = 2.0 * PI * (long / G).sqrt();
+    let last = (period / 0.005) as usize + 2;
+    let far = path[path.len() - last..]
+        .iter()
+        .copied()
+        .fold((0.0, 0.0), |a: (f64, f64), b| {
+            if b.0.hypot(b.1) > a.0.hypot(a.1) {
+                b
+            } else {
+                a
+            }
+        });
+    // A line through the middle: its angle modulo π, measured from east, negative is clockwise.
+    let mut angle = far.1.atan2(far.0);
+    if angle > 0.5 * PI {
+        angle -= PI;
+    } else if angle < -0.5 * PI {
+        angle += PI;
+    }
+    let want = -spin * lat.sin() * time;
+    assert!((angle / want - 1.0).abs() < 0.05, "{angle} {want}");
+}
