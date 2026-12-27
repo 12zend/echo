@@ -86,16 +86,26 @@ impl Node {
     }
 }
 
+/// The next single above or below `r`, which is a number (as `f32::next_up`, which needs Rust 1.86).
+fn step(r: f32, up: bool) -> f32 {
+    if r == 0.0 {
+        let tiny = f32::from_bits(1);
+        return if up { tiny } else { -tiny };
+    }
+    let bits = r.to_bits();
+    f32::from_bits(if (r > 0.0) == up { bits + 1 } else { bits - 1 })
+}
+
 /// Largest single at or below `v`.
 fn below(v: f64) -> f32 {
     let r = v as f32;
-    if f64::from(r) > v { r.next_down() } else { r }
+    if f64::from(r) > v { step(r, false) } else { r }
 }
 
 /// Smallest single at or above `v`.
 fn above(v: f64) -> f32 {
     let r = v as f32;
-    if f64::from(r) < v { r.next_up() } else { r }
+    if f64::from(r) < v { step(r, true) } else { r }
 }
 
 /// Four children: their boxes by axis, and where they are.
@@ -414,20 +424,11 @@ struct Entry {
 }
 
 /// Nodes still to visit. The first ones need no allocation.
+#[derive(Default)]
 struct Stack {
     near: [Entry; 24],
     len: usize,
     more: Vec<Entry>,
-}
-
-impl Default for Stack {
-    fn default() -> Self {
-        Self {
-            near: [Entry::default(); 24],
-            len: 0,
-            more: Vec::new(),
-        }
-    }
 }
 
 impl Stack {
@@ -495,4 +496,31 @@ fn sah_split(prims: &mut [Prim], axis: usize, cb: &Aabb) -> Option<usize> {
         }
     }
     (mid > 0 && mid < prims.len()).then_some(mid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Boxes in single precision hold those in double precision, by one step at most.
+    #[test]
+    fn singles_enclose() {
+        for v in [
+            0.0,
+            0.1,
+            -0.1,
+            1e-50,
+            -1e-50,
+            1.0 / 3.0,
+            1e39,
+            -1e39,
+            16_777_217.0,
+            -7.0,
+        ] {
+            let (a, b) = (below(v), above(v));
+            assert!(f64::from(a) <= v && v <= f64::from(b), "{v} {a} {b}");
+            assert!(a == b || step(a, true) == b, "{v} {a} {b}");
+            assert!(step(step(a, true), false) == a || a == f32::MAX, "{v}");
+        }
+    }
 }
