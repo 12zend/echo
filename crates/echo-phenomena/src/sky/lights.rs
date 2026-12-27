@@ -488,7 +488,10 @@ fn rays(cx: &Cx) -> Result<Parts, String> {
     let kept = 0.95;
     let eye = v(0.0, 1.7, 0.0);
     let m = [230usize, 34, 250];
-    let (from, to) = (v(-half, 0.0, middle.z - half), v(half, lo.y, middle.z + half));
+    let (from, to) = (
+        v(-half, 0.0, middle.z - half),
+        v(half, lo.y, middle.z + half),
+    );
     let grid = v(
         (to.x - from.x) / (m[0] - 1) as f64,
         (to.y - from.y) / (m[1] - 1) as f64,
