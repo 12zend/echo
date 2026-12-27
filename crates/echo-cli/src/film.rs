@@ -89,6 +89,24 @@ pub fn later(file: &SceneFile, dt: f64) -> SceneFile {
     file
 }
 
+/// The scene from a place `aside` metres to the right, turned to the same point in focus: the view of the
+/// other eye. Only the eye is asked for.
+///
+/// Terms: PH-16-009, PH-16-028
+pub fn beside(file: &SceneFile, aside: f64) -> SceneFile {
+    let mut file = file.clone();
+    let v3 = |a: [f64; 3]| Vec3::new(a[0], a[1], a[2]);
+    let c = &mut file.camera;
+    let forward = (v3(c.target) - v3(c.eye)).normalized();
+    let right = forward.cross(v3(c.up)).normalized();
+    let target = v3(c.eye) + forward * c.focus_distance_m;
+    let eye = v3(c.eye) + right * aside;
+    c.eye = [eye.x, eye.y, eye.z];
+    c.target = [target.x, target.y, target.z];
+    file.photo = None;
+    file
+}
+
 /// `v` turned by `angle` about the unit vector `axis`.
 fn about(v: Vec3<f64>, axis: Vec3<f64>, angle: f64) -> Vec3<f64> {
     if angle == 0.0 {
@@ -405,11 +423,12 @@ pub fn write_eye(
     dir: &Path,
     size: (usize, usize),
     (rgb, report): &(Vec<u8>, eye::Report),
+    name: &str,
 ) -> Result<(), CliError> {
     fs::create_dir_all(dir).map_err(err)?;
     image::RgbImage::from_raw(size.0 as u32, size.1 as u32, rgb.clone())
         .ok_or_else(|| CliError("the picture has the wrong size".into()))?
-        .save(dir.join(EYE_FILE))
+        .save(dir.join(name))
         .map_err(err)?;
     let text = serde_json::to_string_pretty(report).map_err(err)?;
     fs::write(dir.join(EYE_RECORD_FILE), text + "\n").map_err(err)

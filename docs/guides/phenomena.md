@@ -80,6 +80,9 @@ camera_turn_deg_s = [60.0, 0.0, 0.0]   # 右、上、時計回り
 age = 30.0
 before_cd_m2 = 10000.0     # 直前まで見ていた明るさ。省くと慣れた後
 seconds = 20.0
+gaze = [0.5, 0.5]          # 見つめる点。省くと全体が鮮明
+floaters = 3               # 飛蚊
+between_m = 0.063          # 両眼の絵 eye_left.png と eye_right.png
 
 [ears]                     # sound.wav：その場の人の両耳に届く音（距離、空気、地面、部屋の響き、頭の影）
 seconds = 5.0

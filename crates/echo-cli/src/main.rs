@@ -82,7 +82,16 @@ fn run_render(args: &[String], world: &World) -> Result<(), CliError> {
         echo_cli::ears::write_sound(&a.out, &heard)?;
     }
     if let Some(eye) = &taken.eye {
-        film::write_eye(&a.out, (setup.width, setup.height), eye)?;
+        film::write_eye(&a.out, (setup.width, setup.height), eye, film::EYE_FILE)?;
+    }
+    if let Some(between) = file.eye.as_ref().and_then(|e| e.between_m) {
+        for (side, name) in [(-0.5, "eye_left.png"), (0.5, "eye_right.png")] {
+            let one = film::beside(&file, side * between);
+            let taken = film::take(&one, base, &registry, &extra, a.threads)?;
+            if let Some(eye) = &taken.eye {
+                film::write_eye(&a.out, (setup.width, setup.height), eye, name)?;
+            }
+        }
     }
     eprintln!(
         "rendered {}x{} at {} spp in {:.2} s with {} thread(s) -> {}",

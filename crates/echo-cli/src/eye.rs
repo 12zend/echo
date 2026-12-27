@@ -10,10 +10,14 @@
 
 use std::f64::consts::PI;
 
-use echo_core::units::Length;
+use echo_core::rng::Rng;
+use echo_core::units::{InverseLength, Length};
 use echo_observer::output::photo;
-use echo_perception::eye_optics::retinal_illuminance;
+use echo_perception::eye_optics::{
+    blur_angle, chromatic_power, floater_apparent_angle, floater_blur_diameter, retinal_illuminance,
+};
 use echo_perception::photoreception::{bleach_evolve, mesopic_mix};
+use echo_perception::spatial_vision::blur_sigma_deg;
 use rayon::prelude::*;
 use serde::Serialize;
 
@@ -226,6 +230,133 @@ fn blurred(p: &[[f64; 3]], w: usize, h: usize, sigma: f64) -> Vec<[f64; 3]> {
     pass(&pass(p, true), false)
 }
 
+/// The short waves are out of focus when the eye is focused on yellow: blur of `Z`, which only the short
+/// waves make. Widths in degrees.
+///
+/// Terms: PH-16-033
+fn fringe(pupil: f64) -> Result<f64, CliError> {
+    let power = |nm: f64| {
+        // Power of a normal eye, 60 dioptres, for its index at 589 nm.
+        chromatic_power(Length::new(nm * 1e-9), InverseLength::new(60.0), 1.336, 1.0)
+            .map(|p| p.value())
+            .map_err(err)
+    };
+    let off = power(450.0)? - power(580.0)?;
+    let disc = blur_angle(Length::new(pupil), InverseLength::new(off)).map_err(err)?;
+    // A disc scatters like a Gaussian of a quarter of its width.
+    Ok(0.25 * disc.to_degrees())
+}
+
+/// Blurs the picture away from the point `gaze` that the eye looks at.
+///
+/// Terms: PH-16-025, PH-16-026, PH-16-027
+fn periphery(
+    p: Vec<[f64; 3]>,
+    (w, h): (usize, usize),
+    pixel: f64,
+    central: f64,
+    gaze: [f64; 2],
+) -> Result<Vec<[f64; 3]>, CliError> {
+    let (gx, gy) = (gaze[0] * w as f64, gaze[1] * h as f64);
+    // The acuity halves 2.3° from the centre (typical, unverified).
+    let width = |i: usize| {
+        let (x, y) = ((i % w) as f64 + 0.5 - gx, (i / w) as f64 + 0.5 - gy);
+        blur_sigma_deg(x.hypot(y) * pixel, central, 2.3).map_err(err)
+    };
+    let mut most = 0.0f64;
+    for i in [0, w - 1, w * (h - 1), w * h - 1] {
+        most = most.max(width(i)? / pixel);
+    }
+    let mut levels = vec![(0.0, p)];
+    let mut sigma = 0.5;
+    while levels[levels.len() - 1].0 < most {
+        let last = &levels[levels.len() - 1];
+        // Gaussians add in the squares.
+        let step = (sigma * sigma - last.0 * last.0).max(0.0).sqrt();
+        let next = blurred(&last.1, w, h, step);
+        levels.push((sigma, next));
+        sigma *= 1.6;
+    }
+    let central_px = central / pixel;
+    (0..w * h)
+        .into_par_iter()
+        .map(|i| {
+            // The blur of the centre is applied already.
+            let want = ((width(i)? / pixel).powi(2) - central_px * central_px)
+                .max(0.0)
+                .sqrt();
+            let k = levels
+                .iter()
+                .rposition(|l| l.0 <= want)
+                .unwrap_or(0)
+                .min(levels.len().saturating_sub(2));
+            let Some(above) = levels.get(k + 1) else {
+                return Ok(levels[0].1[i]);
+            };
+            let below = &levels[k];
+            let t = ((want - below.0) / (above.0 - below.0)).clamp(0.0, 1.0);
+            Ok(std::array::from_fn(|c| {
+                below.1[i][c] * (1.0 - t) + above.1[i][c] * t
+            }))
+        })
+        .collect()
+}
+
+/// Shadows of `count` threads in the vitreous body, 50 µm thick and 1.5 to 4 mm before the retina: the
+/// share of the light that is left. Their course is random.
+///
+/// Terms: PH-16-073
+fn floaters(
+    (w, h): (usize, usize),
+    pixel: f64,
+    pupil: f64,
+    count: u32,
+) -> Result<Vec<f64>, CliError> {
+    let rng = Rng::new(0x666C_6F61, 0);
+    let mut left = vec![1.0f64; w * h];
+    let retina = 17e-3;
+    for n in 0..count {
+        let u = |k| rng.uniform_f64(n, 0, k);
+        let (thick, z) = (Length::new(50e-6), Length::new(1.5e-3 + 2.5e-3 * u(0)));
+        let node = Length::new(retina);
+        let wide = floater_apparent_angle(thick, z, node)
+            .map_err(err)?
+            .to_degrees();
+        let soft = floater_blur_diameter(Length::new(pupil), z, node)
+            .map_err(err)?
+            .value()
+            / retina;
+        let soft = soft.to_degrees();
+        // A thread thinner than its penumbra takes only a part of the light.
+        let dark = wide / wide.hypot(soft);
+        let sigma = 0.35 * wide.hypot(soft) / pixel;
+        // A thread that wanders, some degrees long.
+        let (mut x, mut y) = (u(1) * w as f64, u(2) * h as f64);
+        let mut heading = 2.0 * PI * u(3);
+        let steps = (6.0 / pixel / sigma.max(0.5)).clamp(8.0, 400.0) as u32;
+        let mut thread = vec![0.0f64; w * h];
+        for i in 0..steps {
+            heading += 0.5 * (rng.uniform_f64(n, 1 + i, 0) - 0.5);
+            x += sigma.max(0.5) * heading.cos();
+            y += sigma.max(0.5) * heading.sin();
+            let r = (3.0 * sigma).ceil() as i64;
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    let (px, py) = (x as i64 + dx, y as i64 + dy);
+                    if px < 0 || py < 0 || px >= w as i64 || py >= h as i64 {
+                        continue;
+                    }
+                    let far = (px as f64 + 0.5 - x).hypot(py as f64 + 0.5 - y);
+                    let at = &mut thread[py as usize * w + px as usize];
+                    *at = at.max(dark * (-0.5 * (far / sigma).powi(2)).exp());
+                }
+            }
+        }
+        left.iter_mut().zip(thread).for_each(|(l, t)| *l *= 1.0 - t);
+    }
+    Ok(left)
+}
+
 /// Rod luminance (cd/m², scotopic) of an XYZ luminance: Ward Larson, Rushmeier & Piatko (1997), a fit
 /// over common spectra.
 ///
@@ -268,7 +399,20 @@ pub fn seen(
     let finest = acuity(level);
     // A Gaussian halves the contrast of the finest pattern at this width.
     let sigma = (0.5 * std::f64::consts::LN_2).sqrt() / (PI * finest) / pixel;
-    let sharp = blurred(&retina, w, h, sigma);
+    let open = pupil(level);
+    let mut sharp = blurred(&retina, w, h, sigma);
+    let blue = blurred(&sharp, w, h, fringe(open)? / pixel);
+    sharp.iter_mut().zip(blue).for_each(|(c, b)| c[2] = b[2]);
+    if let Some(gaze) = eye.gaze {
+        sharp = periphery(sharp, (w, h), pixel, sigma * pixel, gaze)?;
+    }
+    if eye.floaters > 0 {
+        let left = floaters((w, h), pixel, open, eye.floaters)?;
+        sharp
+            .iter_mut()
+            .zip(left)
+            .for_each(|(c, l)| *c = c.map(|v| v * l));
+    }
     let sharp32: Vec<[f32; 3]> = sharp.iter().map(|c| c.map(|v| v as f32)).collect();
     // The cones adapt to most of the colour of the light (degree unverified).
     let white = photo::temperature(&sharp32)
@@ -366,6 +510,33 @@ mod tests {
             "{day:?} {night:?}"
         );
         assert!(night.0[1] < 0.8 * night.1[1], "{night:?}");
+    }
+
+    /// Fine stripes stay where the eye looks and vanish at the side; a thread dims a white field.
+    #[test]
+    fn the_side_of_the_field_is_blurred() {
+        let (w, h) = (400, 40);
+        let p: Vec<[f64; 3]> = (0..w * h)
+            .map(|i| if i % 4 < 2 { [100.0; 3] } else { [0.0; 3] })
+            .collect();
+        let q = periphery(p, (w, h), 0.05, 0.01, [0.0, 0.5]).unwrap();
+        let swing = |x: usize| {
+            let row = &q[20 * w + x..20 * w + x + 8];
+            let y = row.iter().map(|c| c[1]);
+            y.clone().fold(0.0, f64::max) - y.fold(f64::MAX, f64::min)
+        };
+        assert!(
+            swing(0) > 60.0 && swing(380) < 10.0,
+            "{} {}",
+            swing(0),
+            swing(380)
+        );
+        let shade = floaters((200, 200), 0.05, 2e-3, 3).unwrap();
+        let darkest = shade.iter().copied().fold(1.0, f64::min);
+        assert!((0.3..0.98).contains(&darkest), "{darkest}");
+        // About one dioptre between 450 and 580 nm; the pupil of 3 mm makes a disc of 0.17°.
+        let blue = fringe(3e-3).unwrap();
+        assert!((0.02..0.08).contains(&blue), "{blue}");
     }
 
     #[test]

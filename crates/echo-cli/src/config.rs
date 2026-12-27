@@ -141,6 +141,15 @@ pub struct EyeSection {
     pub before_cd_m2: Option<f64>,
     /// Time (s) since then.
     pub seconds: f64,
+    /// Where the eye looks: share of the width and of the height, from the upper left. The picture gets
+    /// blurred away from there as the retina does it. Absent: sharp everywhere, for a person who looks
+    /// around in the picture.
+    pub gaze: Option<[f64; 2]>,
+    /// Number of floaters in the vitreous body whose shadows drift over the retina.
+    pub floaters: u32,
+    /// Distance between the eyes (m), 0.063 for most adults. Writes `eye_left.png` and `eye_right.png`,
+    /// both turned to the point in focus.
+    pub between_m: Option<f64>,
 }
 
 impl Default for EyeSection {
@@ -150,6 +159,9 @@ impl Default for EyeSection {
             pigment: 0.5,
             before_cd_m2: None,
             seconds: 0.0,
+            gaze: None,
+            floaters: 0,
+            between_m: None,
         }
     }
 }
