@@ -239,3 +239,117 @@ fn swing_plane_turns_with_the_latitude() {
     let want = -spin * lat.sin() * time;
     assert!((angle / want - 1.0).abs() < 0.05, "{angle} {want}");
 }
+
+use super::push::{BOTTLE, water_rocket_flight};
+
+/// Without gravity and drag the bottle and the water thrown out keep their momentum, and the jet
+/// starts at `√(2Δp / (ρ (1 − (A_n/A_b)²)))`.
+#[test]
+fn water_rocket_keeps_momentum() {
+    let path = water_rocket_flight(0.0, 0.7e-3, 4e5, false, 1e-5, 0.12).unwrap();
+    let (big, _, bore, _) = BOTTLE;
+    let ratio = (bore / big).powi(2);
+    let first = (2.0 * 4e5 / 998.0 / (1.0 - ratio * ratio)).sqrt();
+    assert!((path[0].out / first - 1.0).abs() < 1e-9, "{}", path[0].out);
+    let mut thrown = 0.0;
+    for w in path.windows(2) {
+        let dm = 998.0 * (w[0].water - w[1].water);
+        thrown += dm * (w[0].speed - w[0].out);
+        let total = w[1].mass * w[1].speed + thrown;
+        assert!(
+            total.abs() < 2e-3 * w[1].mass * w[1].speed.max(1.0),
+            "{total}"
+        );
+        if w[1].water <= 0.0 {
+            break;
+        }
+    }
+    assert!(path.iter().any(|s| s.water <= 0.0));
+}
+
+/// With gravity a usual rocket (4 bar, 0.7 L) has thrown its water within some 0.1 s and flies at
+/// some tens of m/s (simulations without losses of 2 L rockets give 30–50 m/s; unverified).
+#[test]
+fn water_rocket_reaches_a_usual_speed() {
+    let path = water_rocket_flight(G, 0.7e-3, 4e5, true, 2e-5, 0.3).unwrap();
+    let top = path.iter().map(|s| s.speed).fold(0.0, f64::max);
+    assert!((25.0..60.0).contains(&top), "{top}");
+    let empty = path.iter().find(|s| s.water <= 0.0).unwrap().time;
+    assert!((0.05..0.15).contains(&empty), "{empty}");
+}
+
+use super::turn::{Train, gear_radius, slider, spin_up, turntable_inertia};
+
+/// Angular momentum: `ω₂ = ω₁ I₁ / I₂`, with the weights as hand-computed cylinders.
+#[test]
+fn pulled_in_weights_spin_faster() {
+    let (m, _) = slider();
+    assert!((m - 7850.0 * PI * (0.015f64.powi(2) - 0.005f64.powi(2)) * 0.03).abs() < 1e-12);
+    let w0 = 2.0 * PI * 0.5;
+    let (_, w, r) = spin_up(w0, (0.25, 0.05), (1.0, 1.0), 3.0).unwrap();
+    let want = w0 * turntable_inertia(0.25) / turntable_inertia(0.05);
+    assert!((w / want - 1.0).abs() < 1e-3, "{w} {want}");
+    assert!((r - 0.05).abs() < 1e-6, "{r}");
+    // Most of the inertia is in the weights: the turn is several times faster.
+    assert!(w / w0 > 4.0, "{}", w / w0);
+}
+
+/// At the pitch circle a tooth is as thick as a gap; the tip and the root are one and 1.25 modules
+/// from it.
+#[test]
+fn gear_tooth_is_half_the_pitch_at_the_pitch_circle() {
+    let (n, m) = (60usize, 2e-3);
+    let pitch = 0.5 * m * n as f64;
+    let half = PI / (2.0 * n as f64);
+    assert!(gear_radius(n, m, half * 0.97) > pitch);
+    assert!(gear_radius(n, m, half * 1.03) < pitch);
+    assert!((gear_radius(n, m, 0.0) - pitch - m).abs() < 1e-12);
+    assert!((gear_radius(n, m, 2.0 * half) - pitch + 1.25 * m).abs() < 1e-12);
+}
+
+/// The weight falls as energy demands: `m g h = ½ (m r² + I₁ + (N₁/N₂)² I₂) ω²`.
+#[test]
+fn gear_train_falls_as_energy_demands() {
+    let t = Train {
+        teeth: (60, 15),
+        drum: 0.012,
+        weight: 0.2,
+        inertia: (4e-4, 2e-3),
+    };
+    let alpha = t.accel(G);
+    let time = 3.0;
+    let omega = alpha * time;
+    let h = 0.5 * alpha * time * time * t.drum;
+    let kinetic = 0.5 * (t.weight * t.drum * t.drum + 4e-4) * omega * omega
+        + 0.5 * 2e-3 * (4.0 * omega).powi(2);
+    assert!((t.weight * G * h / kinetic - 1.0).abs() < 1e-12);
+}
+
+use super::slide::tilted_block;
+
+/// The stone holds until `tan θ = μ_s`, then slides; at a fixed tilt it goes `½ g (sin θ − μ_k cos θ)
+/// t²`.
+#[test]
+fn stone_slips_at_the_static_angle() {
+    let rate = 1f64.to_radians();
+    let slip = 0.6f64.atan() / rate;
+    assert_eq!(
+        tilted_block(G, (0.6, 0.45), (rate, 1.0), 1.0, slip - 0.01)
+            .unwrap()
+            .1,
+        0.0
+    );
+    assert!(
+        tilted_block(G, (0.6, 0.45), (rate, 1.0), 1.0, slip + 0.5)
+            .unwrap()
+            .1
+            > 0.0
+    );
+    // Tilted at once to 40°, held there.
+    let most = 40f64.to_radians();
+    let (_, s) = tilted_block(G, (0.6, 0.45), (100.0, most), 10.0, 1.0).unwrap();
+    let start = 0.6f64.atan() / 100.0;
+    let a = G * (most.sin() - 0.45 * most.cos());
+    let want = 0.5 * a * (1.0 - start).powi(2);
+    assert!((s / want - 1.0).abs() < 0.01, "{s} {want}");
+}

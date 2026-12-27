@@ -12,10 +12,13 @@ use crate::shapes::{Surf, V, perpendicular, v};
 use crate::{Cx, Group, Phenomenon, input};
 
 mod flight;
+mod push;
 mod rub;
 mod sand;
+mod slide;
 mod spin;
 mod swing;
+mod turn;
 
 fn text(e: impl std::fmt::Debug) -> String {
     format!("{e:?}")
@@ -265,6 +268,85 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         ),
         build: sand::foucault,
     },
+    Phenomenon {
+        id: "water_rocket",
+        label: "水を噴いて飛び上がるペットボトルのロケット",
+        group: Group::Matter,
+        terms: &["PH-03-044", "PH-03-045"],
+        about: "空気を押し込んだ 2 L のボトルが、口から水を噴いて真上に飛ぶ。水が出るほど軽くなる（質量の変わる物の運動方程式）。水の速さはボトルの中の圧力と水の重さ（加速中は重く感じる）からベルヌーイの式で求め、空気は熱を出入りさせずに膨らむ。水がなくなると残りの空気が噴き出す。噴いた水は出たときの速さで投げ出され、その後は落ちるだけとし、粒への分かれ方と空気の抵抗は解かない。ボトルの重さ、口の太さ、抵抗係数は代表値（unverified）。PET の屈折率はガラスの値で代える",
+        inputs: &[
+            input("water", "水の量", "L", 0.7, 0.1, 1.5),
+            input("pressure", "空気の圧力（ゲージ）", "bar", 4.0, 1.0, 7.0),
+        ],
+        duration: Some(0.2),
+        view: View::new(
+            [0.9, 0.35, 1.6],
+            [0.0, 0.55, 0.0],
+            34.0,
+            Light::Day(40.0, 120.0),
+        ),
+        build: push::water_rocket,
+    },
+    Phenomenon {
+        id: "spin_faster",
+        label: "おもりを引き寄せると速く回る回転台",
+        group: Group::Matter,
+        terms: &["PH-03-051", "PH-03-038"],
+        about: "軸受けで回る棒に二つの鋼のおもり。回っている途中で糸を引いておもりを軸に寄せると、慣性モーメントが小さくなり、角運動量を保って速く回る。軸受けの摩擦と糸を引く手は入れない。棒とおもりの慣性モーメントは形と密度から求める",
+        inputs: &[
+            input("spin", "初めの回転数", "回/s", 0.5, 0.1, 2.0),
+            input("out", "初めのおもりの位置", "cm", 25.0, 10.0, 28.0),
+            input("in", "引き寄せた位置", "cm", 5.0, 3.0, 25.0),
+            input("pull", "引き寄せる時間", "s", 1.0, 0.2, 3.0),
+        ],
+        duration: Some(4.0),
+        view: View::new(
+            [0.3, 0.55, 0.8],
+            [0.0, 0.17, 0.0],
+            34.0,
+            Light::Day(40.0, 120.0),
+        ),
+        build: turn::spin_faster,
+    },
+    Phenomenon {
+        id: "gear_train",
+        label: "おもりで回る歯車とはずみ車",
+        group: Group::Matter,
+        terms: &["PH-03-039", "PH-03-038"],
+        about: "糸の張力のトルクが太鼓を回し、60 枚歯の歯車が 15 枚歯の歯車とはずみ車を 4 倍の速さで回す。はずみ車の慣性モーメントは歯車の比の 2 乗で効くので、おもりはゆっくり落ちる。歯はインボリュート（圧力角 20°、モジュール 2 mm）。摩擦と歯のすき間は入れない",
+        inputs: &[
+            input("weight", "おもりの重さ", "kg", 0.2, 0.05, 1.0),
+            input("flywheel", "はずみ車の半径", "cm", 4.5, 2.0, 6.0),
+        ],
+        duration: Some(6.0),
+        view: View::new(
+            [0.35, 0.42, 0.75],
+            [0.0, 0.3, 0.0],
+            34.0,
+            Light::Day(40.0, 120.0),
+        ),
+        build: turn::gear_train,
+    },
+    Phenomenon {
+        id: "rock_on_slope",
+        label: "ゆっくり傾けた板の上で滑り出す石",
+        group: Group::Matter,
+        terms: &["PH-03-025", "PH-03-026"],
+        about: "板を少しずつ傾ける。石は静止摩擦で止まっていて、tan θ が静止摩擦係数を超えたときに滑り出し、動摩擦で決まる加速度で滑り下りる。動摩擦は静止摩擦より小さいので、一度動くと止まらない。摩擦係数は石と木の代表値（unverified）。石の面の凹凸は乱数",
+        inputs: &[
+            input("static", "静止摩擦係数", "1", 0.6, 0.2, 1.0),
+            input("kinetic", "動摩擦係数", "1", 0.45, 0.1, 0.9),
+            input("rate", "傾ける速さ", "°/s", 1.0, 0.2, 5.0),
+        ],
+        duration: Some(40.0),
+        view: View::new(
+            [0.2, 0.35, 0.95],
+            [0.0, 0.12, 0.0],
+            32.0,
+            Light::Day(40.0, 120.0),
+        ),
+        build: slide::rock_on_slope,
+    },
 ];
 
 /// Surroundings of the entries in their sample pictures.
@@ -277,6 +359,10 @@ pub(crate) const SETTINGS: &[(&str, Setting)] = &[
     ("race_down_ramp", Setting::Ground("concrete")),
     ("ballistic_trail", Setting::Place("room")),
     ("foucault", Setting::Ground("concrete")),
+    ("water_rocket", Setting::Place("meadow")),
+    ("spin_faster", Setting::Place("room")),
+    ("gear_train", Setting::Place("room")),
+    ("rock_on_slope", Setting::Place("room")),
 ];
 
 #[cfg(test)]

@@ -146,7 +146,7 @@ pub(super) fn ballistic_trail(cx: &Cx) -> Result<Parts, String> {
 }
 
 /// Air at 20 °C, kg/m³.
-const AIR: f64 = 1.204;
+pub(super) const AIR: f64 = 1.204;
 
 /// Flight of a table-tennis ball (2.7 g, 40 mm, ITTF rules) launched at `speed` m/s and `angle` with
 /// topspin `spin` rad/s: points `(x, y)` every `every` s until it falls to `floor`.
