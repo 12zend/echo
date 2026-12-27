@@ -464,7 +464,7 @@ impl Top {
             }
         }
         Self {
-            tree: Bvh::build(&corners),
+            tree: Bvh::single(&corners),
             boxed,
             loose,
         }
