@@ -42,6 +42,8 @@ const WINDOW: i32 = 7;
 const PATCH: usize = 2;
 /// Scatter that counts as the same, in units of the standard deviation.
 const LIKENESS: f32 = 0.75;
+/// Ratio of the variances up to which a neighbour counts in full.
+const CALM: f32 = 12.0;
 /// Rows computed at once.
 const BAND: usize = 24;
 
@@ -173,6 +175,9 @@ pub fn denoise(
         .map(|i| variance[i] / luma(base(i)).powi(2))
         .collect();
     let scatter = soft(&raw, width, height);
+    // Where all is dark and still, the ratio of two zeros is one.
+    let floor = scatter.iter().sum::<f32>() / n as f32 * 1e-9 + 1e-30;
+    let scatter: Vec<f32> = scatter.into_iter().map(|v| v + floor).collect();
     let k2 = (LIKENESS * strength).powi(2);
     let mut out = vec![[0.0; 3]; n];
     out.par_chunks_mut(BAND * width)
@@ -231,7 +236,10 @@ pub fn denoise(
                             let other = gap(f.normal, g.normal) / 0.08
                                 + gap(f.albedo, g.albedo) / 0.03
                                 + (f.depth - g.depth).powi(2) / 0.01;
-                            let w = (-patch.max(0.0) - other).exp();
+                            // A neighbour that scatters far more than the pixel holds light of its own, such as
+                            // a star: it has nothing to tell about this one.
+                            let calm = (CALM * scatter[p] / scatter[q].max(1e-30)).min(1.0);
+                            let w = (-patch.max(0.0) - other).exp() * calm;
                             if w < 1e-4 {
                                 continue;
                             }
