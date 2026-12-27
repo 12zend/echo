@@ -16,9 +16,11 @@ mod scene;
 mod shape;
 mod solid;
 
+pub(crate) use bvh::Bvh;
 pub use curved::{Annulus, Cylinder, Orientation, Torus};
 pub use generate::{CupFace, CupRegion, CupSpec, CupSurfaces, disc, icosphere, revolve};
 pub use herd::{Copy as HerdCopy, Herd};
+pub(crate) use mesh::RaySetup;
 pub use mesh::{Mesh, MeshError, MeshHit, TriangleMesh};
 pub use offset::offset_ray_origin;
 pub use ray::{Hit, Ray};

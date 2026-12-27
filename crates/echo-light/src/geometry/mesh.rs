@@ -155,6 +155,8 @@ impl TriangleMesh {
 pub struct Mesh {
     mesh: TriangleMesh,
     bvh: Bvh,
+    /// Corners in the order of the leaves, next to each other in memory.
+    near: Vec<[Vec3<f64>; 3]>,
 }
 
 /// Nearest hit on a [`Mesh`].
@@ -179,7 +181,8 @@ impl Mesh {
         let corners: Vec<[Vec3<f64>; 3]> =
             (0..mesh.triangles.len()).map(|i| mesh.corners(i)).collect();
         let bvh = Bvh::build(&corners);
-        Self { mesh, bvh }
+        let near = bvh.order().iter().map(|&i| corners[i as usize]).collect();
+        Self { mesh, bvh, near }
     }
 
     /// The underlying triangle data.
@@ -187,6 +190,22 @@ impl Mesh {
     /// Terms: PH-08-002
     pub fn mesh(&self) -> &TriangleMesh {
         &self.mesh
+    }
+
+    /// Box around the triangles, `None` without any.
+    ///
+    /// Terms: PH-08-002
+    pub fn bounds(&self) -> Option<(Vec3<f64>, Vec3<f64>)> {
+        self.near
+            .iter()
+            .flatten()
+            .map(|&p| (p, p))
+            .reduce(|(a, b), (p, _)| {
+                (
+                    Vec3::new(a.x.min(p.x), a.y.min(p.y), a.z.min(p.z)),
+                    Vec3::new(b.x.max(p.x), b.y.max(p.y), b.z.max(p.z)),
+                )
+            })
     }
 
     /// Nearest hit within `[ray.t_min, ray.t_max]`, found through the BVH.
@@ -198,7 +217,11 @@ impl Mesh {
     pub fn intersect(&self, ray: &Ray) -> Option<MeshHit> {
         let setup = RaySetup::new(ray);
         let mut best = Best::new(ray.t_max);
-        self.bvh.traverse(&setup, &self.mesh, &mut best);
+        self.bvh.visit(&setup, ray.t_max, |k, _| {
+            let (t, bary) = hit_triangle(&setup, &self.near[k], best.t)?;
+            best.offer(t, self.bvh.order()[k], bary);
+            Some(best.t)
+        });
         self.finish(ray, best)
     }
 
@@ -208,8 +231,8 @@ impl Mesh {
     pub fn blocks(&self, ray: &Ray) -> bool {
         let setup = RaySetup::new(ray);
         let mut met = false;
-        self.bvh.visit(&setup, ray.t_max, |tri, limit| {
-            if !met && hit_triangle(&setup, &self.mesh.corners(tri as usize), limit).is_some() {
+        self.bvh.visit(&setup, ray.t_max, |k, limit| {
+            if !met && hit_triangle(&setup, &self.near[k], limit).is_some() {
                 met = true;
             }
             // No box is left on an empty interval.
@@ -294,7 +317,6 @@ impl Best {
 pub(crate) struct RaySetup {
     pub(crate) origin: [f64; 3],
     pub(crate) inv_dir: [f64; 3],
-    pub(crate) dir: [f64; 3],
     pub(crate) kx: usize,
     pub(crate) ky: usize,
     pub(crate) kz: usize,
@@ -324,7 +346,6 @@ impl RaySetup {
         Self {
             origin: [ray.origin.x, ray.origin.y, ray.origin.z],
             inv_dir: [1.0 / d[0], 1.0 / d[1], 1.0 / d[2]],
-            dir: d,
             kx,
             ky,
             kz,
