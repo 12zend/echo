@@ -188,7 +188,7 @@ impl Flake {
             .map(|k| if self.ice[k] { deep(self.mass[k]) } else { 0.0 })
             .collect();
         let w = self.wide as i64;
-        for _ in 0..2 {
+        for _ in 0..4 {
             let old = t.clone();
             for k in 0..t.len() {
                 if !self.ice[k] {
@@ -378,7 +378,9 @@ fn snowflake(cx: &Cx) -> Result<Parts, String> {
             .with(stuff::fleece([0.02, 0.025, 0.045], 83)?)?,
     );
     Parts::from(parts).placed(&crate::Placement {
-        position: v(0.0, 0.01, 0.0),
+        position: v(0.0, 1.0, 0.0),
+        // Everything a hundred times as large: rays need room between the faces of the thin ice.
+        scale: 100.0,
         ..crate::Placement::default()
     })
 }
@@ -728,7 +730,7 @@ pub(super) const SNOWFLAKE: Phenomenon = Phenomenon {
     label: "手袋に落ちた雪の結晶",
     group: Group::Pattern,
     terms: &["PH-19-004", "PH-09-016", "PH-19-016"],
-    about: "水蒸気が六角の格子の上を広がり、縁に凍りつく規則だけから、枝が枝を出す六方対称の結晶が育つ（Gravner と Griffeath 2008 の模型）。突き出た所ほど蒸気がよく届くので枝になり、枝の横にまた枝が出る。氷の厚さは各格子に凍った量から決める。規則の数値は同論文の樹枝状の例に近い値（unverified）で、気温や湿度との対応は解かない。背景の毛糸の繊維は乱数",
+    about: "水蒸気が六角の格子の上を広がり、縁に凍りつく規則だけから、枝が枝を出す六方対称の結晶が育つ（Gravner と Griffeath 2008 の模型）。突き出た所ほど蒸気がよく届くので枝になり、枝の横にまた枝が出る。氷の厚さは各格子に凍った量から決める。規則の数値は同論文の樹枝状の例に近い値（unverified）で、気温や湿度との対応は解かない。背景の毛糸の繊維は乱数。全体を 100 倍に拡大して置く",
     inputs: &[
         input("size", "結晶の直径", "mm", 3.0, 0.5, 8.0),
         input("vapour", "遠くの水蒸気 ρ", "1", 0.5, 0.3, 0.9),
@@ -737,12 +739,7 @@ pub(super) const SNOWFLAKE: Phenomenon = Phenomenon {
         input("minutes", "育つ時間", "分", 20.0, 5.0, 60.0),
     ],
     duration: Some(2400.0),
-    view: View::new(
-        [0.0006, 0.0172, 0.0040],
-        [0.0, 0.01, 0.0],
-        25.0,
-        Light::Overcast,
-    ),
+    view: View::new([0.06, 1.72, 0.40], [0.0, 1.0, 0.0], 25.0, Light::Overcast),
     build: snowflake,
 };
 
@@ -784,6 +781,6 @@ pub(super) const BUBBLE_RAFT: Phenomenon = Phenomenon {
         BACKDROP,
     ],
     duration: None,
-    view: View::new([0.0, 0.10, 0.075], [0.0, 0.012, 0.002], 36.0, Light::Void),
+    view: View::new([0.0, 0.128, 0.03], [0.0, 0.012, 0.002], 36.0, Light::Void),
     build: bubble_raft,
 };

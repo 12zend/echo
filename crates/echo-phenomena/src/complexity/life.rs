@@ -111,11 +111,20 @@ fn algae_bloom(cx: &Cx) -> Result<Parts, String> {
     let scum_dark = [0.05, 0.135, 0.012];
     let scum_light = [0.2, 0.36, 0.05];
     let colour = |x: f64, z: f64| {
-        let k = |t: f64| (((t / near + 1.0) * 0.5 * n as f64) as usize).min(n - 1);
+        // Between the points of the table.
+        let float = |x: f64, z: f64| {
+            let at =
+                |t: f64| ((t / near + 1.0) * 0.5 * n as f64 - 0.5).clamp(0.0, n as f64 - 1.001);
+            let (p, q) = (at(x), at(z));
+            let (i, j) = (p as usize, q as usize);
+            let (a, b) = (p.fract(), q.fract());
+            let row = |j: usize| floating[j * n + i] * (1.0 - a) + floating[j * n + i + 1] * a;
+            row(j) * (1.0 - b) + row(j + 1) * b
+        };
         // Wind heaps it on the shore.
         let bank = 1.0 + 3.5 * (-(shore(x) - z).max(0.0) / 1.6).exp();
         let m = if x.abs() < near && z.abs() < near {
-            mass * bank * floating[k(z) * n + k(x)] / mean
+            mass * bank * float(x, z) / mean
         } else {
             mass
         };
@@ -173,7 +182,7 @@ fn algae_bloom(cx: &Cx) -> Result<Parts, String> {
     // Bank of mud and stones in front, with reeds.
     let bank = |x: f64, z: f64| {
         let d = z - shore(x);
-        0.11 * d - 0.012 * d * d.max(0.0).min(3.0)
+        0.11 * d - 0.012 * d * d.clamp(0.0, 3.0)
             + 0.05 * noise(511, v(x, 0.0, z) * 1.3, 4) * smooth(-0.5, 1.0, d)
     };
     let mut ground = Surf::heights((24.0, 6.0), (620, 220), |_, _| 0.0);
@@ -619,7 +628,7 @@ fn rotting_log(cx: &Cx) -> Result<Parts, String> {
     });
     parts.push(heap.round(stuff::soil(0.55, 158)?)?);
     // Moss: small shoots on the upper side, where the log is damp. It spreads over some ten years.
-    let cover = 1.0 / (1.0 + 60.0 * (-0.5 * years).exp());
+    let cover = 1.0 / (1.0 + 60.0 * (-0.2 * years).exp());
     let shoots = (0..6u32)
         .map(|k| {
             let mut s = Surf::default();
@@ -646,7 +655,7 @@ fn rotting_log(cx: &Cx) -> Result<Parts, String> {
         .collect::<Result<Vec<_>, _>>()?;
     let mossy = |a: f64, x: f64| {
         let way = v(x, a.cos() * r, a.sin() * r);
-        a.cos() * 0.55 + 0.75 * noise(seed + 9, way * 5.0, 3) - 1.0 + 0.95 * cover
+        a.cos() * 0.55 + 0.75 * noise(seed + 9, way * 5.0, 3) - 1.25 + 0.95 * cover
     };
     let moss: Vec<HerdCopy> = (0..70_000usize)
         .into_par_iter()
@@ -1085,7 +1094,7 @@ pub(super) const ROTTING_LOG: Phenomenon = Phenomenon {
         input("seed", "形の種", "1", 1.0, 0.0, 999.0),
     ],
     duration: Some(50.0 * YEAR),
-    view: View::new([-0.95, 0.85, 1.75], [0.0, 0.12, 0.0], 40.0, Light::Overcast),
+    view: View::new([-0.75, 0.95, 1.45], [0.0, 0.07, 0.0], 40.0, Light::Overcast),
     build: rotting_log,
 };
 

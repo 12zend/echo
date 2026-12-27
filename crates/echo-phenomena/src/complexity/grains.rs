@@ -134,10 +134,9 @@ fn rice_pile(cx: &Cx) -> Result<Parts, String> {
             ),
         });
     };
-    for i in 0..long {
-        for j in 0..pile.height[i] {
-            let top = pile.height[i] - j;
-            let sliding = top <= last[i].min(3);
+    for (i, (&height, &slid)) in pile.height.iter().zip(&last).enumerate() {
+        for j in 0..height {
+            let sliding = height - j <= slid.min(3);
             for k in 0..6 {
                 put(&mut copies, i, j, k, if sliding { 0.0035 } else { 0.0 });
             }
@@ -195,37 +194,32 @@ fn rice_pile(cx: &Cx) -> Result<Parts, String> {
             shared(s, true)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let rice = crate::surfaces::with_medium("water", |_| 6.0, |_| 2600.0, 0.0)?;
-    let rice = if cx.get("clear") > 0.5 {
-        rice
-    } else {
-        stuff::Kit {
-            tones: vec![
-                crate::rgb::reflectance([0.62, 0.57, 0.46]),
-                crate::rgb::reflectance([0.8, 0.77, 0.69]),
-                crate::rgb::reflectance([0.86, 0.85, 0.8]),
+    let rice = stuff::Kit {
+        tones: vec![
+            crate::rgb::reflectance([0.62, 0.57, 0.46]),
+            crate::rgb::reflectance([0.8, 0.77, 0.69]),
+            crate::rgb::reflectance([0.86, 0.85, 0.8]),
+        ],
+        tone: stuff::grain(
+            0.55,
+            (0.0, 1.0),
+            vec![
+                stuff::term(
+                    echo_light::integrator::extended::grain::Pattern::GrainTone,
+                    0.02,
+                    0.6,
+                    61,
+                ),
+                stuff::fractal([0.0015; 3], 3, 0.25, 62),
             ],
-            tone: stuff::grain(
-                0.55,
-                (0.0, 1.0),
-                vec![
-                    stuff::term(
-                        echo_light::integrator::extended::grain::Pattern::GrainTone,
-                        0.02,
-                        0.6,
-                        61,
-                    ),
-                    stuff::fractal([0.0015; 3], 3, 0.25, 62),
-                ],
-            ),
-            index: 1.5,
-            alpha: echo_light::integrator::extended::grain::Grain::even(0.32),
-            relief: None,
-            through: 0.0,
-            lying: false,
-        }
-        .made()?
-    };
+        ),
+        index: 1.5,
+        alpha: echo_light::integrator::extended::grain::Grain::even(0.32),
+        relief: None,
+        through: 0.0,
+        lying: false,
+    }
+    .made()?;
     let tall = spout + 0.012;
     let mut glass = Surf::default();
     for s in [-1.0, 1.0] {
@@ -455,14 +449,6 @@ pub(super) const RICE_PILE: Phenomenon = Phenomenon {
     inputs: &[
         input("length", "山の長さ（場所の数）", "1", 48.0, 16.0, 90.0),
         input("feed", "加える速さ（6 粒ずつ）", "1/s", 4.0, 0.0, 50.0),
-        input(
-            "clear",
-            "米粒の中を通る光も追う（0 か 1）",
-            "1",
-            0.0,
-            0.0,
-            1.0,
-        ),
         input("seed", "乱数の種", "1", 1.0, 0.0, 999.0),
         BACKDROP,
     ],

@@ -468,9 +468,7 @@ pub(super) fn crossing(count: usize, street: f64, wide: f64, time: f64, seed: u6
             })
             .collect();
         for (p, f) in w.iter_mut().zip(pull) {
-            for k in 0..2 {
-                p.speed[k] += dt * f[k];
-            }
+            p.speed = [p.speed[0] + dt * f[0], p.speed[1] + dt * f[1]];
             let s = p.speed[0].hypot(p.speed[1]);
             let most = 1.3 * p.pace;
             if s > most {
