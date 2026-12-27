@@ -77,6 +77,28 @@ fn shining(field: Lattice, light: Spectrum) -> Result<Volume, String> {
     )
 }
 
+/// Density of soot (kg/m³) and diameter of its grains (m); typical, unverified.
+const SOOT_DENSITY: f64 = 1800.0;
+const GRAIN: f64 = 30e-9;
+
+/// Mass (kg m⁻² s⁻¹) that oxygen of the partial pressure `oxygen` (atm) burns off soot at `kelvin`: Nagle
+/// & Strickland-Constable (1962), Proc. 5th Conf. on Carbon. Coefficients as commonly quoted, not checked
+/// against the paper.
+///
+/// Terms: PH-12-005, PH-12-008
+fn soot_burning(kelvin: f64, oxygen: f64) -> f64 {
+    if oxygen <= 0.0 {
+        return 0.0;
+    }
+    // cal/mol, g cm⁻² s⁻¹.
+    let rate = |a: f64, e: f64| a * (-e / (1.987 * kelvin)).exp();
+    let (ka, kb) = (rate(20.0, 30_000.0), rate(4.46e-3, 15_200.0));
+    let (kt, kz) = (rate(1.51e5, 97_000.0), rate(21.3, -4_100.0));
+    let quick = 1.0 / (1.0 + kt / (kb * oxygen));
+    let moles = ka * oxygen / (1.0 + kz * oxygen) * quick + kb * oxygen * (1.0 - quick);
+    12.0 * moles * 10.0
+}
+
 fn candle(cx: &Cx) -> Result<Parts, String> {
     let soot_share = cx.get("soot") * 1e-6;
     let wax = 0.06;
@@ -124,21 +146,77 @@ fn candle(cx: &Cx) -> Result<Parts, String> {
     };
     let (w, top) = (0.012, base + 1.2 * tall);
     let (lo, hi) = (v(-w, base, -w), v(w, top, w));
-    // Soot grows on the rich side of the sheet and burns at the sheet.
+    // Soot grows on the rich side of the sheet. The gas carries it upwards through the sheet, and it burns
+    // on the other side as fast as oxygen eats into the grains: the yellow tip above the blue sheet.
+    let (columns, steps) = (48usize, 480usize);
+    let (dr, dy) = (w / columns as f64, 1.2 * tall / steps as f64);
+    let burnt: Vec<Vec<f64>> = (0..=columns)
+        .map(|i| {
+            // Most soot on the way up, and the diameter that is left of its grains.
+            let (mut most, mut left) = (0.0f64, 1.0f64);
+            (0..=steps)
+                .map(|j| {
+                    let y = (j as f64 + 0.5) * dy;
+                    let z = mix(v(dr * i as f64, base + y, 0.0));
+                    let x = z / zs - 1.0;
+                    let made = if x <= 0.0 {
+                        0.0
+                    } else {
+                        soot_share * (x * (1.0 - x)).max(0.0) * 4.0 * (y / (0.6 * tall)).min(1.0)
+                    };
+                    if made >= most * left.powi(3) {
+                        (most, left) = (made, 1.0);
+                    } else if x < 0.0 {
+                        let up = jet
+                            .velocity(Quantity::new(y))
+                            .map_or(1.0, |u| u.value().max(0.1));
+                        // Oxygen that is not yet used up; 0.2095 in air.
+                        let oxygen = 0.2095 * -x;
+                        left -=
+                            2.0 * soot_burning(heat(z), oxygen) / (SOOT_DENSITY * GRAIN) * dy / up;
+                        left = left.max(0.0);
+                    }
+                    most * left.powi(3)
+                })
+                .collect()
+        })
+        .collect();
     let share = tabulate(lo, hi, 129, |p| {
-        let x = mix(p) / zs - 1.0;
-        if x <= 0.0 {
-            0.0
-        } else {
-            soot_share * (x * (1.0 - x)).max(0.0) * 4.0 * ((p.y - base) / (0.6 * tall)).min(1.0)
+        let (r, y) = (
+            (p.x * p.x + p.z * p.z).sqrt() / dr,
+            ((p.y - base) / dy - 0.5).max(0.0),
+        );
+        let (i, j) = (r as usize, y as usize);
+        if i >= columns || j >= steps {
+            return 0.0;
         }
+        let (a, b) = (r - i as f64, y - j as f64);
+        (1.0 - a) * ((1.0 - b) * burnt[i][j] + b * burnt[i][j + 1])
+            + a * ((1.0 - b) * burnt[i + 1][j] + b * burnt[i + 1][j + 1])
     })?;
     let kelvin = tabulate(lo, hi, 129, |p| heat(mix(p)))?;
-    // The blue zone is the sheet near the base, where the soot has not yet formed.
+    // The radicals shine where fuel and air burn, as fast as the two mix: the rate per volume goes with the
+    // scalar dissipation |∇Z|² (Peters 1984, laminar flamelets). It is large at the foot of the flame,
+    // where the sheet is thin, and faint at the tip, where the last fuel is spread out.
+    let dissipation = |p: V| {
+        let h = 1e-4;
+        let slope = |d: V| (mix(p + d) - mix(p - d)) / (2.0 * h);
+        slope(v(h, 0.0, 0.0)).powi(2)
+            + slope(v(0.0, h, 0.0)).powi(2)
+            + slope(v(0.0, 0.0, h)).powi(2)
+    };
+    // Steepest place of the sheet at a tenth of the height, just above the wick.
+    let foot = (1..60)
+        .map(|i| v(1e-4 * f64::from(i), base + 0.1 * tall, 0.0))
+        .min_by(|a, b| (mix(*a) - zs).abs().total_cmp(&(mix(*b) - zs).abs()))
+        .map_or(1.0, dissipation);
     let blue = tabulate(lo, hi, 129, |p| {
         let x = (mix(p) / zs - 1.0) / 0.25;
         let g = (-0.5 * x * x).exp() - 0.01;
-        g.max(0.0) * (-(p.y - base) / (0.25 * tall)).exp()
+        if g <= 0.0 {
+            return 0.0;
+        }
+        g * (dissipation(p) / foot).min(1.0)
     })?;
     let wick_top = base + 0.004;
     let wick = Surf::tube(
@@ -893,3 +971,19 @@ pub(crate) static ENTRIES: &[Phenomenon] = &[
         build: light_bulb,
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Soot in lean gas of 1700 K burns off within some milliseconds, and faster when hotter or with
+    /// more oxygen.
+    #[test]
+    fn soot_burns_in_milliseconds() {
+        let life = |t, o| SOOT_DENSITY * GRAIN / (2.0 * soot_burning(t, o));
+        let usual = life(1700.0, 0.05);
+        assert!((1e-3..3e-2).contains(&usual), "{usual}");
+        assert!(life(1900.0, 0.05) < usual && life(1700.0, 0.1) < usual);
+        assert_eq!(soot_burning(1700.0, 0.0), 0.0);
+    }
+}

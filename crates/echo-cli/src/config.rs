@@ -50,6 +50,9 @@ pub struct SceneFile {
     /// Entries of the catalogue of phenomena (`echo-cli phenomena` lists them).
     #[serde(default, rename = "phenomenon")]
     pub phenomena: Vec<PhenomenonSection>,
+    /// Monitors that show the result of a lab or a picture.
+    #[serde(default, rename = "screen")]
+    pub screens: Vec<ScreenSection>,
     /// Air that all things of the scene share. Absent means that the phenomena which need air move
     /// their own.
     #[serde(default)]
@@ -65,9 +68,168 @@ pub struct SceneFile {
     /// Preview (non-physical display) options.
     #[serde(default)]
     pub preview: PreviewSection,
+    /// Photograph, developed as a camera does it. Absent means none.
+    #[serde(default)]
+    pub photo: Option<PhotoSection>,
+    /// What a person at the place of the camera sees (`eye.png`). Absent means none.
+    #[serde(default)]
+    pub eye: Option<EyeSection>,
+    /// What a person at the place of the camera hears (`sound.wav`). Absent means none.
+    #[serde(default)]
+    pub ears: Option<EarsSection>,
+    /// Movement while the shutter is open. Absent means that everything stands still.
+    #[serde(default)]
+    pub motion: Option<MotionSection>,
     /// Output options beyond the RAW, preview and metadata (T-0065). Absent means none.
     #[serde(default)]
     pub output: OutputSection,
+}
+
+/// Development of a photograph (`photo.png`). The RAW and the preview do not change.
+///
+/// Terms: PH-28-001, PH-28-004, PH-28-013
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PhotoSection {
+    /// Brighter or darker than the exposure rule, stops.
+    pub stops: f64,
+    /// Colour temperature that becomes neutral (K). Absent: found from the picture, or D65.
+    pub white_k: Option<f64>,
+    /// Finds the colour temperature of the light in the picture, as cameras do.
+    pub auto_white: bool,
+    /// Share of the light that strays in the lens (%). A coated lens has 0.5 to 3.
+    pub glare_percent: f64,
+    /// Removal of the grain that the number of samples leaves, 0 to 2. An estimate.
+    pub denoise: f64,
+    /// Compression of large differences of brightness, 0 (one exposure) to 1, as phones do it.
+    pub local: f64,
+    /// Noise of the photons and of the readout.
+    pub grain: bool,
+    /// `"Camera"`, `"Clip"` or `"SoftHighlights"`.
+    pub tone: crate::develop::Tone,
+    /// Writes `photo.jpg` too, with this quality (1 to 100).
+    pub jpeg_quality: Option<u8>,
+}
+
+impl Default for PhotoSection {
+    fn default() -> Self {
+        Self {
+            stops: 0.0,
+            white_k: None,
+            auto_white: true,
+            glare_percent: 1.0,
+            denoise: 1.0,
+            local: 0.45,
+            grain: true,
+            tone: crate::develop::Tone::Camera,
+            jpeg_quality: None,
+        }
+    }
+}
+
+/// Eye of a person at the place of the camera.
+///
+/// Terms: PH-16-010, PH-16-017, PH-16-031
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EyeSection {
+    /// Age (years). The lens scatters more with the years.
+    pub age: f64,
+    /// Colour of the iris: 0 black, 0.5 brown, 1 blue, 1.2 very light.
+    pub pigment: f64,
+    /// Luminance (cd/m²) that the eye had been adapted to before. Absent: adapted to the scene.
+    pub before_cd_m2: Option<f64>,
+    /// Time (s) since then.
+    pub seconds: f64,
+    /// Where the eye looks: share of the width and of the height, from the upper left. The picture gets
+    /// blurred away from there as the retina does it. Absent: sharp everywhere, for a person who looks
+    /// around in the picture.
+    pub gaze: Option<[f64; 2]>,
+    /// Number of floaters in the vitreous body whose shadows drift over the retina.
+    pub floaters: u32,
+    /// Distance between the eyes (m), 0.063 for most adults. Writes `eye_left.png` and `eye_right.png`,
+    /// both turned to the point in focus.
+    pub between_m: Option<f64>,
+}
+
+impl Default for EyeSection {
+    fn default() -> Self {
+        Self {
+            age: 30.0,
+            pigment: 0.5,
+            before_cd_m2: None,
+            seconds: 0.0,
+            gaze: None,
+            floaters: 0,
+            between_m: None,
+        }
+    }
+}
+
+/// Ears of a person at the place of the camera, who looks where the camera looks.
+///
+/// Terms: PH-17-001, PH-16-046
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EarsSection {
+    /// Length of the sound (s), from the time of the phenomena on.
+    pub seconds: f64,
+    /// Temperature of the air (°C).
+    pub temperature_c: f64,
+    /// Relative humidity (%).
+    pub humidity_percent: f64,
+    /// Share of the pressure that the ground sends back in the open: 1 for water and concrete, less for
+    /// grass.
+    pub ground_echo: f64,
+    /// Lower corner of a box-shaped room (m). Absent: the walls of the phenomenon `room`, or none.
+    pub room_min: Option<[f64; 3]>,
+    /// Upper corner.
+    pub room_max: Option<[f64; 3]>,
+    /// Share of the sound energy that walls, floor and ceiling take in. 0.2 for a furnished room.
+    pub wall_absorption: f64,
+}
+
+impl Default for EarsSection {
+    fn default() -> Self {
+        Self {
+            seconds: 5.0,
+            temperature_c: 20.0,
+            humidity_percent: 50.0,
+            ground_echo: 0.7,
+            room_min: None,
+            room_max: None,
+            wall_absorption: 0.2,
+        }
+    }
+}
+
+/// Movement while the shutter is open. The time of the shutter is that of `[exposure]`. The phenomena
+/// go on by themselves; their `velocity_m_s` and `spin_deg_s` move them as a whole.
+///
+/// Terms: PH-28-002, PH-28-003
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MotionSection {
+    /// Moments at which the light is gathered. The scene is computed anew for each.
+    pub slices: usize,
+    /// Time that the sensor takes to read its rows from the top to the bottom (s). 0 is a global
+    /// shutter; sensors of phones take 10 to 30 ms.
+    pub readout_s: f64,
+    /// Velocity of the camera (m/s).
+    pub camera_velocity_m_s: [f64; 3],
+    /// Turn of the camera (degrees/s): to the right, upwards, clockwise.
+    pub camera_turn_deg_s: [f64; 3],
+}
+
+impl Default for MotionSection {
+    fn default() -> Self {
+        Self {
+            slices: 8,
+            readout_s: 0.0,
+            camera_velocity_m_s: [0.0; 3],
+            camera_turn_deg_s: [0.0; 3],
+        }
+    }
 }
 
 /// Output options (T-0065).
@@ -322,9 +484,67 @@ pub struct PhenomenonSection {
     /// Time since its start (s).
     #[serde(default)]
     pub time_s: f64,
+    /// Velocity as a whole (m/s), for `[motion]` and series of pictures.
+    #[serde(default)]
+    pub velocity_m_s: [f64; 3],
+    /// Change of `rotation_deg` (degrees/s).
+    #[serde(default)]
+    pub spin_deg_s: [f64; 3],
     /// Inputs that differ from the real defaults, in the units of the catalogue.
     #[serde(default)]
     pub inputs: BTreeMap<String, f64>,
+}
+
+/// Monitor on a stand: the display of an instrument.
+///
+/// Terms: PH-28-013, PH-20-007
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenSection {
+    /// Lab whose picture it shows (`echo-cli lab list`).
+    #[serde(default)]
+    pub lab: Option<String>,
+    /// Which picture of the lab, from 0. Its curves come after its images.
+    #[serde(default)]
+    pub image: usize,
+    /// Picture file (PNG or JPEG) in place of a lab, relative to the scene file.
+    #[serde(default)]
+    pub file: Option<String>,
+    /// Where its foot stands (m).
+    #[serde(default)]
+    pub position: [f64; 3],
+    /// Turn about the vertical (degrees). 0 looks along `+z`.
+    #[serde(default)]
+    pub turn_deg: f64,
+    /// Width of the lit area (m).
+    #[serde(default = "default_screen_width")]
+    pub width_m: f64,
+    /// Luminance of white (cd/m²).
+    #[serde(default = "default_screen_white")]
+    pub white_cd_m2: f64,
+}
+
+impl Default for ScreenSection {
+    fn default() -> Self {
+        Self {
+            lab: None,
+            image: 0,
+            file: None,
+            position: [0.0; 3],
+            turn_deg: 0.0,
+            width_m: default_screen_width(),
+            white_cd_m2: default_screen_white(),
+        }
+    }
+}
+
+fn default_screen_width() -> f64 {
+    0.52
+}
+
+/// Usual for an office monitor.
+fn default_screen_white() -> f64 {
+    200.0
 }
 
 /// Air of the scene: a room, a garden or a landscape. Every flame, lamp, hot body, cup of water and
@@ -606,6 +826,13 @@ pub struct SensorSection {
     pub black_level_dn: u16,
     /// ADC bit depth, `1..=16`.
     pub adc_bits: u32,
+    /// CCD without anti-blooming: electrons above the full well run over along the column.
+    #[serde(default)]
+    pub blooming: bool,
+    /// Share of the shutter time during which a CCD shifts the picture past the light, 0 to 1. A bright
+    /// spot then draws a line over its whole column.
+    #[serde(default)]
+    pub smear: f64,
     /// Colour filter array phase: `"rggb"`, `"grbg"`, `"gbrg"` or `"bggr"` (T-0065). Absent means
     /// a monochrome sensor, the same as before the CFA existed.
     #[serde(default)]

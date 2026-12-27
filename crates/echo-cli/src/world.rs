@@ -27,6 +27,7 @@ pub const WORLD_USAGE: &str = "options of every command that draws:
        --preset <name>                                      apply presets/<name>.toml (repeatable)
        --keyframes <file> [--time <s>]                      take the parameters at one time
        --keyframes <file> --frames <n>                      draw n frames over the keys, into <out>/frame_0000 ...
+       --play <start>:<end> --frames <n>                    let the phenomena of the scene go on: n frames
        --reality                                            reject every departure from the defaults
        echo-cli compare <command ...>                       draw reality and the changed world side by side
        echo-cli presets                                     list the presets";
@@ -44,6 +45,10 @@ pub struct World {
     pub time: Option<f64>,
     /// Number of frames to draw.
     pub frames: Option<usize>,
+    /// First and last time (s) of a series of pictures of the phenomena.
+    pub play: Option<(f64, f64)>,
+    /// Time (s) by which the phenomena have gone on.
+    pub clock: f64,
     /// Rejects departures from the defaults.
     pub reality: bool,
 }
@@ -65,12 +70,25 @@ impl World {
                 "--keyframes" => world.keyframes = Some(PathBuf::from(value()?)),
                 "--time" => world.time = Some(value()?.parse().map_err(err)?),
                 "--frames" => world.frames = Some(value()?.parse().map_err(err)?),
+                "--play" => {
+                    let text = value()?;
+                    let bad = || CliError(format!("--play needs <start>:<end> in seconds: {text}"));
+                    let (a, b) = text.split_once(':').ok_or_else(bad)?;
+                    let number = |s: &str| s.parse::<f64>().map_err(|_| bad());
+                    world.play = Some((number(a)?, number(b)?));
+                }
                 "--reality" => world.reality = true,
                 _ => rest.push(arg.clone()),
             }
         }
-        if world.keyframes.is_none() && (world.time.is_some() || world.frames.is_some()) {
-            return Err(CliError("--time and --frames need --keyframes".into()));
+        if world.keyframes.is_none() && world.time.is_some() {
+            return Err(CliError("--time needs --keyframes".into()));
+        }
+        if world.keyframes.is_none() && world.play.is_none() && world.frames.is_some() {
+            return Err(CliError("--frames needs --keyframes or --play".into()));
+        }
+        if world.play.is_some() && world.frames.is_none() {
+            return Err(CliError("--play needs --frames".into()));
         }
         if world.time.is_some() && world.frames.is_some() {
             return Err(CliError("--time and --frames exclude each other".into()));
@@ -110,11 +128,16 @@ impl World {
 
     /// The times of the frames, evenly spaced from the first to the last key.
     pub fn frame_times(&self, params: &Path) -> Result<Option<Vec<f64>>, CliError> {
-        let (Some(path), Some(n)) = (&self.keyframes, self.frames) else {
+        let Some(n) = self.frames else {
             return Ok(None);
         };
-        let keys = Keyframes::from_toml_str(&read(path)?, &self.registry(params)?).map_err(err)?;
-        let (lo, hi) = keys.span();
+        let (lo, hi) = match (self.play, &self.keyframes) {
+            (Some(span), _) => span,
+            (None, Some(path)) => Keyframes::from_toml_str(&read(path)?, &self.registry(params)?)
+                .map_err(err)?
+                .span(),
+            (None, None) => return Ok(None),
+        };
         let step = if n > 1 {
             (hi - lo) / (n - 1) as f64
         } else {

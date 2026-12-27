@@ -486,6 +486,7 @@ impl Flat {
             // A ball rolls with 2/5 m r².
             let j = Self::DT / (0.4 * self.m[i] * self.r[i] * self.r[i]);
             self.spin[i] = (self.spin[i] + torque[i] * j) * (1.0 - 2.0 * Self::DT);
+            #[allow(clippy::needless_range_loop)]
             for k in 0..2 {
                 self.u[i][k] += f[i][k] * q;
                 self.p[i][k] += self.u[i][k] * Self::DT;

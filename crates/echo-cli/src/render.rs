@@ -134,7 +134,13 @@ pub(crate) fn meter(setup: &mut RenderSetup) -> Result<(), CliError> {
 ///
 /// Terms: PH-08-001, PH-28-004, PH-28-009
 pub fn render(setup: &RenderSetup, threads: usize) -> Result<Frame, CliError> {
-    let total = setup.width * setup.height;
+    expose(setup, gather(setup, threads)?)
+}
+
+/// Light on the sensor from the path tracer and, when it is on, the light tracer.
+///
+/// Terms: PH-08-001, PH-28-004
+pub(crate) fn gather(setup: &RenderSetup, threads: usize) -> Result<Estimate, CliError> {
     let (mut mu, mut xyz, mut spectral_pixels) = estimate(setup, threads)?;
     if let Some(light) = &setup.caustic_light {
         // The light tracer adds to every channel, bin and XYZ component of the path tracer
@@ -156,6 +162,17 @@ pub fn render(setup: &RenderSetup, threads: usize) -> Result<Frame, CliError> {
             *a += b;
         }
     }
+    Ok((mu, xyz, spectral_pixels))
+}
+
+/// The sensor reads the light it has gathered.
+///
+/// Terms: PH-28-004, PH-28-009
+pub(crate) fn expose(
+    setup: &RenderSetup,
+    (mu, mut xyz, spectral_pixels): Estimate,
+) -> Result<Frame, CliError> {
+    let total = setup.width * setup.height;
     let spectral = setup
         .spectral
         .as_ref()
@@ -191,6 +208,12 @@ pub fn render(setup: &RenderSetup, threads: usize) -> Result<Frame, CliError> {
             (expected, preview, develop)
         }
     };
+    let expected_e = overflow(
+        setup.overflow,
+        setup.width,
+        setup.sensor.full_well_e,
+        expected_e,
+    );
     let raw = read_frame(&setup.sensor, &expected_e, setup.seed, STREAM_SENSOR).map_err(err)?;
     Ok(Frame {
         width: setup.width,
@@ -204,45 +227,91 @@ pub fn render(setup: &RenderSetup, threads: usize) -> Result<Frame, CliError> {
     })
 }
 
+/// The charge of a CCD that runs over and is drawn along the columns.
+///
+/// Terms: PH-28-005
+pub(crate) fn overflow(
+    (blooming, smear): (bool, f64),
+    width: usize,
+    full_well: f64,
+    electrons: Vec<f64>,
+) -> Vec<f64> {
+    use echo_observer::sensor::overflow::{bloomed, smeared};
+    let e = if smear > 0.0 {
+        smeared(&electrons, width, smear)
+    } else {
+        electrons
+    };
+    if blooming {
+        bloomed(&e, width, full_well)
+    } else {
+        e
+    }
+}
+
 /// What each pixel looks at, as means over `samples` rays: a guide for [`denoise`].
 ///
 /// Terms: PH-08-007, PH-28-004
 pub fn looks(setup: &RenderSetup, samples: u32, threads: usize) -> Vec<Look> {
     let total = setup.width * setup.height;
     let mut out = vec![Look::default(); total];
-    let chunk = total.div_ceil(threads.clamp(1, total));
     let rng = Rng::new(setup.seed, STREAM_CAMERA);
     let (w, h) = (setup.width as f64, setup.height as f64);
     let (px, py) = (setup.pitch.0.value(), setup.pitch.1.value());
-    std::thread::scope(|scope| {
-        for (c, part) in out.chunks_mut(chunk).enumerate() {
-            let rng = &rng;
-            scope.spawn(move || {
-                for (k, o) in part.iter_mut().enumerate() {
-                    let i = c * chunk + k;
-                    let (x, y) = ((i % setup.width) as f64, (i / setup.width) as f64);
-                    let share = 1.0 / samples as f32;
-                    for s in 0..samples {
-                        let u = |k| rng.uniform_f64(i as u32, s, k);
-                        let (sx, sy) = ((x + u(0) - 0.5 * w) * px, (y + u(1) - 0.5 * h) * py);
-                        let lens = sample_unit_disk(u(3), u(4));
-                        let l = look(&setup.scene, primary_ray(setup, sx, sy, lens));
-                        for (k, n) in [l.normal.x, l.normal.y, l.normal.z].into_iter().enumerate() {
-                            o.albedo[k] += share * l.albedo[k] as f32;
-                            o.normal[k] += share * n as f32;
-                        }
-                        o.depth += share * (l.distance.max(1e-6).ln() as f32);
-                    }
+    let rows = out
+        .chunks_mut(setup.width)
+        .enumerate()
+        .filter(|(y, _)| wanted(setup, *y));
+    share_out(threads, rows, |(row, part)| {
+        for (column, o) in part.iter_mut().enumerate() {
+            let i = row * setup.width + column;
+            let (x, y) = (column as f64, row as f64);
+            let share = 1.0 / samples as f32;
+            for s in 0..samples {
+                let u = |k| rng.uniform_f64(i as u32, s, k);
+                let (sx, sy) = ((x + u(0) - 0.5 * w) * px, (y + u(1) - 0.5 * h) * py);
+                let lens = sample_unit_disk(u(3), u(4));
+                let l = look(&setup.scene, primary_ray(setup, sx, sy, lens));
+                for (k, n) in [l.normal.x, l.normal.y, l.normal.z].into_iter().enumerate() {
+                    o.albedo[k] += share * l.albedo[k] as f32;
+                    o.normal[k] += share * n as f32;
                 }
-            });
+                o.depth += share * (l.distance.max(1e-6).ln() as f32);
+            }
         }
     });
     out
 }
 
+/// Whether the row `y` is to be rendered.
+fn wanted(setup: &RenderSetup, y: usize) -> bool {
+    setup.rows.as_ref().is_none_or(|r| r[y])
+}
+
+/// Threads take the pieces of work one after the other, so none waits while another has much to do. A
+/// piece must not depend on the thread that does it.
+fn share_out<T: Send>(
+    threads: usize,
+    work: impl Iterator<Item = T> + Send,
+    each: impl Fn(T) + Sync,
+) {
+    let queue = std::sync::Mutex::new(work);
+    std::thread::scope(|scope| {
+        for _ in 0..threads.max(1) {
+            scope.spawn(|| {
+                loop {
+                    let next = queue.lock().expect("no thread panics here").next();
+                    let Some(piece) = next else { break };
+                    each(piece);
+                }
+            });
+        }
+    });
+}
+
 /// Per-channel photoelectrons, preview XYZ and pixel-major spectral irradiance (stride
 /// `max(bins, 1)`), as returned by [`estimate`].
-type Estimate = (Vec<[f64; 3]>, Vec<[f64; 3]>, Vec<f64>);
+pub(crate) type Estimate = (Vec<[f64; 3]>, Vec<[f64; 3]>, Vec<f64>);
 
 /// Expected photoelectrons per channel and preview XYZ per pixel, row-major, and the spectral
 /// irradiance per pixel and bin (pixel-major, stride `max(bins, 1)`).
@@ -253,31 +322,20 @@ fn estimate(setup: &RenderSetup, threads: usize) -> Result<Estimate, CliError> {
     let mut mu = vec![[0.0; 3]; total];
     let mut xyz = vec![[0.0; 3]; total];
     let mut spectral = vec![0.0; total * stride];
-    let threads = threads.clamp(1, total);
-    let chunk = total.div_ceil(threads);
-    std::thread::scope(|scope| {
-        let chunks = mu
-            .chunks_mut(chunk)
-            .zip(xyz.chunks_mut(chunk))
-            .zip(spectral.chunks_mut(chunk * stride));
-        for (chunk_index, ((mu_chunk, xyz_chunk), bin_chunk)) in chunks.enumerate() {
-            scope.spawn(move || {
-                let base = chunk_index * chunk;
-                let pixels = mu_chunk.iter_mut().zip(xyz_chunk.iter_mut());
-                for (offset, ((m, c), bins)) in pixels.zip(bin_chunk.chunks_mut(stride)).enumerate()
-                {
-                    let index = base + offset;
-                    let out = shade_pixel(
-                        setup,
-                        index as u32,
-                        index % setup.width,
-                        index / setup.width,
-                    );
-                    *m = out.mu;
-                    *c = out.xyz;
-                    bins[..nb].copy_from_slice(&out.bins);
-                }
-            });
+    let w = setup.width;
+    let rows = mu
+        .chunks_mut(w)
+        .zip(xyz.chunks_mut(w))
+        .zip(spectral.chunks_mut(w * stride))
+        .enumerate()
+        .filter(|(y, _)| wanted(setup, *y));
+    share_out(threads, rows, |(y, ((mu_row, xyz_row), bin_row))| {
+        let pixels = mu_row.iter_mut().zip(xyz_row.iter_mut());
+        for (x, ((m, c), bins)) in pixels.zip(bin_row.chunks_mut(stride)).enumerate() {
+            let out = shade_pixel(setup, (y * w + x) as u32, x, y);
+            *m = out.mu;
+            *c = out.xyz;
+            bins[..nb].copy_from_slice(&out.bins);
         }
     });
     Ok((mu, xyz, spectral))

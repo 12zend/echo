@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
+use echo_cli::develop::to_xyz;
 use echo_cli::setup::RenderSetup;
 use echo_observer::output::denoise::{Look, Parts};
 
@@ -40,6 +41,8 @@ pub struct Picture {
     pub xyz: Arc<Vec<[f32; 3]>>,
     /// The same as independent parts in linear sRGB, and what each pixel looks at, for the removal of grain.
     pub parts: Option<(Arc<Parts>, Arc<Vec<Look>>)>,
+    /// Area of a pixel of the sensor, m².
+    pub pixel_area: f64,
     /// Finished samples per pixel.
     pub samples: u32,
     /// Requested samples per pixel.
@@ -193,6 +196,7 @@ fn run(
         let xyz = Arc::new(frame.preview.pixels().iter().map(|&p| to_xyz(p)).collect());
         publish(&mut |p| {
             (p.width, p.height) = small;
+            p.pixel_area = coarse.sensor.pixel_area.value();
             p.xyz = Arc::clone(&xyz);
             p.parts = None;
             (p.samples, p.spp, p.error) = (0, job.spp, None);
@@ -228,6 +232,7 @@ fn run(
         let xyz = Arc::new(sum.iter().map(|s| to_xyz(s.map(|v| v * k))).collect());
         publish(&mut |p| {
             (p.width, p.height) = (w, h);
+            p.pixel_area = setup.sensor.pixel_area.value();
             p.xyz = Arc::clone(&xyz);
             p.parts = Some((Arc::clone(&shared), Arc::clone(&looks)));
             (p.samples, p.spp, p.error) = (done, job.spp, None);
@@ -236,16 +241,6 @@ fn run(
         });
     }
     Ok(())
-}
-
-/// Inverse of the preview's conversion (linear sRGB to XYZ, IEC 61966-2-1).
-pub(super) fn to_xyz(c: [f64; 3]) -> [f32; 3] {
-    const M: [[f64; 3]; 3] = [
-        [0.412_390_8, 0.357_584_3, 0.180_480_8],
-        [0.212_639_0, 0.715_168_7, 0.072_192_3],
-        [0.019_330_8, 0.119_194_8, 0.950_532_2],
-    ];
-    M.map(|r| (r[0] * c[0] + r[1] * c[1] + r[2] * c[2]) as f32)
 }
 
 /// Renders a document to completion on the calling thread (command line, tests).

@@ -146,6 +146,8 @@ pub struct RenderSetup {
     pub height: usize,
     /// Samples per pixel.
     pub spp: u32,
+    /// Rows to render, from the top; the others stay black. `None` renders all.
+    pub rows: Option<Vec<bool>>,
     /// Seed of all random numbers in the render.
     pub seed: u64,
     /// Path tracer settings (defaults).
@@ -154,6 +156,8 @@ pub struct RenderSetup {
     pub qe: echo_core::spectral::Spectrum,
     /// Sensor parameters, including pixel area and exposure time.
     pub sensor: SensorParams,
+    /// Charge runs over along the columns (CCD), and the share of the time of its transfer.
+    pub overflow: (bool, f64),
     /// Pixel pitch `(x, y)` on the sensor.
     pub pitch: (Length, Length),
     /// Planck constants from `params/`.
@@ -243,7 +247,19 @@ pub fn build_in_world(
     extra: &Overrides,
 ) -> Result<(RenderSetup, ParamSet), CliError> {
     let file: SceneFile = toml::from_str(text).map_err(err)?;
-    let setup = build_inner(&file, base_dir, registry, None, extra)?;
+    build_file_in_world(&file, base_dir, registry, extra)
+}
+
+/// [`build_in_world`] for a parsed scene file.
+///
+/// Terms: PH-01-039, PH-28-004
+pub fn build_file_in_world(
+    file: &SceneFile,
+    base_dir: &Path,
+    registry: &Registry,
+    extra: &Overrides,
+) -> Result<(RenderSetup, ParamSet), CliError> {
+    let setup = build_inner(file, base_dir, registry, None, extra)?;
     let mut overrides = Overrides::new();
     for (id, &value) in &file.params {
         overrides.set(id.clone(), value);
@@ -591,6 +607,10 @@ fn build_inner(
         crate::phenomena::add(p, &params, air.as_mut(), &mut scene, &mut materials)?;
     }
 
+    for s in &file.screens {
+        crate::screen::add(s, &params, base_dir, &mut scene, &mut materials)?;
+    }
+
     // Cups with water and ice (T-0063). The cup frame is mapped to the scene in `objects`.
     let mut cup_points: Vec<Vec3<f64>> = Vec::new();
     for c in &file.cups {
@@ -931,6 +951,7 @@ fn build_inner(
     // Sensor and exposure. The sunny-16 rule gives t = (N/16)^2 / ISO, so N^2 / t is fixed.
     let s = &file.sensor;
     check_unit_interval("sensor qe", s.qe)?;
+    check_unit_interval("sensor smear", s.smear)?;
     let manual = match (file.exposure.rule.as_str(), file.exposure.time_s) {
         ("sunny16" | "auto", None) => None,
         ("manual", Some(t)) if t.is_finite() && t > 0.0 => Some(t),
@@ -1046,10 +1067,12 @@ fn build_inner(
         width: r.width,
         height: r.height,
         spp: r.spp,
+        rows: None,
         seed: r.seed,
         path,
         qe,
         sensor,
+        overflow: (s.blooming, s.smear),
         pitch,
         constants,
         sun_model,
@@ -1222,7 +1245,8 @@ fn build_camera(c: &CameraSection) -> Result<ThinLensCamera, CliError> {
 /// `right`. The thin lens maps scene `+X` to sensor `-x`, so the camera `x` axis is `-right`.
 /// The camera `y` axis is the true up and `z` the forward direction. These three form a
 /// right-handed frame.
-fn camera_axes(c: &CameraSection) -> (Vec3<f64>, [Vec3<f64>; 3]) {
+/// Lens centre and camera-frame axes of a camera.
+pub(crate) fn camera_axes(c: &CameraSection) -> (Vec3<f64>, [Vec3<f64>; 3]) {
     let eye = v3(c.eye);
     let target = v3(c.target);
     let up = v3(c.up);

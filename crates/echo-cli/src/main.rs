@@ -7,9 +7,9 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use echo_cli::world::{self, World};
-use echo_cli::{CliError, err, output, render, setup};
+use echo_cli::{CliError, err, film, output};
 
-const USAGE: &str = "usage: echo-cli render <scene.toml> --out <dir> [--params <dir>] [--threads <n>]\n       echo-cli sky-dome <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli moon-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli planet-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli lab list|verify [--params <dir>]\n       echo-cli lab run <id> --out <dir> [--params <dir>]\n       echo-cli phenomena [<id>]\n       echo-cli phenomena example <id> > <scene.toml>";
+const USAGE: &str = "usage: echo-cli render <scene.toml> --out <dir> [--params <dir>] [--threads <n>]\n       echo-cli sky-dome <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli moon-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli planet-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli lab list|verify [--params <dir>]\n       echo-cli lab example <id> > <scene.toml>\n       echo-cli lab run <id> --out <dir> [--params <dir>]\n       echo-cli phenomena [<id>]\n       echo-cli phenomena example <id> > <scene.toml>";
 
 struct RenderArgs {
     scene: PathBuf,
@@ -66,10 +66,33 @@ fn run_render(args: &[String], world: &World) -> Result<(), CliError> {
     let registry = world.registry(&a.params)?;
     let started = Instant::now();
     let extra = world.overrides(&a.params, &registry)?;
-    let (setup, in_effect) = setup::build_in_world(&text, base, &registry, &extra)?;
-    world::record(&a.out, &in_effect)?;
-    let frame = render::render(&setup, a.threads)?;
-    output::write_outputs(&a.out, &setup, &frame)?;
+    let mut file: echo_cli::config::SceneFile = toml::from_str(&text).map_err(err)?;
+    if world.clock != 0.0 {
+        file = film::later(&file, world.clock);
+    }
+    let taken = film::take(&file, base, &registry, &extra, a.threads)?;
+    let setup = &taken.setup;
+    world::record(&a.out, &taken.params)?;
+    output::write_outputs(&a.out, setup, &taken.frame)?;
+    if let (Some(photo), Some(section)) = (&taken.photo, &file.photo) {
+        film::write_photo(&a.out, photo, section.jpeg_quality)?;
+    }
+    if let Some(ears) = &file.ears {
+        let heard = echo_cli::ears::hear(&file, &taken.params, ears)?;
+        echo_cli::ears::write_sound(&a.out, &heard)?;
+    }
+    if let Some(eye) = &taken.eye {
+        film::write_eye(&a.out, (setup.width, setup.height), eye, film::EYE_FILE)?;
+    }
+    if let Some(between) = file.eye.as_ref().and_then(|e| e.between_m) {
+        for (side, name) in [(-0.5, "eye_left.png"), (0.5, "eye_right.png")] {
+            let one = film::beside(&file, side * between);
+            let taken = film::take(&one, base, &registry, &extra, a.threads)?;
+            if let Some(eye) = &taken.eye {
+                film::write_eye(&a.out, (setup.width, setup.height), eye, name)?;
+            }
+        }
+    }
     eprintln!(
         "rendered {}x{} at {} spp in {:.2} s with {} thread(s) -> {}",
         setup.width,
@@ -212,6 +235,10 @@ fn run_lab_command(args: &[String], world: &World) -> Result<(), CliError> {
             } else {
                 Err(CliError(problems.join("\n")))
             }
+        }
+        ["example", id] => {
+            print!("{}", echo_cli::screen::example(id)?);
+            Ok(())
         }
         ["run", id] => {
             let out = out.ok_or_else(|| CliError(format!("missing --out <dir>\n{USAGE}")))?;
@@ -421,10 +448,15 @@ fn run_world(command: &str, args: &[String], world: &World) -> Result<(), CliErr
     let Some(times) = world.frame_times(&params)? else {
         return dispatch(command, args, world);
     };
+    if world.play.is_some() && command != "render" {
+        return Err(CliError("--play works with render only".into()));
+    }
     let out = flag_path(args, "--out", None)?;
     for (i, &time) in times.iter().enumerate() {
         let frame = World {
-            time: Some(time),
+            time: world.keyframes.is_some().then_some(time),
+            clock: if world.play.is_some() { time } else { 0.0 },
+            play: None,
             frames: None,
             ..world.clone()
         };
@@ -458,6 +490,7 @@ fn run_phenomena(args: &[String]) -> Result<(), CliError> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let text = match words.as_slice() {
         [] => echo_cli::phenomena::list(None)?,
+        ["write-docs"] => echo_cli::docs::write(std::path::Path::new("."))?,
         ["example", id] => echo_cli::phenomena::example(id)?,
         [id] => echo_cli::phenomena::list(Some(id))?,
         _ => return Err(CliError(format!("phenomena [id] | example <id>\n{USAGE}"))),

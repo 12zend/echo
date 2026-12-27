@@ -34,8 +34,7 @@ use crate::doc::{
 use crate::phenomena::{self, Built};
 use crate::{library, rgb};
 
-/// Luminous efficacy constant of the SI, lm/W (for the CIE 1931 `ȳ`).
-pub const K_M: f64 = 683.0;
+pub use echo_cli::develop::K_M;
 
 type PartKey = (usize, [u64; 12]);
 

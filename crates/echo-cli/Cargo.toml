@@ -37,6 +37,7 @@ echo-soft = { path = "../echo-soft" }
 echo-solidstate = { path = "../echo-solidstate" }
 echo-thermo = { path = "../echo-thermo" }
 echo-validate = { path = "../echo-validate" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
