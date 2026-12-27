@@ -456,7 +456,7 @@ pub(super) const RICE_PILE: Phenomenon = Phenomenon {
         BACKDROP,
     ],
     duration: Some(60.0),
-    view: View::new([0.12, 0.17, 0.5], [0.0, 0.085, 0.0], 32.0, Light::Void),
+    view: View::new([0.13, 0.2, 0.62], [0.0, 0.115, 0.0], 32.0, Light::Void),
     build: rice_pile,
 };
 
