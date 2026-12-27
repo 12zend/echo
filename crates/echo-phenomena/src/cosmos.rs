@@ -28,8 +28,11 @@ use crate::surfaces::matte;
 use crate::{Cx, Group, Phenomenon, flat, input, phases, rgb};
 
 mod galaxies;
+mod jets;
 mod lens;
 mod nebulae;
+mod seasons;
+mod stars;
 mod sun;
 
 /// Text of an error of a domain crate.
@@ -431,10 +434,79 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         view: sun::ECLIPSE_VIEW,
         build: sun::solar_corona,
     },
+    Phenomenon {
+        id: "nova",
+        label: "天の川に現れた新星",
+        group: Group::Space,
+        terms: &["PH-18-045"],
+        about: "白色矮星に降り積もった水素が燃え、暗い連星が数日で 11 等ほど明るくなって、また暗くなる。明るさは最大の絶対等級と距離から（ピークの絶対等級と減光の速さ t₂ は param）、上がりは 2 日で、そのあとは t₂ ごとに 2 等ずつ下がる。初めは 8000 K の火の玉の色で、暗くなるほど水素の Hα が強くなって赤くなる（割合は未照合）。天の川の塵で 1 kpc あたり 1 等暗く赤くなる。周りの星は銀河のモデルの数で、場所と色は乱数。殻は小さすぎて写らない。時間は 1 秒を 1 日に縮める",
+        inputs: &[SEED],
+        duration: Some(60.0),
+        view: stars::NOVA_VIEW,
+        build: stars::nova,
+    },
+    Phenomenon {
+        id: "pulsar",
+        label: "かに星雲とパルサー",
+        group: Group::Space,
+        terms: &["PH-18-019", "PH-18-020"],
+        about: "超新星の跡に残った中性子星が 33 ミリ秒で回り、磁極の光の束が視線を横切るたびに光る（周期・周期の伸び・磁軸の傾き・束の幅は param）。回転が遅くなって失うエネルギー 4π²IṖ/P³ が星雲の電子を光らせ、その 2.5 % が青白いシンクロトロンの光になる（未照合）。外側の網目の筋は水素・窒素・硫黄・酸素の線で光る。星雲の形は決まった楕円体、むらと筋は乱数。時間は本当の速さ",
+        inputs: &[SEED],
+        duration: Some(0.067),
+        view: stars::CRAB_VIEW,
+        build: stars::pulsar,
+    },
+    Phenomenon {
+        id: "seasons",
+        label: "一年の同じ時刻の太陽（アナレンマ）",
+        group: Group::Space,
+        terms: &["PH-18-054"],
+        about: "毎週同じ時計の時刻に同じ向きで撮った太陽の像を、前景の一枚に重ねた写真。地軸の傾きで太陽は夏に高く冬に低くなり、軌道が楕円で傾いているので時計の時刻とずれて 8 の字を描く。太陽の向きは地球の軌道と自転の暦の計算（歳差・光行差を含む）から求め、大気の屈折と減光は入れない。太陽の像は光を 10 万分の 1 にするフィルター越し。前景と空は 3 月の一枚。時間は 1 秒を 1 日に縮め、2027 年 1 月 1 日から始める",
+        inputs: &[
+            input("latitude", "緯度", "°", 35.0, -66.0, 66.0),
+            input("longitude", "経度（東が正）", "°", 135.0, -180.0, 180.0),
+            input(
+                "zone",
+                "時計の時刻帯（世界時からの時間）",
+                "h",
+                9.0,
+                -12.0,
+                14.0,
+            ),
+            input("hour", "撮る時刻", "h", 9.0, 6.0, 18.0),
+            input("every", "撮る間隔", "日", 7.0, 1.0, 30.0),
+        ],
+        duration: Some(365.0),
+        view: seasons::VIEW,
+        build: seasons::seasons,
+    },
+    Phenomenon {
+        id: "relativistic_jet",
+        label: "巨大楕円銀河の相対論的ジェット",
+        group: Group::Space,
+        terms: &["PH-18-023"],
+        about: "M87 のような銀河の中心から、光速に近いプラズマの噴流が出る。こちらへ向かう側の光はドップラー効果で δ^(2+α) 倍に強まり、反対側はほとんど見えない。塊は見かけの速さ β sinθ/(1−β cosθ) で光速より速く動いて見える。光はシンクロトロンの冪（α = 0.7）で青白く、銀河は古い星の黄色い光をヘルンクイストの形に置く。塊の場所と球状星団の場所は乱数。光を吸うものは無いので、視線の向きに押しつぶして置く。時間は 1 秒を 10 年に縮める",
+        inputs: &[
+            input("lorentz", "ローレンツ因子 Γ", "1", 4.0, 1.05, 20.0),
+            input("angle", "視線とジェットの角度", "°", 17.0, 2.0, 90.0),
+            input(
+                "power",
+                "ジェット自身の座標での光の強さ",
+                "10³³ W",
+                3.8,
+                0.1,
+                100.0,
+            ),
+            SEED,
+        ],
+        duration: Some(100.0),
+        view: jets::VIEW,
+        build: jets::relativistic_jet,
+    },
 ];
 
-/// Surroundings of the entries in their sample pictures: they all stand in space.
-pub(crate) const SETTINGS: &[(&str, Setting)] = &[];
+/// Surroundings of the entries in their sample pictures: most stand in space.
+pub(crate) const SETTINGS: &[(&str, Setting)] = &[("seasons", Setting::Place("meadow"))];
 
 #[cfg(test)]
 mod tests {
