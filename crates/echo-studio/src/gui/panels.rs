@@ -1249,6 +1249,10 @@ impl App {
             ui.add(Slider::new(&mut d.denoise, 0.0..=2.0))
                 .on_hover_text("計算の回数が足りずに残るざらつきを、似た画素の平均で消す。推定なので、淡い影がぼけることがある。0 で切る");
             ui.end_row();
+            ui.label("明暗の圧縮");
+            ui.add(Slider::new(&mut d.local, 0.0..=1.0))
+                .on_hover_text("明るい窓と暗い室内のような大きな明暗の差だけを縮め、細かい模様は残す。スマートフォンの HDR と同じ考え方。0 で切る（1 回の露光の写真）");
+            ui.end_row();
             ui.label("階調");
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut d.tone, Tone::Camera, "カメラ")

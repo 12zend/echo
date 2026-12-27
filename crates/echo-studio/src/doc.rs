@@ -730,6 +730,9 @@ pub struct Develop {
     /// Removal of the grain that is left by the number of samples, 0 to 2. It is an estimate.
     #[serde(default)]
     pub denoise: f64,
+    /// Compression of the large differences of brightness, 0 (one exposure) to 1, as phones do it.
+    #[serde(default)]
+    pub local: f64,
     /// Tone rendering.
     pub tone: Tone,
 }
@@ -813,6 +816,7 @@ impl Default for Document {
                 // A modern coated lens.
                 glare: 1.0,
                 denoise: 1.0,
+                local: 0.45,
                 tone: Tone::Camera,
             },
             render: RenderSettings {

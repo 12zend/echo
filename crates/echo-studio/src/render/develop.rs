@@ -101,7 +101,13 @@ pub fn exposed(p: &super::engine::Picture, d: &Develop) -> Vec<[f32; 3]> {
         }
         _ => p.xyz.to_vec(),
     };
-    photo::glare(&clean, size, d.glare * 1e-2)
+    let lit = photo::glare(&clean, size, d.glare * 1e-2);
+    if d.local <= 0.0 {
+        return lit;
+    }
+    // `Y` that the exposure makes middle grey.
+    let grey = 10.0 / d.iso / shutter(&lit, d) / K_M;
+    photo::compressed(&lit, size, grey, d.local)
 }
 
 /// 8-bit RGBA of the picture.
@@ -138,6 +144,7 @@ mod tests {
             white_k: None,
             auto_white: false,
             glare: 0.0,
+            local: 0.0,
             denoise: 0.0,
             tone: Tone::Clip,
         }

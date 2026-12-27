@@ -10,6 +10,11 @@
 //! - Curve. Print and screen hold less range than the light. The response of film and of cameras is an
 //!   S-shaped curve over the logarithm of the exposure (Hurter & Driffield 1890); here
 //!   `y = x^γ / (x^γ + c)`, which prints middle grey a little lighter (`0.21`, a taste of camera makers, not physics) and compresses the lights softly.
+//! - Range. A window seen from inside of a room is a hundred times as bright as the walls around it, more
+//!   than a print can show. The camera of a phone takes several exposures and joins them (Mertens et al. 2007,
+//!   Hasinoff et al. 2016), which comes to an exposure of its own for each part of the picture: the slow
+//!   changes of the brightness are compressed, the detail on them is kept (Durand & Dorsey 2002). The slow part
+//!   is found by the guided filter (He, Sun & Tang 2010), which keeps the edges of large things.
 //!
 //! Terms: PH-28-006, PH-28-009, PH-28-013
 
@@ -128,6 +133,82 @@ fn locus(t: f64) -> [f64; 2] {
     ]
 }
 
+/// Mean over the square of the radius `r` around each pixel, cut off at the border.
+fn boxed(p: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+    // Rows of the picture and of its transpose in turn.
+    let pass = |p: &[f32], w: usize, h: usize| -> Vec<f32> {
+        let mut out = vec![0.0f32; w * h];
+        out.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+            let line = &p[y * w..(y + 1) * w];
+            let mut sum = vec![0.0f64; w + 1];
+            for (x, v) in line.iter().enumerate() {
+                sum[x + 1] = sum[x] + f64::from(*v);
+            }
+            for (x, o) in row.iter_mut().enumerate() {
+                let (a, b) = (x.saturating_sub(r), (x + r + 1).min(w));
+                *o = ((sum[b] - sum[a]) / (b - a) as f64) as f32;
+            }
+        });
+        let mut turned = vec![0.0f32; w * h];
+        turned.par_chunks_mut(h).enumerate().for_each(|(x, col)| {
+            col.iter_mut()
+                .enumerate()
+                .for_each(|(y, v)| *v = out[x + w * y]);
+        });
+        turned
+    };
+    pass(&pass(p, w, h), h, w)
+}
+
+/// Compresses the slow changes of the brightness of XYZ pixels: a part that is `n` stops brighter than `grey`
+/// (the `Y` that becomes middle grey) ends up `(1 − strength) n` stops brighter. Dark parts are raised by at
+/// most 4 stops, as their noise would come up with them.
+///
+/// Terms: PH-28-013
+pub fn compressed(
+    p: &[[f32; 3]],
+    (w, h): (usize, usize),
+    grey: f64,
+    strength: f64,
+) -> Vec<[f32; 3]> {
+    if strength <= 0.0 || !(grey > 0.0 && grey.is_finite()) || w * h == 0 {
+        return p.to_vec();
+    }
+    // Stops above grey. The guide needs no more than the range that a picture can use.
+    let stops: Vec<f32> = p
+        .par_iter()
+        .map(|c| (f64::from(c[1]) / grey).max(1e-6).log2().clamp(-9.0, 9.0) as f32)
+        .collect();
+    let r = (w.max(h) / 14).max(1);
+    // Changes below about a stop count as detail.
+    let least = 0.8f32;
+    let mean = boxed(&stops, w, h, r);
+    let square: Vec<f32> = stops.par_iter().map(|v| v * v).collect();
+    let square = boxed(&square, w, h, r);
+    let slope: Vec<f32> = square
+        .par_iter()
+        .zip(&mean)
+        .map(|(s, m)| {
+            let var = (s - m * m).max(0.0);
+            var / (var + least)
+        })
+        .collect();
+    let shift: Vec<f32> = slope
+        .par_iter()
+        .zip(&mean)
+        .map(|(a, m)| m * (1.0 - a))
+        .collect();
+    let (slope, shift) = (boxed(&slope, w, h, r), boxed(&shift, w, h, r));
+    p.par_iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let slow = f64::from(slope[i] * stops[i] + shift[i]);
+            let gain = (-strength * slow).min(4.0).exp2() as f32;
+            c.map(|v| v * gain)
+        })
+        .collect()
+}
+
 /// Colour temperature (K) that the light of a picture as a whole comes nearest to, from XYZ pixels.
 /// Every lit pixel counts with its colour only, and the less, the further that is from the colours of light
 /// sources: a red wall or a green meadow says little about the light on it. `None` for a black picture.
@@ -188,6 +269,26 @@ mod tests {
         assert!((sum / 1000.0 - 1.0).abs() < 0.02, "{sum}");
         assert!(g[64 + w * 48][1] < 990.0);
         assert!(g[70 + w * 48][1] > g[100 + w * 48][1] && g[100 + w * 48][1] > 0.0);
+    }
+
+    /// Two halves 8 stops apart come within 4 at half the strength; fine stripes keep their contrast.
+    #[test]
+    fn the_range_is_compressed_and_detail_is_kept() {
+        let (w, h) = (280, 60);
+        let p: Vec<[f32; 3]> = (0..w * h)
+            .map(|i| {
+                let x = i % w;
+                let side = if x < w / 2 { 1.0 / 16.0 } else { 16.0 };
+                [side * if x % 4 < 2 { 1.0 } else { 1.1 }; 3]
+            })
+            .collect();
+        let c = compressed(&p, (w, h), 1.0, 0.5);
+        let at = |x: usize| f64::from(c[x + w * 30][1]);
+        let apart = (at(240) / at(40)).log2();
+        assert!((3.8..4.6).contains(&apart), "{apart}");
+        let stripe = at(42) / at(40);
+        assert!((1.08..1.11).contains(&stripe), "{stripe}");
+        assert_eq!(compressed(&p, (w, h), 1.0, 0.0), p);
     }
 
     #[test]

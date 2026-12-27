@@ -565,9 +565,10 @@ impl Document {
             _ => sky,
         };
         self.world.sky = sky;
-        // Long shadows show the relief of sand.
-        if let Light::Day(elevation, azimuth) = view.light
-            && elevation < 20.0
+        // The Sun stands where the entry wants it: beside the window, behind a shower, low over sand.
+        if let Light::Day(elevation, azimuth)
+        | Light::Sky(elevation, azimuth)
+        | Light::Bare(elevation, azimuth) = view.light
         {
             crate::render::build::sun_at(&mut self.world.sky, elevation, azimuth);
         }
@@ -674,6 +675,16 @@ mod tests {
         let right = middle(&d);
         d.world.air.as_mut().unwrap().wind = [-0.15, 0.0];
         assert!(right > 0.01 && middle(&d) < -0.01);
+    }
+
+    /// The Sun stands where the entry wants it, high or low.
+    #[test]
+    fn the_sun_follows_the_entry() {
+        for id in ["living_room", "ice_halo"] {
+            let usual = Document::default().world.sky;
+            let (d, _) = doc(id);
+            assert_ne!(d.world.sky, usual, "{id}");
+        }
     }
 
     /// Every entry has a view, and one that is not computed yet is asked for in the background.
