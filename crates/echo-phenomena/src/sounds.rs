@@ -9,6 +9,12 @@ use crate::shapes::{V, v};
 use crate::{Cx, Phenomenon};
 use echo_params::ParamSet;
 
+mod air;
+mod impacts;
+mod kit;
+mod tones;
+mod water;
+
 /// Samples per second of a voice.
 pub const RATE: f64 = 48_000.0;
 
@@ -56,12 +62,236 @@ pub struct Sound {
 }
 
 /// Entries that can be heard.
-pub const SOUNDS: &[Sound] = &[Sound {
-    id: "bouncing_ball",
-    terms: &["PH-17-043", "PH-03-020", "PH-17-002"],
-    about: "はずむたびに球が急に止まって押し返す空気の音。床の板の響きは入れていない。触れている時間は代表値",
-    make: bouncing_ball,
-}];
+pub const SOUNDS: &[Sound] = &[
+    Sound {
+        id: "bouncing_ball",
+        terms: &["PH-17-043", "PH-03-020", "PH-17-002"],
+        about: "はずむたびに球が急に止まって押し返す空気の音。床の板の響きは入れていない。触れている時間は代表値",
+        make: bouncing_ball,
+    },
+    Sound {
+        id: "lightning",
+        terms: &["PH-09-027"],
+        about: "絵と同じ道の各部から短い圧力の波（N 波）が出る。遠い部分ほど遅れて届くので長く鳴る。枝と、繰り返しの放電は入れていない。道の細かい折れは乱数。1 m あたりの熱と音になる割合は桁の値",
+        make: air::lightning,
+    },
+    Sound {
+        id: "campfire",
+        terms: &["PH-17-002"],
+        about: "炎の揺らぎの低い音と、木の中の蒸気が割れ目から噴き出すはぜる音。はぜる時刻と大きさは乱数で、数と体積は桁の値",
+        make: air::campfire,
+    },
+    Sound {
+        id: "gas_burner",
+        terms: &["PH-17-002", "PH-17-041"],
+        about: "流れの揺れで燃える量が変わり、膨らむ気体が空気を押す音と、ガスの細い噴流の音。揺れの大きさは桁の値",
+        make: air::gas_burner,
+    },
+    Sound {
+        id: "tap_stream",
+        terms: &["PH-17-022"],
+        about: "滴が水面に落ちて閉じ込めた泡が鳴る。滴の来る時刻は絵と同じ。下に浅い水があるとした。どの滴が泡を作るかと泡の大きさは乱数",
+        make: water::tap_stream,
+    },
+    Sound {
+        id: "jet_transition",
+        terms: &["PH-17-022"],
+        about: "乱れた右の水だけが空気を巻き込み、泡が鳴る。滑らかな左の水は鳴らない。巻き込む量は桁の値",
+        make: water::jet_transition,
+    },
+    Sound {
+        id: "pond_ripples",
+        terms: &["PH-17-022"],
+        about: "滴がくぼみの底に閉じ込めた泡の音。滴の時刻と場所は絵と同じ。泡の大きさは乱数",
+        make: water::pond_ripples,
+    },
+    Sound {
+        id: "sea",
+        terms: &["PH-17-022", "PH-05-038"],
+        about: "白波が巻き込んだ泡の音の重なり。白波の広さは風で決まり、砕ける時刻は乱数。巻き込む空気の量は桁の値",
+        make: water::sea,
+    },
+    Sound {
+        id: "breaking_wave",
+        terms: &["PH-17-022", "PH-05-038"],
+        about: "波頭が横へ順に落ち、巻き込んだ空気が泡に分かれて鳴る。空気の量は波の高さの二乗で決める。泡の雲が吸う分は桁の値。空気の筒から押し出される低い音の強さは、高さ 1 m の波の測定に合わせて決めた",
+        make: water::breaking_wave,
+    },
+    Sound {
+        id: "rain_shower",
+        terms: &["PH-17-002"],
+        about: "雨粒が葉や土を押す力の変化が空気を揺らす。粒の数は絵と同じ。粒ごとの時刻は乱数。水たまりの泡の音は入れていない",
+        make: water::rain_shower,
+    },
+    Sound {
+        id: "soda",
+        terms: &["PH-17-002"],
+        about: "水面で割れる泡から、表面張力で押されていた気体が出る音。時刻と大きさは絵と同じ。1 m では聞こえないほど小さい",
+        make: water::soda,
+    },
+    Sound {
+        id: "fountain",
+        terms: &["PH-17-022"],
+        about: "落ちた水が巻き込んだ泡の音。水の量と落ちる高さは絵と同じ。巻き込む空気の割合は桁の値",
+        make: water::fountain,
+    },
+    Sound {
+        id: "boiling_pot",
+        terms: &["PH-17-022"],
+        about: "蒸気の泡が離れ、合わさるときの響き。蒸気の量と泡の大きさは絵と同じ。揺れの大きさは桁の値で、鍋の板の響きは入れていない",
+        make: water::boiling_pot,
+    },
+    Sound {
+        id: "deep_fry",
+        terms: &["PH-17-022"],
+        about: "衣の水が油の中で蒸気になって出る泡の音。皮が厚くなるほど静かになる。油も水と同じ重さとみなす",
+        make: water::deep_fry,
+    },
+    Sound {
+        id: "sink_vortex",
+        terms: &["PH-17-022"],
+        about: "渦の芯が排水口に届くと空気を吸い込み、大きな泡がごぼごぼ鳴る。吸い込む間合いは乱数で、量は桁の値。管の響きは入れていない",
+        make: water::sink_vortex,
+    },
+    Sound {
+        id: "cornstarch",
+        terms: &["PH-17-002"],
+        about: "皿を揺するスピーカーの音。粉の水がはねる音は入れていない",
+        make: water::cornstarch,
+    },
+    Sound {
+        id: "guitar_string",
+        terms: &["PH-17-035", "PH-17-012"],
+        about: "弦が駒を引く力で胴が揺れて鳴る。弦の動きは絵と同じ。胴の共鳴は代表的な 15 個で、特定のギターではない",
+        make: tones::guitar_string,
+    },
+    Sound {
+        id: "drum_head",
+        terms: &["PH-17-036", "PH-17-011"],
+        about: "砂が跳ねる強さで鳴り続ける膜の一つの振動。膜の張りは代表値。膜と一緒に動く空気の重さと、砂の音は入れていない",
+        make: tones::drum_head,
+    },
+    Sound {
+        id: "chladni",
+        terms: &["PH-17-011", "PH-17-023"],
+        about: "砂が跳ねる強さで鳴り続ける鋼の板の一つの振動。砂の音は入れていない",
+        make: tones::chladni,
+    },
+    Sound {
+        id: "rubens_tube",
+        terms: &["PH-17-011"],
+        about: "管を鳴らすスピーカーの裏から漏れる音と、炎の大きさが揺れる音。共鳴の鋭さと炎の遅れは桁の値",
+        make: tones::rubens_tube,
+    },
+    Sound {
+        id: "kundt_tube",
+        terms: &["PH-17-011"],
+        about: "管を鳴らす音がピストンの所から漏れる。粉が動き出す速さは桁の値",
+        make: tones::kundt_tube,
+    },
+    Sound {
+        id: "tuning_fork_water",
+        terms: &["PH-17-023"],
+        about: "二本の枝が逆に動いて打ち消し合う、とても小さい音。水のしぶきの音は入れていない",
+        make: tones::tuning_fork_water,
+    },
+    Sound {
+        id: "dominoes",
+        terms: &["PH-17-043", "PH-17-023"],
+        about: "絵と同じ剛体の計算で当たった時刻と強さを求め、一枚ずつ両端の自由な棒として鳴らす。机の響きは入れていない。硬さは代表値",
+        make: impacts::dominoes,
+    },
+    Sound {
+        id: "wall_hit",
+        terms: &["PH-17-043", "PH-17-023"],
+        about: "絵と同じ剛体の計算で当たった時刻と強さを求め、木片を短い棒として鳴らす。床の響きは入れていない。木の硬さは代表値",
+        make: impacts::wall_hit,
+    },
+    Sound {
+        id: "broken_window",
+        terms: &["PH-17-043", "PH-17-023"],
+        about: "球が窓を押す音、割れた破片の響き、地面に落ちて砕ける音。割れるかどうかは絵と同じ式。破片の数・大きさ・落ち方は乱数",
+        make: impacts::broken_window,
+    },
+    Sound {
+        id: "whip",
+        terms: &["PH-17-040"],
+        about: "絵と同じむちの速さから、先の後ろにできる渦が鳴る風切り音。先が音より速くなったときだけ衝撃波が出る",
+        make: impacts::whip,
+    },
+    Sound {
+        id: "grain_pile",
+        terms: &["PH-17-043"],
+        about: "粒が跳ねるたびに空気が揺れるさらさらした音。粒の数と落ちる間隔は絵と同じ。跳ね方は一粒ずつの式と乱数",
+        make: impacts::grain_pile,
+    },
+    Sound {
+        id: "brake_disc",
+        terms: &["PH-17-042", "PH-25-010"],
+        about: "こする音がディスクの固有の音で響き、遅くなると鳴きが出る。鳴きの強さと出始める速さは桁の値",
+        make: impacts::brake_disc,
+    },
+    Sound {
+        id: "spark_gap",
+        terms: &["PH-17-002"],
+        about: "火花の熱が作る短い衝撃波。強さは瓶にたまったエネルギーで決まる",
+        make: air::spark_gap,
+    },
+    Sound {
+        id: "tesla_coil",
+        terms: &["PH-17-002"],
+        about: "放電のたびに出る短い衝撃波が続いて、放電の回数の高さのうなりになる。熱になる割合は桁の値",
+        make: air::tesla_coil,
+    },
+    Sound {
+        id: "climbing_arc",
+        terms: &["PH-17-002"],
+        about: "交流で一秒に 100 回強まるアークの熱が空気を膨らませる音（電源は 50 Hz とする）。昇って切れ、打ち直す音も入る",
+        make: air::climbing_arc,
+    },
+    Sound {
+        id: "tornado",
+        terms: &["PH-17-041"],
+        about: "地面の物に当たる風の唸り。音の強さは風の六乗で決まり、係数は桁の値。風と一緒に回る",
+        make: air::tornado,
+    },
+    Sound {
+        id: "dust_devil",
+        terms: &["PH-17-041"],
+        about: "小石や草に当たる風の音。音の強さは風の六乗で決まり、係数は桁の値。風と一緒に回る",
+        make: air::dust_devil,
+    },
+    Sound {
+        id: "water_rocket",
+        terms: &["PH-17-041", "PH-17-002"],
+        about: "水が噴き出す音と、水がなくなって残りの空気が吹き出す音。時刻は絵と同じ式。水の音になる割合は桁の値",
+        make: air::water_rocket,
+    },
+    Sound {
+        id: "shock_diamonds",
+        terms: &["PH-17-041"],
+        about: "超音速の噴流が空気と混ざる轟音と、衝撃波の列が作る甲高い音（スクリーチ）。音になる割合は桁の値。向きによる違いは入れていない",
+        make: air::shock_diamonds,
+    },
+    Sound {
+        id: "schlieren_bullet",
+        terms: &["PH-17-026"],
+        about: "弾が 1 m 横を通ったときの衝撃波（ホイッタムの式）。銃声は入れていない。円錐形に広がる向きは入れていない",
+        make: air::schlieren_bullet,
+    },
+    Sound {
+        id: "vapour_cone",
+        terms: &["PH-17-041"],
+        about: "音とほぼ同じ速さで来る飛行機のエンジンの噴流の音。エンジンの値は代表値。機体の衝撃波は入れていない",
+        make: air::vapour_cone,
+    },
+    Sound {
+        id: "contrail",
+        terms: &["PH-17-041"],
+        about: "高い空を行く旅客機のエンジンの噴流の音。エンジンの値は代表値",
+        make: air::contrail,
+    },
+];
 
 /// Sound of the entry `id`.
 pub fn find(id: &str) -> Option<&'static Sound> {
@@ -106,7 +336,7 @@ fn bouncing_ball(cx: &Cx, seconds: f64) -> Result<Vec<Voice>, String> {
     let mut t = speed / g;
     let mut voices = Vec::new();
     let (rho, c) = AIR;
-    while t < seconds && speed > 0.05 {
+    while t < cx.time + seconds && speed > 0.05 {
         // ∫ a dt over the contact is the change of speed.
         let peak = (1.0 + back) * speed * std::f64::consts::PI / (2.0 * contact);
         let n = (contact * RATE).ceil() as usize;
@@ -114,14 +344,120 @@ fn bouncing_ball(cx: &Cx, seconds: f64) -> Result<Vec<Voice>, String> {
             let s = i as f64 / RATE / contact;
             peak * std::f64::consts::PI / contact * (std::f64::consts::PI * s).cos()
         };
-        let pressure = (0..n)
+        // A contact that has begun before the time asked for is heard from its middle.
+        let past = ((cx.time - t) * RATE).ceil().max(0.0) as usize;
+        let pressure: Vec<f32> = (past..n)
             .map(|i| (rho * radius.powi(3) * slope(i) / c) as f32)
             .collect();
-        voices.push(Voice::at(v(0.0, radius, 0.0), t, pressure));
+        if !pressure.is_empty() {
+            let start = (t - cx.time + past as f64 / RATE).max(0.0);
+            voices.push(Voice::at(v(0.0, radius, 0.0), start, pressure));
+        }
         speed *= back;
         t += 2.0 * speed / g;
     }
     Ok(voices)
+}
+
+/// Measures of a sound, for the tests: none of them uses the parts that make it.
+#[cfg(test)]
+mod check {
+    use super::{AIR, RATE, Voice};
+    use crate::shapes::V;
+    use std::f64::consts::PI;
+
+    /// Sum of all voices, each at one metre.
+    pub(super) fn heard_from(id: &str, given: &[(&str, f64)], time: f64, seconds: f64) -> Vec<f64> {
+        let given: Vec<(String, f64)> = given.iter().map(|(k, x)| ((*k).into(), *x)).collect();
+        let list = crate::find(id)
+            .unwrap()
+            .listen(crate::library::params(), &given, time, seconds)
+            .unwrap();
+        let mut out = vec![0.0; (seconds * RATE) as usize];
+        for w in list {
+            let first = (w.start.max(0.0) * RATE).round() as usize;
+            for (i, p) in w.pressure.iter().enumerate() {
+                if let Some(o) = out.get_mut(first + i) {
+                    *o += f64::from(*p);
+                }
+            }
+        }
+        out
+    }
+
+    /// Voices at rest at the place `ear`: late by r/c, weaker by 1/r.
+    pub(super) fn carried(list: &[Voice], ear: V, seconds: f64) -> Vec<f64> {
+        let mut out = vec![0.0; (seconds * RATE) as usize];
+        for w in list {
+            let r = (w.path[0].1 - ear).norm();
+            let first = ((w.start + r / AIR.1) * RATE).round() as i64;
+            for (i, p) in w.pressure.iter().enumerate() {
+                let j = first + i as i64;
+                if j >= 0 && (j as usize) < out.len() {
+                    out[j as usize] += f64::from(*p) / r;
+                }
+            }
+        }
+        out
+    }
+
+    /// Sound pressure level, dB over 20 µPa.
+    pub(super) fn level(p: &[f64]) -> f64 {
+        let mean = p.iter().map(|x| x * x).sum::<f64>() / p.len().max(1) as f64;
+        10.0 * (mean / 4e-10).max(1e-12).log10()
+    }
+
+    /// Amplitude of the tone `f` under a Hann window.
+    pub(super) fn strength(p: &[f64], f: f64) -> f64 {
+        let n = p.len() as f64;
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, x) in p.iter().enumerate() {
+            let w = 1.0 - (2.0 * PI * (i as f64 + 0.5) / n).cos();
+            let (s, c) = (2.0 * PI * f * i as f64 / RATE).sin_cos();
+            re += x * w * c;
+            im += x * w * s;
+        }
+        2.0 * re.hypot(im) / n
+    }
+
+    /// Power spectrum: width of a line (Hz) and the lines.
+    fn spectrum(p: &[f64]) -> (f64, Vec<f64>) {
+        use echo_micro::quantum::{Complex, fft};
+        let n = p.len().next_power_of_two();
+        let mut a: Vec<Complex> = p
+            .iter()
+            .enumerate()
+            .map(|(i, x)| {
+                let w = 1.0 - (2.0 * PI * (i as f64 + 0.5) / p.len() as f64).cos();
+                Complex::new(x * w, 0.0)
+            })
+            .collect();
+        a.resize(n, Complex::ZERO);
+        let a = fft(&a).unwrap();
+        (
+            RATE / n as f64,
+            a[..n / 2].iter().map(|c| c.norm2()).collect(),
+        )
+    }
+
+    /// Strongest tone between two others.
+    pub(super) fn peak_tone<T: Copy + Into<f64>>(p: &[T], lo: f64, hi: f64) -> f64 {
+        let p: Vec<f64> = p.iter().map(|x| (*x).into()).collect();
+        let (df, s) = spectrum(&p);
+        (0..s.len())
+            .filter(|k| (lo..hi).contains(&(*k as f64 * df)))
+            .max_by(|a, b| s[*a].total_cmp(&s[*b]))
+            .map_or(0.0, |k| k as f64 * df)
+    }
+
+    /// Power between two tones, in units of its own.
+    pub(super) fn band(p: &[f64], lo: f64, hi: f64) -> f64 {
+        let (df, s) = spectrum(p);
+        (0..s.len())
+            .filter(|k| (lo..hi).contains(&(*k as f64 * df)))
+            .map(|k| s[k])
+            .sum()
+    }
 }
 
 #[cfg(test)]
@@ -147,13 +483,79 @@ mod tests {
             assert!(!voices.is_empty(), "{}", s.id);
             let mut top = 0.0f32;
             for w in &voices {
-                assert!(!w.path.is_empty() && w.start >= 0.0, "{}", s.id);
+                // Sound from far away that is still on its way began earlier.
+                let far = s.id == "contrail";
+                assert!(!w.path.is_empty() && (w.start >= 0.0 || far), "{}", s.id);
                 assert!(w.pressure.iter().all(|p| p.is_finite()), "{}", s.id);
                 top = w.pressure.iter().fold(top, |a, b| a.max(b.abs()));
             }
             assert!(top > 1e-6, "{}: {top} Pa", s.id);
         }
     }
+
+    /// What is heard from 0.7 s on is the rest of what is heard from the start.
+    #[test]
+    fn every_sound_goes_on() {
+        let mut bad = Vec::new();
+        for s in SOUNDS {
+            // These begin before the scene, for the way of the sound; `carried` tests them.
+            if ["lightning", "contrail"].contains(&s.id) {
+                continue;
+            }
+            let whole = check::heard_from(s.id, &[], 0.0, 1.5);
+            let rest = check::heard_from(s.id, &[], 0.7, 0.8);
+            let first = (0.7 * RATE).round() as usize;
+            let off = whole[first..].iter().zip(&rest);
+            let off = off.fold(0.0f64, |a, (x, y)| a.max((x - y).abs()));
+            let top = whole.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+            if off > 0.01 * top {
+                bad.push(format!("{} {:.3}", s.id, off / top));
+            }
+        }
+        assert!(bad.is_empty(), "{bad:?}");
+    }
+
+    /// Levels at one metre (all voices together, mean over 3 s) lie where such things are known to lie. The
+    /// ranges are common experience and handbook tables, wide on purpose and unverified one by one.
+    #[test]
+    fn sounds_are_as_loud_as_in_life() {
+        for (id, lo, hi) in LEVELS {
+            let l = check::level(&check::heard_from(id, &[], 0.0, 3.0));
+            assert!((*lo..*hi).contains(&l), "{id}: {l:.1} dB");
+        }
+        // Wide things, for an ear among them or beside them (no walls, no air, no ground).
+        for (id, ear, lo, hi) in WIDE {
+            let e = crate::find(id).unwrap();
+            let list = e.listen(library::params(), &[], 0.0, 4.0).unwrap();
+            let p = check::carried(&list, v(ear[0], ear[1], ear[2]), 4.0);
+            let l = check::level(&p[(2.0 * RATE) as usize..]);
+            assert!((*lo..*hi).contains(&l), "{id}: {l:.1} dB");
+        }
+    }
+
+    const WIDE: &[(&str, [f64; 3], f64, f64)] = &[
+        ("sea", [0.0, 4.0, 0.0], 50.0, 78.0),
+        ("rain_shower", [0.0, 1.6, 2.0], 45.0, 70.0),
+        ("tornado", [500.0, 2.0, 0.0], 75.0, 105.0),
+        ("dust_devil", [10.0, 1.7, 0.0], 30.0, 60.0),
+    ];
+
+    const LEVELS: &[(&str, f64, f64)] = &[
+        ("campfire", 45.0, 80.0),
+        ("gas_burner", 30.0, 60.0),
+        ("tap_stream", 30.0, 60.0),
+        ("boiling_pot", 35.0, 65.0),
+        ("deep_fry", 45.0, 70.0),
+        ("fountain", 60.0, 85.0),
+        ("guitar_string", 60.0, 85.0),
+        ("drum_head", 60.0, 100.0),
+        ("dominoes", 45.0, 75.0),
+        ("wall_hit", 60.0, 95.0),
+        ("broken_window", 70.0, 105.0),
+        ("tesla_coil", 85.0, 115.0),
+        ("climbing_arc", 50.0, 80.0),
+        ("shock_diamonds", 140.0, 165.0),
+    ];
 
     /// The time between bounces shrinks by the coefficient of restitution.
     #[test]
