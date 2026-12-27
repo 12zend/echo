@@ -97,19 +97,19 @@ fn entries_share_the_air_of_a_scene() {
         assert!(parts.benders.is_empty(), "{id}");
     }
     // The quick ones of the others can stand in still air.
-    for p in entries().filter(|p| p.group != Group::Air) {
-        if ![
-            "tablecloth",
-            "grain_pile",
-            "mud_cracks",
-            "campfire",
-            "fireball",
-        ]
-        .contains(&p.id)
-        {
-            assert!(build(p.id).is_ok(), "{}: {:?}", p.id, build(p.id).err());
-        }
-    }
+    let slow = [
+        "tablecloth",
+        "grain_pile",
+        "mud_cracks",
+        "campfire",
+        "fireball",
+    ];
+    let failed: Vec<String> = entries()
+        .filter(|p| p.group != Group::Air && !slow.contains(&p.id))
+        .par_bridge()
+        .filter_map(|p| Some(format!("{}: {}", p.id, build(p.id).err()?)))
+        .collect();
+    assert!(failed.is_empty(), "{failed:#?}");
     assert!(build("levitation").unwrap().sources[0].heat < 0.0);
     assert!(build("cumulus").is_err());
 }

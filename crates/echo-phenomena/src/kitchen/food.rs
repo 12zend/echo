@@ -682,7 +682,8 @@ pub(super) const CUT_APPLE: Phenomenon = Phenomenon {
 /// Terms: PH-27-011, PH-11-057
 fn chocolate(start: ChocolateState, course: &[(f64, f64)]) -> Result<ChocolateState, String> {
     let mut s = start;
-    for &(seconds, celsius) in course {
+    // On the first day nothing has passed yet.
+    for &(seconds, celsius) in course.iter().filter(|c| c.0 > 0.0) {
         let n = (seconds / 600.0).ceil().max(1.0);
         // Half of form V turns into VI in 3 weeks at 30 °C, 200 kJ/mol (unverified). The model has a factor
         // of its own for the distance from the melting point of VI, 36.5 °C, which is taken out again.
