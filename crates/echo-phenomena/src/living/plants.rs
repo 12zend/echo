@@ -639,6 +639,178 @@ pub(super) const GERMINATION: Phenomenon = Phenomenon {
 /// and crosses the still air at the leaf (as in the lab of `echo-bio`).
 ///
 /// Terms: PH-14-060, PH-14-061
+// ---------------------------------------------------------------- mimosa
+
+/// Turgor (MPa) that is left in the lower half of a joint `t` seconds after the signal came: the cells let
+/// their salts out within a second (`tau`), and the water follows.
+///
+/// Terms: PH-14-062
+fn joint(t: f64, tau: f64) -> f64 {
+    // 500 mol/m³ of dissolved things, of which 40 % leave (orders of magnitude, unverified).
+    let sap = |c: f64| {
+        let c = echo_core::units::Quantity::new(c);
+        -membranes::solute_potential(c, 1.0, Temperature::new(298.15)).value() * 1e-6
+    };
+    let left = 1.0 - 0.4 * (1.0 - (-t.max(0.0) / tau).exp());
+    // The water of the tissue around is held with 0.2 MPa.
+    (sap(500.0 * left) - 0.2).max(0.0)
+}
+
+/// Turn of a joint (rad) from open to closed: both halves press against each other like equal springs, and it
+/// stops when the parts it moves touch, at `most`.
+fn folded(t: f64, tau: f64, most: f64) -> f64 {
+    let full = joint(-1.0, tau);
+    let lost = 1.0 - joint(t, tau) / full;
+    // Closed when a third of the pressure is gone.
+    most * (lost / 0.33).min(1.0)
+}
+
+fn mimosa(cx: &Cx) -> Result<Parts, String> {
+    let seed = cx.count("seed") as u64;
+    let speed = 1e-3 * cx.get("speed");
+    let tau = 0.8;
+    let touch = 0.8;
+    let mut leaves = Sheets::default();
+    let mut stalks = Surf::default();
+    let rng = Rng::new(seed, 0x313);
+    let mut parts = Vec::new();
+    // Stem with leaves on alternate sides; only the first one is touched, at the tip of its second arm.
+    let stem = |t: f64| v(0.012 * (3.0 * t).sin(), 0.05 + 0.17 * t, -0.012 * t);
+    let path: Vec<V> = (0..=30).map(|i| stem(f64::from(i) / 30.0)).collect();
+    stalks.add(Surf::tube(&path, 12, |i| 0.0021 - 0.00003 * i as f64));
+    // Azimuth, place on the stem, length of the stalk, touched.
+    let fronds = [
+        (1.15f64, 0.50, 0.062, true),
+        (3.55, 0.62, 0.055, false),
+        (2.35, 0.86, 0.045, false),
+        (5.6, 0.93, 0.036, false),
+        (4.6, 0.30, 0.060, false),
+    ];
+    for (f, (azimuth, on, stalk, touched)) in fronds.into_iter().enumerate() {
+        let u = |j: u32, c: u32| rng.uniform_f64(j, f as u32, c);
+        let foot = stem(on);
+        let arm = 0.062 * (0.85 + 0.3 * u(0, 0)) * (stalk / 0.06f64).sqrt();
+        // Time since the signal passed a place at the distance `d` along the way from the tip.
+        let since = |d: f64| {
+            if touched {
+                cx.time - touch - d / speed
+            } else {
+                -1.0
+            }
+        };
+        let droop = folded(since(arm + stalk), tau, 0.95);
+        let out = v(azimuth.cos(), 0.0, azimuth.sin());
+        let up = 0.62 - droop;
+        let dir = out * up.cos() + UP * up.sin();
+        let bow = |t: f64| foot + dir * (stalk * t) - UP * (0.10 * stalk * t * t);
+        let path: Vec<V> = (0..=16).map(|i| bow(f64::from(i) / 16.0)).collect();
+        stalks.add(Surf::tube(
+            &path,
+            9,
+            |i| if i < 2 { 0.00125 } else { 0.0008 },
+        ));
+        let end = bow(1.0);
+        let side = out.cross(UP).normalized();
+        for (k, spread) in [-0.75f64, -0.25, 0.25, 0.75].into_iter().enumerate() {
+            // The way to the other arms leads through the end of the stalk.
+            let hit = k == 1;
+            let near = folded(since(arm), tau, 0.65);
+            let wide = spread * (1.0 - near);
+            let low = (up * 0.35 - 0.12).min(0.3);
+            let along = (out * wide.cos() + side * wide.sin()) * low.cos() + UP * low.sin();
+            let across = along.cross(UP).normalized();
+            let over = across.cross(along).normalized();
+            let rib = |t: f64| end + along * (arm * t) - UP * (0.22 * arm * t * t);
+            let path: Vec<V> = (0..=20).map(|i| rib(f64::from(i) / 20.0)).collect();
+            stalks.add(Surf::tube(&path, 7, |i| 0.00050 - 0.000012 * i as f64));
+            let pairs = 17u32;
+            for j in 0..pairs {
+                let t = 0.10 + 0.90 * f64::from(j) / f64::from(pairs - 1);
+                let d = if hit { arm * (1.0 - t) } else { arm + arm * t };
+                let x = folded(since(d), tau, 1.0);
+                for h in [-1.0, 1.0] {
+                    let own = |c| u(100 + 40 * k as u32 + 2 * j + u32::from(h > 0.0), c);
+                    // From flat out to upright, leaning to the tip, face to face.
+                    let lift = 0.06 + 0.10 * own(0) + (1.36 - 0.10 * own(0)) * x;
+                    let fore = 0.16 + 0.62 * x;
+                    let flat = across * (h * lift.cos()) + over * lift.sin();
+                    let dir = (flat * fore.cos() + along * fore.sin()).normalized();
+                    let face = over * lift.cos() - across * (h * lift.sin());
+                    let long =
+                        0.0088 * (1.0 - 0.45 * (2.0 * t - 1.0).powi(4)) * (0.92 + 0.16 * own(1));
+                    let leaf = Lamina {
+                        base: rib(t) + across * (h * 0.0005) + over * 0.0002,
+                        dir,
+                        up: face,
+                        long,
+                        half: 0.00135,
+                        bend: 0.15 + 0.2 * own(2),
+                        fold: 0.05,
+                        wave: 0.0002,
+                        seed: seed + 3,
+                    };
+                    leaves.add([6, 12], ALL, |a, w| {
+                        leaf.at(a, w, |w| {
+                            (1.0 - (2.0 * w - 1.0).abs().powf(3.2)).max(0.0).sqrt()
+                        })
+                    });
+                }
+            }
+        }
+    }
+    // Pot with soil.
+    let wall = [
+        (0.0, 0.001),
+        (0.030, 0.001),
+        (0.032, 0.004),
+        (0.041, 0.058),
+        (0.044, 0.059),
+        (0.0455, 0.062),
+        (0.0455, 0.071),
+        (0.0445, 0.072),
+        (0.041, 0.072),
+        (0.040, 0.064),
+        (0.0, 0.062),
+    ];
+    parts.push(Surf::lathe(&wall, 100).round(stuff::glaze([0.42, 0.40, 0.36], 0.35, 1661)?)?);
+    let soil = Surf::grid(110, 50, true, |u, w| {
+        let (s, c) = (2.0 * PI * u).sin_cos();
+        let q = v(0.0408 * (1.0 - w) * c, 0.0, -0.0408 * (1.0 - w) * s);
+        q + UP * (0.066 + 0.0030 * noise(seed + 1, q * 130.0, 4))
+    });
+    parts.push(soil.round(stuff::soil(0.5, 1663)?)?);
+    let green = picture([128, 384], |a, w| {
+        let x = 2.0 * a - 1.0;
+        leaf_colour(
+            seed + 5,
+            [0.045, 0.135, 0.022],
+            [0.10, 0.24, 0.045],
+            7.0,
+            0.3,
+            x,
+            w,
+        )
+    })?;
+    parts.push(leaves.made(&green, blade_ground(0.40, 5e-5, 0.30, 1665)?, false)?);
+    parts.push(stalks.round(stuff::glaze([0.25, 0.24, 0.09], 0.40, 1667)?)?);
+    Ok(parts.into())
+}
+
+pub(super) const MIMOSA: Phenomenon = Phenomenon {
+    id: "mimosa",
+    label: "触れると閉じるオジギソウ",
+    group: Group::Life,
+    terms: &["PH-14-062"],
+    about: "0.8 秒に手前の葉の先に触れる（指は描かない）。知らせが葉の軸を伝わり、着いた所から順に、小葉の付け根のふくらみ（葉枕）の片側の細胞が塩類と水を出して膨圧を失い、反対側の細胞に押されて小葉が閉じ、最後に葉柄が下がる。膨圧はファントホッフの式、角度は両側をばねとしたつり合い。知らせの速さ 25 mm/s、塩類の減り方、閉じきる膨圧は桁の代表値（未照合）。葉の形と閉じた角度は決めた形",
+    inputs: &[
+        input("speed", "知らせの伝わる速さ", "mm/s", 25.0, 5.0, 100.0),
+        SEED,
+    ],
+    duration: Some(9.0),
+    view: View::new([0.10, 0.30, 0.30], [0.018, 0.150, 0.015], 32.0, ROOM),
+    build: mimosa,
+};
+
 #[cfg(test)]
 fn water_loss(wide: f64, rh: f64) -> f64 {
     let area = PI * 5e-6 * 0.5 * wide;
@@ -1017,7 +1189,7 @@ pub(super) const WILTED_PLANT: Phenomenon = Phenomenon {
     label: "しおれる鉢植え（左は水をやった鉢）",
     group: Group::Life,
     terms: &["PH-14-062"],
-    about: "土が乾くと水を引く力が強くなり、細胞の中の圧力（膨圧）が 0 に近づく。葉柄の硬さを膨圧に比例させ（一割は繊維の分）、葉の重さで曲がる形を棒の式で解く。土の水分と引く力の関係は壌土の代表値（未照合）。葉の形、縁の波、たれた葉が鉢の縁に載る扱いは簡単に決めたもの",
+    about: "土が乾くと水を引く力が強くなり、細胞の中の圧力（膨圧）が 0 に近づく。葉柄の硬さを膨圧に比例させ（一割は繊維の分）、葉の重さで曲がる形を棒の式で解く（重さと硬さの比は、水のある鉢の姿に合わせて決めた値）。土の水分と引く力の関係は壌土の代表値（未照合）。葉の形、縁の波、たれた葉が鉢の縁に載る扱いは簡単に決めたもの",
     inputs: &[input("loss", "1 日に失う土の水", "%", 8.5, 1.0, 20.0), SEED],
     duration: Some(14.0 * 86_400.0),
     view: View::new([0.02, 0.33, 0.74], [-0.005, 0.105, 0.0], 32.0, ROOM),
@@ -1160,35 +1332,61 @@ fn autumn_leaves(cx: &Cx) -> Result<Parts, String> {
     let mut leaves = Sheets::default();
     let mut stalks = Surf::default();
     let count = cx.count("count") as u32;
-    // Even coverage: a spiral of seeds, jittered.
-    for i in 0..count {
+    // Leaves fall one after the other, more where the wind left some already, and lie on what is there.
+    let mut lying: Vec<(f64, f64, f64, f64)> = Vec::new();
+    let mut fall = 0u32;
+    while lying.len() < count as usize && fall < 40 * count + 40 {
+        let i = fall;
+        fall += 1;
         let u = |c| rng.uniform_f64(i, 0, c);
-        let r = 0.200 * ((f64::from(i) + 0.5) / f64::from(count)).sqrt();
-        let a = 2.399_963 * f64::from(i) + 0.7 * u(0);
-        let c = v(1.30 * r * a.cos(), 0.0, 0.86 * r * a.sin());
-        let size = 0.052 * (0.75 + 0.55 * u(1));
-        let turn = 2.0 * PI * u(2);
+        let c = v(0.62 * (u(0) - 0.5), 0.0, 0.42 * (u(1) - 0.55));
+        if u(2) > smooth(-0.35, 0.35, noise(seed + 60, c * 9.0, 2)) {
+            continue;
+        }
+        let size = 0.052 * (0.55 + 0.75 * u(3));
+        let turn = 2.0 * PI * u(4);
         let (sn, cs) = turn.sin_cos();
-        let level = 0.0012 + 0.0008 * f64::from(i) * 0.5 + 0.004 * u(3);
-        let cup = 0.10 + 0.55 * u(4) * (day / 30.0).min(1.2);
-        let tilt = (0.24 * (u(5) - 0.5), 0.24 * (u(6) - 0.5));
+        let level = lying
+            .iter()
+            .filter(|l| (l.0 - c.x).hypot(l.1 - c.z) < 0.62 * (l.2 + size))
+            .map(|l| l.3 + 0.0022)
+            .fold(0.0012, f64::max);
+        lying.push((c.x, c.z, size, level));
+        // Drying rolls a leaf about one direction, some much, some hardly, with either side up.
+        let dry = (day / 25.0).min(1.2);
+        let roll = dry * (0.15 + 1.25 * u(5).powi(2));
+        let (rs, rc) = (PI * u(6)).sin_cos();
+        let cup = 0.04 + 0.22 * u(7) * dry;
+        let tilt = (0.42 * (u(8) - 0.5), 0.42 * (u(9) - 0.5));
+        let slim = 0.85 + 0.27 * u(10);
+        let side = if u(11) < 0.3 { -1.0 } else { 1.0 };
         let s = seed + 700 + u64::from(i);
+        let shape = |x: f64, y: f64| {
+            let (x, y) = (slim * side * x, y - 0.3);
+            let (p, q) = (x * rc + y * rs, y * rc - x * rs);
+            // Bent to an arc of the curvature `roll` across the axis, keeping its length.
+            let (bs, bc) = (roll * p).sin_cos();
+            let (p, up) = (bs / roll.max(1e-6), (1.0 - bc) / roll.max(1e-6));
+            let (x, y) = (p * rc - q * rs, p * rs + q * rc);
+            let rise = up + cup * q * q + 0.20 * noise(s, v(x, y, 0.0) * 1.5, 2);
+            v(x, rise + tilt.0 * x + tilt.1 * y, y)
+        };
+        // The lowest place touches what lies below.
+        let low = (0..81)
+            .map(|k| shape(0.2 * f64::from(k % 9) - 0.8, 0.15 * f64::from(k / 9) - 0.3).y)
+            .fold(f64::MAX, f64::min);
         let place = |x: f64, y: f64| {
-            let (x, y) = (x, y - 0.3);
-            // Dry leaves cup and curl their tips.
-            let q = x.hypot(y);
-            let rise = cup * q * q * 0.55 + 0.16 * noise(s, v(x, y, 0.0) * 1.6, 2);
-            let rise = rise + tilt.0 * x + tilt.1 * y + 0.10;
+            let p = shape(x, y);
             c + v(
-                size * (x * cs + y * sn),
-                level + size * rise.max(0.0),
-                size * (x * sn - y * cs),
+                size * (p.x * cs + p.z * sn),
+                level + size * (p.y - low).max(0.0),
+                size * (p.x * sn - p.z * cs),
             )
         };
-        let k = i as usize % kinds;
+        let k = (u(12) * kinds as f64) as usize % kinds;
         let part = [k as f64 / kinds as f64, 0.0, 1.0 / kinds as f64, 1.0];
-        leaves.add([40, 30], part, |a, w| place(2.2 * a - 1.1, 1.5 * w - 0.45));
-        let bow = 0.5 * (u(7) - 0.5);
+        leaves.add([48, 36], part, |a, w| place(2.2 * a - 1.1, 1.5 * w - 0.45));
+        let bow = 0.9 * (u(13) - 0.5);
         let path: Vec<V> = (0..=14)
             .map(|j| {
                 let t = f64::from(j) / 14.0;
@@ -1209,11 +1407,11 @@ pub(super) const AUTUMN_LEAVES: Phenomenon = Phenomenon {
     label: "色づいたカエデの落ち葉",
     group: Group::Life,
     terms: &["PH-14-065"],
-    about: "葉緑素の補充が止まると緑が減り、残ったカロテノイドの黄が見え、8 日目から糖でできたアントシアニンの赤が増す。色は三つの色素の吸収とクベルカ・ムンクの式。葉脈のそばは緑が長く残り、日当たりのむらは乱数。葉の輪郭は決めた形、落ちた場所と向きは乱数。日数は緑の減り始めからで、葉ごとにずれがある",
+    about: "葉緑素の補充が止まると緑が減り、残ったカロテノイドの黄が見え、8 日目から糖でできたアントシアニンの赤が増す。色は三つの色素の吸収とクベルカ・ムンクの式で、色素と渋（タンニン）の吸収の強さは実物の葉の色に近づけて決めた値。葉脈のそばは緑が長く残り、日当たりのむらは乱数。葉の輪郭は決めた形、落ちた場所と向き、乾いて丸まる強さは乱数で、先に落ちた葉の上に載せる。日数は緑の減り始めからで、葉ごとにずれがある",
     inputs: &[
         input("loss", "1 日に減る葉緑素の割合", "1/日", 0.13, 0.01, 0.5),
         input("spread", "葉ごとの日数のずれ", "日", 9.0, 0.0, 20.0),
-        input("count", "枚数", "1", 46.0, 1.0, 120.0),
+        input("count", "枚数", "1", 62.0, 1.0, 120.0),
         SEED,
     ],
     duration: Some(32.0 * 86_400.0),
@@ -1421,7 +1619,7 @@ fn photosynthesis_bubbles(cx: &Cx) -> Result<Parts, String> {
     );
     parts.push(sheet(
         [8, 8],
-        |a, b| v(0.7 * (2.0 * a - 1.0), 0.7 * b - 0.01, -0.145),
+        |a, b| v(0.16 * (2.0 * a - 1.0), 0.28 * b - 0.01, -0.145),
         [512, 512],
         |a, b| {
             let n = noise(seed + 8, v(a * 14.0, b * 14.0, 0.0), 5);
@@ -1449,7 +1647,7 @@ pub(super) const PHOTOSYNTHESIS_BUBBLES: Phenomenon = Phenomenon {
     label: "光を浴びた水草の酸素の泡",
     group: Group::Life,
     terms: &["PH-14-034"],
-    about: "水の中のカメラで見る。光の強さから光合成の速さ（ファーカーのモデル、係数は水草の桁の代表値で未照合）を求め、茎の先の切り口から出る酸素の泡の数を決める。泡は重さと抵抗の釣り合う速さで昇り、水から気体への全反射で銀色に光る。泡の直径は入力、ゆれの形と葉に付く小さい泡の場所は決めた形と乱数。水の色と水面は入れない",
+    about: "水の中のカメラで茎の先に寄り、斜め後ろから日が差す。光の強さから光合成の速さ（ファーカーのモデル、係数は水草の桁の代表値で未照合）を求め、茎の先の切り口から出る酸素の泡の数を決める。泡は重さと抵抗の釣り合う速さで昇り、水から気体への全反射で銀色に光る。泡の直径は入力、ゆれの形と葉に付く小さい泡の場所は決めた形と乱数。水の色と水面は入れない",
     inputs: &[
         input(
             "light",
@@ -1464,10 +1662,10 @@ pub(super) const PHOTOSYNTHESIS_BUBBLES: Phenomenon = Phenomenon {
     ],
     duration: Some(20.0),
     view: View::new(
-        [0.004, 0.128, 0.150],
-        [0.004, 0.126, 0.0],
+        [0.016, 0.124, 0.090],
+        [0.013, 0.1225, 0.0],
         17.0,
-        Light::Bare(62.0, 60.0),
+        Light::Bare(35.0, 330.0),
     ),
     build: photosynthesis_bubbles,
 };
@@ -1532,5 +1730,13 @@ mod tests {
         // Stokes for the small: g d² / 18 ν.
         assert!((rise(4e-5) / (9.81 * 1.6e-9 / 18e-6) - 1.0).abs() < 0.05);
         assert!(oxygen(0.0, 1.0) == 0.0 && oxygen(800.0, 1.0) > 3e-6);
+    }
+
+    #[test]
+    fn joints_lose_their_pressure() {
+        // 0.5 osmol/l at 25 °C presses with 1.24 MPa.
+        assert!((joint(-1.0, 1.0) - (1.2394 - 0.2)).abs() < 0.002);
+        assert_eq!(folded(-0.1, 1.0, 1.0), 0.0);
+        assert!(folded(0.5, 0.8, 1.0) < 1.0 && folded(5.0, 0.8, 1.0) == 1.0);
     }
 }

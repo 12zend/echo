@@ -37,34 +37,13 @@ fn bragg(gap: f64) -> f64 {
 /// Linear sRGB of the skin: light that comes back from the lattice, through a yellow pigment, over a dark
 /// layer; `cover` is the share of the surface that black pigment cells have spread over.
 fn chrome(wave: f64, yellow: f64, cover: f64) -> [f64; 3] {
-    let mut c = [0.0; 3];
-    let mut white = [0.0; 3];
-    for i in 0..61 {
-        let l = 400.0 + 5.0 * f64::from(i);
+    super::tissue::colour(|l: f64| {
         // Domains of the lattice differ: a broad band. A little light of all colours is scattered.
         let back = 0.07 + 0.62 * (-0.5 * ((l - wave * 1e9) / 38.0).powi(2)).exp();
         let pigment = (-yellow * 2.6 / (1.0 + ((l - 487.0) / 13.0).exp())).exp();
-        let r = back * pigment * (1.0 - cover) + 0.022 * cover;
-        // Gaussian fits of the colour matching functions (Wyman et al. 2013).
-        let g = |m: f64, a: f64, b: f64| {
-            let t = (l - m) * if l < m { a } else { b };
-            (-0.5 * t * t).exp()
-        };
-        let x = 0.362 * g(442.0, 0.0624, 0.0374) + 1.056 * g(599.8, 0.0264, 0.0323)
-            - 0.065 * g(501.1, 0.0490, 0.0382);
-        let y = 0.821 * g(568.8, 0.0213, 0.0247) + 0.286 * g(530.9, 0.0613, 0.0322);
-        let z = 1.217 * g(437.0, 0.0845, 0.0278) + 0.681 * g(459.0, 0.0385, 0.0725);
-        let m = [
-            3.2406 * x - 1.5372 * y - 0.4986 * z,
-            -0.9689 * x + 1.8758 * y + 0.0415 * z,
-            0.0557 * x - 0.2040 * y + 1.0570 * z,
-        ];
-        (0..3).for_each(|k| {
-            c[k] += r * m[k];
-            white[k] += m[k];
-        });
-    }
-    std::array::from_fn(|k| (c[k] / white[k]).clamp(0.004, 0.95))
+        back * pigment * (1.0 - cover) + 0.022 * cover
+    })
+    .map(|c| c.clamp(0.004, 0.95))
 }
 
 fn chameleon(cx: &Cx) -> Result<Parts, String> {
@@ -353,7 +332,7 @@ pub(super) const CHAMELEON: Phenomenon = Phenomenon {
     label: "カメレオンの色変わり",
     group: Group::Life,
     terms: &["PH-14-068"],
-    about: "落ち着いた緑から、興奮して 2 分ほどで黄や橙に変わる。皮膚の細胞の中の小さな結晶が並ぶ間隔が広がると、跳ね返す光の波長が長くなる（ブラッグの式）。その光が黄色い色素の層を通った色を計算して体に塗る。間隔と広がり方は文献の値の記憶で未照合。向きによる色の変化は入れない。体の形、縞の場所は決めた形",
+    about: "落ち着いた緑から、興奮して 2 分ほどで黄や橙に変わる。皮膚の細胞の中の小さな結晶が並ぶ間隔が広がると、跳ね返す光の波長が長くなる（ブラッグの式）。その光が黄色い色素の層を通った色を計算して体に塗る。間隔と広がり方は文献の値の記憶で未照合。反射の帯の幅と強さ、黄の色素の濃さは写真に近づけて決めた値。向きによる色の変化は入れない。体の形、縞の場所は決めた形",
     inputs: &[
         input(
             "calm",
@@ -565,7 +544,7 @@ pub(super) const JELLYFISH: Phenomenon = Phenomenon {
     label: "光るオワンクラゲ",
     group: Group::Life,
     terms: &["PH-14-037"],
-    about: "暗い海のオワンクラゲ。触れられると縁に並ぶ粒の中でカルシウムがたんぱく質イクオリンに付いて光り、そのエネルギーを受けた緑色のたんぱく質が 508 nm の光を出し、1 秒ほどで弱まる。透明な傘は光をわずかに散らす体積で、光の粒に照らされて見える。泳ぎは決めた周期の動きで水の流れは計算しない。明るさは長い露出の写真に合わせた値で実物より強い（未照合）。傘と触手の形は決めた形",
+    about: "暗い海のオワンクラゲ。触れられると縁に並ぶ粒の中でカルシウムがたんぱく質イクオリンに付いて光り、そのエネルギーを受けた緑色のたんぱく質が 508 nm の光を出し、1 秒ほどで弱まる。透明な傘は光をわずかに散らす体積で、光の粒に照らされて見える。泳ぎは決めた周期の動きで水の流れは計算しない。光、水面の光、傘が光を散らす強さは長い露出の写真に合わせて決めた値で、実物の明るさではない。傘と触手の形は決めた形",
     inputs: &[
         input("size", "傘の直径", "cm", 11.0, 3.0, 20.0),
         input("wave", "光の中心波長", "nm", 508.0, 420.0, 650.0),

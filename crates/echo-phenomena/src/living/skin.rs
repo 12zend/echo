@@ -7,12 +7,15 @@
 use std::f64::consts::PI;
 
 use echo_body::circulation::water_vapor_pressure_kpa;
+use echo_body::skin_optics::optics::SkinState;
 use echo_body::skin_optics::wound::{closed_area, wound_diameter};
 use echo_body::skin_optics::wrinkles::wrinkle_wavelength;
 use echo_core::rng::Rng;
 use echo_core::units::{Area, Length, Pressure, Time};
 use echo_light::integrator::Primitive;
+use rayon::prelude::*;
 
+use super::tissue::{UnderSkin, WHOLE, blood_colour};
 use super::tools::{SEED, Skin, bell, liquid, mix, sheet, skin_ground, smooth, still, times};
 use crate::gallery::{Light, View};
 use crate::shapes::{Surf, V, noise, v};
@@ -187,6 +190,18 @@ const VEINS: &[(&[[f64; 2]], f64)] = &[
     (&[[0.66, 0.20], [0.72, -0.10], [0.76, -0.50]], 0.45),
 ];
 
+/// Depths of the top of the veins (mm) in the table of colours, and the numbers of its entries.
+const SHALLOW: f64 = 0.5;
+const DEEP: f64 = 2.3;
+const DEPTHS: usize = 4;
+const ASIDE: usize = 13;
+
+/// Rise (m) of the face at the distance `x` from a line at the depth `z` whose section grew by `more` (m²),
+/// in soft tissue that keeps its volume (line of dilatation in an elastic half space with ν = 1/2).
+fn uplift(more: f64, z: f64, x: f64) -> f64 {
+    more / PI * z / (x * x + z * z)
+}
+
 fn veins(cx: &Cx) -> Result<Parts, String> {
     let seed = cx.count("seed") as u64;
     let skin = Skin::new();
@@ -218,48 +233,86 @@ fn veins(cx: &Cx) -> Result<Parts, String> {
             (out, r * 1e-3)
         })
         .collect();
-    // Distance (m) from a vein over its radius: the strongest shadow counts.
-    let field = |s: f64, a: f64| {
-        let mut best = [0.0f64; 2];
-        let deep = 0.75 + 0.35 * noise(seed + 5, v(s * 7.0, a * 1.5, 0.0), 2);
-        for (path, r) in &courses {
-            let r = r * full;
-            let mut d = 1.0f64;
-            for w in path.windows(2) {
-                let flat = |q: [f64; 2]| [(q[0] - s) * 0.34, (q[1] - a) * 0.036];
-                let (p, q) = (flat(w[0]), flat(w[1]));
-                let e = [q[0] - p[0], q[1] - p[1]];
-                let t =
-                    (-(p[0] * e[0] + p[1] * e[1]) / (e[0] * e[0] + e[1] * e[1])).clamp(0.0, 1.0);
-                d = d.min((p[0] + e[0] * t).hypot(p[1] + e[1] * t));
-            }
-            // The skin over it blurs the edge by about its depth.
-            let blur = 0.9e-3;
-            best[0] = best[0].max(deep * (r / (r + 0.5e-3)) * (-(d / (r + blur)).powi(2)).exp());
-            best[1] = best[1].max(deep * r * (-(d / (r + 1.1e-3)).powi(2)).exp());
-        }
-        best
+    // Colour over each vein for its depth and the distance from it, from walks of photons.
+    let under = UnderSkin::new(melanin, 0.01 * cx.get("saturation"), 2500);
+    let resting = SkinState {
+        melanin,
+        ..SkinState::resting()
+    };
+    let far = 14.0;
+    let tints: Vec<Vec<[f64; 3]>> = courses
+        .par_iter()
+        .map(|(_, r)| {
+            (0..DEPTHS * ASIDE)
+                .into_par_iter()
+                .map(|i| {
+                    let x = far * ((i % ASIDE) as f64 / (ASIDE - 1) as f64).powi(2);
+                    let deep =
+                        SHALLOW + (DEEP - SHALLOW) * (i / ASIDE) as f64 / (DEPTHS - 1) as f64;
+                    under.tint(x, deep, r * full * 1e3, |nm| resting.reflectance(nm))
+                })
+                .collect()
+        })
+        .collect();
+    let tint = |k: usize, d: f64, deep: f64| -> [f64; 3] {
+        let x = (d * 1e3 / far).clamp(0.0, 0.9999).sqrt() * (ASIDE - 1) as f64;
+        let y = ((deep - SHALLOW) / (DEEP - SHALLOW)).clamp(0.0, 0.9999) * (DEPTHS - 1) as f64;
+        let at = |i: usize, j: usize| tints[k][j * ASIDE + i];
+        let (i, j) = (x as usize, y as usize);
+        let row = |j: usize| mix(at(i, j), at(i + 1, j), x.fract());
+        mix(row(j), row(j + 1), y.fract())
     };
     let rest = swollen(10.0);
+    // Factors of the colour and the rise of the face on a table over the arm.
+    let (wide, tall) = (700usize, 480usize);
+    let edge = 2.25;
+    let table: Vec<[f64; 4]> = (0..wide * tall)
+        .into_par_iter()
+        .map(|i| {
+            let s = (i % wide) as f64 / (wide - 1) as f64;
+            let a = edge * (2.0 * (i / wide) as f64 / (tall - 1) as f64 - 1.0);
+            // Depth of the top of the veins under the skin (mm).
+            let deep = 1.3 + 0.9 * noise(seed + 5, v(s * 7.0, a * 1.5, 0.0), 2);
+            let mut out = [1.0, 1.0, 1.0, 0.0];
+            for (k, (path, r)) in courses.iter().enumerate() {
+                let mut d = 1.0f64;
+                for w in path.windows(2) {
+                    let flat = |q: [f64; 2]| [(q[0] - s) * 0.34, (q[1] - a) * 0.036];
+                    let (p, q) = (flat(w[0]), flat(w[1]));
+                    let e = [q[0] - p[0], q[1] - p[1]];
+                    let t = (-(p[0] * e[0] + p[1] * e[1]) / (e[0] * e[0] + e[1] * e[1]))
+                        .clamp(0.0, 1.0);
+                    d = d.min((p[0] + e[0] * t).hypot(p[1] + e[1] * t));
+                }
+                let c = tint(k, d, deep);
+                (0..3).for_each(|m| out[m] *= c[m]);
+                let axis = deep.max(SHALLOW) * 1e-3 + r * rest;
+                let more = PI * r * r * (full * full - rest * rest);
+                // Where veins meet the higher one counts.
+                out[3] = f64::max(out[3], uplift(more, axis, d));
+            }
+            out
+        })
+        .collect();
+    let field = |s: f64, a: f64| -> [f64; 4] {
+        let x = s.clamp(0.0, 0.99999) * (wide - 1) as f64;
+        let y = ((a / edge + 1.0) * 0.5).clamp(0.0, 0.99999) * (tall - 1) as f64;
+        let (i, j) = (x as usize, y as usize);
+        std::array::from_fn(|k| {
+            let at = |i: usize, j: usize| table[j * wide + i][k];
+            let row = |j: usize| at(i, j) + (at(i + 1, j) - at(i, j)) * x.fract();
+            row(j) + (row(j + 1) - row(j)) * y.fract()
+        })
+    };
     let body = arm(
-        // What the vessel gains in height lifts the skin.
-        |s, a| {
-            let lift = field(s, a)[1] * (0.05 + 0.75 * (full - rest));
-            lift + 1.2e-4 * noise(seed + 3, forearm(s, a).0 * 90.0, 3)
-        },
+        |s, a| field(s, a)[3] + 1.2e-4 * noise(seed + 3, forearm(s, a).0 * 90.0, 3),
         |s, a| {
             let at = forearm(s, a).0;
             let (red, blue) = flush(seed, at);
-            let vein = field(s, a)[0];
-            let c = skin.at(
-                melanin,
-                red * (1.0 - 0.55 * vein),
-                blue + 0.030 * vein * full,
-            );
-            // Red light goes deep and is lost in the vessel, blue light turns back above it.
-            let tint = [1.0 - 0.50 * vein, 1.0 - 0.20 * vein, 1.0 + 0.10 * vein];
+            let c = skin.at(melanin, red, blue);
+            let f = field(s, a);
             let freckle = smooth(0.50, 0.62, noise(seed + 6, at * 520.0, 2)) * 0.22;
-            std::array::from_fn(|k| c[k] * tint[k] * (1.0 - freckle * [0.4, 0.7, 0.9][k]))
+            std::array::from_fn(|k| c[k] * f[k] * (1.0 - freckle * [0.4, 0.7, 0.9][k]))
         },
         0.25,
         1700,
@@ -272,9 +325,10 @@ pub(super) const VEINS_ENTRY: Phenomenon = Phenomenon {
     label: "腕に浮き出る静脈",
     group: Group::Life,
     terms: &["PH-15-010"],
-    about: "上腕に帯を巻いて静脈の出口を止めると、動脈からの流れは続くので、静脈の圧力が上がって太くなり皮膚を持ち上げる。圧力は流れ込む量と血管の伸びやすさから時間で解き、帯の圧力で止まる。皮膚の地の色はメラニンと血の量の計算、静脈の上の青みは深さによる色の差を係数で入れたもの（光の計算ではない）。静脈の走り方は決めた形。値は代表値（未照合）",
+    about: "上腕に帯を巻いて静脈の出口を止めると、動脈からの流れは続くので、静脈の圧力が上がって太くなり皮膚を持ち上げる。圧力は流れ込む量と血管の伸びやすさから時間で解き、帯の圧力で止まる。静脈の上の色は、皮膚に入った光の道すじを乱数で 1 本ずつたどり、静脈の血（静脈血の酸素の割合）に吸われる分を波長ごとに求めたもの。赤い光は深く入って血に吸われ、青い光は届く前に戻る。ヘモグロビンと皮膚の吸収・散乱は公表された表と式（omlc.org）。皮膚は表皮と一様な真皮だけで、血の散乱は皮膚と同じとした。持ち上がりは太くなった断面の分だけ体積が保たれる式。静脈の走り方、太さ、深さ（0.5〜2.3 mm）は決めた値、血管の伸びやすさは代表値（未照合）",
     inputs: &[
         input("cuff", "帯の圧力", "mmHg", 50.0, 0.0, 80.0),
+        input("saturation", "静脈の血の酸素飽和度", "%", 65.0, 0.0, 100.0),
         MELANIN,
         SEED,
     ],
@@ -322,6 +376,8 @@ fn scab(cx: &Cx) -> Result<Parts, String> {
     let share = left / first;
     let crust = smooth(0.05, 0.6, days) * smooth(0.055, 0.075, share);
     let dry = smooth(0.2, 3.0, days);
+    // Fresh blood from its own absorption, thinned by wound fluid here and there.
+    let (dense, thin) = (blood_colour(WHOLE, 0.95), blood_colour(0.3 * WHOLE, 0.95));
     let place = |s: f64, a: f64| {
         let at = forearm(s, a).0;
         let (dx, dz) = ((s - WOUND[0]) * 0.34, (a - WOUND[1]) * 0.036);
@@ -366,7 +422,7 @@ fn scab(cx: &Cx) -> Result<Parts, String> {
             let w = (r - d) / 1e-3;
             if w > 0.0 {
                 let n = noise(seed + 16, at * 520.0, 4);
-                let wet = mix([0.36, 0.035, 0.022], [0.20, 0.012, 0.008], 0.5 + n);
+                let wet = mix(thin, dense, 0.5 + n);
                 // Dried blood: the haemoglobin has turned into the brown met form.
                 let old = mix([0.115, 0.030, 0.014], [0.045, 0.012, 0.007], 0.5 + 0.8 * n);
                 let yellow = mix(old, [0.36, 0.20, 0.075], 0.6 * bell(w, 0.25, 0.3) * dry);
@@ -622,14 +678,25 @@ fn course(size: f64, s: f64, bend: [f64; 3]) -> ([f64; 2], f64) {
     ([x, y], heading(s))
 }
 
-/// Spare skin over a knuckle as a strain: at full stretch (100°) there is none, a straight finger has folds.
+/// Bend (rad) of a finger at rest, where the skin of its back is neither stretched nor pressed (35°; order of
+/// magnitude, unverified).
+const EASE: f64 = 0.61;
+/// Stiffness of the outer and the inner skin, Pa (epidermis with its horny layer and dermis; order of
+/// magnitude, unverified).
+const STIFF: (f64, f64) = (5.0e6, 1.0e5);
+
+/// Strain of the skin over a knuckle: it lies about 7 mm from the axis of the joint and spans 25 mm.
 ///
 /// Terms: PH-15-042
+fn stretch(bend: f64) -> f64 {
+    0.007 * (bend - EASE) / 0.025
+}
+
+/// Part of a pressing strain that goes into folds: a stiff film on a soft ground stays flat up to
+/// (3 Es / Ef)^(2/3) / 4 (Bowden et al. 1998; form recalled, unverified).
 fn slack(bend: f64) -> f64 {
-    // On the back the skin lies about 7 mm from the axis of the joint and spans 25 mm; three quarters of the
-    // change are taken up by its own stretch (assumed).
-    let full = 100f64.to_radians();
-    -(0.25 * 0.007 * (full - bend).max(0.0) / 0.025)
+    let first = 0.25 * (3.0 * STIFF.1 / STIFF.0).powf(2.0 / 3.0);
+    (stretch(bend) + first).min(0.0)
 }
 
 /// Depth (m) of folds with the spacing `gap` that take up the strain: a wave of the amplitude A is longer than
@@ -645,14 +712,12 @@ fn wrinkles(cx: &Cx) -> Result<Parts, String> {
     // The finger goes from straight to bent and back.
     let turn = 0.5 + 0.5 * (2.0 * PI * cx.time / 4.0).cos();
     let bend = (cx.get("bend") * turn).to_radians();
-    // Stiff outer skin of 1.0 mm on soft tissue twenty times softer (order of magnitude, unverified).
     let gap = wrinkle_wavelength(
         Length::new(1.0e-3 * cx.get("thick")),
-        Pressure::new(2.0e5),
-        Pressure::new(1.0e4),
+        Pressure::new(STIFF.0),
+        Pressure::new(STIFF.1),
     )?
-    .value()
-        * 0.32;
+    .value();
     let strain = slack(bend);
     let mut parts = Vec::new();
     // Index, middle, ring and little finger [z, size, half width, start].
@@ -725,15 +790,15 @@ fn wrinkles(cx: &Cx) -> Result<Parts, String> {
             let (s, a) = at(u, w);
             let p = v(s, 0.01 * a, 0.03 * i as f64);
             let (mut red, blue) = flush(id, p);
-            // Knuckles are redder and browner; stretched skin is pressed pale.
+            // Knuckles are redder and browner; stretched skin holds less blood on each area.
             let knob = bell(s, joints[0], 0.007) + 0.7 * bell(s, joints[1], 0.005);
-            red *= 1.25
-                + 0.75 * knob * (1.0 - 0.8 * turn * bend.min(1.0))
-                + 0.6 * smooth(nail_from - 0.004, all, s);
-            let c = skin.at(melanin * (1.0 + 0.40 * knob), red, blue);
-            let f = fold(s, a) * (-strain * 12.0).min(1.0);
-            let line = [1.0 - 0.28 * f, 1.0 - 0.42 * f, 1.0 - 0.45 * f];
-            std::array::from_fn(|k| c[k] * line[k])
+            red *= 1.25 + 0.75 * knob + 0.6 * smooth(nail_from - 0.004, all, s);
+            let thin = 1.0 + stretch(bend) * knob.min(1.0);
+            skin.at(
+                melanin * (1.0 + 0.40 * knob) / thin,
+                red / thin,
+                blue / thin,
+            )
         };
         parts.push(sheet(
             [150, 620],
@@ -807,10 +872,10 @@ pub(super) const WRINKLES: Phenomenon = Phenomenon {
     label: "指の関節のしわ",
     group: Group::Life,
     terms: &["PH-15-042"],
-    about: "曲げた指を伸ばし、また曲げる。伸ばすと関節の甲側の皮膚が余って折り畳まれ、曲げると伸びてしわが消える。余る長さは関節の角度と皮膚までの距離から（四分の三は皮膚の伸びが受け持つと仮定）、しわの深さは余った長さをちょうど使う波の形から求める。間隔は硬い膜が柔らかい土台の上で座屈する波長に、見た目に合わせた 0.32 を掛けたもの（薄い膜の式は実際の関節には粗い）。指の形、しわの曲がり方は決めた形と乱数、かたさは代表値（未照合）",
+    about: "曲げた指を伸ばし、また曲げる。伸ばすと関節の甲側の皮膚が余って折り畳まれ、曲げると伸びてしわが消える。余る長さは、楽に曲げた角度（35°）からの差と関節から皮膚までの距離で決まり、硬い表層が座屈し始めるひずみを引く。しわの間隔は硬い表層が柔らかい真皮の上で座屈する波長、深さは余った長さをちょうど使う波の形から求める。表層の厚さとかたさ、楽な角度は桁の代表値（未照合）で、薄い膜の式は実際の関節には粗い。指の形、しわの曲がり方、赤みと色素の濃い場所は決めた形と乱数",
     inputs: &[
         input("bend", "いちばん曲げた角度", "°", 85.0, 0.0, 100.0),
-        input("thick", "皮膚の厚さ", "mm", 1.0, 0.4, 2.5),
+        input("thick", "硬い表層の厚さ", "mm", 0.1, 0.03, 0.3),
         MELANIN,
         SEED,
     ],
@@ -868,5 +933,6 @@ mod tests {
             .sum();
         assert!((long - 1.05).abs() < 0.004, "{long}");
         assert_eq!(slack(100f64.to_radians()), 0.0);
+        assert!(slack(0.0) < -0.1);
     }
 }

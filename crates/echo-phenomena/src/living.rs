@@ -12,6 +12,7 @@ mod micro;
 mod people;
 mod plants;
 mod skin;
+mod tissue;
 mod tools;
 
 use crate::Phenomenon;
@@ -25,10 +26,12 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
     plants::WILTED_PLANT,
     plants::AUTUMN_LEAVES,
     plants::PHOTOSYNTHESIS_BUBBLES,
+    plants::MIMOSA,
     micro::CELL_DIVISION,
     micro::BLOOD_SMEAR,
     micro::OSMOSIS_CELLS,
     micro::CILIA,
+    micro::CHEMOTAXIS,
     colonies::BACTERIA_COLONY,
     colonies::MYCELIUM,
     colonies::LICHEN_SYMBIOSIS,
@@ -50,6 +53,7 @@ pub(crate) const SETTINGS: &[(&str, Setting)] = &[
     ("opening_flower", Setting::Place("room")),
     ("germination", Setting::Place("room")),
     ("wilted_plant", Setting::Place("room")),
+    ("mimosa", Setting::Place("room")),
     ("veins", Setting::Place("room")),
     ("walking_figure", Setting::Place("road")),
     ("eye_closeup", Setting::Place("room")),

@@ -369,13 +369,18 @@ fn breath_in_cold(cx: &Cx) -> Result<Parts, String> {
         }
         let u0 = flow / area;
         let x = way(u0, d, age);
-        // Warm breath is light: it rises, faster at first and then with the wind of the surroundings.
-        let rise = 0.16 * (age - 0.6 * (1.0 - (-age / 0.6).exp()));
-        parcels.push([
-            x,
-            (5.0 * d / x.max(1e-6)).min(1.0) * smooth(4.4, 2.2, age),
-            rise,
-        ]);
+        // Warm breath is light. The lift of a parcel stays while its mass grows as 1 / share.
+        let light = 9.81 * (34.0 - air) / (273.15 + air);
+        let share = |x: f64| (5.0 * d / x.max(1e-6)).min(1.0);
+        let m = 40;
+        let dt = age / f64::from(m);
+        let rise: f64 = (0..m)
+            .map(|j| {
+                let t = (f64::from(j) + 0.5) * dt;
+                light * share(way(u0, d, t)) * t * dt
+            })
+            .sum();
+        parcels.push([x, share(x), rise]);
     }
     let from = c + v(0.093, -0.056, 0.0);
     let dir = v(0.93, -0.30, 0.10).normalized();
@@ -443,7 +448,7 @@ pub(super) const BREATH_IN_COLD: Phenomenon = Phenomenon {
     label: "寒い日の白い息",
     group: Group::Life,
     terms: &["PH-15-013", "PH-05-020"],
-    about: "吐いた息（34 °C、湿度 100%）が冷たい空気と混ざると、飽和を超えた水が 2 µm の霧になって光を散らす。吐く量は呼吸の波から、進み方と薄まり方は丸い噴流の式から、霧の量は混ざった空気の温度と水蒸気の収支から計算する。渦の形は乱数で動かしたもので、流れは解かない。暖かい日や乾いた日には見えない。霧の粒の大きさ、口の広さは代表値（未照合）。人は簡単な形",
+    about: "吐いた息（34 °C、湿度 100%）が冷たい空気と混ざると、飽和を超えた水が 2 µm の霧になって光を散らす。吐く量は呼吸の波から、進み方と薄まり方は丸い噴流の式から、霧の量は混ざった空気の温度と水蒸気の収支から計算する。昇る速さは暖かい息の浮力から求める。渦の形は乱数で動かしたもので、流れは解かない。暖かい日や乾いた日には見えない。霧の粒の大きさ、口の広さは代表値（未照合）。人は簡単な形",
     inputs: &[
         input("air", "気温", "°C", -8.0, -30.0, 30.0),
         input("humidity", "湿度", "%", 80.0, 0.0, 100.0),

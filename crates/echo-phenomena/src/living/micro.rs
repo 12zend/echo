@@ -17,6 +17,7 @@ use echo_light::integrator::texture::{Image, Placement, SpectralMap, Wrap};
 use echo_light::integrator::{Material, Primitive};
 use rayon::prelude::*;
 
+use super::tissue;
 use super::tools::{SEED, basis, bell, mix, smooth, times};
 use crate::gallery::{Light, View};
 use crate::shapes::{Surf, V, noise, v};
@@ -169,14 +170,15 @@ fn red_cell(r: f64) -> f64 {
     (1.0 - q).sqrt() * (0.81 + 7.83 * q - 4.39 * q * q)
 }
 
-/// Absorbance (ln) of haemoglobin for 1 µm of a red cell, red, green and blue, at the saturation `s`: 20 mmol/l
-/// of haem; extinctions 0.3 and 1.6, 10.5 and 12.5, 9 and 5 /(mmol/l cm) with and without oxygen (rounded from
-/// the table of Prahl as recalled; unverified).
+/// Absorbance (ln) of haemoglobin for 1 µm of a red cell (330 g/l) over the red, green and blue bands at the
+/// saturation `s`.
 ///
 /// Terms: PH-14-033
 fn haemoglobin(s: f64) -> [f64; 3] {
-    [[0.3, 1.6], [10.5, 12.5], [9.0, 5.0]]
-        .map(|[oxy, deoxy]| std::f64::consts::LN_10 * 20.0 * 1e-4 * (oxy * s + deoxy * (1.0 - s)))
+    [(590.0, 670.0), (510.0, 580.0), (430.0, 490.0)].map(|(a, b)| {
+        let at = |i: i32| tissue::haemoglobin(a + (b - a) * f64::from(i) / 8.0, 330.0, s);
+        1e-3 * (0..9).map(at).sum::<f64>() / 9.0
+    })
 }
 
 /// A cell on the slide.
@@ -229,7 +231,7 @@ fn blood_smear(cx: &Cx) -> Result<Parts, String> {
         let (x, y) = (wide * (2.0 * u(0) - 1.0), wide * (2.0 * u(1) - 1.0));
         let r = |k: u32| [3.9, 6.8, 5.0, 1.5][k as usize];
         // A few cells lie over each other.
-        let give = if u(6) < 0.10 { 0.72 } else { 1.0 };
+        let give = if u(6) < 0.22 { 0.55 + 0.4 * u(7) } else { 1.0 };
         if cells
             .iter()
             .all(|c| (c.x - x).hypot(c.y - y) > give * (r(c.kind) + r(kind)))
@@ -237,8 +239,9 @@ fn blood_smear(cx: &Cx) -> Result<Parts, String> {
             cells.push(Cell {
                 x,
                 y,
-                size: 1.0 + 0.10 * (u(2) - 0.5),
-                oval: (1.0 + 0.09 * u(3).powi(2), PI * u(4)),
+                size: 1.0 + 0.16 * (u(2) - 0.5),
+                // Drawn out along the smear, a few much.
+                oval: (1.0 + 0.20 * u(3).powi(4), 0.5 + 0.9 * (u(4) - 0.5)),
                 kind,
                 id: u64::from(i),
             });
@@ -257,18 +260,24 @@ fn blood_smear(cx: &Cx) -> Result<Parts, String> {
                 continue;
             }
             let (p, q) = c.inside(x, y);
-            let edge = 1.0 + 0.030 * noise(c.id, v(p, q, 0.0) * (0.8 / p.hypot(q).max(0.5)), 2);
+            let edge = 1.0 + 0.045 * noise(c.id, v(p, q, 0.0) * (0.8 / p.hypot(q).max(0.5)), 2);
             let r = p.hypot(q) / edge;
             let grain = |f: f64| noise(c.id + 7, v(p, q, 0.0) * f, 3);
             let mut add = |k: [f64; 3], d: f64| (0..3).for_each(|m| a[m] += k[m] * d);
             match c.kind {
                 0 => {
-                    let t = red_cell(r);
+                    // Dried flat, the hollow is not in the middle and not equally deep.
+                    let own = |k: f64| noise(c.id + 3, v(k, 0.5, 0.0), 1);
+                    let push = (1.0 - (r / 3.91).powi(2)).max(0.0);
+                    let r =
+                        (p / edge + 0.9 * own(1.3) * push).hypot(q / edge + 0.9 * own(2.7) * push);
+                    let t = red_cell(r) * (1.0 + 0.22 * own(4.1))
+                        + 0.55 * own(5.9).abs() * (1.0 - (r / 2.2).powi(2)).max(0.0);
                     add(blood, t);
                     // Eosin binds to haemoglobin and takes the green.
-                    add([0.012, 0.235, 0.135], stain * t * (1.0 + 0.05 * grain(0.7)));
+                    add([0.012, 0.235, 0.135], stain * t * (1.0 + 0.07 * grain(0.7)));
                     // The rim bends light out of the lens.
-                    add([0.16; 3], bell(r, 3.90, 0.16));
+                    add([0.10; 3], bell(p.hypot(q) / edge, 3.90, 0.16));
                 }
                 1 => {
                     let body = smooth(6.4, 5.9, r);
@@ -316,7 +325,7 @@ pub(super) const BLOOD_SMEAR: Phenomenon = Phenomenon {
     label: "血液の塗抹標本（顕微鏡）",
     group: Group::Life,
     terms: &["PH-14-033"],
-    about: "油浸の対物レンズで見た像を、接眼レンズの視野（直径 20 mm）の大きさで置く。赤血球は測定された厚さの式（中央がくぼむ）で、色はヘモグロビンとエオシンの吸収を厚さに掛けたもの。酸素の圧力から結合の割合をヒルの式で求め、吸収を変えるが、2 µm の厚さでは目に見える差は小さい。染めない標本（染色 0）は淡い麦わら色。白血球と血小板の形、並びは決めた形と乱数",
+    about: "油浸の対物レンズで見た像を、接眼レンズの視野（直径 20 mm）の大きさで置く。赤血球は測定された厚さの式（中央がくぼむ）で、色はヘモグロビンとエオシンの吸収を厚さに掛けたもの。酸素の圧力から結合の割合をヒルの式で求め、吸収を変えるが、2 µm の厚さでは目に見える差は小さい。染めない標本（染色 0）は淡い麦わら色。染料の濃さと白血球・血小板の形は見本の写真に近づけて決めた値、並びとくぼみの差は乱数。ヘモグロビンの吸収は公表された表（omlc.org）。縁の暗い線は屈折の計算でなく決めた線",
     inputs: &[
         input("width", "視野の幅", "µm", 78.0, 20.0, 200.0),
         input("haematocrit", "血球の詰まり方", "1", 0.62, 0.05, 0.75),
@@ -356,85 +365,208 @@ fn protoplast(outside: f64, seconds: f64, speed: f64) -> f64 {
     x
 }
 
+/// Outline of a cell: the places nearest to its middle, along the row counted a third.
+struct Tile {
+    at: [f64; 2],
+    /// Walls as [normal x, normal y, distance], and the corners, µm from the middle.
+    walls: Vec<[f64; 3]>,
+    corners: Vec<[f64; 2]>,
+}
+
+/// How much longer than wide the cells of the onion are.
+const SLIM: f64 = 3.4;
+
+impl Tile {
+    fn far(&self, x: f64, y: f64) -> f64 {
+        ((x - self.at[0]) / SLIM).powi(2) + (y - self.at[1]).powi(2)
+    }
+
+    /// Distance from the walls for a place inside, with corners rounded over about `round`.
+    fn inset(&self, x: f64, y: f64, round: f64) -> f64 {
+        let d = |w: &[f64; 3]| w[2] - w[0] * x - w[1] * y;
+        let least = self.walls.iter().map(d).fold(f64::MAX, f64::min);
+        if round <= 0.0 {
+            return least;
+        }
+        let sum: f64 = self
+            .walls
+            .iter()
+            .map(|w| ((least - d(w)) / round).exp())
+            .sum();
+        least - round * sum.ln()
+    }
+}
+
+/// Cells of a layer that covers the places up to `reach` from the middle.
+fn tiles(seed: u64, reach: f64) -> Vec<Tile> {
+    let rng = Rng::new(seed, 0x0511);
+    let (high, long) = (64.0, 64.0 * SLIM);
+    let (rows, columns) = ((reach / high) as i64 + 3, (reach / long) as i64 + 3);
+    let mut seeds: Vec<[f64; 2]> = Vec::new();
+    for j in -rows..=rows {
+        let start = rng.uniform_f64((j + rows) as u32, 9999, 0);
+        for i in -columns..=columns {
+            let u = |c| rng.uniform_f64((j + rows) as u32, (i + columns) as u32, c);
+            seeds.push([
+                (i as f64 + start + 0.62 * (u(0) - 0.5)) * long,
+                (j as f64 + 0.62 * (u(1) - 0.5)) * high,
+            ]);
+        }
+    }
+    seeds
+        .par_iter()
+        .map(|&at| {
+            let far = 4.0 * long;
+            let mut corners = vec![[-far, -far], [far, -far], [far, far], [-far, far]];
+            let mut walls: Vec<[f64; 3]> = Vec::new();
+            for q in &seeds {
+                let (dx, dy) = (q[0] - at[0], q[1] - at[1]);
+                if dx == 0.0 && dy == 0.0 {
+                    continue;
+                }
+                // As far from both when x counts 1 / SLIM.
+                let g = [dx / (SLIM * SLIM), dy];
+                let half = 0.5 * (dx * dx / (SLIM * SLIM) + dy * dy);
+                let side = |p: &[f64; 2]| half - g[0] * p[0] - g[1] * p[1];
+                if corners.iter().all(|p| side(p) >= 0.0) {
+                    continue;
+                }
+                let mut next = Vec::new();
+                for (k, p) in corners.iter().enumerate() {
+                    let o = &corners[(k + 1) % corners.len()];
+                    let (a, b) = (side(p), side(o));
+                    if a >= 0.0 {
+                        next.push(*p);
+                    }
+                    if (a >= 0.0) != (b >= 0.0) {
+                        let t = a / (a - b);
+                        next.push([p[0] + (o[0] - p[0]) * t, p[1] + (o[1] - p[1]) * t]);
+                    }
+                }
+                corners = next;
+                let n = g[0].hypot(g[1]);
+                walls.push([g[0] / n, g[1] / n, half / n]);
+            }
+            // Walls that others cut off do not touch a corner.
+            walls.retain(|w| {
+                corners
+                    .iter()
+                    .any(|p| (w[2] - w[0] * p[0] - w[1] * p[1]).abs() < 1e-6)
+            });
+            Tile { at, walls, corners }
+        })
+        .collect()
+}
+
+/// A cell of the onion with its living part.
+struct Onion {
+    tile: Tile,
+    /// Share of the first volume that is left.
+    left: f64,
+    /// Half extents of the wall, and what the living part keeps of them.
+    half: [f64; 2],
+    shrink: [f64; 2],
+    round: f64,
+    shift: f64,
+    u: [f64; 6],
+}
+
+impl Onion {
+    fn new(tile: Tile, left: f64, u: impl Fn(u32) -> f64) -> Self {
+        let half = [0, 1].map(|k| {
+            let most = |s: f64| tile.corners.iter().map(|c| s * c[k]).fold(0.0, f64::max);
+            0.5 * (most(1.0) + most(-1.0))
+        });
+        let gone = (1.0 - left).max(0.0);
+        let mut cell = Self {
+            left,
+            half,
+            shrink: [1.0, 1.0 - 0.30 * gone],
+            round: 1.2 + 9.0 * smooth(0.0, 0.25, gone),
+            shift: 0.0,
+            u: std::array::from_fn(|c| u(c as u32)),
+            tile,
+        };
+        // The depth stays, so that the area goes with the volume: the ends give way until it fits.
+        let full = Self::area(&cell.tile, cell.half, 1.2, [1.0; 2]);
+        let (mut lo, mut hi) = (0.15, 1.0);
+        for _ in 0..12 {
+            cell.shrink[0] = 0.5 * (lo + hi);
+            if Self::area(&cell.tile, half, cell.round, cell.shrink) < left * full {
+                lo = cell.shrink[0];
+            } else {
+                hi = cell.shrink[0];
+            }
+        }
+        cell.shift = 0.8 * half[0] * (1.0 - cell.shrink[0]) * (cell.u[1] - 0.5);
+        cell
+    }
+
+    /// Distance from the membrane in the living part, 2.5 µm of wall away from the middle of the walls.
+    fn depth(tile: &Tile, round: f64, shrink: [f64; 2], x: f64, y: f64) -> f64 {
+        (tile.inset(x / shrink[0], y / shrink[1], round) - 2.5) * shrink[1]
+    }
+
+    fn living(&self, x: f64, y: f64) -> f64 {
+        Self::depth(&self.tile, self.round, self.shrink, x - self.shift, y)
+    }
+
+    fn area(tile: &Tile, half: [f64; 2], round: f64, shrink: [f64; 2]) -> f64 {
+        let n = 48;
+        let at = |i: usize| 1.3 * (2.0 * (i as f64 + 0.5) / n as f64 - 1.0);
+        let hit = (0..n * n)
+            .filter(|q| {
+                let (x, y) = (half[0] * at(q % n), half[1] * at(q / n));
+                Self::depth(tile, round, shrink, x, y) > 0.0
+            })
+            .count();
+        hit as f64 / (n * n) as f64
+    }
+}
+
 fn osmosis_cells(cx: &Cx) -> Result<Parts, String> {
     let seed = cx.count("seed") as u64;
     let rng = Rng::new(seed, 0x0510);
     let half = 0.5 * cx.get("width");
     let outside = 1000.0 * cx.get("sugar");
-    // Rows of long cells, turned a little against the field.
-    let (high, long) = (62.0, 235.0);
-    let turn: f64 = 0.16;
     let table: Vec<f64> = (0..=60)
         .map(|i| protoplast(outside, cx.time, 0.4 + 1.6 * f64::from(i) / 60.0))
         .collect();
-    let row = |y: f64, x: f64, j: i64| {
-        let bend = |j: i64| {
-            j as f64 * high
-                + 9.0 * noise(seed + 3, v(x / 190.0, j as f64 * 3.7, 0.0), 2)
-                + 5.0 * noise(seed + 4, v(0.0, j as f64 * 1.3, 0.0), 1)
-        };
-        (y - bend(j), bend(j + 1) - y)
-    };
-    let end = |j: i64, i: i64, y: f64| {
-        let u = |c: u32| rng.uniform_f64((j + 60) as u32, (i + 60) as u32, c);
-        (i as f64 + 0.62 * u(0) + 0.5 * (j.rem_euclid(2)) as f64) * long + (u(1) - 0.5) * 1.1 * y
-    };
+    let turn: f64 = 0.16;
+    let tiles = tiles(seed, 1.25 * half);
+    let cells: Vec<Onion> = tiles
+        .into_par_iter()
+        .enumerate()
+        .map(|(k, tile)| {
+            let u = |c: u32| rng.uniform_f64(k as u32, 1, 10 + c);
+            let q = 60.0 * u(0);
+            let (i, f) = (q as usize, q.fract());
+            let left = table[i] + (table[(i + 1).min(60)] - table[i]) * f;
+            Onion::new(tile, left, u)
+        })
+        .collect();
     let mut plate = Plate::filled(half, |x0, y0| {
         let (s, c) = turn.sin_cos();
         let (x, y) = (x0 * c + y0 * s, y0 * c - x0 * s);
-        let j0 = (y / high).floor() as i64;
-        let j = (j0 - 1..=j0 + 1)
-            .find(|&j| {
-                let (a, b) = row(y, x, j);
-                a >= 0.0 && b > 0.0
-            })
-            .unwrap_or(j0);
-        let (a, b) = row(y, x, j);
-        let i0 = (x / long).floor() as i64;
-        let i = (i0 - 2..=i0 + 1)
-            .find(|&i| end(j, i, a - 0.5 * high) <= x && x < end(j, i + 1, a - 0.5 * high))
-            .unwrap_or(i0);
-        let (l, r) = (
-            x - end(j, i, a - 0.5 * high),
-            end(j, i + 1, a - 0.5 * high) - x,
-        );
-        let u = |c: u32| rng.uniform_f64((j + 60) as u32, (i + 60) as u32, 10 + c);
-        let wall = a.min(b).min(l).min(r);
+        // Walls bow a little.
+        let x = x + 5.0 * noise(seed + 3, v(x, y, 0.0) * (1.0 / 90.0), 2);
+        let y = y + 7.0 * noise(seed + 4, v(x / 170.0, y / 90.0, 0.0), 2);
+        let cell = cells
+            .iter()
+            .min_by(|a, b| a.tile.far(x, y).total_cmp(&b.tile.far(x, y)))
+            .unwrap_or(&cells[0]);
+        let u = |c: usize| cell.u[c];
+        let (px, py) = (x - cell.tile.at[0], y - cell.tile.at[1]);
+        let wall = cell.tile.inset(px, py, 0.0);
         // Middle lamella dark, walls bright beside it.
         let mut dim = [0.0; 3];
         let lines = 0.62 * bell(wall, 0.0, 1.3) + 0.16 * bell(wall, 4.6, 0.9);
         dim.iter_mut().for_each(|d| *d += lines);
         let glow = 1.0 + 0.16 * bell(wall, 2.6, 1.2);
         // The living part keeps a round outline while it pulls back: first from the ends and corners.
-        let left = {
-            let q = 60.0 * u(0);
-            table[q as usize] + (table[(q as usize + 1).min(60)] - table[q as usize]) * q.fract()
-        };
-        let (w, h) = (0.5 * (l + r), 0.5 * (a + b));
-        let gone = (1.0 - left).max(0.0);
-        let side = 0.30 * gone * h;
-        let area = |ends: f64| {
-            let (p, q) = (w - ends - 2.5, h - side - 2.5);
-            let round = q * smooth(0.0, 0.25, gone).max(0.10);
-            4.0 * p * q - (4.0 - PI) * round * round
-        };
-        let full = area(0.0) / (1.0 - 0.30 * gone).max(0.1);
-        let (mut lo, mut hi) = (0.0, w);
-        for _ in 0..18 {
-            let mid = 0.5 * (lo + hi);
-            if area(mid) > left * full * (1.0 - 0.10 * gone) {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        let (p, q) = ((w - lo - 2.5).max(1.0), h - side - 2.5);
-        let round = q * smooth(0.0, 0.25, gone).max(0.10);
-        let shift = (w - p) * 0.8 * (u(1) - 0.5);
-        let (dx, dy) = ((0.5 * (r - l) + shift).abs(), (0.5 * (b - a)).abs());
-        let (ex, ey) = (dx - (p - round), dy - (q - round));
+        let (left, gone) = (cell.left, (1.0 - cell.left).max(0.0));
         let wobble = 1.6 * gone * noise(seed + 9, v(x, y, 0.0) * 0.06, 2);
-        let d = round - ex.max(0.0).hypot(ey.max(0.0)) - ex.max(ey).min(0.0) + wobble;
+        let d = cell.living(px, py) + wobble;
         // Red dye of the vacuole; the same amount in less room is darker.
         let dye = if u(2) < 0.10 {
             0.10
@@ -451,8 +583,9 @@ fn osmosis_cells(cx: &Cx) -> Result<Parts, String> {
             dim[m] += k[m] * depth + 0.38 * bell(d, 0.0, 0.9) * f64::from(u8::from(gone > 0.03))
         });
         // Pale nucleus pressed to the membrane.
-        let nx = 0.55 * p * (2.0 * u(4) - 1.0);
-        let n = ((r - l) * 0.5 + shift - nx).hypot(((b - a) * 0.5 - 0.45 * q) * 1.25);
+        let nx = cell.shift + 0.45 * cell.half[0] * cell.shrink[0] * (2.0 * u(4) - 1.0);
+        let ny = 0.40 * cell.half[1] * cell.shrink[1] * if u(5) < 0.5 { 1.0 } else { -1.0 };
+        let n = (px - nx).hypot((py - ny) * 1.25);
         let nucleus = smooth(10.0, 8.6, n) * inside;
         (0..3).for_each(|m| {
             dim[m] += nucleus * ([0.10, 0.02, 0.10][m] - 0.35 * k[m] * depth)
@@ -959,6 +1092,171 @@ pub(super) const CILIA: Phenomenon = Phenomenon {
     build: cilia,
 };
 
+// ---------------------------------------------------------------- bacteria that find food
+
+/// Share of the receptors with aspartate at the concentration `c` (µM); half of them at 3 µM (order of
+/// magnitude, unverified).
+///
+/// Terms: PH-14-023
+fn bound(c: f64) -> f64 {
+    c / (c + 3.0)
+}
+
+/// Place, direction and way of `count` cells of E. coli after `time` seconds in the food `food(x, y)` (µM).
+/// They swim straight at 14.2 µm/s for 0.86 s on average and then turn by 68° (Berg & Brown 1972, Nature 239,
+/// 500; values recalled, unverified); a rising share of bound receptors makes the runs longer.
+///
+/// Terms: PH-14-027
+fn swimmers(
+    count: u32,
+    time: f64,
+    reach: f64,
+    seed: u64,
+    gain: f64,
+    food: impl Fn(f64, f64) -> f64 + Sync,
+) -> Vec<Vec<[f64; 2]>> {
+    let dt = 0.1;
+    let steps = (time / dt) as u32;
+    (0..count)
+        .into_par_iter()
+        .map(|i| {
+            let rng = Rng::new(seed, 0xC0E);
+            let u = |t: u32, c: u32| rng.uniform_f64(i, t, c);
+            let (mut x, mut y) = (reach * (2.0 * u(0, 0) - 1.0), reach * (2.0 * u(0, 1) - 1.0));
+            let mut a = 2.0 * PI * u(0, 2);
+            let mut memory = bound(food(x, y));
+            let mut path = vec![[x, y]];
+            for t in 1..=steps {
+                x += 14.2 * dt * a.cos();
+                y += 14.2 * dt * a.sin();
+                // Those that leave come back on the other side.
+                let wrap = |q: f64| (q + reach).rem_euclid(2.0 * reach) - reach;
+                (x, y) = (wrap(x), wrap(y));
+                let now = bound(food(x, y));
+                // The cell compares with what it met about 3 s ago.
+                let change = (now - memory) / 3.0;
+                memory += (now - memory) * dt / 3.0;
+                let run = 0.86 * (gain * change).clamp(-3.0, 3.0).exp().max(1.0);
+                if u(t, 0) < 1.0 - (-dt / run).exp() {
+                    let turn = 1.19 + 0.61 * (2.0 * u(t, 1) - 1.0);
+                    a += if u(t, 2) < 0.5 { turn } else { -turn };
+                }
+                path.push([x, y]);
+            }
+            let keep = path.len().saturating_sub(12);
+            path.split_off(keep)
+        })
+        .collect()
+}
+
+fn chemotaxis(cx: &Cx) -> Result<Parts, String> {
+    let seed = cx.count("seed") as u64;
+    let half = 0.5 * cx.get("width");
+    let strong = cx.get("food");
+    // Mouth of a glass capillary with the food at the right; outside the food spreads from a small source
+    // that is steady: c = c0 a / r.
+    let (mouth, a) = (0.30 * half, 0.13 * half);
+    let food = move |x: f64, y: f64| strong * a / (x - mouth).hypot(y).max(a);
+    let reach = 1.5 * half;
+    let count = (cx.get("cells") * 9.0 / PI) as u32;
+    let paths = swimmers(count, cx.time, reach, seed, cx.get("gain"), food);
+    let glass = |x: f64, y: f64| (x > mouth, y.abs() - a * (1.0 + 0.10 * (x - mouth) / half));
+    let mut plate = Plate::filled(half, |x, y| {
+        // Dark field: only edges and dust send light into the lens.
+        let haze = 0.010 * (1.0 + 0.5 * noise(seed + 1, v(x, y, 0.0) * (1.3 / half), 3));
+        let (in_tube, d) = glass(x, y);
+        let wall = 0.16 * half;
+        let mut g = 0.0;
+        if in_tube && d < wall {
+            let rough = 1.0 + 0.5 * noise(seed + 2, v(x * 0.02, y * 0.15, 0.0), 3);
+            g += 0.55 * bell(d, 0.0, 1.6) + 0.85 * bell(d, wall, 1.8);
+            g += 0.045 * rough * f64::from(u8::from(d > 0.0));
+        }
+        if d.abs() < 1.2 * wall && d > 0.0 && d < wall {
+            g += 0.7
+                * bell(
+                    x,
+                    mouth + 0.02 * noise(seed + 3, v(y * 0.1, 0.0, 0.0), 2) * half,
+                    1.5,
+                );
+        }
+        [0.80 * (g + haze), 0.93 * (g + haze), g + haze]
+    });
+    let rng = Rng::new(seed, 0xC0F);
+    for i in 0..260u32 {
+        let u = |c| rng.uniform_f64(i, 0, c);
+        let k = 0.4 * u(2).powi(6) + 0.02;
+        plate.dot(
+            half * (2.0 * u(0) - 1.0),
+            half * (2.0 * u(1) - 1.0),
+            0.5 + 0.8 * u(3),
+            [k; 3],
+        );
+    }
+    for (i, path) in paths.iter().enumerate() {
+        let u = |c| rng.uniform_f64(i as u32, 1, c);
+        let [x, y] = path[path.len() - 1];
+        let (_, d) = glass(x, y);
+        if x > mouth && d > 0.0 && d < 0.16 * half {
+            continue;
+        }
+        // Depth of the cell: those away from the plane are blurred discs.
+        let off = (2.0 * u(0) - 1.0) * 2.2;
+        let s = 0.42f64.hypot(off);
+        let light = 0.75 * (0.42 / s).powi(2) + 0.02;
+        let q = path[path.len().saturating_sub(2)];
+        let (dx, dy) = (x - q[0], y - q[1]);
+        let n = dx.hypot(dy).max(1e-6);
+        let (dx, dy) = if n > 3.0 {
+            (1.0, 0.0)
+        } else {
+            (dx / n, dy / n)
+        };
+        // A rod 2 µm long.
+        for k in -2..=2 {
+            let t = 0.45 * f64::from(k);
+            plate.dot(
+                x + t * dx,
+                y + t * dy,
+                s,
+                [0.72 * light, 0.90 * light, light],
+            );
+        }
+    }
+    plate.blur(0.25);
+    // Bright things burn out in the picture like in the eye.
+    plate
+        .p
+        .par_iter_mut()
+        .for_each(|c| *c = c.map(|x| x / (1.0 + 0.35 * x)));
+    plate.shown(1.0)
+}
+
+pub(super) const CHEMOTAXIS: Phenomenon = Phenomenon {
+    id: "chemotaxis",
+    label: "餌に集まる大腸菌（顕微鏡）",
+    group: Group::Life,
+    terms: &["PH-14-027", "PH-14-023"],
+    about: "暗視野の顕微鏡の像。右のガラス管の口からアスパラギン酸がしみ出し、大腸菌が口の周りに集まる。菌は一匹ずつ計算し、まっすぐ泳いでは乱数で向きを変え、受容体に付いた餌の割合が増える間は向きを変えにくい。泳ぐ速さ、直進の時間、曲がる角度は測定の代表値、受容体の強さと増え方への反応は桁の代表値（いずれも未照合）。餌の濃さは口からの距離に反比例する定常の広がり。菌は面の中だけを動き、互いに避けない。塵、管の縁の光、菌の深さは決めた形と乱数",
+    inputs: &[
+        input("food", "管の中の餌の濃さ", "µM", 30.0, 0.0, 1000.0),
+        input("gain", "増え方への反応の強さ", "s", 60.0, 0.0, 300.0),
+        input(
+            "cells",
+            "視野の中の菌の数（初め）",
+            "1",
+            900.0,
+            10.0,
+            4000.0,
+        ),
+        input("width", "視野の幅", "µm", 420.0, 100.0, 1000.0),
+        SEED,
+    ],
+    duration: Some(120.0),
+    view: VIEW,
+    build: chemotaxis,
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1004,5 +1302,46 @@ mod tests {
     fn a_beat_closes() {
         let (a, b) = (beat(0.0), beat(1.0 - 1e-12));
         assert!((a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6);
+    }
+
+    #[test]
+    fn swimmers_spread_and_gather() {
+        // Without food: D = v² τ / (2 (1 − ⟨cos⟩)) in the plane, ⟨cos⟩ over the even spread of turns.
+        let reach = 1e6;
+        let end = |time: f64, food: fn(f64, f64) -> f64, reach: f64| -> Vec<[f64; 2]> {
+            swimmers(3000, time, reach, 5, 60.0, food)
+                .iter()
+                .map(|p| p[p.len() - 1])
+                .collect()
+        };
+        let (a, b) = (end(0.05, |_, _| 0.0, reach), end(60.0, |_, _| 0.0, reach));
+        let far: f64 = a
+            .iter()
+            .zip(&b)
+            .map(|(a, b)| (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2))
+            .filter(|d| *d < 1e9)
+            .sum::<f64>()
+            / 3000.0;
+        let cos = (1.8f64.sin() - 0.58f64.sin()) / 1.22;
+        let (step, tau) = (0.1, 0.1 / (1.0 - (-0.1f64 / 0.86).exp()));
+        let want = 4.0 * 14.2f64.powi(2) * (tau / (2.0 * (1.0 - cos)) - 0.25 * step) * 60.0;
+        assert!((far / want - 1.0).abs() < 0.12, "{far} {want}");
+        // With food in the middle more of them are there.
+        let near = |p: &[[f64; 2]]| p.iter().filter(|q| q[0].hypot(q[1]) < 60.0).count();
+        let fed = end(60.0, |x, y| 30.0 * 20.0 / x.hypot(y).max(20.0), 300.0);
+        assert!(near(&fed) > 2 * near(&end(60.0, |_, _| 0.0, 300.0)));
+    }
+
+    #[test]
+    fn onion_cells_fill_the_layer() {
+        let all = tiles(1, 300.0);
+        for (x, y) in [(3.0, 5.0), (-120.0, 80.0), (210.0, -33.0)] {
+            // Exactly one cell holds each place.
+            let n = all
+                .iter()
+                .filter(|t| t.inset(x - t.at[0], y - t.at[1], 0.0) > 0.0)
+                .count();
+            assert_eq!(n, 1);
+        }
     }
 }
