@@ -226,7 +226,7 @@ pub(super) const WILDFIRE: Phenomenon = Phenomenon {
         input("seed", "乱れの種", "1", 1.0, 0.0, 999.0),
     ],
     duration: Some(20.0),
-    view: View::new([0.6, 2.5, 5.6], [0.0, 1.0, -3.0], 56.0, Light::Void),
+    view: View::new([0.6, 1.9, 5.6], [0.0, 1.35, -3.0], 58.0, Light::Void),
     build: wildfire,
 };
 
