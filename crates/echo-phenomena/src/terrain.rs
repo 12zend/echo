@@ -1,6 +1,7 @@
 //! Eruptions, slides, glaciers and the shaping of land and coast.
 
 mod common;
+mod ice;
 mod rocks;
 mod slopes;
 mod volcano;
@@ -258,6 +259,86 @@ pub(crate) static ENTRIES: &[Phenomenon] = &[
         duration: None,
         view: seen(rocks::DELTA, 46.0, (42.0, 60.0)),
         build: rocks::delta,
+    },
+    Phenomenon {
+        id: "glacier",
+        label: "氷河",
+        group: Group::Water,
+        terms: &["PH-10-015", "PH-10-016"],
+        about: "高い所に積もった雪が氷になり、自分の重みでゆっくり流れ下って、低い所で融けて終わる。厚さと長さと速さは、氷の流れの式を千年分解いて決める。引き伸ばされる所に裂け目が開き、深さは引く力で決まる。裂け目の並びと山の形は乱数",
+        inputs: &[
+            input(
+                "line",
+                "雪が解け残る高さ（谷の底から）",
+                "m",
+                520.0,
+                150.0,
+                900.0,
+            ),
+            input(
+                "melt",
+                "高さ 1 km あたりの融け方の差",
+                "m/年",
+                7.0,
+                1.0,
+                15.0,
+            ),
+            SEED,
+        ],
+        duration: None,
+        view: seen(ice::GLACIER, 46.0, (44.0, 62.0)),
+        build: ice::glacier,
+    },
+    Phenomenon {
+        id: "ice_calving",
+        label: "氷河の崩落と氷山の転覆",
+        group: Group::Water,
+        terms: &["PH-10-037", "PH-10-038"],
+        about: "海に浮いた氷の端が底まで割れて離れる。幅が高さより狭い塊は立っていられず、浮力で回って横倒しになる。回り方は浮力と水の抵抗から計算、波は水の速さから決めた形、崖の凹凸と砕けた氷は乱数",
+        inputs: &[
+            input("thick", "氷の厚さ", "m", 420.0, 60.0, 1000.0),
+            input("ratio", "塊の幅（厚さに対する割合）", "1", 0.35, 0.1, 2.0),
+            SEED,
+        ],
+        duration: Some(120.0),
+        view: seen(ice::CALVING, 25.0, (32.0, 40.0)),
+        build: ice::ice_calving,
+    },
+    Phenomenon {
+        id: "sea_ice",
+        label: "海氷",
+        group: Group::Water,
+        terms: &["PH-10-012", "PH-10-013", "PH-10-014"],
+        about: "冷えた海の表面が凍り、寒さの続いた日数で厚くなる。風と海流で割れて動き、ぶつかった所は氷が積み重なって尾根になる。厚さ・浮く高さ・流れる速さ・尾根の高さは計算、割れ方は乱数",
+        inputs: &[
+            input("days", "凍り始めてからの日数", "日", 120.0, 1.0, 400.0),
+            input("air", "気温", "°C", -25.0, -50.0, -2.5),
+            input("snow", "雪の深さ", "cm", 15.0, 0.0, 60.0),
+            input("wind", "風", "m/s", 9.0, 0.0, 30.0),
+            input("floe", "氷盤の大きさ", "m", 62.0, 5.0, 1000.0),
+            input("open", "開いた水面の割合", "%", 16.0, 0.0, 80.0),
+            input("press", "押し合いの強さ", "1", 0.6, 0.0, 1.0),
+            SEED,
+        ],
+        duration: Some(7200.0),
+        view: seen(ice::PACK, 46.0, (20.0, -60.0)),
+        build: ice::sea_ice,
+    },
+    Phenomenon {
+        id: "permafrost_polygons",
+        label: "凍土の多角形",
+        group: Group::Earth,
+        terms: &["PH-10-018", "PH-10-036"],
+        about: "寒さで縮んだ凍土がひび割れ、割れ目に入った水が毎年凍って氷のくさびになる。土は押されて縁が盛り上がる。暖かくなると融ける深さが増し、くさびの上が沈んで溝に水がたまる。深さと高さは計算、割れ目の並びと草の色は乱数",
+        inputs: &[
+            input("size", "多角形の大きさ", "m", 17.0, 5.0, 60.0),
+            input("warmer", "夏の気温の上がり方", "K", 1.0, 0.0, 8.0),
+            input("years", "くさびが育った年数", "年", 600.0, 0.0, 5000.0),
+            SEED,
+        ],
+        duration: None,
+        view: seen(ice::TUNDRA, 46.0, (30.0, -50.0)),
+        build: ice::permafrost_polygons,
     },
 ];
 

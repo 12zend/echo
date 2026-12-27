@@ -1418,3 +1418,29 @@ fn w_exp(a: f64, b: f64) -> f64 {
     }
     (-(a * a) - b.abs() * 1.3).exp()
 }
+
+/// Bare rock of high mountains, grey, with cracks and gullies of the size `size`.
+pub(super) fn rock_wall(size: f64, seed: u32) -> Result<Material, String> {
+    let c = |k: f64| rgb::reflectance([0.98 * k, 0.94 * k, 0.88 * k]);
+    stuff::Kit {
+        tones: vec![c(0.05), c(0.12), c(0.21)],
+        tone: stuff::grain(
+            0.5,
+            (0.0, 1.0),
+            vec![
+                stuff::fractal([size; 3], 9, 0.4, seed),
+                stuff::fractal([0.8 * size, 0.12 * size, 0.8 * size], 4, 0.2, seed + 1),
+            ],
+        ),
+        index: 1.4,
+        alpha: Grain::even(0.8),
+        relief: Some(stuff::grain(
+            0.0,
+            (-100.0, 100.0),
+            vec![stuff::fractal([0.35 * size; 3], 8, 0.05 * size, seed + 2)],
+        )),
+        through: 0.0,
+        lying: false,
+    }
+    .made()
+}

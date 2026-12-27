@@ -669,3 +669,48 @@ pub(super) fn across(d: V) -> (V, V) {
     let a = perpendicular(d);
     (a, d.cross(a))
 }
+
+/// Plates around scattered points, one to a square of the side 1: number of the nearest point, its place and
+/// the distance to the border of its plate.
+pub(super) struct Plate {
+    pub(super) id: [i64; 2],
+    pub(super) site: [f64; 2],
+    pub(super) edge: f64,
+}
+
+/// Point of the plate `id`, moved from the middle of its square by up to `wild` halves of it.
+pub(super) fn site(rng: &Rng, id: [i64; 2], wild: f64) -> [f64; 2] {
+    let u = |k| rng.uniform_f64(id[0] as u32, id[1] as u32, k) - 0.5;
+    [
+        id[0] as f64 + 0.5 + wild * u(0),
+        id[1] as f64 + 0.5 + wild * u(1),
+    ]
+}
+
+pub(super) fn plate(rng: &Rng, x: f64, z: f64, wild: f64) -> Plate {
+    let (i, j) = (x.floor() as i64, z.floor() as i64);
+    let mut near = [([0i64; 2], [0.0; 2], f64::INFINITY); 25];
+    for (k, n) in near.iter_mut().enumerate() {
+        let id = [i + k as i64 % 5 - 2, j + k as i64 / 5 - 2];
+        let s = site(rng, id, wild);
+        *n = (id, s, (s[0] - x).hypot(s[1] - z));
+    }
+    let own = near
+        .iter()
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .copied()
+        .unwrap_or(near[0]);
+    let edge = near
+        .iter()
+        .filter(|n| n.0 != own.0)
+        .map(|n| {
+            let l = (n.1[0] - own.1[0]).hypot(n.1[1] - own.1[1]);
+            (n.2 * n.2 - own.2 * own.2) / (2.0 * l)
+        })
+        .fold(f64::INFINITY, f64::min);
+    Plate {
+        id: own.0,
+        site: own.1,
+        edge,
+    }
+}
