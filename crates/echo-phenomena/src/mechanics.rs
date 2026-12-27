@@ -1,10 +1,221 @@
 //! Tops, coupled swings, rockets, flutter and flight.
+//!
+//! Terms: PH-03-046, PH-03-018, PH-03-019, PH-03-057, PH-03-017, PH-03-047, PH-03-036, PH-03-031
 
-use crate::Phenomenon;
-use crate::gallery::Setting;
+use std::f64::consts::PI;
+
+use echo_light::geometry::{Shape, Sphere};
+use echo_light::integrator::{Material, Primitive};
+
+use crate::gallery::{Light, Setting, View};
+use crate::shapes::{Surf, V, perpendicular, v};
+use crate::{Cx, Group, Phenomenon, input};
+
+mod flight;
+mod spin;
+mod swing;
+
+fn text(e: impl std::fmt::Debug) -> String {
+    format!("{e:?}")
+}
+
+fn gravity(cx: &Cx) -> Result<f64, String> {
+    cx.si("env.planet.surface_gravity")
+}
+
+fn ball(c: V, r: f64, material: &Material) -> Primitive {
+    Primitive::new(Shape::Sphere(Sphere::new(c, r)), material.clone())
+}
+
+/// Coil spring of the coil radius `coil` and the wire radius `wire` with `turns` turns from `a` to
+/// `b`, with a straight hook at each end.
+fn helix(a: V, b: V, coil: f64, wire: f64, turns: usize) -> Surf {
+    let axis = b - a;
+    let long = axis.norm();
+    let t = axis * (1.0 / long);
+    let (p, q) = (perpendicular(t), t.cross(perpendicular(t)));
+    let hook = (0.08 * long).min(0.012);
+    let n = turns * 24;
+    let mut path = vec![a];
+    for i in 0..=n {
+        let s = i as f64 / n as f64;
+        let (sin, cos) = (2.0 * PI * turns as f64 * s).sin_cos();
+        path.push(a + t * (hook + (long - 2.0 * hook) * s) + (p * cos + q * sin) * coil);
+    }
+    path.push(b);
+    Surf::tube(&path, 8, |_| wire)
+}
+
+/// Bar of the width `wide` at the height `high` on two posts with feet `deep` long.
+fn post_frame(wide: f64, high: f64, deep: f64) -> Surf {
+    let t = 0.012;
+    let mut s = Surf::block(
+        v(-0.5 * wide - 2.0 * t, high, -t),
+        v(0.5 * wide + 2.0 * t, high + 2.0 * t, t),
+        0.002,
+    );
+    for x in [-0.5 * wide - 2.0 * t, 0.5 * wide] {
+        s.add(Surf::block(
+            v(x, 2.0 * t, -t),
+            v(x + 2.0 * t, high, t),
+            0.002,
+        ));
+        s.add(Surf::block(
+            v(x - t, 0.0, -deep),
+            v(x + 3.0 * t, 2.0 * t, deep),
+            0.002,
+        ));
+    }
+    s
+}
 
 /// Entries of the catalogue.
-pub(crate) const ENTRIES: &[Phenomenon] = &[];
+pub(crate) const ENTRIES: &[Phenomenon] = &[
+    Phenomenon {
+        id: "coupled_pendulums",
+        label: "ばねでつないだ二つの振り子",
+        group: Group::Matter,
+        terms: &["PH-03-046"],
+        about: "同じ長さの振り子をばねでつなぐ。片方だけを揺らすと、揺れがもう片方へ移り、また戻る。移る周期は二つの基準振動の振動数の差で決まる。小さな振れ（直線の式）で解き、空気の抵抗は入れない",
+        inputs: &[
+            input("length", "糸の長さ", "m", 0.5, 0.2, 1.0),
+            input("spring", "ばね定数", "N/m", 1.5, 0.1, 10.0),
+            input("swing", "初めの振れ", "cm", 5.0, 0.5, 10.0),
+        ],
+        duration: Some(20.0),
+        view: View::new(
+            [0.12, 0.3, 0.62],
+            [0.0, 0.2, 0.0],
+            34.0,
+            Light::Day(40.0, 120.0),
+        ),
+        build: swing::coupled_pendulums,
+    },
+    Phenomenon {
+        id: "driven_springs",
+        label: "揺すった棒に下げたばねの列（共振）",
+        group: Group::Matter,
+        terms: &["PH-03-018", "PH-03-019", "PH-03-057", "PH-03-017"],
+        about: "同じばねに 50〜250 g のおもりを下げ、棒を上下に揺する。揺する振動数と固有振動数が近いおもりだけが大きく揺れ、ほかはほとんど動かない。静止から始めるので、初めは揺れが育ち、減衰で決まった大きさに落ち着く。ばねの重さは入れない",
+        inputs: &[
+            input("drive", "揺する振動数", "Hz", 1.84, 0.5, 4.0),
+            input("stroke", "揺する振幅", "mm", 4.0, 0.5, 15.0),
+            input("stiffness", "ばね定数", "N/m", 20.0, 5.0, 60.0),
+            input("damping", "減衰比", "1", 0.03, 0.005, 0.3),
+        ],
+        duration: Some(15.0),
+        view: View::new(
+            [0.05, 0.47, 0.62],
+            [0.0, 0.44, 0.0],
+            32.0,
+            Light::Day(40.0, 120.0),
+        ),
+        build: swing::driven_springs,
+    },
+    Phenomenon {
+        id: "parametric",
+        label: "上下に揺すると倒れない逆さの振り子（カピッツァ振り子）",
+        group: Group::Matter,
+        terms: &["PH-03-047", "PH-03-036"],
+        about: "支点を速く上下に揺すると、逆さに立てた棒が倒れずにゆっくり揺れる。揺する速さ aΩ が √(2gℓ)（ℓ は棒の長さの 2/3）より小さいと倒れる。支点の摩擦は代表値（unverified）",
+        inputs: &[
+            input("length", "棒の長さ", "m", 0.2, 0.05, 0.5),
+            input("drive", "揺する振動数", "Hz", 40.0, 5.0, 80.0),
+            input("stroke", "揺する振幅", "mm", 10.0, 1.0, 20.0),
+            input("tilt", "初めの傾き", "°", 25.0, 0.0, 60.0),
+        ],
+        duration: Some(4.0),
+        view: View::new(
+            [0.1, 0.26, 0.75],
+            [0.0, 0.2, 0.0],
+            30.0,
+            Light::Day(40.0, 120.0),
+        ),
+        build: swing::parametric,
+    },
+    Phenomenon {
+        id: "rotating_bucket",
+        label: "回るコップの水の放物面",
+        group: Group::Matter,
+        terms: &["PH-03-031"],
+        about: "一緒に回る水は、遠心力と重力の釣り合いで放物面になる。深さの差は ω²R²/(2g) で、水の量は変わらない。回り始めの遅れと表面張力は入れない",
+        inputs: &[
+            input("turns", "回転数", "回/分", 200.0, 0.0, 400.0),
+            input("fill", "水の深さ", "cm", 8.0, 2.0, 12.0),
+        ],
+        duration: None,
+        view: View::new(
+            [0.0, 0.3, 0.42],
+            [0.0, 0.11, 0.0],
+            30.0,
+            Light::Day(40.0, 120.0),
+        ),
+        build: spin::rotating_bucket,
+    },
+    Phenomenon {
+        id: "spinning_top",
+        label: "首を振るこま",
+        group: Group::Matter,
+        terms: &["PH-03-002", "PH-03-008", "PH-03-009", "PH-03-010"],
+        about: "先が止まったまま回る重いこま。軸の向きと角運動量の式を解く。傾けて放すと、軸は重さのねじりで回り（歳差）、小さくうなずく（章動）。速く回るほど倒れにくく、首振りは遅い。こまの重さと慣性モーメントは形とブナの密度から求める。先の摩擦と空気で回転が落ちるのは入れない",
+        inputs: &[
+            input("spin", "回転数", "回/s", 25.0, 5.0, 60.0),
+            input("tilt", "放すときの傾き", "°", 20.0, 0.0, 40.0),
+        ],
+        duration: Some(3.0),
+        view: View::new(
+            [0.06, 0.12, 0.3],
+            [0.0, 0.035, 0.0],
+            30.0,
+            Light::Day(40.0, 120.0),
+        ),
+        build: spin::spinning_top,
+    },
+    Phenomenon {
+        id: "race_down_ramp",
+        label: "坂を転がる球・円板・輪の競走",
+        group: Group::Matter,
+        terms: &["PH-03-037", "PH-03-038"],
+        about: "滑らずに転がると、加速度は g sinα/(1 + I/(mR²)) で、大きさと重さによらない。質量が外にある輪ほど遅い。鋼の球（2/5）、木の円板（1/2）、銅の輪（約 0.85）を同時に放す。転がり抵抗と空気は入れない",
+        inputs: &[input("slope", "坂の角度", "°", 6.0, 1.0, 20.0)],
+        duration: Some(1.8),
+        view: View::new(
+            [0.35, 0.55, 1.25],
+            [0.0, 0.06, 0.0],
+            40.0,
+            Light::Day(40.0, 120.0),
+        ),
+        build: spin::race_down_ramp,
+    },
+    Phenomenon {
+        id: "ballistic_trail",
+        label: "エアテーブルの円盤の衝突（連続写真）",
+        group: Group::Matter,
+        terms: &["PH-03-022", "PH-03-012", "PH-03-040"],
+        about: "摩擦のない台で、動く円盤が止まった円盤に斜めに当たる。中心を結ぶ向きにだけ力積が働き、はね返りの係数の分だけ運動エネルギーが減る。等しい時間ごとに写すので、二つの重心は当たる前も後も同じ直線を同じ速さで進む。台の穴は空気の出口で、空気の流れは解かない",
+        inputs: &[
+            input("speed", "初めの速さ", "m/s", 0.5, 0.1, 1.5),
+            input("offset", "中心のずれ", "mm", 30.0, 0.0, 69.0),
+            input("ratio", "重さの比", "1", 2.0, 0.5, 4.0),
+            input("restitution", "はね返り係数", "1", 0.6, 0.0, 1.0),
+            input("flash", "ストロボの間隔", "ms", 160.0, 40.0, 300.0),
+        ],
+        duration: Some(3.0),
+        view: View::new([0.0, 1.3, 0.45], [0.0, 0.0, 0.0], 40.0, Light::Studio),
+        build: flight::ballistic_trail,
+    },
+];
 
 /// Surroundings of the entries in their sample pictures.
-pub(crate) const SETTINGS: &[(&str, Setting)] = &[];
+pub(crate) const SETTINGS: &[(&str, Setting)] = &[
+    ("coupled_pendulums", Setting::Place("room")),
+    ("driven_springs", Setting::Place("room")),
+    ("parametric", Setting::Place("room")),
+    ("rotating_bucket", Setting::Place("room")),
+    ("spinning_top", Setting::Place("room")),
+    ("race_down_ramp", Setting::Ground("concrete")),
+    ("ballistic_trail", Setting::Place("room")),
+];
+
+#[cfg(test)]
+mod tests;
