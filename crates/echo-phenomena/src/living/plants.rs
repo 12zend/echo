@@ -66,7 +66,8 @@ impl Pigments {
     /// Reflectance of a thick stack at `nm`: Kubelka-Munk with the absorption bands of the laboratory
     /// (rounded from leaf optics) and a scattering of 1.2 in the same units. Colourless
     /// phenols (flavonols) of every leaf take the violet, and brown takes more of the short waves, as humic
-    /// matter does (both exponents unverified).
+    /// matter does (both exponents unverified). Red anthocyanin (glycosides of cyanidin in the acid sap) also
+    /// absorbs at 440 nm, 0.24 of its peak (ratio after Harborne, from memory, unverified).
     fn reflectance(&self, nm: f64) -> f64 {
         let band = |c: f64, w: f64| (-((nm - c) / w).powi(2)).exp();
         let k = 0.02
@@ -77,7 +78,7 @@ impl Pigments {
                     + 5.0 * band(675.0, 16.0)
                     + 0.9)
             + self.carotenoid * 16.0 * band(455.0, 38.0)
-            + self.anthocyanin * 6.0 * band(535.0, 42.0)
+            + self.anthocyanin * 6.0 * (band(535.0, 42.0) + 0.24 * band(440.0, 60.0))
             + self.brown * 1.6 * (-(nm - 550.0) / 90.0).exp();
         let q = k / 1.2;
         0.9 * (1.0 + q - (q * q + 2.0 * q).sqrt())
@@ -276,6 +277,44 @@ fn tepal(length: f64, opening: f64, layer: f64, seed: u64) -> (Surf, Mat3<f64>, 
     (s, m, foot)
 }
 
+/// Skin of a petal in the frame of [`tepal`]: rows of long cells and fine veins along `y` make the sheen
+/// of silk, and the veins hold more colour (sizes representative, unverified).
+fn petal(p: Pigments, length: f64) -> Result<Material, String> {
+    let more = |k: f64| Pigments {
+        chlorophyll: k * p.chlorophyll,
+        carotenoid: k.sqrt() * p.carotenoid,
+        anthocyanin: k * p.anthocyanin,
+        brown: 0.0,
+    };
+    let vein = |w: f64| fractal([0.0011, 0.45 * length, 0.03], 3, w, 700);
+    Kit {
+        tones: vec![
+            more(1.9).spectrum(0.95),
+            p.spectrum(1.0),
+            more(0.45).spectrum(1.0),
+        ],
+        tone: grain(
+            0.5,
+            (0.0, 1.0),
+            vec![vein(0.5), fractal([0.012, 0.03, 0.02], 3, 0.3, 701)],
+        ),
+        index: 1.42,
+        alpha: grain(0.3, (0.18, 0.6), vec![vein(0.16)]),
+        relief: Some(grain(
+            0.0,
+            (-1.0, 1.0),
+            vec![
+                vein(1.6e-4),
+                fractal([0.00035, 0.004, 0.004], 1, 2.0e-5, 702),
+                fractal([0.009, 0.02, 0.02], 2, 5.0e-4, 703),
+            ],
+        )),
+        through: 0.45,
+        lying: false,
+    }
+    .made()
+}
+
 /// State of a flower at the thermal time `u` (1: it opens) and the noon temperature.
 #[derive(Debug, Clone, Copy)]
 struct Bloom {
@@ -438,11 +477,7 @@ fn opening_flower(cx: &Cx) -> Result<Parts, String> {
                     * smooth(1.0 - 1.15 * b.red, 1.2 - 1.15 * b.red, x + 0.2),
                 brown: 0.0,
             };
-            out.push(herd(
-                meshes,
-                copies,
-                blade(p, [0.0009, 0.03, 0.03], 4.0e-5, 0.34, 700)?,
-            ));
+            out.push(herd(meshes, copies, petal(p, b.length)?));
         }
     }
     // Pistil and six stamens.
@@ -496,16 +531,49 @@ fn opening_flower(cx: &Cx) -> Result<Parts, String> {
         &[[0.012, 0.008, 0.016], [0.05, 0.03, 0.055]],
         721,
     )?)?);
-    // Wax makes tulip leaves bluish and dull (representative, unverified).
-    let wax = |seed| {
-        stuff::leaf(
-            &[[0.07, 0.15, 0.065], [0.11, 0.21, 0.1], [0.16, 0.27, 0.14]],
-            seed,
-        )
+    // Wax makes tulip leaves a little greyer than grass and dull; the veins run along the blade
+    // (representative, unverified).
+    let wax = |seed: u32| {
+        Kit {
+            tones: [
+                [0.035, 0.085, 0.022],
+                [0.07, 0.145, 0.042],
+                [0.13, 0.2, 0.085],
+            ]
+            .map(rgb::reflectance)
+            .to_vec(),
+            tone: grain(
+                0.45,
+                (0.0, 1.0),
+                vec![
+                    fractal([0.0016, 0.12, 0.0016], 2, 0.3, seed),
+                    fractal([0.03, 0.06, 0.03], 4, 0.3, seed + 10),
+                ],
+            ),
+            index: 1.45,
+            alpha: grain(
+                0.42,
+                (0.25, 0.7),
+                vec![fractal([0.02, 0.05, 0.02], 3, 0.12, seed + 20)],
+            ),
+            relief: Some(grain(
+                0.0,
+                (-1.0, 1.0),
+                vec![fractal([0.0016, 0.12, 0.0016], 2, 1.0e-4, seed)],
+            )),
+            through: 0.35,
+            lying: false,
+        }
+        .made()
     };
     out.push(stems.round(wax(722)?)?);
     out.push(leaves.round(wax(723)?)?);
-    Ok(out.into())
+    // The bed is at the edge of a meadow.
+    let mut bed = crate::find("meadow")
+        .ok_or("no entry meadow")?
+        .build(cx.params, &[], 0.0)?;
+    bed.primitives.extend(out);
+    Ok(bed)
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1118,6 +1186,54 @@ fn meshes(p: &Primitive) -> Result<&[Arc<Mesh>], String> {
     }
 }
 
+/// Width of the maples against the entry `tree`.
+const BROAD: f64 = 1.45;
+
+/// Maples that turn alike.
+struct Sort {
+    /// Days by which it is ahead of the mean.
+    early: f64,
+    /// Anthocyanin that it makes, against the mean maple.
+    red: f64,
+    /// Places `x`, `z` (m), sizes and turns.
+    trees: &'static [([f64; 2], f64, f64)],
+}
+
+/// Trees differ by their genes: fixed numbers for a red, a yellow and a late one.
+const SORTS: [Sort; 3] = [
+    Sort {
+        early: 7.0,
+        red: 1.15,
+        trees: &[
+            ([-4.6, -2.4], 0.85, 2.1),
+            ([-2.4, 9.4], 1.0, 0.4),
+            ([7.4, -7.0], 1.0, 4.0),
+            ([-12.0, -9.0], 1.1, 5.2),
+            ([-2.5, -17.0], 1.2, 0.9),
+            ([15.0, -15.0], 1.2, 2.5),
+        ],
+    },
+    Sort {
+        early: 8.0,
+        red: 0.06,
+        trees: &[
+            ([-0.4, -6.4], 0.95, 1.1),
+            ([-7.5, -13.0], 1.1, 0.2),
+            ([12.5, -10.0], 1.0, 3.0),
+            ([4.5, -20.0], 1.3, 4.4),
+        ],
+    },
+    Sort {
+        early: 2.0,
+        red: 0.5,
+        trees: &[
+            ([2.7, 1.2], 1.0, 0.0),
+            ([3.0, -12.5], 1.1, 2.6),
+            ([-16.0, -17.0], 1.2, 1.2),
+        ],
+    },
+];
+
 /// Fate of one leaf.
 #[derive(Debug, Clone, Copy)]
 struct Fate {
@@ -1155,38 +1271,41 @@ fn autumn_leaves(cx: &Cx) -> Result<Parts, String> {
     let [wood, crown] = &tree.primitives[..] else {
         return Err("the tree has changed".into());
     };
-    let crown = meshes(crown)?[0].mesh();
+    // Maples in the open are about as wide as high; that tree is narrower.
+    let broad = |p: V| v(BROAD * p.x, p.y, BROAD * p.z);
+    let green = meshes(crown)?[0].clone();
+    let crown = green.mesh();
+    let wood = {
+        let m = meshes(wood)?[0].mesh();
+        let s = Surf {
+            v: m.vertices.iter().map(|&p| broad(p)).collect(),
+            t: m.triangles.clone(),
+        };
+        shared(s, true)?
+    };
     // Each leaf of that tree has five corners and four faces.
     let blades = crown.vertices.len() / 5 * 2;
     // Leaves sit on twigs that are too thin to draw, in layers around the shoots of that tree.
     let spot = |i: usize| {
         let u = |k| rng.uniform_f64(i as u32, 2, k);
         let (s, c) = (2.0 * PI * u(0)).sin_cos();
-        let r = 0.036 * high * u(1).sqrt();
-        crown.vertices[5 * (i / 2) + 2] + v(r * c, 0.012 * high * (u(2) - 0.5), r * s)
+        let r = 0.045 * high * u(1).sqrt();
+        broad(crown.vertices[5 * (i / 2) + 2]) + v(r * c, 0.012 * high * (u(2) - 0.5), r * s)
     };
-    let leaf = 0.075;
-    // The first tree, and others like it behind: place, size and turn.
-    let trees = [
-        (v(0.0, 0.0, 0.0), 1.0, 0.0),
-        (v(-6.4, 0.0, -6.5), 0.86, 2.1),
-        (v(6.2, 0.0, -9.0), 1.08, 4.0),
-        (v(-1.5, 0.0, -15.0), 1.1, 1.1),
-        (v(-14.0, 0.0, -16.0), 1.0, 5.2),
-        (v(13.5, 0.0, -19.0), 0.95, 3.0),
-    ];
+    let leaf = 0.085;
     let middle = v(0.0, 0.62 * high, 0.0);
-    let fate = |i: usize| {
+    let fate = |i: usize, sort: &Sort| {
         let p = spot(i);
         let u = |k| rng.uniform_f64(i as u32, 0, k);
         // Sun reaches the top and the outside.
         let q = p - middle;
-        let out = v(q.x / 0.31, q.y / 0.38, q.z / 0.31).norm() / high;
+        let out = v(q.x / (0.31 * BROAD), q.y / 0.38, q.z / (0.31 * BROAD)).norm() / high;
         let light = (smooth(0.45, 1.05, out) * (0.65 + 0.35 * smooth(-0.3, 0.3, q.y / high))
             + 0.2 * noise(seed + 70, p * (4.0 / high), 2))
         .clamp(0.0, 1.0);
         // Whole branches turn together; leaves in the sun and the cold go first.
-        let early = 7.0 * noise(seed + 71, p * (3.2 / high), 2)
+        let early = sort.early
+            + 7.0 * noise(seed + 71, p * (3.2 / high), 2)
             + 5.0 * (light - 0.5)
             + 2.5 * bell(u(0), u(1));
         let age = today - (turn - early);
@@ -1202,119 +1321,139 @@ fn autumn_leaves(cx: &Cx) -> Result<Parts, String> {
         let a = (still / step).clamp(0.0, ages as f64 - 1.0).round() as usize;
         a * reds + ((f.light * reds as f64) as usize).min(reds - 1)
     };
-    let paint = |k: usize, brown: f64| Pigments {
+    let paint = |k: usize, brown: f64, red: f64| Pigments {
         brown,
         ..Pigments::autumn(
             (k / reds) as f64 * step,
             loss,
-            1.7 * ((k % reds) as f64 + 0.35) / (reds as f64 - 0.65),
+            1.7 * red * ((k % reds) as f64 + 0.35) / (reds as f64 - 0.65),
         )
     };
-    let mut on: Vec<Surf> = vec![Surf::default(); ages * reds];
     // Fallen leaves by colour and by how brown they have become.
     let browns = 3usize;
-    let mut off: Vec<Vec<HerdCopy>> = vec![Vec::new(); 3 * reds * browns];
     let ground = level(&lawn)?;
-    for i in 0..blades {
-        let f = fate(i);
-        if f.down < 0.0 {
-            let p = spot(i);
-            let u = |k| rng.uniform_f64(i as u32, 3, k);
-            let s = &mut on[kind(&f, f.age)];
-            let b = s.v.len() as u32;
-            // Turned to the sky, more or less, the tips hanging.
-            let turn = upright(
-                v(3.2 * (u(0) - 0.5), 1.0, 3.2 * (u(1) - 0.5)),
-                2.0 * PI * u(2),
-            );
-            let l = leaf * (0.7 + 0.6 * u(3));
-            // Five lobes around the stalk, folded a little along the middle.
-            let rim: [(f64, f64); 11] = [
-                (-2.0, 0.42),
-                (-1.5, 0.22),
-                (-1.05, 0.8),
-                (-0.7, 0.3),
-                (-0.25, 0.42),
-                (0.0, 1.0),
-                (0.25, 0.42),
-                (0.7, 0.3),
-                (1.05, 0.8),
-                (1.5, 0.22),
-                (2.0, 0.42),
-            ];
-            s.v.push(p);
-            s.v.extend(rim.map(|(a, r)| {
-                let (x, z) = (r * a.sin(), r * a.cos());
-                p + turn.mul_vec(v(x, 0.18 * x.abs() - 0.4 * r * r, z)) * l
-            }));
-            s.t.extend((1..11).map(|k| [b, b + k, b + k + 1]));
-            continue;
-        }
-        let u = |k| rng.uniform_f64(i as u32, 1, k);
-        let p = spot(i);
-        // Sinks at about 1 m/s and drifts with weak gusts, mostly to the right: far less often than near.
-        let gust = -0.22 * p.y * (1.0 - u(0)).ln();
-        let (sn, cs) = (2.0 * PI * u(1)).sin_cos();
-        let stray = -0.2 * p.y * (1.0 - u(2)).ln();
-        let (x, z) = (p.x + gust + stray * cs, p.z + stray * sn);
-        let size = leaf * (0.7 + 0.6 * u(4));
-        let up = v(u(5) - 0.5, 0.9, u(6) - 0.5);
-        let old = ((f.down / 7.0) as usize).min(browns - 1);
-        let colour = (((f.age - f.down) / step - 2.0).round().clamp(0.0, 2.0)) as usize;
-        let red = ((f.light * reds as f64) as usize).min(reds - 1);
-        // The mesh lies in x, y: its face `z` goes up.
-        let flat = Mat3::from_rows([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]);
-        let herd = &mut off[(old * 3 + colour) * reds + red];
-        for (k, (at, scale, spin)) in trees.iter().enumerate() {
-            // Far away every third leaf is enough.
-            if k > 0 && i % 3 != 0 {
-                continue;
-            }
-            let q = turned(*spin).mul_vec(v(x, 0.0, z)) * *scale + *at;
-            // Lies on the blades of the lawn or between them.
-            herd.push(HerdCopy {
-                mesh: (6.0 * u(7)) as u32,
-                rotation: upright(up, 2.0 * PI * u(8) + spin) * flat,
-                scale: size * if k > 0 { 1.5 } else { 1.0 },
-                position: v(q.x, ground(q.x, q.z) + 0.012 + 0.04 * u(3), q.z),
-            });
-        }
-    }
     let shapes: Vec<Arc<Mesh>> = (0..6u32)
         .map(|k| shared(maple(-0.35 + 0.16 * f64::from(k), 90 + u64::from(k)), true))
         .collect::<Result<_, _>>()?;
     let mut out = lawn;
-    let stand: Vec<HerdCopy> = trees
-        .iter()
-        .map(|&(at, scale, spin)| HerdCopy {
-            mesh: 0,
-            rotation: turned(spin),
-            scale,
-            position: v(at.x, ground(at.x, at.z), at.z),
+    let mut trunks = Vec::new();
+    for (n, sort) in SORTS.iter().enumerate() {
+        let stand: Vec<HerdCopy> = sort
+            .trees
+            .iter()
+            .map(|&([x, z], scale, spin)| HerdCopy {
+                mesh: 0,
+                rotation: turned(spin),
+                scale,
+                position: v(x, ground(x, z), z),
+            })
+            .collect();
+        let mut on: Vec<Surf> = vec![Surf::default(); ages * reds];
+        let mut off: Vec<Vec<HerdCopy>> = vec![Vec::new(); 3 * reds * browns];
+        for i in 0..blades {
+            let f = fate(i, sort);
+            let p = spot(i);
+            if f.down < 0.0 {
+                let u = |k| rng.uniform_f64(i as u32, 3, k);
+                let s = &mut on[kind(&f, f.age)];
+                let b = s.v.len() as u32;
+                // Turned to the sky, more or less, the tips hanging.
+                let turn = upright(
+                    v(2.2 * (u(0) - 0.5), 1.0, 2.2 * (u(1) - 0.5)),
+                    2.0 * PI * u(2),
+                );
+                let l = leaf * (0.7 + 0.6 * u(3));
+                // Five lobes around the stalk, folded a little along the middle.
+                let rim: [(f64, f64); 11] = [
+                    (-2.0, 0.42),
+                    (-1.5, 0.22),
+                    (-1.05, 0.8),
+                    (-0.7, 0.3),
+                    (-0.25, 0.42),
+                    (0.0, 1.0),
+                    (0.25, 0.42),
+                    (0.7, 0.3),
+                    (1.05, 0.8),
+                    (1.5, 0.22),
+                    (2.0, 0.42),
+                ];
+                s.v.push(p);
+                s.v.extend(rim.map(|(a, r)| {
+                    let (x, z) = (r * a.sin(), r * a.cos());
+                    p + turn.mul_vec(v(x, 0.18 * x.abs() - 0.4 * r * r, z)) * l
+                }));
+                s.t.extend((1..11).map(|k| [b, b + k, b + k + 1]));
+                continue;
+            }
+            let old = ((f.down / 7.0) as usize).min(browns - 1);
+            let colour = (((f.age - f.down) / step - 2.0).round().clamp(0.0, 2.0)) as usize;
+            let red = ((f.light * reds as f64) as usize).min(reds - 1);
+            // The mesh lies in x, y: its face `z` goes up.
+            let flat = Mat3::from_rows([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]);
+            let herd = &mut off[(old * 3 + colour) * reds + red];
+            for (k, (at, scale, spin)) in sort.trees.iter().enumerate() {
+                // Far away every third leaf is enough.
+                if at[1] < -11.0 && i % 3 != 0 {
+                    continue;
+                }
+                let u = |j| rng.uniform_f64(i as u32, 10 + k as u32, j);
+                // Sinks at about 1 m/s and drifts with weak gusts, mostly to the right: far less often
+                // than near.
+                let gust = -0.25 * p.y * (1.0 - u(0)).ln();
+                let (sn, cs) = (2.0 * PI * u(1)).sin_cos();
+                let stray = -0.3 * p.y * (1.0 - u(2)).ln();
+                let up = v(1.1 * (u(5) - 0.5), 0.9, 1.1 * (u(6) - 0.5));
+                let q = turned(*spin).mul_vec(p) * *scale;
+                let (x, z) = (q.x + at[0] + gust + stray * cs, q.z + at[1] + stray * sn);
+                // Lies on the blades of the lawn or between them.
+                herd.push(HerdCopy {
+                    mesh: (6.0 * u(7)) as u32,
+                    rotation: upright(up, 2.0 * PI * u(8)) * flat,
+                    scale: leaf * (0.7 + 0.6 * u(4)),
+                    position: v(x, ground(x, z) + 0.012 + 0.03 * u(3), z),
+                });
+            }
+        }
+        for (k, s) in on.into_iter().enumerate() {
+            if !s.t.is_empty() {
+                let seed = 60 + 7 * (k + 40 * n) as u32;
+                let m = blade(paint(k, 0.0, sort.red), [0.05; 3], 1.0e-4, 0.4, seed)?;
+                out.primitives
+                    .push(herd(vec![shared(s, false)?], stand.clone(), m));
+            }
+        }
+        for (k, copies) in off.into_iter().enumerate() {
+            if copies.is_empty() {
+                continue;
+            }
+            let (old, colour, red) = (k / reds / 3, k / reds % 3, k % reds);
+            let p = paint((colour + 2) * reds + red, [0.05, 0.35, 1.1][old], sort.red);
+            // Patterns of a copy are in units of the leaf.
+            let m = blade(p, [0.4; 3], 4.0e-3, 0.45, 1000 + 7 * (k + 40 * n) as u32)?;
+            out.primitives.push(herd(shapes.clone(), copies, m));
+        }
+        trunks.extend(stand);
+    }
+    out.primitives
+        .push(herd(vec![wood], trunks, stuff::bark(51)?));
+    // Evergreen trees at the edge of the park: that tree with its own leaves.
+    let edge: Vec<HerdCopy> = (0..90u32)
+        .map(|k| {
+            let u = |j| rng.uniform_f64(k, 40, j);
+            let a = PI * (1.02 + 0.96 * (f64::from(k) + 0.8 * u(0)) / 90.0);
+            let r = 27.0 + 16.0 * u(1);
+            let (x, z) = (r * a.cos(), r * a.sin());
+            HerdCopy {
+                mesh: 0,
+                rotation: turned(2.0 * PI * u(2)),
+                scale: (1.6 + 0.9 * u(3)) * 7.0 / high,
+                // The lowest boughs reach the ground.
+                position: v(x, ground(x, z) - 3.0 - 0.8 * u(4), z),
+            }
         })
         .collect();
-    out.primitives.push(herd(
-        meshes(wood)?.to_vec(),
-        stand.clone(),
-        stuff::bark(51)?,
-    ));
-    for (k, s) in on.into_iter().enumerate() {
-        if !s.t.is_empty() {
-            let m = blade(paint(k, 0.0), [0.05; 3], 1.0e-4, 0.4, 60 + 7 * k as u32)?;
-            out.primitives
-                .push(herd(vec![shared(s, false)?], stand.clone(), m));
-        }
-    }
-    for (k, copies) in off.into_iter().enumerate() {
-        if copies.is_empty() {
-            continue;
-        }
-        let (old, colour, red) = (k / reds / 3, k / reds % 3, k % reds);
-        let p = paint((colour + 2) * reds + red, [0.05, 0.5, 1.6][old]);
-        // Patterns of a copy are in units of the leaf.
-        let m = blade(p, [0.4; 3], 4.0e-3, 0.45, 300 + 7 * k as u32)?;
-        out.primitives.push(herd(shapes.clone(), copies, m));
-    }
+    out.primitives
+        .push(herd(vec![green], edge, stuff::foliage(53)?));
     Ok(out)
 }
 
@@ -1353,15 +1492,16 @@ pub(crate) const OPENING_FLOWER: Phenomenon = Phenomenon {
     inputs: &[
         input("mean", "一日の平均気温", "℃", 13.0, 0.0, 25.0),
         input("noon", "昼の気温", "℃", 18.0, 0.0, 30.0),
-        input("count", "本数", "1", 24.0, 1.0, 60.0),
+        input("count", "本数", "1", 43.0, 1.0, 60.0),
         SEED,
     ],
     duration: Some(16.0 * DAY),
     view: View::new(
-        [0.09, 0.5, 0.33],
-        [0.015, 0.345, 0.0],
-        30.0,
-        Light::Bare(36.0, 205.0),
+        // A long lens from a metre away, so that the bed behind is out of focus.
+        [0.1, 0.46, 1.03],
+        [0.03, 0.36, 0.0],
+        8.6,
+        Light::Bare(48.0, 140.0),
     ),
     build: opening_flower,
 };
@@ -1404,21 +1544,21 @@ pub(crate) const AUTUMN_LEAVES: Phenomenon = Phenomenon {
     label: "紅葉と落ち葉",
     group: Group::Life,
     terms: &["PH-14-065"],
-    about: "11 月 1 日からの 76 日間。昼の長さ（緯度と日付）が 14.5 時間を切ってからの寒さの積算で、色づき始める日が決まる。葉緑素が減って黄色の色素が見え、日のよく当たる葉ほど赤い色素が増える。色は色素の吸収から計算する。色づいた葉はやがて落ち、地面で茶色になる。奥の木は手前の木の写しで、葉をつける細い小枝は描かない。葉ごとの日のずれ、落ちるまでの日数、風で流れる距離は乱数。寒さの積算の式の値は文献と照合していない",
+    about: "11 月 1 日からの 76 日間。昼の長さ（緯度と日付）が 14.5 時間を切ってからの寒さの積算で、色づき始める日が決まる。葉緑素が減って黄色の色素が見え、日のよく当たる葉ほど赤い色素が増える。色は色素の吸収から計算する。色づいた葉はやがて落ち、地面で茶色になる。赤くなる木、黄色い木、遅い木の三種類で、赤い色素の作りやすさと日のずれは決めた値。木の形はどれも同じ木の写しで、葉をつける細い小枝は描かない。奥は常緑の木。葉ごとの日のずれ、落ちるまでの日数、風で流れる距離は乱数。寒さの積算の式の値は文献と照合していない",
     inputs: &[
         input("latitude", "緯度", "°", 35.0, 20.0, 60.0),
         input("mean", "年の平均気温", "℃", 16.0, 0.0, 25.0),
         input("swing", "夏と平均の気温の差", "℃", 12.0, 0.0, 25.0),
         input("height", "木の高さ", "m", 7.0, 2.0, 20.0),
-        input("leaves", "葉の数", "枚", 60_000.0, 1000.0, 200_000.0),
+        input("leaves", "一本の葉の数", "枚", 54_000.0, 1000.0, 60_000.0),
         SEED,
     ],
     duration: Some(76.0 * DAY),
     view: View::new(
-        [-1.6, 1.35, 8.3],
-        [0.55, 2.85, 0.0],
-        53.0,
-        Light::Bare(33.0, 118.0),
+        [-0.4, 1.5, 7.8],
+        [-0.4, 1.5, 0.0],
+        44.0,
+        Light::Bare(46.0, 128.0),
     ),
     build: autumn_leaves,
 };

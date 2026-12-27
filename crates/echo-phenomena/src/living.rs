@@ -16,4 +16,4 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
 ];
 
 /// Surroundings of the entries in their sample pictures.
-pub(crate) const SETTINGS: &[(&str, Setting)] = &[("opening_flower", Setting::Place("meadow"))];
+pub(crate) const SETTINGS: &[(&str, Setting)] = &[];
