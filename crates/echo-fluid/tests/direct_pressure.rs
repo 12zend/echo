@@ -71,6 +71,7 @@ fn periodic_flow_matches_the_reference() {
     }
     let top = fast.velocity[1].iter().fold(0.0_f64, |m, v| m.max(v.abs()));
     assert!(top > 0.1, "{top}");
+    #[allow(clippy::needless_range_loop)]
     for c in 0..3 {
         for (x, y) in slow.component_values(c).iter().zip(&fast.velocity[c]) {
             assert!((x - y).abs() < 1e-9, "{c}: {x} {y}");

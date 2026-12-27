@@ -627,6 +627,7 @@ impl Solver {
     /// Area of the face normal to `axis` (product of the other spacings), m^2.
     fn face_area(&self, axis: usize) -> f64 {
         let mut a = 1.0;
+        #[allow(clippy::needless_range_loop)]
         for b in 0..3 {
             if b != axis {
                 a *= self.grid.h[b];

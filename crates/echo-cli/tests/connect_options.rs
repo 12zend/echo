@@ -428,6 +428,7 @@ fn check_malus_law(text: &str, label: &str) {
         let frame = render(&setup, 4).expect("render");
         let mut residuals = Vec::with_capacity(total);
         let mut mean_mu = 0.0;
+        #[allow(clippy::needless_range_loop)]
         for p in 0..total {
             let (px, py) = (p % setup.width, p / setup.width);
             let analytic = analytic_plate_pixel(&setup, &glass, px, py, Some(deg.to_radians()));

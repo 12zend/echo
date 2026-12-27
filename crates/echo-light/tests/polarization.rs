@@ -118,6 +118,7 @@ fn equal_amplitudes_give_scalar_reflection_mueller() {
     let r = (0.3, -0.4);
     let m = Mueller::reflection(r, r);
     let scale = r.0 * r.0 + r.1 * r.1;
+    #[allow(clippy::needless_range_loop)]
     for i in 0..4 {
         for j in 0..4 {
             let expected = if i == j { scale } else { 0.0 };
@@ -238,6 +239,7 @@ fn ideal_depolarizer_removes_polarization() {
     let input = Stokes::new([2.0, 0.6, 0.8, 0.0], frame());
     let out = Mueller::ideal_depolarizer().apply(&input);
     assert_close(out.s[0], 2.0, TOL, "S0 kept");
+    #[allow(clippy::needless_range_loop)]
     for k in 1..4 {
         assert_close(out.s[k], 0.0, TOL, &format!("S{k} removed"));
     }
