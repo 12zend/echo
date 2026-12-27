@@ -483,21 +483,24 @@ fn pool(top: &Surf, bed: &Surf, n: (usize, usize), sink: f64) -> Surf {
     s
 }
 
-fn dam_break(cx: &Cx) -> Result<Parts, String> {
-    let (nx, nz) = (200usize, 100usize);
-    let h = 0.01;
+/// Cells of the tank along and across, their size (m), and the pillars (x, z).
+pub(crate) const TANK: (usize, usize, f64) = (200, 100, 0.01);
+const PILLARS: [(f64, f64); 3] = [(0.1, 0.0), (0.45, 0.24), (0.45, -0.24)];
+
+/// Water in the tank when the gate opens. Row 0 is at the side of +z.
+pub(crate) fn released(cx: &Cx) -> Result<ShallowWater2D, String> {
+    let (nx, nz, h) = TANK;
     let (long, wide) = (nx as f64 * h, nz as f64 * h);
     let size = Length::new;
     let grid = Grid::new(nx, nz, size(h), size(h)).map_err(text)?;
     let r = 0.5 * cx.get("pillar");
-    let pillars = [(0.1, 0.0), (0.45, 0.24), (0.45, -0.24)];
     let place = |i: usize, j: usize| {
         (
             (i as f64 + 0.5) * h - 0.5 * long,
             0.5 * wide - (j as f64 + 0.5) * h,
         )
     };
-    let in_pillar = |x: f64, z: f64| pillars.iter().any(|p| (x - p.0).hypot(z - p.1) < r);
+    let in_pillar = |x: f64, z: f64| PILLARS.iter().any(|p| (x - p.0).hypot(z - p.1) < r);
     let cells = |f: &dyn Fn(f64, f64) -> f64| -> Vec<Length> {
         (0..nx * nz)
             .map(|q| {
@@ -519,6 +522,22 @@ fn dam_break(cx: &Cx) -> Result<Parts, String> {
         _ => film,
     });
     flow.set_depth(&start).map_err(text)?;
+    Ok(flow)
+}
+
+fn dam_break(cx: &Cx) -> Result<Parts, String> {
+    let (nx, nz, h) = TANK;
+    let (long, wide) = (nx as f64 * h, nz as f64 * h);
+    let r = 0.5 * cx.get("pillar");
+    let full = cx.get("depth");
+    let place = |i: usize, j: usize| {
+        (
+            (i as f64 + 0.5) * h - 0.5 * long,
+            0.5 * wide - (j as f64 + 0.5) * h,
+        )
+    };
+    let in_pillar = |x: f64, z: f64| PILLARS.iter().any(|p| (x - p.0).hypot(z - p.1) < r);
+    let mut flow = released(cx)?;
     flow.advance(Time::new(cx.time)).map_err(text)?;
     // Heights at the corners between the cells: means over the wet ones that touch it.
     let eta = |u: f64, w: f64| {
@@ -563,7 +582,7 @@ fn dam_break(cx: &Cx) -> Result<Parts, String> {
         base.add(Surf::cuboid(lo, hi));
     }
     let mut posts = Surf::default();
-    for (x, z) in pillars {
+    for (x, z) in PILLARS {
         let mut p = Surf::lathe(
             &[(0.0, 0.0), (r, 0.0), (r, 1.3 * full), (0.0, 1.3 * full)],
             48,

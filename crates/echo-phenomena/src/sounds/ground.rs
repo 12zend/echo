@@ -24,6 +24,11 @@ fn cloud_tone(deep: f64, gas: f64) -> f64 {
     (1.4 * 101_325.0 / (998.0 * gas * (1.0 - gas))).sqrt() / (4.0 * deep)
 }
 
+/// Air over water in a jump, `0.018 (Fr − 1)^1.245` (Rajaratnam 1967; cited from memory, unverified).
+pub(super) fn swallowed(froude: f64) -> f64 {
+    0.018 * (froude - 1.0).max(0.0).powf(1.245)
+}
+
 /// The roller on the front of the bore stands still in the picture, which runs along with it. It takes in air
 /// like a jump of the same strength.
 pub(super) fn tidal_bore(cx: &Cx, seconds: f64) -> Result<Vec<Voice>, String> {
@@ -31,8 +36,7 @@ pub(super) fn tidal_bore(cx: &Cx, seconds: f64) -> Result<Vec<Voice>, String> {
     let (d1, froude) = (cx.get("depth"), cx.get("froude"));
     let high = conjugate_depth(Length::new(d1), froude).value() - d1;
     let flow = froude * (g * d1).sqrt() * d1;
-    // Air over water in a jump, `0.018 (Fr − 1)^1.245` (Rajaratnam 1967; cited from memory, unverified).
-    let air = 0.018 * (froude - 1.0).powf(1.245) * flow;
+    let air = swallowed(froude) * flow;
     // The cloud under the roller is a quarter of its height deep and a tenth of it is air, as for the
     // breaking wave (orders of magnitude, unverified).
     let deep = 0.25 * high;

@@ -80,10 +80,22 @@ fn shore(seed: u64) -> impl Fn(f64, f64) -> f64 + Sync + Clone {
     }
 }
 
-pub(super) fn tsunami(cx: &Cx) -> Result<Parts, String> {
+/// Water of the bay: the flow, the size of its cells and the place of its first corner (m), and where the front
+/// stands at the start.
+pub(crate) struct Bay {
+    pub(crate) flow: ShallowWater2D,
+    pub(crate) h: f64,
+    pub(crate) x0: f64,
+    pub(crate) z0: f64,
+    /// Height of the wave at the edge of the picture, m.
+    pub(crate) high: f64,
+    start: f64,
+}
+
+/// The bay when the wave comes in.
+pub(crate) fn bay(cx: &Cx) -> Result<Bay, String> {
     let g = gravity(cx)?;
     let seed = cx.count("seed") as u64;
-    let rng = Rng::new(seed, 0x7540);
     let ground = shore(seed);
     // The wave grows as it comes from the deep sea to the edge of the picture (Green's law).
     let edge = 14.0;
@@ -133,6 +145,30 @@ pub(super) fn tsunami(cx: &Cx) -> Result<Parts, String> {
     let rest = vec![Velocity::new(0.0); nx * nz];
     flow.set_depth(&depth).map_err(text)?;
     flow.set_velocity(&rest, &push).map_err(text)?;
+    Ok(Bay {
+        flow,
+        h,
+        x0,
+        z0,
+        high,
+        start,
+    })
+}
+
+pub(super) fn tsunami(cx: &Cx) -> Result<Parts, String> {
+    let g = gravity(cx)?;
+    let seed = cx.count("seed") as u64;
+    let rng = Rng::new(seed, 0x7540);
+    let ground = shore(seed);
+    let Bay {
+        mut flow,
+        h,
+        x0,
+        z0,
+        start,
+        ..
+    } = bay(cx)?;
+    let (nx, nz) = (flow.grid().nx(), flow.grid().ny());
     flow.advance(Time::new(cx.time)).map_err(text)?;
     let cell = |i: i64, j: i64| {
         let (i, j) = (
@@ -580,7 +616,7 @@ fn wind_sea(
 /// Breather of Peregrine (1983), a solution of the nonlinear Schrödinger equation for deep water: envelope (real
 /// and imaginary part, over the amplitude `a` far away) at the way `x` and the time `t` from the focus, for the
 /// wave number `k`. At the focus it is three times as high.
-pub(super) fn breather(x: f64, t: f64, a: f64, k: f64, omega: f64) -> (f64, f64) {
+pub(crate) fn breather(x: f64, t: f64, a: f64, k: f64, omega: f64) -> (f64, f64) {
     // i A_t − (ω/8k²) A_xx − (ωk²/2)|A|²A = 0 in units of a, with X = √2 k² a x and T = ωk²a²t/2.
     let far = 2f64.sqrt() * k * k * a * x;
     let late = 0.5 * omega * k * k * a * a * t;
@@ -591,6 +627,40 @@ pub(super) fn breather(x: f64, t: f64, a: f64, k: f64, omega: f64) -> (f64, f64)
     (re * c + im * s, im * c - re * s)
 }
 
+/// Swell with the one high group at `(x, z)`: height, shift along x, and height of its envelope (m). `t` is 0 when the
+/// highest crest passes the origin; amplitude, wave number and angular speed of the swell around it.
+pub(crate) fn swell(
+    seed: u64,
+    (a, k, omega): (f64, f64, f64),
+    t: f64,
+    x: f64,
+    z: f64,
+) -> (f64, f64, f64) {
+    let group = 0.5 * omega / k;
+    let q = x + bend(seed, z);
+    let (re, im) = breather(q - group * t, t, a, k, omega);
+    let wide = 1.0 / (z / 330.0).cosh();
+    // Away from the middle only the swell is left.
+    let (re, im) = (-1.0 + (re + 1.0) * wide, im * wide);
+    let phase = k * q - omega * t;
+    let (s, c) = phase.sin_cos();
+    // −1 far away: the sign belongs to the phase of the swell.
+    let size = a * re.hypot(im);
+    let up = a * (re * c - im * s);
+    let side = a * (re * s + im * c);
+    (up, side, size)
+}
+
+/// How far the crests of the swell are bent forward at `z`, m.
+pub(crate) fn bend(seed: u64, z: f64) -> f64 {
+    9.0 * noise(seed + 1, v(0.0, 0.0, z / 190.0), 2) + 0.0007 * z * z
+}
+
+/// How far a crest of the height `up` in waves of the amplitude `size` and the wave number `k` spills, 0 to 1.
+pub(crate) fn spilling(k: f64, up: f64, size: f64) -> f64 {
+    step(0.20, 0.33, k * up.max(0.0)) * step(-0.2, 0.7, up / size.max(1e-9))
+}
+
 pub(super) fn rogue_wave(cx: &Cx) -> Result<Parts, String> {
     let g = gravity(cx)?;
     let seed = cx.count("seed") as u64;
@@ -599,26 +669,11 @@ pub(super) fn rogue_wave(cx: &Cx) -> Result<Parts, String> {
     let a = 0.5 * cx.get("swell");
     // The highest crest passes the origin in the middle of the course.
     let t = cx.time - 12.0;
-    let group = 0.5 * omega / k;
     let wind = cx.get("wind");
     let sea = wind_sea(g, (wind, 60.0), (3.2, 0.35), seed, cx.time)?;
     let resolved: f64 = sea.iter().map(|w| 0.5 * (w[3] * w[4]).powi(2)).sum();
     // The swell runs towards +x; crests are long but not endless.
-    let carrier = |x: f64, z: f64| {
-        let bend = 9.0 * noise(seed + 1, v(0.0, 0.0, z / 190.0), 2) + 0.0007 * z * z;
-        let q = x + bend;
-        let (re, im) = breather(q - group * t, t, a, k, omega);
-        let wide = 1.0 / (z / 330.0).cosh();
-        // Away from the middle only the swell is left.
-        let (re, im) = (-1.0 + (re + 1.0) * wide, im * wide);
-        let phase = k * q - omega * t;
-        let (s, c) = phase.sin_cos();
-        // −1 far away: the sign belongs to the phase of the swell.
-        let size = a * re.hypot(im);
-        let up = a * (re * c - im * s);
-        let side = a * (re * s + im * c);
-        (up, side, size)
-    };
+    let carrier = |x: f64, z: f64| swell(seed, (a, k, omega), t, x, z);
     let point = |x: f64, z: f64| -> (V, f64) {
         let (up, side, size) = carrier(x, z);
         // Stokes: crests are sharper and higher than troughs are deep.
@@ -637,7 +692,7 @@ pub(super) fn rogue_wave(cx: &Cx) -> Result<Parts, String> {
             press -= a * kk * c;
         }
         // Front of the highest crest: it leans over and starts to spill.
-        let spill = step(0.20, 0.33, k * up.max(0.0)) * step(-0.2, 0.7, up / size.max(1e-9));
+        let spill = spilling(k, up, size);
         (p, spill.max(step(0.52, 0.30, press) * 0.7))
     };
     let mut mesh = vista(FREAK, (9.0, 9000.0), (1050, 820), |_, _| 0.0);

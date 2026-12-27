@@ -11,6 +11,7 @@ use echo_params::ParamSet;
 
 mod air;
 mod earth;
+mod fronts;
 mod ground;
 mod impacts;
 mod kit;
@@ -366,6 +367,24 @@ pub const SOUNDS: &[Sound] = &[
         about: "回る氷の側面が海をたたいて泡立てる音。回る速さは絵と同じ計算で、泡の量は砕ける波と同じ式。大きさは桁の見積もり。氷が割れる音は、割れ方を計算していないので入れていない",
         make: earth::ice_calving,
     },
+    Sound {
+        id: "rogue_wave",
+        terms: &["PH-17-022"],
+        about: "うねりの山が急になって崩れるときの泡の音。山の高さ、急さ、時刻は絵と同じ計算で、泡の量は砕ける波と同じ式。中央の一つがいちばん大きい。大きさは桁の見積もり。風で立つ小さな白波と風の音は入れていない",
+        make: fronts::rogue_wave,
+    },
+    Sound {
+        id: "tsunami",
+        terms: &["PH-17-022"],
+        about: "波の前面が空気を巻き込む泡の音。前面の場所と段差は絵と同じ浅水波の計算から取り、空気の量は跳水の測定式で決める。乾いた陸に上がった先端、物が壊れて流れる音は入れていない。大きさは桁の見積もり",
+        make: fronts::tsunami,
+    },
+    Sound {
+        id: "dam_break",
+        terms: &["PH-17-022"],
+        about: "流れの前面が空気を巻き込む泡の音。前面の場所と段差は絵と同じ浅水波の計算から取り、空気の量は跳水の測定式で決める。前面が水槽を出た後（深さ 20 cm で約 1 秒）と、下流が乾いているときは鳴らない。仕切り板を抜く音と柱に当たるしぶきは入れていない。大きさは桁の見積もり",
+        make: fronts::dam_break,
+    },
 ];
 
 /// Sound of the entry `id`.
@@ -585,6 +604,8 @@ mod tests {
         "eruption",
         "geyser",
         "ice_calving",
+        "rogue_wave",
+        "tsunami",
     ];
 
     /// What is heard from 0.7 s on is the rest of what is heard from the start.
