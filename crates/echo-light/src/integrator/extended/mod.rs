@@ -44,7 +44,7 @@ pub use field::{ScalarField, ToLocal};
 pub use haze::Haze;
 pub use look::{Look, look};
 pub use surface::Extended;
-pub use volume::{Phase, SpectralPhase, Volume, VolumeEmission};
+pub use volume::{Phase, Settled, SpectralPhase, SunSky, Volume, VolumeEmission};
 
 pub(crate) use lights::Lights;
 
@@ -838,9 +838,14 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
             chain = 2;
             let pos = ray.at(t);
             let dir = ray.dir;
-            let phase = |i: usize, mu: f64| match &matter {
-                Matter::Gas(v) => v.phase().value(lambdas[i], mu),
-                Matter::Plain(m) => m.phase().value(mu),
+            let phase = |i: usize, wi: Vec3<f64>| match &matter {
+                Matter::Gas(v) => v.phase().between(lambdas[i], dir, wi),
+                Matter::Plain(m) => m.phase().value(dir.dot(wi)),
+            };
+            // Density of the sampled directions.
+            let density = |wi: Vec3<f64>| match &matter {
+                Matter::Gas(v) => v.phase().value(lambdas[0], dir.dot(wi)),
+                Matter::Plain(m) => m.phase().value(dir.dot(wi)),
             };
             let new_dir = match &matter {
                 Matter::Gas(v) => v.phase().sample(lambdas[0], dir, &mut draw),
@@ -853,15 +858,14 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
                 Matter::Plain(_) => depolarizer,
             };
             let respond = |wi: Vec3<f64>, _: Kind| {
-                let mu = dir.dot(wi);
-                let value: [f64; N] = std::array::from_fn(|i| phase(i, mu));
+                let value: [f64; N] = std::array::from_fn(|i| phase(i, wi));
                 let m = if POL {
                     let change = frame_change(&exitant_frame(wo, wi), &exit);
                     std::array::from_fn(|i| p_k[i].matmul(&change).matmul(&shape(i, wi)))
                 } else {
                     pending
                 };
-                (value[0], (value, m))
+                (density(wi), (value, m))
             };
             let site = Site {
                 scene,
@@ -877,12 +881,12 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
             site.direct::<POL>(&respond, &|_| medium, &mut out, &mut draw);
             left_water = 0;
             coarse = true;
-            let p0 = phase(0, dir.dot(new_dir));
+            let p0 = density(new_dir);
             if p0 <= 0.0 {
                 break;
             }
-            for (i, b) in beta.iter_mut().enumerate().skip(1) {
-                *b *= phase(i, dir.dot(new_dir)) / p0;
+            for (i, b) in beta.iter_mut().enumerate() {
+                *b *= phase(i, new_dir) / p0;
             }
             if POL {
                 pending = std::array::from_fn(|i| p_k[i].matmul(&shape(i, new_dir)));

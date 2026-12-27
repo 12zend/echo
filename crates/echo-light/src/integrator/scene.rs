@@ -468,7 +468,10 @@ impl Scene {
     /// Adds a cloud, smoke, a flame or another density field.
     ///
     /// Terms: PH-08-026
-    pub fn add_volume(&mut self, volume: Volume) {
+    pub fn add_volume(&mut self, mut volume: Volume) {
+        if let Some(sun) = &self.sun {
+            volume.face(sun.direction());
+        }
         self.volumes.push(volume);
         self.extended = true;
         self.lights = Cache::default();
@@ -555,6 +558,9 @@ impl Scene {
     ///
     /// Terms: PH-08-087
     pub fn set_sun(&mut self, sun: SunDisk) {
+        self.volumes
+            .iter_mut()
+            .for_each(|v| v.face(sun.direction()));
         self.sun = Some(sun);
     }
 

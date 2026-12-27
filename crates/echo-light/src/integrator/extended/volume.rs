@@ -103,6 +103,92 @@ pub enum Phase {
     Rayleigh,
     /// Computed or measured tables (Mie drops, ice crystals).
     Table(Arc<SpectralPhase>),
+    /// Crystals that keep an axis upright as they fall.
+    Settled(Settled),
+}
+
+/// Sunlight scattered by crystals that all hang the same way, as a map of the sky around the
+/// observer. Even in the elevation and in the azimuth from the Sun; the two sides of the Sun are
+/// alike.
+///
+/// Terms: PH-08-113, PH-08-115
+#[derive(Debug, Clone, PartialEq)]
+pub struct SunSky {
+    /// Wavelengths, nm, ascending.
+    pub wavelengths_nm: Vec<f64>,
+    /// Rows from −90° to 90° of elevation.
+    pub rows: usize,
+    /// Columns from 0° to 180° of azimuth from the Sun.
+    pub columns: usize,
+    /// Values per steradian: wavelength, then row, then column.
+    pub values: Vec<f32>,
+}
+
+impl SunSky {
+    /// Value towards `dir` (up is `y`) with the Sun at `sun`, linear between the cell centres.
+    ///
+    /// Terms: PH-08-113
+    pub fn value(&self, lambda: Length, dir: Vec3<f64>, sun: Vec3<f64>) -> f64 {
+        let turn = (dir.x * sun.z - dir.z * sun.x)
+            .atan2(dir.x * sun.x + dir.z * sun.z)
+            .abs();
+        let cell = |x: f64, n: usize| {
+            let x = (x * n as f64 - 0.5).clamp(0.0, (n - 1) as f64);
+            let i = (x as usize).min(n - 2);
+            (i, x - i as f64)
+        };
+        let (r, fr) = cell(dir.y.clamp(-1.0, 1.0).asin() / PI + 0.5, self.rows);
+        let (c, fc) = cell(turn / PI, self.columns);
+        let w = &self.wavelengths_nm;
+        let nm = (lambda.value() * 1e9).clamp(w[0], w[w.len() - 1]);
+        let k = (w.partition_point(|&x| x <= nm).max(1) - 1).min(w.len() - 2);
+        let fk = (nm - w[k]) / (w[k + 1] - w[k]);
+        let at = |k: usize, r: usize, c: usize| {
+            f64::from(self.values[c + self.columns * (r + self.rows * k)])
+        };
+        let mix = |a: f64, b: f64, f: f64| a + (b - a) * f;
+        let plane = |k: usize| {
+            mix(
+                mix(at(k, r, c), at(k, r, c + 1), fc),
+                mix(at(k, r + 1, c), at(k, r + 1, c + 1), fc),
+                fr,
+            )
+        };
+        mix(plane(k), plane(k + 1), fk)
+    }
+}
+
+/// Crystals with an upright axis. Light straight from the Sun is scattered by the map for its
+/// elevation; all other light as by crystals in every orientation (`around`), because it comes from
+/// all sides.
+///
+/// Terms: PH-08-113, PH-08-115
+#[derive(Debug, Clone)]
+pub struct Settled {
+    around: Arc<SpectralPhase>,
+    /// Map for the elevation of the Sun in radians.
+    make: fn(f64) -> Option<Arc<SunSky>>,
+    sky: Option<(Vec3<f64>, Arc<SunSky>)>,
+}
+
+impl PartialEq for Settled {
+    /// The map follows from the maker and the Sun of the scene.
+    fn eq(&self, other: &Self) -> bool {
+        self.around == other.around && self.sky == other.sky
+    }
+}
+
+impl Settled {
+    /// `make` gives the map of the sky for an elevation of the Sun (rad).
+    ///
+    /// Terms: PH-08-113
+    pub fn new(around: Arc<SpectralPhase>, make: fn(f64) -> Option<Arc<SunSky>>) -> Self {
+        Self {
+            around,
+            make,
+            sky: None,
+        }
+    }
 }
 
 impl Phase {
@@ -114,6 +200,23 @@ impl Phase {
             Self::HenyeyGreenstein(p) => p.value(mu),
             Self::Rayleigh => 3.0 / (16.0 * PI) * (1.0 + mu * mu),
             Self::Table(t) => t.value(lambda, mu),
+            Self::Settled(s) => s.around.value(lambda, mu),
+        }
+    }
+
+    /// Value per steradian for light that arrives from `wi` at an observer who looks along `dir`.
+    /// Differs from [`Self::value`], the density of [`Self::sample`], only for crystals with an
+    /// upright axis.
+    ///
+    /// Terms: PH-08-022, PH-08-113
+    pub(crate) fn between(&self, lambda: Length, dir: Vec3<f64>, wi: Vec3<f64>) -> f64 {
+        match self {
+            // The Sun is a disk with the radius 0.27°.
+            Self::Settled(Settled {
+                sky: Some((sun, map)),
+                ..
+            }) if wi.dot(*sun) > 0.999_96 => map.value(lambda, dir, *sun),
+            _ => self.value(lambda, dir.dot(wi)),
         }
     }
 
@@ -138,7 +241,7 @@ impl Phase {
                 let a = (q + (q * q + 1.0).sqrt()).cbrt();
                 (a - 1.0 / a).clamp(-1.0, 1.0)
             }
-            Self::Table(t) => {
+            Self::Table(t) | Self::Settled(Settled { around: t, .. }) => {
                 let (i, f) = t.locate(lambda);
                 let i = if draw.next() < f { i + 1 } else { i };
                 t.tables[i].sample_cos_theta(draw.next())
@@ -289,6 +392,15 @@ impl Volume {
         }
         self.build();
         self
+    }
+
+    /// Tells crystals with an upright axis where the Sun is.
+    ///
+    /// Terms: PH-08-113
+    pub(crate) fn face(&mut self, sun: Vec3<f64>) {
+        if let Phase::Settled(s) = &mut self.phase {
+            s.sky = (s.make)(sun.y.clamp(-1.0, 1.0).asin()).map(|m| (sun, m));
+        }
     }
 
     /// Whether the volume gives off light.
