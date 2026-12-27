@@ -232,6 +232,7 @@ impl ElectronPic1D {
         let n = self.cfg.cells;
         let m = self.cfg.mode;
         let mut acc = 0.0;
+        #[allow(clippy::needless_range_loop)]
         for j in 0..n {
             let s = (2.0 * std::f64::consts::PI * (m * j) as f64 / n as f64).sin();
             acc += self.e_nodes[j] * s;

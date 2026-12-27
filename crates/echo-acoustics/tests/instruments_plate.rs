@@ -12,6 +12,7 @@ const NU: f64 = 0.3;
 #[test]
 fn rigid_body_modes_are_zero() {
     let s = FreeSquarePlate::solve(10, NU);
+    #[allow(clippy::needless_range_loop)]
     for k in 0..3 {
         assert!(
             s.lambda_sq[k].abs() < 1e-6,
