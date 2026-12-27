@@ -123,11 +123,11 @@ pub(super) fn necked_bar(cx: &Cx) -> Result<Parts, String> {
         (body, face, top)
     };
     let (mut bars, mut faces) = (Surf::default(), Surf::default());
-    for (way, turn, to) in [(-1.0, -1.0, -0.0042), (1.0, 1.0, 0.0042)] {
+    for (way, turn, to) in [(-1.0, -1.0, -0.021), (1.0, 1.0, 0.0)] {
         let (mut b, mut f, top) = piece(way);
-        // Both breaks look at the camera.
-        let d = v(-turn, 0.0, 1.25).normalized();
-        let tip = v(to * r0 / 5e-3, head, 0.012);
+        // Side by side, with both breaks towards the camera and the window.
+        let d = v(-0.55 - 0.06 * turn, 0.0, 1.0).normalized();
+        let tip = v(to * r0 / 5e-3, head, 0.012 + 0.004 * turn);
         aim(&mut b, d, tip - d * top);
         aim(&mut f, d, tip - d * top);
         bars.add(b);
@@ -155,7 +155,8 @@ pub(super) fn necked_bar(cx: &Cx) -> Result<Parts, String> {
     p.extend(side.iter().rev().map(|&(r, y)| (r, whole - y)));
     p.push((0.0, whole));
     let mut b = Surf::lathe(&p, segments);
-    aim(&mut b, v(1.0, 0.0, -0.06), v(-0.5 * whole, head, -7.5 * r0));
+    let d = v(-0.5, 0.0, 1.0).normalized();
+    aim(&mut b, d, v(0.048 * r0 / 5e-3, head, -0.022) - d * whole);
     bars.add(b);
     Ok(vec![
         bars.round(metal("Fe", 0.2)?)?,
@@ -575,14 +576,14 @@ pub(super) fn fatigue_surface(cx: &Cx) -> Result<Parts, String> {
         let top = height(x, z);
         v(x, top * w, z)
     });
-    let stain = |c: [f64; 3], alpha: f64| film(c, alpha, 611);
+    let stain = |c: [f64; 3], alpha: f64| film(c, 2.2, alpha, 611);
     let [a, b, line] = bands;
     let mut parts = vec![
         rest.round(metal("Fe", 0.36)?)?,
         side.round(metal("Fe", 0.24)?)?,
     ];
     for (s, m) in [
-        (a, metal("Fe", 0.3)?),
+        (a, stain([0.33, 0.305, 0.275], 0.3)?),
         (b, stain([0.23, 0.2, 0.17], 0.3)?),
         (line, stain([0.12, 0.095, 0.075], 0.35)?),
     ] {
@@ -594,14 +595,14 @@ pub(super) fn fatigue_surface(cx: &Cx) -> Result<Parts, String> {
 }
 
 /// Thin tarnish that hides the metal.
-fn film(c: [f64; 3], alpha: f64, seed: u32) -> Result<Material, String> {
+fn film(c: [f64; 3], index: f64, alpha: f64, seed: u32) -> Result<Material, String> {
     Kit {
         tones: vec![
             rgb::reflectance(c.map(|x| 0.7 * x)),
             rgb::reflectance(c.map(|x| 1.25 * x)),
         ],
-        tone: grain(0.5, (0.0, 1.0), vec![fractal([0.006; 3], 5, 0.5, seed)]),
-        index: 2.2,
+        tone: grain(0.5, (0.0, 1.0), vec![fractal([0.012; 3], 6, 0.5, seed)]),
+        index,
         alpha: Grain::even(alpha),
         relief: None,
         through: 0.0,
@@ -779,7 +780,7 @@ pub(super) fn corroded_pipe(cx: &Cx) -> Result<Parts, String> {
         let patch = 0.5 + 0.9 * noise(seed, q * 55.0, 5) + 0.35 * noise(seed + 1, q * 420.0, 3);
         // Dew hangs at the bottom.
         let low = 1.0 - 0.3 * a.sin();
-        2.0 * loss(x) * low * patch
+        2.0 * loss(x) * low * patch.max(0.06)
     };
     let (nu, nw) = (300, 900);
     let whole = Surf::grid(nu, nw, true, |u, w| {
@@ -804,7 +805,7 @@ pub(super) fn corroded_pipe(cx: &Cx) -> Result<Parts, String> {
         let p = whole.v[t[0] as usize];
         let (x, a) = (p.x - 0.021, (p.y - y0).atan2(p.z - z0));
         let c = crust(x, a);
-        let k = if c < 3.0e-5 {
+        let k = if c < 1.0e-5 {
             0
         } else if c < 4.5e-4 {
             1
@@ -882,9 +883,10 @@ pub(super) fn corroded_pipe(cx: &Cx) -> Result<Parts, String> {
     }
     let [bare, thin, thick] = kinds;
     let mut parts = vec![
-        tube.round(metal("Cu", 0.22)?)?,
-        socket.round(metal("Cu", 0.3)?)?,
-        nut.with(metal("Cu", 0.34)?)?,
+        // Years of air leave brown oxide on the copper.
+        tube.round(film([0.30, 0.135, 0.07], 1.5, 0.22, 661)?)?,
+        socket.round(film([0.27, 0.125, 0.07], 1.5, 0.3, 662)?)?,
+        nut.with(film([0.24, 0.12, 0.065], 1.5, 0.34, 663)?)?,
         wall.with(stuff::plaster([0.6, 0.58, 0.53], 631)?)?,
         clamps.with(metal("Fe", 0.35)?)?,
     ];

@@ -9,13 +9,17 @@ use echo_continuum::fracture_modes::thermal::{constrained_thermal_stress, quench
 use echo_continuum::inelastic::fracture::{StressIntensity, critical_stress};
 use echo_core::rng::Rng;
 use echo_core::units::{Dimensionless, Length, Pressure, Temperature, Time};
+use echo_light::integrator::extended::ScalarField;
+use echo_light::integrator::extended::grain::Grain;
+use echo_light::integrator::{Material, Primitive};
 use echo_optmat::dispersion::Glass;
 
 use super::{clip, medium, plate, shrink, text};
 use crate::home::{Hanging, curtain};
 use crate::shapes::{Surf, V, noise, v};
-use crate::surfaces::clear;
-use crate::{Cx, Parts, stuff};
+use crate::stuff::{Kit, fractal, grain};
+use crate::surfaces::{bare, clear, layer};
+use crate::{Cx, Parts, Placement, rgb, stuff};
 
 /// Young's modulus, Poisson's ratio and density of soda-lime glass (common handbook values).
 const E: f64 = 70.0e9;
@@ -166,6 +170,23 @@ pub(super) fn star(
     out
 }
 
+/// Broken edge of a pane: the ridges and steps that a fast crack leaves scatter the light.
+fn hackle() -> Result<Material, String> {
+    Kit {
+        tones: vec![
+            rgb::reflectance([0.34, 0.42, 0.38]),
+            rgb::reflectance([0.72, 0.78, 0.75]),
+        ],
+        tone: grain(0.5, (0.0, 1.0), vec![fractal([0.004; 3], 5, 0.9, 507)]),
+        index: 1.52,
+        alpha: Grain::even(0.3),
+        relief: None,
+        through: 0.5,
+        lying: false,
+    }
+    .made()
+}
+
 /// Mean of the corners.
 fn centre(p: &[[f64; 2]]) -> [f64; 2] {
     let n = p.len() as f64;
@@ -192,16 +213,19 @@ pub(super) fn broken_window(cx: &Cx) -> Result<Parts, String> {
     let lo = [-0.5 * wide - hit[0], -0.5 * high - hit[1]];
     let hi = [0.5 * wide - hit[0], 0.5 * high - hit[1]];
     let move_to = |p: V| p + at + v(hit[0], hit[1], 0.0);
-    let mut panes = plate(
-        &[
-            [-0.5 * wide, -0.5 * high],
-            [0.5 * wide, -0.5 * high],
-            [0.5 * wide, 0.5 * high],
-            [-0.5 * wide, 0.5 * high],
-        ],
-        thick,
-    );
-    panes.map(|p| p + v(-at.x, at.y, 0.0));
+    let mut panes = Surf::default();
+    // The faces of a flat pane send light on in its old direction: one surface with the reflections and the
+    // way of a layer of glass stands for both. The rims follow the faces in the list of triangles.
+    let mut rims = Surf::default();
+    let mut add = |mut s: Surf, corners: usize| {
+        let rim = s.t.split_off(s.t.len() - 2 * corners);
+        rims.add(Surf {
+            v: s.v.clone(),
+            t: rim,
+        });
+        s.t.retain(|t| (t[0] as usize) < corners);
+        panes.add(s);
+    };
     if broken {
         for (i, (p, ring)) in star(lo, hi, cracks, 1.25 * ball, seed)
             .into_iter()
@@ -223,7 +247,7 @@ pub(super) fn broken_window(cx: &Cx) -> Result<Parts, String> {
                     let d = q - c;
                     move_to(c + v(d.x, d.y, d.z + d.x * tilt[0] + d.y * tilt[1]))
                 });
-                panes.add(s);
+                add(s, p.len());
             } else if ring > 0 && u(3) < 0.6 {
                 // On the sill outside.
                 let (sin, cos) = (2.0 * PI * u(4)).sin_cos();
@@ -241,15 +265,20 @@ pub(super) fn broken_window(cx: &Cx) -> Result<Parts, String> {
                         let (a, b) = (d.x * cos - d.y * sin, d.x * sin + d.y * cos);
                         to + v(a, d.z - 0.05 * b, b * 0.8)
                     });
-                    panes.add(s);
+                    add(s, p.len());
                 }
             }
         }
     } else {
         let mut whole = plate(&[lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]], thick);
         whole.map(move_to);
-        panes.add(whole);
+        add(whole, 4);
     }
+    // The other casement.
+    let (x, y) = (0.5 * wide, 0.5 * high);
+    let mut whole = plate(&[[-x, -y], [x, -y], [x, y], [-x, y]], thick);
+    whole.map(|p| p + v(-at.x, at.y, 0.0));
+    add(whole, 4);
     // Wall with the opening, frame and room.
     let bar = |a: V, b: V| Surf::block(a, b, 0.003);
     let (w, h) = (0.62, 0.5);
@@ -308,7 +337,8 @@ pub(super) fn broken_window(cx: &Cx) -> Result<Parts, String> {
         ));
     }
     Ok(vec![
-        panes.with(medium(pane(), None))?,
+        panes.with(bare(vec![layer(|_| 1.52, ScalarField::Uniform(thick))]))?,
+        rims.with(hackle()?)?,
         wall.with(stuff::bricks(501)?)?,
         sill.with(stuff::concrete(502)?)?,
         frame.with(stuff::glaze([0.72, 0.71, 0.67], 0.25, 503)?)?,
@@ -512,8 +542,21 @@ pub(super) fn thermal_shock(cx: &Cx) -> Result<Parts, String> {
         }
         parts.push(outside.with(clear("water")?)?);
     }
-    Ok(parts.into())
+    on_a_table(parts)
 }
+
+/// Puts things that stand on `y = 0` on a thick oak board that lies on the ground.
+pub(super) fn on_a_table(mut parts: Vec<Primitive>) -> Result<Parts, String> {
+    let board = Surf::block(v(-0.75, -BOARD, -0.55), v(0.75, 0.0, 0.45), 0.003);
+    parts.push(board.with(stuff::oak(0.35, 506)?)?);
+    Parts::from(parts).placed(&Placement {
+        position: v(0.0, BOARD, 0.0),
+        ..Placement::default()
+    })
+}
+
+/// Thickness of the board, m.
+const BOARD: f64 = 0.03;
 
 /// Soda-lime glass, with the index of green light for all colours: thin walls show no spectrum.
 pub(super) fn pane() -> Glass {
@@ -688,9 +731,8 @@ pub(super) fn cleaved_calcite(cx: &Cx) -> Result<Parts, String> {
             ));
         }
     }
-    Ok(vec![
+    on_a_table(vec![
         solid.with(medium(calcite.clone(), None))?,
         gaps.with(medium(air(), Some(calcite)))?,
-    ]
-    .into())
+    ])
 }

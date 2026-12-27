@@ -60,7 +60,10 @@ pub(super) fn rubber_band(cx: &Cx) -> Result<Parts, String> {
     let flat = 1e-2 * cx.get("loop");
     let whole = 1e-3 * cx.get("mass");
     let rod = 0.004;
-    let bar = 0.262;
+    // The posts are high enough for the heaviest weight.
+    let far = 2.0 * flat * stretch(shear, whole * g, w0 * t0)? * 0.5;
+    let tall = 6.0 * (whole / (7850.0 * 3.0 * PI)).cbrt() * 0.5;
+    let bar = (far + tall + 0.05).max(0.262);
     let (mut rubber, mut ink, mut steel) = (Surf::default(), Surf::default(), Surf::default());
     for (x, share) in [(-0.05, 0.0), (0.0, 0.5), (0.05, 1.0)] {
         let mass = whole * share;
@@ -473,5 +476,5 @@ pub(super) fn swollen_gel(cx: &Cx) -> Result<Parts, String> {
             }
         }
     }
-    Ok(parts.into())
+    super::glass::on_a_table(parts)
 }

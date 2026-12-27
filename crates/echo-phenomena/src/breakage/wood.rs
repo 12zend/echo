@@ -176,7 +176,7 @@ pub(super) fn warped_board(cx: &Cx) -> Result<Parts, String> {
         grey(811)?,
         v(0.0, 0.0, far),
         -0.05,
-        v(0.06, 1e-4, -0.25),
+        v(0.06, 1e-4, -0.29),
     )?;
     out.primitives.extend(flat.primitives);
     Ok(out)

@@ -453,26 +453,54 @@ impl Sheet {
         }
     }
 
-    /// Triangles over the points.
-    fn surface(&self) -> Surf {
+    /// Smooth surface (cubic B-spline) led by the points, with `k` steps between two of them. A crease gets
+    /// a radius of about one step of the net and runs on without the teeth of the net.
+    fn fine(&self, k: usize) -> Surf {
         let w = self.nx + 1;
-        let mut s = Surf {
-            v: self.p.clone(),
-            t: Vec::new(),
+        let rows = self.p.len() / w;
+        let share = |t: f64| {
+            let u = 1.0 - t;
+            [
+                u * u * u,
+                3.0 * t * t * t - 6.0 * t * t + 4.0,
+                3.0 * u * u * u - 6.0 * u * u + 4.0,
+                t * t * t,
+            ]
+            .map(|x| x / 6.0)
         };
-        for j in 0..self.p.len() / w - 1 {
-            for i in 0..self.nx {
-                let k = (j * w + i) as u32;
-                let row = w as u32;
-                let d = |a: u32, b: u32| (self.p[a as usize] - self.p[b as usize]).norm();
-                // The shorter diagonal follows the crease.
-                if d(k, k + row + 1) < d(k + 1, k + row) {
-                    s.push(k, k + row + 1, k + 1);
-                    s.push(k, k + row, k + row + 1);
+        // Beyond the rim the sheet goes on straight.
+        let along = |get: &dyn Fn(usize) -> V, n: usize, i: usize| {
+            let (c, t) = (i / k, (i % k) as f64 / k as f64);
+            let (c, t) = if c + 1 == n { (c - 1, 1.0) } else { (c, t) };
+            let at = |j: i64| {
+                if j < 0 {
+                    get(0) * 2.0 - get(1)
+                } else if j >= n as i64 {
+                    get(n - 1) * 2.0 - get(n - 2)
                 } else {
-                    s.push(k, k + row, k + 1);
-                    s.push(k + 1, k + row, k + row + 1);
+                    get(j as usize)
                 }
+            };
+            let q = share(t);
+            (0..4).fold(v(0.0, 0.0, 0.0), |s, m| {
+                s + at(c as i64 + m as i64 - 1) * q[m]
+            })
+        };
+        let (nx, nz) = ((w - 1) * k, (rows - 1) * k);
+        let mut mid = Vec::with_capacity(rows * (nx + 1));
+        for j in 0..rows {
+            mid.extend((0..=nx).map(|i| along(&|c| self.p[j * w + c], w, i)));
+        }
+        let mut s = Surf::default();
+        for j in 0..=nz {
+            s.v.extend((0..=nx).map(|i| along(&|c| mid[c * (nx + 1) + i], rows, j)));
+        }
+        let row = nx as u32 + 1;
+        for j in 0..nz as u32 {
+            for i in 0..nx as u32 {
+                let a = j * row + i;
+                s.push(a, a + row, a + 1);
+                s.push(a + 1, a + row, a + row + 1);
             }
         }
         s
@@ -525,11 +553,10 @@ pub(super) fn crumpled_paper(cx: &Cx) -> Result<Parts, String> {
     let least = (0.75 * a * b * (a / 84.0) / (4.0 / 3.0 * PI)).cbrt();
     let ball = (0.5e-2 * cx.get("ball")).max(least);
     let s = crush(a, b, ball, gives, cx.count("seed") as u64);
-    let mut all = s.surface();
+    let mut all = s.fine(4);
     let mid = s.p.iter().fold(v(0.0, 0.0, 0.0), |m, p| m + *p) * (1.0 / s.p.len() as f64);
     all.map(|p| v(p.x - mid.x, p.y + 1e-4, p.z - mid.z));
-    // Paper is flat between its creases: no smooth shading.
-    Ok(vec![all.with(paper([0.86, 0.86, 0.84], 4.0e-6, 5.0e-4, 0.16, 741)?)?].into())
+    Ok(vec![all.round(paper([0.86, 0.86, 0.84], 4.0e-6, 5.0e-4, 0.16, 741)?)?].into())
 }
 
 /// Length (m) over which two layers have parted when their ends stand `open` apart: there the energy that

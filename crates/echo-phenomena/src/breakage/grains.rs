@@ -6,15 +6,15 @@ use std::f64::consts::PI;
 use echo_core::math::Mat3;
 use echo_core::rng::Rng;
 use echo_light::geometry::HerdCopy;
+use echo_light::integrator::extended::ScalarField;
 use echo_light::integrator::extended::grain::Pattern;
-use echo_light::integrator::extended::surface::SheetKind;
 
 use super::{glass, medium};
 use crate::places::{herd, shared, upright};
 use crate::shapes::{Surf, V, noise, v};
 use crate::stuff::{Kit, fractal, grain, term};
-use crate::surfaces::sheet_of;
-use crate::{Cx, Parts, rgb, stuff};
+use crate::surfaces::{bare, layer};
+use crate::{Cx, Parts, Placement, rgb, stuff};
 
 /// Hard balls in a jar.
 pub(super) struct Jar {
@@ -305,7 +305,8 @@ pub(super) fn brazil_nut(cx: &Cx) -> Result<Parts, String> {
         let d = w + 0.0012 * a;
         v(d * c, top - 0.0016 * b, -d * s)
     }));
-    let clear = sheet_of(SheetKind::Filter(rgb::sampled(|_| 0.92)));
+    // A wall as thin as this sends light on in its old direction: one surface stands for both faces.
+    let clear = bare(vec![layer(|_| 1.52, ScalarField::Uniform(0.0011))]);
     Ok(vec![
         herd(
             beans,
@@ -685,5 +686,10 @@ pub(super) fn hopper_arch(cx: &Cx) -> Result<Parts, String> {
             ));
         }
     }
-    Ok(parts.into())
+    // The front is turned to the window of the room.
+    let (a, b) = 40f64.to_radians().sin_cos();
+    Parts::from(parts).placed(&Placement {
+        rotation: Mat3::from_rows([[b, 0.0, -a], [0.0, 1.0, 0.0], [a, 0.0, b]]),
+        ..Placement::default()
+    })
 }
