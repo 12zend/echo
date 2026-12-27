@@ -585,29 +585,105 @@ pub(super) fn sun_size(cx: &Cx) -> Result<f64, String> {
 
 #[cfg(test)]
 mod tests {
+    use echo_core::units::{Area, Radiance};
+    use echo_light::atmosphere::{
+        AtmosphereNode, Observer, SkySettings, SphericalAtmosphere, SunBeam, trace_sky,
+    };
+    use echo_optmat::molecular::NumberDensity;
+
     use super::*;
 
-    #[test]
-    fn probe() {
+    fn clean() -> Heaven {
         let cx = Cx::new(crate::library::params(), &[], &[], 0.0).unwrap();
-        for haze in [0.03, 0.1] {
-            let sky = Heaven::clear(&cx, haze).unwrap();
-            for e in [-1.0f64, -2.0, -3.0, -4.0, -5.0] {
-                let sun = aim(e.to_radians(), 0.0);
-                println!("haze {haze} sun {e}");
-                for up in [
-                    0.5f64, 1.0, 2.0, 3.0, 4.0, 5.0, 7.0, 9.0, 12.0, 16.0, 25.0, 90.0,
-                ] {
-                    let c = colour(&sky.look(2.0, aim(up.to_radians(), PI), sun).0);
-                    println!(
-                        "  {up:5} {:.4} {:.2} {:.2} {:.2}",
-                        c[1],
-                        c[0] / c[1],
-                        1.0,
-                        c[2] / c[1]
-                    );
-                }
+        Heaven::new(&cx, Vec::new(), 0.2).unwrap()
+    }
+
+    /// Air has the optical depth 0.097 at 550 nm (Bodhaine et al. 1999). Along a straight line to the
+    /// horizon there is √(πR/2H) = 34.5 times as much of it for a scale height of 8.4 km.
+    #[test]
+    fn the_air_weakens_light_as_measured() {
+        let sky = clean();
+        let up = sky.columns[0][TURN - 1];
+        let zenith = up * sky.rayleigh[7] * (544.0f64 / 550.0).powi(4);
+        assert!((zenith / 0.097 - 1.0).abs() < 0.03, "{zenith}");
+        let level = sky.columns[0][0] / up;
+        assert!((level / 34.5 - 1.0).abs() < 0.06, "{level}");
+    }
+
+    /// The same radiance as the path tracer of round atmospheres, which follows every scattering.
+    #[test]
+    fn the_sky_agrees_with_the_path_tracer() {
+        let sky = clean();
+        let nodes: Vec<AtmosphereNode> = (0..NODES)
+            .map(|i| AtmosphereNode {
+                altitude: Length::new(TOP * i as f64 / (NODES - 1) as f64),
+                air_number_density: NumberDensity::new(sky.amounts[0][i].max(1e10)),
+                ozone_number_density: NumberDensity::new(sky.amounts[1][i]),
+                temperature: Temperature::new(250.0),
+            })
+            .collect();
+        for b in [2, 7] {
+            let ozone = vec![Area::new(sky.ozone[b]); NODES];
+            let air = SphericalAtmosphere::new(
+                Length::new(sky.radius),
+                &nodes,
+                Area::new(sky.rayleigh[b]),
+                &ozone,
+            )
+            .unwrap();
+            for (height, up, side) in [(40.0, 90.0, 0.0), (40.0, 12.0, 2.5), (4.0, 25.0, 1.2)] {
+                let sun = aim(f64::to_radians(height), 0.0);
+                let d = aim(f64::to_radians(up), side);
+                let e = trace_sky(
+                    &air,
+                    &SunBeam {
+                        propagation: [-sun.x, -sun.y, -sun.z],
+                        flux: Radiance::new(sky.sun[b]),
+                    },
+                    &Observer {
+                        position: [0.0, sky.radius, 0.0].map(Length::new),
+                        propagation: [-d.x, -d.y, -d.z],
+                    },
+                    &SkySettings {
+                        ground_albedo: 0.2,
+                        king: 1.0,
+                        polarized: false,
+                        paths: 60_000,
+                        seed: 5,
+                        max_scatterings: None,
+                    },
+                );
+                let l = sky.look(0.0, d, sun).0[b];
+                assert!(
+                    (l / e.stokes[0] - 1.0).abs() < 0.10,
+                    "band {b}, sun {height}, up {up}: {l:.3e} {:.3e}",
+                    e.stokes[0]
+                );
             }
+        }
+    }
+
+    /// With the Sun 2° below the horizon the shadow of the Earth stands low in the opposite sky, bluer
+    /// than the reddened band above it.
+    #[test]
+    fn the_shadow_of_the_earth_lies_under_a_pink_band() {
+        let sky = clean();
+        let sun = aim((-2.0f64).to_radians(), 0.0);
+        let warm = |up: f64| {
+            let c = colour(&sky.look(2.0, aim(up.to_radians(), PI), sun).0);
+            c[0] / c[2]
+        };
+        assert!(warm(2.0) < 0.75 * warm(8.0), "{} {}", warm(2.0), warm(8.0));
+        assert!(warm(8.0) > 1.3 * warm(30.0));
+    }
+
+    #[test]
+    fn a_chart_gives_back_its_values() {
+        let c = Chart::new(|d| [1.0 + d.x, 1.0 + d.y, 1.0 + d.z]);
+        for (e, a) in [(0.3, 0.1), (0.02, 3.1), (1.2, -2.0)] {
+            let d = aim(e, a);
+            let l = c.at(d);
+            assert!((l[0] - 1.0 - d.x).abs() < 2e-3 && (l[1] - 1.0 - d.y).abs() < 2e-3);
         }
     }
 }

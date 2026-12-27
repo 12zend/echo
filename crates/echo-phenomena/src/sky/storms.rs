@@ -224,7 +224,7 @@ fn supercell(cx: &Cx) -> Result<Parts, String> {
             seed + k,
             v(
                 1.6 * wound.cos(),
-                (q.y - 0.16 * r) / 420.0,
+                (q.y - 0.16 * r) / 300.0,
                 1.6 * wound.sin(),
             ),
             3,
@@ -243,7 +243,7 @@ fn supercell(cx: &Cx) -> Result<Parts, String> {
         if d < -900.0 {
             return 0.0;
         }
-        let ragged = 330.0 * bands(q, 0)
+        let ragged = 620.0 * bands(q, 0)
             + 260.0
                 * (puffs(seed + 5, q * (1.0 / 1500.0), 4) - 0.4)
                 * (y / 1800.0).clamp(0.05, 1.6);
@@ -342,7 +342,7 @@ pub(super) const SUPERCELL: Phenomenon = Phenomenon {
         input("core", "回る柱の半径", "km", 4.0, 1.5, 8.0),
         input("base", "雲の底の高さ", "m", 1100.0, 500.0, 3000.0),
         input("thick", "雲の濃さ（減衰係数）", "1/km", 60.0, 5.0, 200.0),
-        input("rain", "雨の濃さ（減衰係数）", "1/10 km", 5.0, 0.0, 50.0),
+        input("rain", "雨の濃さ（減衰係数）", "1/10 km", 12.0, 0.0, 50.0),
         input("distance", "嵐までの距離", "km", 14.0, 8.0, 60.0),
         input("sun", "太陽の高さ", "°", 17.0, 2.0, 80.0),
         SEED,
@@ -387,10 +387,12 @@ fn gust_front(cx: &Cx) -> Result<Parts, String> {
         if d < -420.0 {
             return 0.0;
         }
-        // Layers of the air show as steps along the front.
-        let level = (p.y - 0.10 * s) / 115.0;
-        let steps = 62.0 * noise(seed + 1, v(p.x / 5200.0, level, roll), 2);
-        let torn = 95.0
+        // Layers of the air show as plates that stick out one above the other.
+        let level = (p.y - 0.09 * s) / 165.0
+            + 0.7 * noise(seed + 1, v(p.x / 4200.0, 0.4 * p.y / 165.0, roll), 2);
+        let plate = (level - level.floor() - 0.5).abs() * 2.0;
+        let steps = -230.0 * plate.powi(2) * edge(900.0 - s, 700.0);
+        let torn = 80.0
             * noise(seed + 2, v(p.x / 420.0, p.y / 170.0 + roll, p.z / 420.0), 4)
             * (0.55 + 0.9 * edge(t - 0.25, 0.4));
         let lumps = 170.0
@@ -418,7 +420,7 @@ fn gust_front(cx: &Cx) -> Result<Parts, String> {
             v(20e3, 6e3, back + 2500.0),
         ),
         [80, 24, 60],
-        cx.get("thick") * 1e-3,
+        0.12e-3 * cx.get("thick"),
         |p| {
             let q = (back + 2200.0 - p.z)
                 .min(p.y - base - 1100.0)
@@ -455,7 +457,7 @@ fn gust_front(cx: &Cx) -> Result<Parts, String> {
         flat(cx.get("rain") * 1e-4),
         phases::hg(0.5)?,
     )?;
-    let sun = aim(cx.get("sun").to_radians(), 0.55);
+    let sun = aim(cx.get("sun").to_radians(), -0.9);
     let mut primitives = day(cx, 0.12, sun)?;
     primitives.extend(fields(cx, seed, 30.0, 70)?);
     Ok(Parts {
@@ -478,7 +480,7 @@ pub(super) const GUST_FRONT: Phenomenon = Phenomenon {
         input("distance", "先端までの距離", "km", 2.4, 1.2, 15.0),
         input("thick", "雲の濃さ（減衰係数）", "1/km", 60.0, 5.0, 200.0),
         input("rain", "雨の濃さ（減衰係数）", "1/10 km", 8.0, 0.0, 50.0),
-        input("sun", "太陽の高さ", "°", 40.0, 3.0, 85.0),
+        input("sun", "太陽の高さ", "°", 52.0, 3.0, 85.0),
         SEED,
     ],
     duration: Some(120.0),
@@ -522,7 +524,7 @@ fn cold_front(cx: &Cx) -> Result<Parts, String> {
         // Layer cloud in the warm air.
         let layer = noise(seed + 8, v(p.x / 5000.0, 0.0, p.z / 9000.0), 4);
         let sheet = if s > 0.8 * width {
-            (420.0 * (layer + 0.12) - (p.y - 2100.0).abs()).min(0.12 * (s - 0.8 * width))
+            (520.0 * (layer - 0.10) - (p.y - 2100.0).abs()).min(0.12 * (s - 0.8 * width))
         } else {
             -900.0
         };
@@ -627,17 +629,17 @@ fn billows(cx: &Cx) -> Result<Parts, String> {
     // Time in units of the wavelength over 2π and half the difference of the winds.
     let unit = wave / (2.0 * PI) / (0.5 * shear);
     let k = 2.0 * PI / wave;
-    let count = 5.0;
+    let count = 7.0;
     let half = (count + 1.5) * wave * 0.5;
     let tall = 0.62 * wave;
-    let (nx, ny) = (620usize, 150usize);
+    let (nx, ny) = (860usize, 150usize);
     // The roll is the same along the wind of each wave but older downwind.
     let sheet: Vec<f64> = (0..nx * ny)
         .into_par_iter()
         .map(|i| {
             let x = (((i % nx) as f64) / (nx - 1) as f64 * 2.0 - 1.0) * half;
             let y = (((i / nx) as f64) / (ny - 1) as f64 * 2.0 - 1.0) * tall;
-            let age = (cx.time / unit + 2.6 + 2.6 * x / half).max(0.0);
+            let age = (cx.time / unit + 3.2 + 2.4 * x / half).max(0.0);
             origin(k * x, k * y, 0.42, age)
         })
         .collect();
@@ -660,7 +662,7 @@ fn billows(cx: &Cx) -> Result<Parts, String> {
             q.y + 0.03 * wave * noise(seed + 2, p * (3.0 / wave), 3),
         );
         // Damp air came from below the boundary; the foot of the layer is dry again.
-        let damp = edge(-from + 0.30 * rough, 0.35) * edge(from + 1.5 + 1.2 * rough, 0.9);
+        let damp = edge(-from + 0.30 * rough, 0.35) * edge(from + 1.15 + 1.0 * rough, 0.7);
         let ends =
             edge(half - 0.4 * wave - q.x.abs(), 0.9 * wave) * edge(side - q.z.abs(), 0.6 * side);
         damp * ends * (0.75 + rough).max(0.0)
@@ -670,7 +672,7 @@ fn billows(cx: &Cx) -> Result<Parts, String> {
             v(-half, high - tall, -far - side),
             v(half, high + tall, -far + side),
         ),
-        [560, 150, 44],
+        [700, 150, 40],
         cx.get("thick") * 1e-3,
         field,
     )?;
@@ -703,3 +705,30 @@ pub(super) const BILLOWS: Phenomenon = Phenomenon {
     view: View::new([0.0, 1.7, 0.0], [0.0, 3.35, -10.0], 36.0, Light::Void),
     build: billows,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without vortices the layers slide past each other and no air changes its height; the middle of a
+    /// vortex stays where it is; the air near a vortex turns over within half a turn.
+    #[test]
+    fn vortices_roll_the_boundary_up() {
+        for y in [-1.0, 0.2, 2.0] {
+            assert!((origin(0.7, y, 0.0, 5.0) - y).abs() < 1e-9);
+        }
+        assert!(origin(PI, 0.0, 0.42, 5.0).abs() < 1e-6);
+        // Close to the centre the air turns with the rate √(a/(1−a)·1/(1−a)) for this flow.
+        let a: f64 = 0.42;
+        let rate = (a / (1.0 - a) / (1.0 - a)).sqrt();
+        let half = PI / rate;
+        let y = origin(PI, 0.01, a, half);
+        assert!((y + 0.01).abs() < 5e-4, "{y}");
+    }
+
+    /// 3.912/σ is the visual range: 1 g/m³ of 5 µm dust leaves 34.5 m.
+    #[test]
+    fn dust_hides_things() {
+        assert!((3.912 / murk(1e-3, 5e-6, 2650.0) - 34.6).abs() < 0.2);
+    }
+}

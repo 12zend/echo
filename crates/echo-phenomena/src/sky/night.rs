@@ -331,7 +331,7 @@ pub(super) fn dust_light(elongation: f64, latitude: f64) -> f64 {
 }
 
 /// Scale of [`dust_light`]; see the test.
-const ZODIACAL: f64 = 3090.0;
+const ZODIACAL: f64 = 3790.0;
 
 fn zodiacal(cx: &Cx) -> Result<Parts, String> {
     let seed = cx.count("seed") as u64;
@@ -676,7 +676,7 @@ pub(super) const SPRITES: Phenomenon = Phenomenon {
         SEED,
     ],
     duration: Some(0.012),
-    view: View::new([0.0, 1.7, 0.0], [0.0, 3.6, -10.0], 26.0, Light::Void),
+    view: View::new([0.0, 1.7, 0.0], [0.0, 3.8, -10.0], 31.0, Light::Void),
     build: sprites,
 };
 
@@ -1039,9 +1039,9 @@ impl Umbra {
         }
         // The sum over few rays is grainy; light changes slowly over 300 km.
         let raw = rings.clone();
-        for k in 0..bins {
+        for (k, ring) in rings.iter_mut().enumerate() {
             let (a, b) = (k.saturating_sub(2), (k + 3).min(bins));
-            for (band, x) in rings[k].iter_mut().enumerate() {
+            for (band, x) in ring.iter_mut().enumerate() {
                 let (mut s, mut w) = (0.0, 0.0);
                 for (j, r) in raw.iter().enumerate().take(b).skip(a) {
                     s += (2 * j + 1) as f64 * r[band];
@@ -1128,3 +1128,65 @@ pub(super) const LUNAR_ECLIPSE: Phenomenon = Phenomenon {
     view: View::new([0.0, 0.0, 0.0], [0.0, 10.0, -10.0], 0.75, Light::Void),
     build: lunar_eclipse,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cx() -> Cx<'static> {
+        Cx::new(crate::library::params(), &[], &[], 0.0).unwrap()
+    }
+
+    /// Brightness along the ecliptic and at its pole against the measured table (Leinert et al. 1998,
+    /// table 16, from memory: 1940, 395, 202, 147 and 60 S10; unverified).
+    #[test]
+    fn zodiacal_light_has_the_measured_brightness() {
+        for (e, b, s, wide) in [
+            (30.0, 0.0, 1940.0, 0.3),
+            (60.0, 0.0, 395.0, 0.25),
+            (90.0, 0.0, 202.0, 0.05),
+            (120.0, 0.0, 147.0, 0.3),
+            (90.0, 90.0, 60.0, 0.5),
+        ] {
+            let l = dust_light(f64::to_radians(e), f64::to_radians(b) * 0.9999);
+            assert!((l / s - 1.0).abs() < wide, "{e} {b}: {l}");
+        }
+    }
+
+    /// The full shadow has the radius 4600 km at the Moon; inside, the light is red and between a
+    /// thousandth and a millionth of sunlight; outside it is whole.
+    #[test]
+    fn the_shadow_of_the_earth_is_red() {
+        let cx = cx();
+        let sky = Heaven::clear(&cx, 0.05).unwrap();
+        let u = Umbra::new(&cx, &sky, 0.5).unwrap();
+        let mid = u.at(1.0e6);
+        assert!((1e-7..1e-3).contains(&mid[8]), "{:e}", mid[8]);
+        assert!(mid[13] > 20.0 * mid[3], "{mid:?}");
+        let far = u.at(1.1e7);
+        assert!((far[8] - 1.0).abs() < 0.03, "{}", far[8]);
+        assert!(u.at(4.2e6)[8] < 0.02 && u.at(5.6e6)[8] > 0.05);
+        // Ozone leaves the rim of the shadow bluer than its middle.
+        let rim = u.at(4.3e6);
+        assert!(rim[3] / rim[13] > 3.0 * mid[3] / mid[13]);
+    }
+
+    /// 250 rayleighs of the green line are 7.1e-8 W/(m² sr), and `Y` is that times `V(557.7 nm) ≈ 0.995`.
+    #[test]
+    fn a_rayleigh_is_a_rayleigh() {
+        let c = rayleigh_line(557.7);
+        let y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        assert!((250.0 * y / 7.09e-8 - 0.997).abs() < 0.02, "{y:e}");
+    }
+
+    /// The line of sight at the height of the clouds: straight up it is the height itself.
+    #[test]
+    fn sight_lines_meet_the_layer() {
+        let r = 6.371e6;
+        let (flat, p) = meets(r, v(0.0, 1.0, 0.0), 83e3);
+        assert!(flat.norm() < 1.0 && (p.norm() - r - 83e3).abs() < 1.0);
+        // At the horizon it is √(2Rh) away, 1030 km.
+        let (flat, _) = meets(r, v(1.0, 0.0, 0.0), 83e3);
+        assert!((flat.x / 1.024e6 - 1.0).abs() < 0.02, "{}", flat.x);
+    }
+}

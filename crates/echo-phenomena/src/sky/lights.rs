@@ -466,3 +466,56 @@ pub(super) const RAYS: Phenomenon = Phenomenon {
     view: View::new([0.0, 1.7, 0.0], [0.0, 3.6, -10.0], 50.0, Light::Void),
     build: rays,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cx() -> Cx<'static> {
+        Cx::new(crate::library::params(), &[], &[], 0.0).unwrap()
+    }
+
+    /// The Sun on the horizon is lifted by 33 to 36 minutes of arc, violet more than red by about 1/70 of
+    /// it.
+    #[test]
+    fn the_horizon_lifts_the_sun() {
+        let air = Bent::new(&cx(), 0.0, 1.0).unwrap();
+        let lift = |l: f64| {
+            let a = air.outside(0.0, 1e-9, refractivity(l)).unwrap();
+            -a.to_degrees() * 60.0
+        };
+        let green = lift(550e-9);
+        assert!((32.5..36.5).contains(&green), "{green}");
+        let spread = (lift(450e-9) - lift(650e-9)) / green;
+        let index = (refractivity(450e-9) - refractivity(650e-9)) / refractivity(550e-9);
+        assert!((spread / index - 1.0).abs() < 0.25, "{spread} {index}");
+    }
+
+    /// High above the horizon the lift is 58.3″ cot h (15 °C: 57″ to 59″).
+    #[test]
+    fn half_way_up_the_lift_is_a_minute() {
+        let air = Bent::new(&cx(), 0.0, 1.0).unwrap();
+        let a = 45f64.to_radians();
+        let lift = (a - air.outside(0.0, a, refractivity(550e-9)).unwrap()).to_degrees() * 3600.0;
+        assert!((55.0..60.0).contains(&lift), "{lift}");
+    }
+
+    /// A plate tilted by `t` mirrors the Sun `2t` higher, so the pillar fades by e over twice the tilt.
+    #[test]
+    fn the_pillar_is_twice_as_high_as_the_tilt() {
+        let tilt = 2f64.to_radians();
+        let sun = aim(0.02, 0.0);
+        // Light from below the level of the Sun comes from level plates; compare with the bare tilt law.
+        let at = |up: f64| glint(aim(up, 0.0), sun, tilt);
+        let lean = |up: f64| 0.5 * (up + 0.02);
+        let (a, b) = (0.03, 0.03 + 2.0 * tilt);
+        let law = ((lean(a) / tilt).powi(2) - (lean(b) / tilt).powi(2)).exp();
+        let mirror = |up: f64| {
+            let c = (sun + aim(up, 0.0) * -1.0).normalized().dot(sun).abs();
+            let r = ice_mirror(c);
+            2.0 * r / (1.0 + r)
+        };
+        assert!((at(b) / at(a) / (law * mirror(b) / mirror(a)) - 1.0).abs() < 1e-6);
+        assert!((ice_mirror(1.0) - (0.31f64 / 2.31).powi(2)).abs() < 1e-12);
+    }
+}

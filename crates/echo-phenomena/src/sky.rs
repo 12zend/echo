@@ -6,6 +6,7 @@
 use crate::Phenomenon;
 use crate::gallery::Setting;
 
+mod cold;
 mod heaven;
 mod lights;
 mod night;
@@ -25,6 +26,12 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
     storms::GUST_FRONT,
     storms::COLD_FRONT,
     storms::BILLOWS,
+    cold::VALLEY_FOG,
+    cold::SMOG,
+    cold::DRIFTING,
+    cold::RIME,
+    cold::WIRES,
+    cold::HAIL,
     lights::BELT,
     lights::VOLCANIC,
     lights::PILLAR,
