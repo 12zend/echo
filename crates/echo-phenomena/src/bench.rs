@@ -5,6 +5,7 @@
 //! are in [`kit`].
 
 mod glass;
+mod glow;
 mod kit;
 mod laser;
 
@@ -12,8 +13,14 @@ use crate::Phenomenon;
 use crate::gallery::Setting;
 
 /// Entries of the catalogue.
-pub(crate) const ENTRIES: &[Phenomenon] =
-    &[laser::SLIT, laser::SPECKLE, glass::NEWTON, glass::PRISM];
+pub(crate) const ENTRIES: &[Phenomenon] = &[
+    laser::SLIT,
+    laser::SPECKLE,
+    glass::NEWTON,
+    glass::PRISM,
+    glow::STARS,
+    glow::PENUMBRA,
+];
 
 /// Surroundings of the entries in their sample pictures.
 pub(crate) const SETTINGS: &[(&str, Setting)] = &[];
