@@ -6,18 +6,21 @@ use std::f64::consts::PI;
 
 use echo_atmos::air::{Obstacle, Place, Source};
 use echo_chem::flame_phenomena::co_equilibrium_mole_fraction;
+use echo_core::rng::Rng;
 
-use super::flame::{Flame, GAS_HEAT, GLIMMER, Jet, NOTHING, both, show, text};
+use super::flame::{Flame, GAS_HEAT, GLIMMER, Jet, NOTHING, both, evening, show, text};
 use crate::shapes::{Surf, V, noise, v};
 use crate::stuff::glaze;
-use crate::surfaces::metal;
+use crate::surfaces::{matte, metal};
 use crate::{Cx, Parts};
 
 /// Number of ports, their radius, and the radius and height of the ring they lie on.
-const PORTS: usize = 28;
-const PORT: f64 = 0.0018;
+const PORTS: usize = 30;
+const PORT: f64 = 0.0023;
 const RING: f64 = 0.038;
-const HIGH: f64 = 0.034;
+const HIGH: f64 = 0.040;
+/// Height of the steel top above the worktop.
+const TOP: f64 = 0.007;
 /// Parts of air for one part of methane, by volume and by mass.
 const AIR: f64 = 9.52;
 const AIR_MASS: f64 = 17.2;
@@ -57,14 +60,169 @@ fn path(speed: f64, ds: f64, n: usize) -> Vec<(f64, f64)> {
         .collect()
 }
 
+/// Places of the burners on the hob and their size against the lit one.
+const BURNERS: [([f64; 2], f64); 3] = [
+    ([0.0, 0.0], 1.0),
+    ([0.255, -0.02], 0.8),
+    ([0.06, -0.255], 0.8),
+];
+
+/// Head of a burner with its cap: aluminium, black parts and the holes.
+fn burner(alloy: &mut Surf, black: &mut Surf, dark: &mut Surf, at: [f64; 2], k: f64) {
+    let to = v(at[0], 0.0, at[1]);
+    let r = RING * k;
+    let head = [
+        (0.0, 0.0),
+        (r + 0.014, 0.0),
+        (r + 0.014, TOP - 0.001),
+        (r + 0.012, TOP + 0.001),
+        (r + 0.005, TOP + 0.003),
+        (r + 0.003, TOP + 0.005),
+        (r + 0.003, HIGH - 0.013),
+        (r + 0.002, HIGH - 0.012),
+        (r - 0.004, HIGH - 0.011),
+        (r - 0.004, HIGH - 0.007),
+        (r + 0.0003, HIGH - 0.005),
+        (r + 0.0005, HIGH + 0.0035),
+        (0.0, HIGH + 0.0035),
+    ];
+    let cap = [
+        (0.0, HIGH + 0.0030),
+        (r + 0.0005, HIGH + 0.0036),
+        (r + 0.0015, HIGH + 0.0045),
+        (r + 0.0015, HIGH + 0.0062),
+        (r + 0.0002, HIGH + 0.0076),
+        (r - 0.004, HIGH + 0.0082),
+        (0.55 * r, HIGH + 0.0078),
+        (0.0, HIGH + 0.0076),
+    ];
+    let put = |list: &mut Surf, mut s: Surf| {
+        s.map(|p| p + to);
+        list.add(s);
+    };
+    put(alloy, Surf::lathe(&head, 128));
+    put(black, Surf::lathe(&cap, 128));
+    let ports = (PORTS as f64 * k) as usize;
+    for i in 0..ports {
+        let (s, c) = (2.0 * PI * i as f64 / ports as f64).sin_cos();
+        let q = |r: f64| v(r * c, HIGH, r * s);
+        put(
+            dark,
+            Surf::tube(&[q(r - 0.002), q(r + 0.0008)], 14, |_| PORT * k),
+        );
+    }
+}
+
+/// Built-in hob: the pressed steel top, the aluminium of the burners, the black iron and the holes.
+fn hob() -> (Surf, Surf, Surf, Surf) {
+    let smooth = |x: f64| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    // Steel top with a shallow well around every burner and a rounded edge.
+    let (lo, hi) = ([-0.165, -0.385], [0.385, 0.150]);
+    let (mid, half) = (
+        [0.5 * (lo[0] + hi[0]), 0.5 * (lo[1] + hi[1])],
+        [0.5 * (hi[0] - lo[0]), 0.5 * (hi[1] - lo[1])],
+    );
+    let mut steel = Surf::heights((half[0], half[1]), (275, 268), |x, z| {
+        let p = [x + mid[0], z + mid[1]];
+        let edge = (half[0] - x.abs()).min(half[1] - z.abs());
+        let mut y = TOP * (1.0 - (1.0 - edge / 0.008).max(0.0).powi(2)).sqrt();
+        for (at, k) in BURNERS {
+            let r = (p[0] - at[0]).hypot(p[1] - at[1]);
+            y -= 0.0042 * (1.0 - smooth((r - 0.086 * k) / 0.012)) * smooth(edge / 0.01);
+        }
+        y
+    });
+    steel.map(|p| p + v(mid[0], 0.0, mid[1]));
+    let (mut alloy, mut iron, mut dark) = Default::default();
+    for (at, k) in BURNERS {
+        burner(&mut alloy, &mut iron, &mut dark, at, k);
+    }
+    // Pan supports of cast iron: a frame on feet, and fingers that reach over the burner.
+    let mut bar = |a: [f64; 3], b: [f64; 3]| {
+        iron.add(Surf::block(
+            v(a[0], a[1], a[2]),
+            v(b[0], b[1], b[2]),
+            0.0014,
+        ));
+    };
+    for (at, k) in BURNERS {
+        let (w, d, f) = (0.118 * k + 0.004, 0.0045, 0.032 * k);
+        let (x, z) = (at[0], at[1]);
+        for s in [-1.0, 1.0] {
+            let c = s * w;
+            bar([x - w - d, 0.034, z + c - d], [x + w + d, 0.046, z + c + d]);
+            bar([x + c - d, 0.034, z - w - d], [x + c + d, 0.046, z + w + d]);
+            for q in [-1.0, 1.0] {
+                bar(
+                    [x + c - d, 0.004, z + q * w - d],
+                    [x + c + d, 0.036, z + q * w + d],
+                );
+            }
+            let (a, b) = if s < 0.0 { (-w - d, -f) } else { (f, w + d) };
+            bar([x + a, 0.045, z - 0.0032], [x + b, 0.060, z + 0.0032]);
+            bar([x - 0.0032, 0.045, z + a], [x + 0.0032, 0.060, z + b]);
+        }
+    }
+    (steel, alloy, iron, dark)
+}
+
+/// What boiled over and dried: flat spots on the steel, by chance.
+fn crumbs(seed: u64) -> Surf {
+    let rng = Rng::new(seed, 4_913);
+    let mut all = Surf::default();
+    for i in 0..46 {
+        let u = |k| rng.uniform_f64(i, 0, k);
+        let (a, r) = (2.0 * PI * u(0), 0.055 + 0.11 * u(1).sqrt());
+        let size = 0.0004 + 0.0028 * u(2).powi(4);
+        // On the level steel or in the well around the burner.
+        let t = ((r - 0.086) / 0.012).clamp(0.0, 1.0);
+        let y = TOP - 0.0042 * (1.0 - t * t * (3.0 - 2.0 * t));
+        all.add(Surf::grid(20, 3, true, |q, w| {
+            let b = 2.0 * PI * q;
+            let round = 1.0 + 0.35 * noise(seed + 5, v(b.cos(), b.sin(), f64::from(i)) * 1.3, 2);
+            let s = size * round * (1.0 - w);
+            let high = 0.0003 * (1.0 - (1.0 - w).powi(3)) * (size / 0.001).min(1.0);
+            v(
+                r * a.cos() + s * b.cos(),
+                y + high,
+                r * a.sin() - s * b.sin(),
+            )
+        }));
+    }
+    all
+}
+
+/// Steel pot on the burner at the back.
+fn pot() -> Surf {
+    let ([x, z], _) = BURNERS[2];
+    let foot = 0.0602;
+    let side = [
+        (0.0, foot),
+        (0.080, foot),
+        (0.087, foot + 0.003),
+        (0.090, foot + 0.010),
+        (0.090, foot + 0.118),
+        (0.093, foot + 0.120),
+        (0.093, foot + 0.1215),
+        (0.0885, foot + 0.1215),
+        (0.0885, foot + 0.010),
+        (0.0, foot + 0.004),
+    ];
+    let mut s = Surf::lathe(&side, 160);
+    s.map(|p| p + v(x, 0.0, z));
+    s
+}
+
 pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let (watts, air) = (cx.get("power") * 1e3, cx.get("air") / 100.0);
     let seed = cx.count("seed") as u64;
     let each = watts / PORTS as f64;
     let co = co_equilibrium_mole_fraction(1.0 / air.max(1e-3)).map_err(text)?;
     // Three sizes of flames: no two ports are quite alike.
-    let flames = [0.88, 1.0, 1.12]
-        .map(|k| Flame::new(&port(k * each, air, cx.get("soot") * 1e-6)));
+    let flames = [0.88, 1.0, 1.12].map(|k| Flame::new(&port(k * each, air, cx.get("soot") * 1e-6)));
     let flames = flames.into_iter().collect::<Result<Vec<_>, _>>()?;
     let ds = 5e-4;
     let tall = flames[2].tall;
@@ -82,7 +240,11 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let sizes: Vec<usize> = (0..PORTS)
         .map(|k| {
             let s = noise(seed + 1, v(3.1 * k as f64, 0.5, 0.5), 1);
-            if s < -0.25 { 0 } else { usize::from(s > 0.25) + 1 }
+            if s < -0.25 {
+                0
+            } else {
+                usize::from(s > 0.25) + 1
+            }
         })
         .collect();
     let near = |k: usize, p: V| -> [f64; 3] {
@@ -131,69 +293,23 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let volumes = show(
         cx,
         (v(-w, HIGH - 0.004, -w), v(w, HIGH + 1.5 * tall, w)),
-        161,
+        190,
         (light, 0.6),
         field,
     )?;
-    // Cap with the ports, the head below it, the bowl, the grate and the top of the stove.
-    let cap = [
-        (0.0, 0.020),
-        (RING - 0.004, 0.020),
-        (RING - 0.002, HIGH - 0.006),
-        (RING + 0.0005, HIGH - 0.004),
-        (RING + 0.0005, HIGH + 0.003),
-        (RING - 0.002, HIGH + 0.006),
-        (0.6 * RING, HIGH + 0.0085),
-        (0.0, HIGH + 0.009),
+    let (steel, alloy, iron, dark) = hob();
+    let primitives = vec![
+        steel.round(metal("Fe", 0.13)?)?,
+        alloy.with(metal("Al", 0.24)?)?,
+        iron.with(glaze([0.022, 0.022, 0.024], 0.34, 73)?)?,
+        dark.with(matte([0.012; 3]))?,
+        crumbs(cx.count("seed") as u64).with(glaze([0.10, 0.05, 0.02], 0.25, 74)?)?,
+        pot().with(metal("Cr", 0.07)?)?,
+        evening(cx, 500.0)?,
     ];
-    let head = [
-        (0.0, 0.0),
-        (RING + 0.012, 0.0),
-        (RING + 0.012, 0.004),
-        (RING + 0.004, 0.008),
-        (RING + 0.004, 0.018),
-        (RING - 0.006, 0.0215),
-        (0.0, 0.0215),
-    ];
-    let mut holes = Surf::default();
-    for k in 0..PORTS {
-        let (s, c) = (2.0 * PI * k as f64 / PORTS as f64).sin_cos();
-        let q = |r: f64| v(r * c, HIGH, r * s);
-        holes.add(Surf::tube(&[q(RING - 0.002), q(RING + 0.0008)], 14, |_| PORT));
-    }
-    let mut grate = Surf::default();
-    for k in 0..4 {
-        let (s, c) = (0.5 * PI * f64::from(k) + 0.25 * PI).sin_cos();
-        let q = |r: f64, y: f64| v(r * c, y, r * s);
-        grate.add(Surf::tube(
-            &[
-                q(0.125, 0.004),
-                q(0.123, 0.045),
-                q(0.118, 0.058),
-                q(0.108, 0.064),
-                q(0.030, 0.066),
-            ],
-            12,
-            |i| if i == 4 { 0.003 } else { 0.0042 },
-        ));
-    }
-    let hoop: Vec<V> = (0..=96)
-        .map(|i| {
-            let (s, c) = (2.0 * PI * f64::from(i) / 96.0).sin_cos();
-            v(0.125 * c, 0.006, 0.125 * s)
-        })
-        .collect();
-    grate.add(Surf::tube(&hoop, 12, |_| 0.0045));
-    let top = Surf::block(v(-0.21, -0.03, -0.18), v(0.21, 0.0, 0.18), 0.004);
     let gas = watts / GAS_HEAT;
     Ok(Parts {
-        primitives: vec![
-            Surf::lathe(&cap, 128).with(glaze([0.035, 0.035, 0.04], 0.28, 71)?)?,
-            Surf::lathe(&head, 128).with(metal("Al", 0.32)?)?,
-            holes.with(crate::surfaces::matte([0.01; 3]))?,
-            grate.with(glaze([0.03, 0.03, 0.032], 0.4, 73)?)?,
-            top.with(metal("Cr", 0.22)?)?,
-        ],
+        primitives,
         volumes,
         sources: vec![Source {
             place: Place::Column {

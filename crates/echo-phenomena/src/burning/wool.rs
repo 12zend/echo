@@ -7,11 +7,12 @@ use std::f64::consts::PI;
 use echo_atmos::air::{Obstacle, Place, Source};
 use echo_core::rng::Rng;
 
+use super::flame::{black, evening};
 use crate::shapes::{Surf, V, noise, v};
 use crate::stuff::glaze;
 use crate::surfaces::{matte, metal};
 use crate::{Cx, Parts, rgb};
-use echo_core::units::Quantity;
+use echo_light::integrator::Primitive;
 
 /// Iron: density (kg/m³), heat capacity when hot (J/(kg K)); oxygen that a kilogram takes to become Fe₃O₄
 /// and the heat per kilogram of that oxygen (from −1118 kJ/mol, NIST-JANAF, unverified).
@@ -30,6 +31,7 @@ const AIR: f64 = 1000.0;
 struct Moment {
     kelvin: f64,
     /// Share of the iron that has burnt.
+    #[cfg_attr(not(test), expect(dead_code))]
     burnt: f64,
 }
 
@@ -72,6 +74,83 @@ fn life(r: f64, sigma: f64, dt: f64, n: usize) -> Vec<Moment> {
         .collect()
 }
 
+/// Sparks: drops of melted oxide on their way, seen as short streaks for a shutter of 1/125 s.
+fn sparks(cx: &Cx, rng: &Rng, front: &[V]) -> Result<Vec<Primitive>, String> {
+    let (count, shutter) = (14u32, 0.008);
+    let mut bright = Surf::default();
+    let mut dim = Surf::default();
+    for i in 0..count.min(front.len() as u32) {
+        let u = |k: u32| rng.uniform_f64(i, 2_000 + (cx.time / 0.1) as u32, k);
+        let from = front[(u(0) * front.len() as f64) as usize % front.len()];
+        let a = 2.0 * PI * u(1);
+        // Thrown up at up to a metre per second some hundredths of a second ago.
+        let speed = v(0.45 * a.cos(), 0.35 + 0.6 * u(2), 0.45 * a.sin()) * (0.4 + 0.6 * u(3));
+        let age = 0.06 * u(4);
+        let at = |t: f64| from + speed * t - v(0.0, 0.5 * 9.81 * t * t, 0.0);
+        let path: Vec<V> = (0..=4)
+            .map(|k| at(age + shutter * f64::from(k) / 4.0))
+            .collect();
+        let r = 3.0e-5 + 5.0e-5 * u(5);
+        let s = Surf::tube(&path, 5, |_| r);
+        if u(6) > 0.5 {
+            bright.add(s)
+        } else {
+            dim.add(s)
+        }
+    }
+    let mut out = Vec::new();
+    for (s, kelvin) in [(bright, 1750.0), (dim, 1400.0)] {
+        if s.t.is_empty() {
+            continue;
+        }
+        let light = black(cx, kelvin)?;
+        let light = rgb::sampled(|l| 0.8 * light.eval(l));
+        out.push(s.with(matte([0.0; 3]).with_emission_spectrum(light))?);
+    }
+    Ok(out)
+}
+
+/// Half axes of the tuft, m, and the height of the floor of the dish.
+const TUFT: V = V {
+    x: 0.054,
+    y: 0.020,
+    z: 0.038,
+};
+const FLOOR: f64 = 0.0065;
+
+/// Locks of the wool: each is a bundle of fibres that run side by side, as they come off the cutter, and
+/// winds through the tuft. The way is random but smooth.
+fn lock(rng: &Rng, i: u32, points: usize, step: f64) -> Vec<V> {
+    let u = |k: u32| rng.uniform_f64(i, 0, k) * 2.0 - 1.0;
+    let a = PI * u(0);
+    let r = (0.5 * (u(1) + 1.0)).sqrt();
+    let mut p = v(
+        TUFT.x * r * a.cos(),
+        TUFT.y * 0.85 * u(2),
+        TUFT.z * r * a.sin(),
+    );
+    // Most of the wool is wound around the pad.
+    let mut d = v(
+        -p.z / TUFT.z + 0.7 * u(3),
+        0.25 * u(4),
+        p.x / TUFT.x + 0.7 * u(5),
+    )
+    .normalized();
+    let mut turn = V::zero();
+    (0..points)
+        .map(|k| {
+            let at = p;
+            let w = |q: u32| rng.uniform_f64(i, 1 + k as u32, q) * 2.0 - 1.0;
+            turn = turn * 0.8 + v(w(0), 0.6 * w(1), w(2)) * 0.10;
+            let out = v(p.x / TUFT.x, p.y / TUFT.y, p.z / TUFT.z);
+            let back = (out.norm() - 0.88).max(0.0) * 1.3;
+            d = (d + turn - v(out.x, 1.2 * out.y, out.z) * back).normalized();
+            p = p + d * step;
+            at
+        })
+        .collect()
+}
+
 pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let r = 0.5e-6 * cx.get("fibre");
     let speed = cx.get("speed") * 1e-3;
@@ -80,55 +159,63 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let sigma = cx.si("const.sigma_SB")?;
     let dt = 0.01;
     let course = life(r, sigma, dt, 1500);
-    let (a, b, c) = (0.052, 0.022, 0.036);
-    let floor = 0.012;
-    let centre = v(0.0, floor + 0.9 * b, 0.0);
-    // Lit at the lower right edge.
-    let lit = centre + v(0.95 * a, -0.3 * b, 0.3 * c);
+    let centre = v(0.0, FLOOR + 0.92 * TUFT.y, 0.0);
+    // Lit at the right edge in front.
+    let lit = centre + v(0.85 * TUFT.x, 0.0, 0.5 * TUFT.z);
     let time = cx.time;
     let (bins, low, wide) = (14usize, 850.0, 75.0);
     let mut fresh = Surf::default();
     let mut dead = Surf::default();
     let mut hot: Vec<Surf> = vec![Surf::default(); bins];
+    let mut front = Vec::new();
     let fibres = cx.count("fibres") as u32;
-    let step = 0.0018;
+    let (step, points, each) = (0.0024, 30usize, 40u32);
     let mut power = 0.0;
-    for i in 0..fibres {
-        let u = |k: u32| rng.uniform_f64(i, 1, k) * 2.0 - 1.0;
-        // Start anywhere in the tuft and wander: drawn wool has long fibres that run mostly one way.
-        let mut p = loop_point(&rng, i);
-        p = v(p.x * a, p.y * b, p.z * c);
-        let mut d = v(1.0 * u(0), 0.5 * u(1), 0.7 * u(2)).normalized();
-        let n = 24 + (18.0 * (u(3) + 1.0)) as u32;
-        let mut path = vec![centre + p];
-        for k in 0..n {
-            let w = |q: u32| rng.uniform_f64(i, 2 + k, q) * 2.0 - 1.0;
-            let bend = v(w(0), w(1), w(2)) * 0.32;
-            // Fibres that leave the tuft are bent back into it; a few stray ends stay out.
-            let out = v(p.x / a, p.y / b, p.z / c);
-            let back = (out.norm() - 1.0).max(0.0) * 0.9;
-            d = (d + bend - v(out.x, 1.6 * out.y, out.z) * back).normalized();
-            p = p + d * step;
-            p.y = p.y.max(-0.86 * b);
-            path.push(centre + p);
+    let state = |q: V| -> usize {
+        let way = (q - lit).norm();
+        let uneven = 1.0 + 0.8 * noise(seed + 3, q * 150.0, 4);
+        let since = time - way / speed * uneven;
+        if since < 0.0 {
+            return 0;
         }
+        let m = course[((since / dt) as usize).min(course.len() - 1)];
+        if m.kelvin < low {
+            1
+        } else {
+            2 + (((m.kelvin - low) / wide) as usize).min(bins - 1)
+        }
+    };
+    let mut guide = Vec::new();
+    for i in 0..fibres {
+        if i % each == 0 {
+            guide = lock(&rng, i / each, points, step);
+        }
+        let u = |k: u32| rng.uniform_f64(i, 900, k) * 2.0 - 1.0;
+        // Place in the lock; some fibres stray from it.
+        let stray = 1.0 + 2.5 * u(3).abs().powi(6);
+        let off = v(u(0), 0.7 * u(1), u(2)) * (0.0042 * stray);
+        let path: Vec<V> = guide
+            .iter()
+            .enumerate()
+            .map(|(k, g)| {
+                // The fibres of a lock cross and wave.
+                let q = v(k as f64 * 0.16, f64::from(i) * 7.3, 0.0);
+                let w = v(
+                    noise(seed + 5, q, 2),
+                    noise(seed + 6, q, 2),
+                    noise(seed + 7, q, 2),
+                );
+                let mut p = *g + off + w * (0.0036 * stray);
+                p.y = p.y.max(-0.86 * TUFT.y + 0.0006 * u(4).abs());
+                centre + p
+            })
+            .collect();
         // Stretches of the fibre in the same state make one tube.
-        let state = |q: V| -> usize {
-            let way = (q - lit).norm();
-            let uneven = 1.0 + 0.45 * noise(seed + 3, q * 130.0, 3);
-            let since = time - way / speed * uneven;
-            if since < 0.0 {
-                return 0;
-            }
-            let m = course[((since / dt) as usize).min(course.len() - 1)];
-            if m.kelvin < low {
-                1
-            } else {
-                2 + (((m.kelvin - low) / wide) as usize).min(bins - 1)
-            }
-        };
         let mut from = 0;
-        let kinds: Vec<usize> = path.windows(2).map(|w| state((w[0] + w[1]) * 0.5)).collect();
+        let kinds: Vec<usize> = path
+            .windows(2)
+            .map(|w| state((w[0] + w[1]) * 0.5))
+            .collect();
         for k in 1..=kinds.len() {
             if k < kinds.len() && kinds[k] == kinds[from] {
                 continue;
@@ -146,6 +233,9 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
                     let long = step * (k - from) as f64;
                     power += 2.0 * PI * r * long * 0.5 * 0.07 / (2.0 * r) * (t - 300.0);
                     hot[kind - 2].add(tube);
+                    if kind > 5 {
+                        front.push(path[from]);
+                    }
                 }
             }
             from = k;
@@ -158,19 +248,19 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     if !dead.t.is_empty() {
         primitives.push(dead.with(glaze([0.035, 0.038, 0.05], 0.4, 91)?)?);
     }
-    let planck = cx.planck()?;
     for (k, s) in hot.into_iter().enumerate() {
         if s.t.is_empty() {
             continue;
         }
         let t = low + wide * (k as f64 + 0.5);
-        let light = rgb::sampled(|l| {
-            0.8 * echo_optmat::emission::planck::spectral_radiance(&planck, l, Quantity::new(t))
-                .value()
-        });
+        let light = black(cx, t)?;
+        let light = rgb::sampled(|l| 0.8 * light.eval(l));
         primitives.push(s.with(matte([0.08; 3]).with_emission_spectrum(light))?);
     }
-    // White glazed dish with a low rim.
+    // Drops of glowing oxide that jump off the front (their number, way and size by chance).
+    primitives.extend(sparks(cx, &rng, &front)?);
+    primitives.push(evening(cx, 400.0)?);
+    // Dish of spun aluminium with a low rim.
     let dish = [
         (0.0, 0.0),
         (0.055, 0.0),
@@ -181,13 +271,13 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
         (0.058, 0.0062),
         (0.0, 0.0055),
     ];
-    primitives.push(Surf::lathe(&dish, 128).round(glaze([0.72, 0.70, 0.66], 0.12, 92)?)?);
+    primitives.push(Surf::lathe(&dish, 128).round(metal("Al", 0.28)?)?);
     let body = Obstacle::Can([0.0; 3], [0.0, 0.012, 0.0], 0.08);
     Ok(Parts {
         primitives,
         sources: vec![Source {
             place: Place::Column {
-                foot: [0.0, floor, 0.0],
+                foot: [0.0, FLOOR, 0.0],
                 radius: 0.03,
                 height: 0.03,
             },
@@ -198,14 +288,6 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
         obstacles: vec![body],
         ..Parts::default()
     })
-}
-
-/// Point in the unit ball.
-fn loop_point(rng: &Rng, i: u32) -> V {
-    let u = |k| rng.uniform_f64(i, 0, k);
-    let (z, a, r) = (2.0 * u(0) - 1.0, 2.0 * PI * u(1), u(2).cbrt());
-    let s = (1.0 - z * z).sqrt();
-    v(s * a.cos(), z, s * a.sin()) * r
 }
 
 #[cfg(test)]

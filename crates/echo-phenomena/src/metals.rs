@@ -66,11 +66,15 @@ pub(crate) fn dipped_bar(
     let dx = long / n as f64;
     let mut t = vec![hot; n + 1];
     // A long cylinder loses heat through its side: V/A = r/2.
-    let wet = quench::thermal_time_constant(STEEL_RHO_C, h_water, Length::new(0.5 * r))
-        .map_err(text)?;
+    let wet =
+        quench::thermal_time_constant(STEEL_RHO_C, h_water, Length::new(0.5 * r)).map_err(text)?;
     let dt = 0.02_f64.min(0.4 * dx * dx * STEEL_RHO_C / STEEL_K);
     let steps = (seconds / dt).ceil() as usize;
-    let dt = if steps > 0 { seconds / steps as f64 } else { 0.0 };
+    let dt = if steps > 0 {
+        seconds / steps as f64
+    } else {
+        0.0
+    };
     for _ in 0..steps {
         let old = t.clone();
         for i in 0..=n {
@@ -123,7 +127,12 @@ fn quench_bucket(cx: &Cx) -> Result<Parts, String> {
         .enumerate()
         .filter(|(i, _)| *i as f64 * dx > dip)
         .map(|(_, &k)| {
-            crate::air::exchange(k - 273.15, room, 2.0 * r) * 2.0 * PI * r * dx * (k - 273.15 - room)
+            crate::air::exchange(k - 273.15, room, 2.0 * r)
+                * 2.0
+                * PI
+                * r
+                * dx
+                * (k - 273.15 - room)
         })
         .sum();
     let humidity = cx.of_air("humidity", |a| 100.0 * a.humidity)? / 100.0;
@@ -139,11 +148,7 @@ fn quench_bucket(cx: &Cx) -> Result<Parts, String> {
             smoke: [0.0; 2],
         },
         Source {
-            place: Place::Around(Obstacle::Can(
-                [0.0, level, 0.0],
-                [0.0, long - dip, 0.0],
-                r,
-            )),
+            place: Place::Around(Obstacle::Can([0.0, level, 0.0], [0.0, long - dip, 0.0], r)),
             heat: dry,
             vapour: 0.0,
             smoke: [0.0; 2],
@@ -250,12 +255,7 @@ pub(crate) static ENTRIES: &[Phenomenon] = &[Phenomenon {
         SEED,
     ],
     duration: Some(12.0),
-    view: View::new(
-        [0.55, 0.62, 0.95],
-        [0.0, 0.36, 0.0],
-        36.0,
-        Light::Dark,
-    ),
+    view: View::new([0.55, 0.62, 0.95], [0.0, 0.36, 0.0], 36.0, Light::Dark),
     build: quench_bucket,
 }];
 

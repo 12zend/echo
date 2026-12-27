@@ -6,9 +6,7 @@ use echo_core::rng::Rng;
 use echo_core::units::{Pressure, Temperature};
 use echo_thermo::water::{ice, liquid, phase};
 
-use super::tools::{
-    STEM, contents, in_water, rounded_cube, split, surface, thermometer, tumbler,
-};
+use super::tools::{STEM, contents, in_water, rounded_cube, split, surface, thermometer, tumbler};
 use crate::shapes::v;
 use crate::surfaces::clear;
 use crate::{Cx, Parts};
@@ -81,10 +79,7 @@ impl Mix {
         }
         let tau = total * c_w / self.conductance;
         let left = (time - gone).max(0.0);
-        Ok((
-            ice,
-            self.room - (self.room - celsius) * (-left / tau).exp(),
-        ))
+        Ok((ice, self.room - (self.room - celsius) * (-left / tau).exp()))
     }
 }
 
@@ -205,9 +200,9 @@ pub(super) fn ice_water(cx: &Cx) -> Result<Parts, String> {
             return true;
         }
         pierce.iter().any(|c| {
-                let (sy, cy) = c.2.sin_cos();
-                let (px, pz) = (x - c.0, z - c.1);
-                let (lx, lz) = (cy * px + sy * pz, -sy * px + cy * pz);
+            let (sy, cy) = c.2.sin_cos();
+            let (px, pz) = (x - c.0, z - c.1);
+            let (lx, lz) = (cy * px + sy * pz, -sy * px + cy * pz);
             lx.abs() < s_eff && lz.abs() < s_eff
         })
     };
