@@ -443,3 +443,53 @@ pub(super) const INK: Phenomenon = Phenomenon {
     view: View::new([0.02, 0.085, 0.31], [0.0, 0.056, 0.0], 24.0, Light::Studio),
     build: ink,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn small(tilt: f64) -> Mixing {
+        Mixing {
+            n: [32, 32, 4],
+            cell: 2e-3,
+            heavier: 0.02,
+            gravity: 9.8,
+            tilt,
+        }
+    }
+
+    /// Heavy liquid on top turns over: its centre falls, and none of it is lost.
+    #[test]
+    fn heavy_liquid_sinks_and_stays_whole() {
+        let m = small(0.0);
+        let half = 0.032;
+        let start = |p: V| {
+            let edge = half + 1.5e-3 * (2.0 * PI * p.x / 0.064).cos();
+            ((p.y - edge) / 2e-3 + 0.5).clamp(0.0, 1.0)
+        };
+        let height = |c: &[f64]| {
+            let all: f64 = c.iter().sum();
+            let y: f64 = c.iter().enumerate().map(|(i, c)| c * m.place(i).y).sum();
+            (all, y / all)
+        };
+        let a = height(&m.run(0.0, start, |_| 0.0, 0.01, &mut []).unwrap());
+        let b = height(&m.run(1.5, start, |_| 0.0, 0.01, &mut []).unwrap());
+        assert!((b.0 / a.0 - 1.0).abs() < 1e-3, "{} {}", a.0, b.0);
+        assert!(b.1 < a.1 - 1e-3, "{} {}", a.1, b.1);
+        // No more than free fall under the reduced weight g A, A = 0.02 / 2.
+        assert!(a.1 - b.1 < 0.5 * 9.8 * 0.02 * 1.5 * 1.5);
+    }
+
+    /// Thorpe (1968): in a tilted tank the layers speed up by g' sin(tilt) apart.
+    #[test]
+    fn marks_ride_with_the_layers_of_a_tilted_tank() {
+        let m = small(0.1);
+        let mut marks = vec![v(0.01, 0.012, 0.004), v(0.01, 0.052, 0.004)];
+        let t = 1.0;
+        m.run(t, |p| f64::from(u8::from(p.y < 0.032)), |_| 0.0, 0.01, &mut marks)
+            .unwrap();
+        let apart = marks[0].x - marks[1].x;
+        let want = 0.5 * 9.8 * 0.02 * 0.1f64.sin() * t * t;
+        assert!((apart / want - 1.0).abs() < 0.15, "{apart} {want}");
+    }
+}

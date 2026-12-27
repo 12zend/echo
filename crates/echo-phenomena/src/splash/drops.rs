@@ -941,3 +941,107 @@ pub(super) const HONEY: Phenomenon = Phenomenon {
     view: View::new([0.02, 0.062, 0.115], [0.0, 0.026, 0.0], 28.0, Light::Studio),
     build: honey,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn milk() -> Crown {
+        Crown {
+            drop: 4.8e-3,
+            speed: 2.8,
+            film: 1.6e-3,
+            density: MILK.0,
+            tension: MILK.1,
+            gravity: 9.8,
+        }
+    }
+
+    /// The crown keeps rising for some ten milliseconds and stands a few drops high (photographs of Cossali et
+    /// al. 2004 and Rioboo et al. 2003 show one to four).
+    #[test]
+    fn the_crown_is_some_drops_high_and_wide() {
+        let c = milk();
+        let (_, rim) = c.at(0.010);
+        assert!(rim.y > c.drop && rim.y < 5.0 * c.drop, "{}", rim.y);
+        assert!(rim.r > 1.5 * c.drop && rim.r < 5.0 * c.drop, "{}", rim.r);
+        // The rim is thicker than the sheet and far thinner than the drop.
+        assert!(rim.radius > 1e-4 && rim.radius < 0.25 * c.drop, "{}", rim.radius);
+        // Four times the time: twice the radius of the foot.
+        assert!((c.foot(8e-3) / c.foot(2e-3) - 2.0).abs() < 1e-9);
+    }
+
+    /// Liquid thrown up is conserved: what has left the foot is no more than the drop and the layer swept.
+    #[test]
+    fn the_sheet_carries_the_drop_and_the_swept_layer() {
+        let c = milk();
+        let (t, n) = (0.008, 4000);
+        let s0 = c.start();
+        let ds = (t - s0) / f64::from(n);
+        let out: f64 = (0..n)
+            .map(|i| {
+                let s = s0 + (f64::from(i) + 0.5) * ds;
+                2.0 * PI * c.foot(s) * c.sheet(s).2 * ds
+            })
+            .sum();
+        let r = c.foot(t);
+        let there = PI * r * r * c.film + PI / 6.0 * c.drop.powi(3) * (1.0 + 2.0 * (r / c.foot(s0)).ln());
+        assert!(out > 0.5 * PI * r * r * c.film && out < 1.05 * there, "{out} {there}");
+    }
+
+    #[test]
+    fn merged_drops_keep_their_volume_and_end_as_one_ball() {
+        let m = Merging {
+            radius: 1.7e-3,
+            density: 998.0,
+            tension: 0.0728,
+            viscosity: 1e-3,
+        };
+        // Two balls that touch: half length is one diameter.
+        assert!((m.length(0.0) / (2.0 * m.radius) - 1.0).abs() < 1e-3);
+        // One ball of twice the volume.
+        assert!((m.length(1.0) / (2f64.cbrt() * m.radius) - 1.0).abs() < 1e-3);
+        assert!((m.ratio(3.0).unwrap() - 1.0).abs() < 0.02);
+        // No jump where the two laws meet.
+        let mut last = 0.0;
+        for i in 1..400 {
+            let q = m.ratio(f64::from(i) * 2e-5).unwrap();
+            assert!((q - last).abs() < 0.2 || i == 1, "{i} {last} {q}");
+            last = q;
+        }
+    }
+
+    /// Biance et al. (2003): vapour films of 10 to 100 µm, and drops of a millimetre live for tens of seconds.
+    #[test]
+    fn a_drop_floats_on_a_tenth_of_a_millimetre_and_lives_long() {
+        let v = Vapour {
+            hot: 200.0,
+            density: 958.0,
+            gravity: 9.8,
+            length: 2.5e-3,
+        };
+        let e = v.film(5e-3);
+        assert!(e > 3e-5 && e < 3e-4, "{e}");
+        // A drop of 2 mm radius on a plate of 300 °C lasts one to a few minutes.
+        let (early, late) = (v.radius(2e-3, 20.0), v.radius(2e-3, 300.0));
+        assert!(early > 1.2e-3 && late < 6e-4, "{early} {late}");
+    }
+
+    /// Mass is kept along the thread, and a thread that falls freely (no viscosity) follows Torricelli.
+    #[test]
+    fn the_thread_gets_thinner_as_it_falls() {
+        let (q, a, h) = (1e-6, 3.2e-3, 0.06);
+        let honey = thread(30.0 / 1420.0, 9.8, q, a, h);
+        assert!(honey.windows(2).all(|w| w[1].1 <= w[0].1 + 1e-9));
+        let end = honey[honey.len() - 1].1;
+        let u0 = q / (PI * a * a);
+        let free = (q / (PI * (u0 * u0 + 2.0 * 9.8 * h).sqrt())).sqrt();
+        // Viscosity holds it back: thicker than in free fall.
+        assert!(end > free && end < 0.7 * a, "{end} {free}");
+        // Coils a few radii wide, some turns a second to some tens (Ribe et al. 2012).
+        let u = q / (PI * end * end);
+        let r = coil_radius(30.0 / 1420.0, 9.8, end, u);
+        let turns = u / r / (2.0 * PI);
+        assert!(r >= end && r < 6.0 * end && turns > 2.0 && turns < 60.0, "{r} {turns}");
+    }
+}

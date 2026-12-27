@@ -801,3 +801,85 @@ pub(super) const STAIN: Phenomenon = Phenomenon {
     view: View::new([0.0, 0.20, 0.13], [0.0, 0.0, 0.006], 34.0, Light::Studio),
     build: stain,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With much tension the bubble stays round and grows as Darcy's law says for a round one:
+    /// `r dr/dt = M P / ln(R/r)`.
+    #[test]
+    fn a_round_bubble_grows_by_darcy() {
+        let p = Plates {
+            n: 120,
+            cell: 1e-3,
+            mobility: 2e-8,
+            tension: 1.0,
+            push: 4000.0,
+        };
+        let air = p.run(1.5, 1);
+        let area: f64 = air.iter().sum::<f64>() * 1e-6;
+        let r = (area / PI).sqrt();
+        let (mut want, rim, dt) = (9e-3f64, 58e-3f64, 1e-4);
+        for _ in 0..15_000 {
+            // The tension lowers the pressure at the edge.
+            want += dt * p.mobility * (p.push - p.tension / want) / (want * (rim / want).ln());
+        }
+        assert!((r / want - 1.0).abs() < 0.12, "{r} {want}");
+    }
+
+    #[test]
+    fn the_transform_undoes_itself() {
+        let n = 16;
+        let start: Vec<Complex64> = (0..n * n)
+            .map(|i| Complex64::new((i as f64 * 0.7).sin(), 0.0))
+            .collect();
+        let mut a = start.clone();
+        fourier(&mut a, n, false);
+        fourier(&mut a, n, true);
+        assert!(a.iter().zip(&start).all(|(a, b)| (a.re - b.re).abs() < 1e-12));
+    }
+
+    /// The pattern takes the critical wave length: the mean of |∇ψ|² over that of ψ² is k² = 1.
+    #[test]
+    fn cells_have_the_critical_width() {
+        let (n, across) = (128, 8.0);
+        let psi = cells_pattern(n, across, 0.06, 120.0, 1);
+        let h = 2.0 * PI * across / n as f64;
+        let (mut a, mut b, mut mean, mut count) = (0.0, 0.0, 0.0, 0.0);
+        let inner = |q: usize| {
+            let (i, j) = ((q % n) as f64 - 64.0, (q / n) as f64 - 64.0);
+            i.hypot(j) < 40.0
+        };
+        for q in (0..n * n).filter(|&q| inner(q)) {
+            mean += psi[q];
+            count += 1.0;
+        }
+        mean /= count;
+        for q in (0..n * n).filter(|&q| inner(q)) {
+            let gx = (psi[q + 1] - psi[q - 1]) / (2.0 * h);
+            let gy = (psi[q + n] - psi[q - n]) / (2.0 * h);
+            a += gx * gx + gy * gy;
+            b += (psi[q] - mean).powi(2);
+        }
+        assert!((a / b).sqrt() > 0.85 && (a / b).sqrt() < 1.2, "{}", (a / b).sqrt());
+    }
+
+    /// All grains are still there when the drop is dry, nearly all of them in the ring (Deegan et al. 1997).
+    #[test]
+    fn coffee_goes_to_the_edge() {
+        let n = 40;
+        let (inner, ring) = left_over(n, 0.5, 1.0).unwrap();
+        let left: f64 = inner
+            .iter()
+            .enumerate()
+            .map(|(i, d)| {
+                let (a, b) = (i as f64 / n as f64, (i + 1) as f64 / n as f64);
+                d * (b * b - a * a)
+            })
+            .sum();
+        assert!((left + ring - 1.0).abs() < 0.01, "{left} {ring}");
+        assert!(ring > 0.8, "{ring}");
+        assert!(left_over(n, 0.5, 0.3).unwrap().1 < 0.5 * ring);
+    }
+}
