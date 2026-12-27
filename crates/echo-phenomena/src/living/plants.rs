@@ -634,11 +634,6 @@ pub(super) const GERMINATION: Phenomenon = Phenomenon {
 
 // ---------------------------------------------------------------- pores
 
-/// Water that a leaf with 200 pores per mm² of the length 10 µm and the width `wide` loses into air of the
-/// relative humidity `rh` at 25 °C, mol m⁻² s⁻¹. Vapour diffuses through the pore, spreads out in front of it
-/// and crosses the still air at the leaf (as in the lab of `echo-bio`).
-///
-/// Terms: PH-14-060, PH-14-061
 // ---------------------------------------------------------------- mimosa
 
 /// Turgor (MPa) that is left in the lower half of a joint `t` seconds after the signal came: the cells let
@@ -815,6 +810,11 @@ pub(super) const MIMOSA: Phenomenon = Phenomenon {
     build: mimosa,
 };
 
+/// Water that a leaf with 200 pores per mm² of the length 10 µm and the width `wide` loses into air of the
+/// relative humidity `rh` at 25 °C, mol m⁻² s⁻¹. Vapour diffuses through the pore, spreads out in front of it
+/// and crosses the still air at the leaf (as in the lab of `echo-bio`).
+///
+/// Terms: PH-14-060, PH-14-061
 #[cfg(test)]
 fn water_loss(wide: f64, rh: f64) -> f64 {
     let area = PI * 5e-6 * 0.5 * wide;
