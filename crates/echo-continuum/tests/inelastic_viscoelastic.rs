@@ -167,6 +167,7 @@ fn hydrostatic_strain_is_elastic_with_bulk_modulus() {
         std::array::from_fn(|j| if i == j { d(e0) } else { d(0.0) })
     }));
     let s = m.step(&mut st, &eps, Seconds::new(0.01)).expect("step");
+    #[allow(clippy::needless_range_loop)]
     for i in 0..3 {
         for j in 0..3 {
             let expected = if i == j { 3.0 * K_BULK * e0 } else { 0.0 };
