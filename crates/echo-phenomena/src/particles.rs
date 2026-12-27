@@ -1,6 +1,7 @@
 //! Tracks of radiation, plasmas and the structure of solids.
 
 mod rays;
+mod solids;
 
 use crate::Phenomenon;
 use crate::gallery::Setting;
@@ -12,6 +13,10 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
     rays::ELECTRON_BEAM_RING,
     rays::ELECTRON_DIFFRACTION,
     rays::DOUBLE_SLIT,
+    solids::SHAPES,
+    solids::LED,
+    solids::LIQUID_CRYSTAL,
+    solids::COLOUR_CENTRES,
 ];
 
 /// Surroundings of the entries in their sample pictures.
