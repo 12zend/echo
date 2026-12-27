@@ -146,6 +146,8 @@ pub struct RenderSetup {
     pub height: usize,
     /// Samples per pixel.
     pub spp: u32,
+    /// Rows to render, from the top; the others stay black. `None` renders all.
+    pub rows: Option<Vec<bool>>,
     /// Seed of all random numbers in the render.
     pub seed: u64,
     /// Path tracer settings (defaults).
@@ -243,7 +245,19 @@ pub fn build_in_world(
     extra: &Overrides,
 ) -> Result<(RenderSetup, ParamSet), CliError> {
     let file: SceneFile = toml::from_str(text).map_err(err)?;
-    let setup = build_inner(&file, base_dir, registry, None, extra)?;
+    build_file_in_world(&file, base_dir, registry, extra)
+}
+
+/// [`build_in_world`] for a parsed scene file.
+///
+/// Terms: PH-01-039, PH-28-004
+pub fn build_file_in_world(
+    file: &SceneFile,
+    base_dir: &Path,
+    registry: &Registry,
+    extra: &Overrides,
+) -> Result<(RenderSetup, ParamSet), CliError> {
+    let setup = build_inner(file, base_dir, registry, None, extra)?;
     let mut overrides = Overrides::new();
     for (id, &value) in &file.params {
         overrides.set(id.clone(), value);
@@ -1046,6 +1060,7 @@ fn build_inner(
         width: r.width,
         height: r.height,
         spp: r.spp,
+        rows: None,
         seed: r.seed,
         path,
         qe,
@@ -1222,7 +1237,8 @@ fn build_camera(c: &CameraSection) -> Result<ThinLensCamera, CliError> {
 /// `right`. The thin lens maps scene `+X` to sensor `-x`, so the camera `x` axis is `-right`.
 /// The camera `y` axis is the true up and `z` the forward direction. These three form a
 /// right-handed frame.
-fn camera_axes(c: &CameraSection) -> (Vec3<f64>, [Vec3<f64>; 3]) {
+/// Lens centre and camera-frame axes of a camera.
+pub(crate) fn camera_axes(c: &CameraSection) -> (Vec3<f64>, [Vec3<f64>; 3]) {
     let eye = v3(c.eye);
     let target = v3(c.target);
     let up = v3(c.up);

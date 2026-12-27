@@ -139,7 +139,6 @@ cargo test --release -p echo-phenomena --lib <担当>
 - `match_strike` 着火（12-001、12-030、12-011）、`flame_front` 管を進む火炎（12-002）、`smoulder` くすぶる紙の縁（12-012、12-024、12-025）、`log_char` 炭のひび（12-024）、`microgravity_flame` 球の炎（12-019）、`fire_whirl` 火災旋風（12-020）
 - `room_fire` 部屋の煙層とフラッシュオーバー（12-021、12-034）、`backdraft`（12-022）、`wildfire` 森の延焼（12-023、26-016 任意）、`burning_drip` 溶けて垂れる樹脂（12-036）、`candle_out` 消した後の煙と再着火（12-015、12-016、12-033）
 - `blast_wave` 爆風の見え方（12-014、12-032、見た目だけ）、`dust_explosion`（11-055、11-024、見た目だけ）、`steel_wool` 燃える鉄綿（11-012、11-023）、`thermite_glow` 任意（見た目だけ）、`gas_stove_yellow` 不完全燃焼（12-028）、`flicker` ろうそくのゆらぎ（12-027）、`limelight` 任意
-- 既存の `candle`：炎の先が青く光る（長い露出で根元用の青が先に残る）。**直さず**、原因と直し方だけ報告する（`fire.rs` はリードが直す）
 
 ### T-0492 `currents` — 電気・電池・固体の光
 - `static_hair`・`charged_balloon` 静電気（07-001、07-002、07-047、07-004）、`tesla_coil`（07-049、07-051、07-015）、`spark_gap`（07-051、07-005）、`van_de_graaff` 任意、`st_elmo` 先端の光（07-049）
@@ -158,9 +157,9 @@ cargo test --release -p echo-phenomena --lib <担当>
 - `ocean_eddies` 植物プランクトンの渦（10-001、10-002、10-004）、`river_plume` 任意、`sea_ice_edge`（09-065、10-012）、`internal_waves_glint` 任意（05-034）、`enso` 海面水温は見えないので任意、`dust_plume` 海を渡る砂（09-051）、`night_lights` 任意、`limb_airglow` 縁の大気光（09-064）、`thunderstorm_flashes` 任意（09-024）、`ozone_limb` 青い縁（09-060）、`urban_heat_snow` 任意（09-057）、`seasonal_earth`（18-054）
 
 ## リードの仕事（T-0495〜）
-- T-0495 `echo-cli render` に現像（にじみ、階調、明暗の圧縮、ざらつき除去）をつなぐ。
-- T-0496 `[[phenomenon]]` の時刻を進める連番の出力。
-- T-0497 カメラ：動きのぶれ（28-002）、ローリングシャッター（28-003）、周辺減光（28-007）、ブルーミング（28-005）、Studio のセンサーのざらつき。
+- T-0495 `echo-cli render` に現像（にじみ、階調、明暗の圧縮、ざらつき除去）をつなぐ。**済**（`[photo]`）
+- T-0496 `[[phenomenon]]` の時刻を進める連番の出力。**済**（`--play 始:終 --frames 枚数`）
+- T-0497 カメラ：動きのぶれ（28-002）、ローリングシャッター（28-003）、周辺減光（28-007）、ブルーミング（28-005）、Studio のセンサーのざらつき。動きのぶれ・ローリングシャッター（`[motion]`）とざらつき、JPEG（28-011）は**済**。
 - T-0498 見ている側（眼）の現像（§16）。
 - T-0499 音の出力（§17）。
-- 統合、coverage の更新、既知の誤り（ろうそくの炎の先の青）。
+- 統合、coverage の更新、既知の誤り（ろうそくの炎の先の青：**済**）。

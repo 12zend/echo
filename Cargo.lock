@@ -915,6 +915,7 @@ dependencies = [
  "echo-solidstate",
  "echo-thermo",
  "echo-validate",
+ "image",
  "rayon",
  "serde",
  "serde_json",

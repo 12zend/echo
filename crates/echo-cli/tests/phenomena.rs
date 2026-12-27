@@ -156,3 +156,71 @@ fn the_air_is_described_in_one_place() {
     let e = build(&table("sides = \"shut\"", "")).err().unwrap();
     assert!(e.contains("shut"), "{e}");
 }
+
+/// A thing that crosses the picture while the shutter is open leaves a trace as long as its way, and a
+/// sensor that reads its rows in turn sees the lower rows later.
+///
+/// Terms: PH-28-002, PH-28-003
+#[test]
+fn a_moving_thing_smears_and_leans() {
+    let photo = |speed: f64, shutter: f64, motion: &str| {
+        let text = small("bent_ruler");
+        let (head, rest) = text.split_once("[[phenomenon]]").unwrap();
+        let tail = &rest[rest.find("[sensor]").unwrap()..];
+        // Lamp before a black background, seen from 1 m: 48 px show 0.36 m.
+        let head = head
+            .lines()
+            .map(|l| match l.split(" =").next() {
+                Some("eye") => "eye = [0.0, 0.1, 1.0]",
+                Some("target") => "target = [0.0, 0.1, 0.0]",
+                Some("up") => "up = [0.0, 1.0, 0.0]",
+                Some("focal_length_m") => "focal_length_m = 0.05",
+                Some("focus_distance_m") => "focus_distance_m = 1.0",
+                Some("enabled") => "enabled = false",
+                _ => l,
+            })
+            .filter(|l| {
+                !l.contains("[sky]")
+                    && !l.starts_with("temperature_k")
+                    && !l.starts_with("horizontal_ratio")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let lamp = format!(
+            "\n[[phenomenon]]\nkind = \"hot_bar\"\nposition = [-0.1, 0.0, 0.0]\nvelocity_m_s = [{speed}, 0.0, 0.0]\n"
+        );
+        let tail = tail
+            .replace(
+                "rule = \"auto\"",
+                &format!("rule = \"manual\"\ntime_s = {shutter}"),
+            )
+            .replace(
+                "rule = \"sunny16\"",
+                &format!("rule = \"manual\"\ntime_s = {shutter}"),
+            );
+        let file: echo_cli::config::SceneFile =
+            toml::from_str(&format!("{head}{lamp}{tail}{motion}")).unwrap();
+        let registry = echo_phenomena::library::registry();
+        let extra = echo_params::Overrides::new();
+        let t = echo_cli::film::take(&file, Path::new("."), registry, &extra, 4).unwrap();
+        assert!(t.photo.is_some());
+        t.frame.expected_e
+    };
+    // Mean column of the light.
+    let centre = |e: &[f64]| {
+        let (mut sum, mut all) = (0.0, 0.0);
+        for (i, v) in e.iter().enumerate() {
+            sum += (i % 48) as f64 * v;
+            all += v;
+        }
+        sum / all
+    };
+    let still = photo(0.0, 0.05, "\n[motion]\nslices = 4\n");
+    let moving = photo(2.0, 0.05, "\n[motion]\nslices = 4\n");
+    let (a, b) = (still.iter().sum::<f64>(), moving.iter().sum::<f64>());
+    assert!((a / b - 1.0).abs() < 0.15, "{a} {b}");
+    // 2 m/s for 0.05 s is 0.1 m; the middle of the trace is 0.05 m further, 6.3 px at 0.95 m · 36/50.
+    let shift = centre(&moving) - centre(&still);
+    let expected = 0.05 / (0.95 * 0.036 / 0.05) * 48.0;
+    assert!((shift - expected).abs() < 1.0, "{shift} {expected}");
+}

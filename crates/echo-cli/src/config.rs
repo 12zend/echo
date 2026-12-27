@@ -65,9 +65,86 @@ pub struct SceneFile {
     /// Preview (non-physical display) options.
     #[serde(default)]
     pub preview: PreviewSection,
+    /// Photograph, developed as a camera does it. Absent means none.
+    #[serde(default)]
+    pub photo: Option<PhotoSection>,
+    /// Movement while the shutter is open. Absent means that everything stands still.
+    #[serde(default)]
+    pub motion: Option<MotionSection>,
     /// Output options beyond the RAW, preview and metadata (T-0065). Absent means none.
     #[serde(default)]
     pub output: OutputSection,
+}
+
+/// Development of a photograph (`photo.png`). The RAW and the preview do not change.
+///
+/// Terms: PH-28-001, PH-28-004, PH-28-013
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PhotoSection {
+    /// Brighter or darker than the exposure rule, stops.
+    pub stops: f64,
+    /// Colour temperature that becomes neutral (K). Absent: found from the picture, or D65.
+    pub white_k: Option<f64>,
+    /// Finds the colour temperature of the light in the picture, as cameras do.
+    pub auto_white: bool,
+    /// Share of the light that strays in the lens (%). A coated lens has 0.5 to 3.
+    pub glare_percent: f64,
+    /// Removal of the grain that the number of samples leaves, 0 to 2. An estimate.
+    pub denoise: f64,
+    /// Compression of large differences of brightness, 0 (one exposure) to 1, as phones do it.
+    pub local: f64,
+    /// Noise of the photons and of the readout.
+    pub grain: bool,
+    /// `"Camera"`, `"Clip"` or `"SoftHighlights"`.
+    pub tone: crate::develop::Tone,
+    /// Writes `photo.jpg` too, with this quality (1 to 100).
+    pub jpeg_quality: Option<u8>,
+}
+
+impl Default for PhotoSection {
+    fn default() -> Self {
+        Self {
+            stops: 0.0,
+            white_k: None,
+            auto_white: true,
+            glare_percent: 1.0,
+            denoise: 1.0,
+            local: 0.45,
+            grain: true,
+            tone: crate::develop::Tone::Camera,
+            jpeg_quality: None,
+        }
+    }
+}
+
+/// Movement while the shutter is open. The time of the shutter is that of `[exposure]`. The phenomena
+/// go on by themselves; their `velocity_m_s` and `spin_deg_s` move them as a whole.
+///
+/// Terms: PH-28-002, PH-28-003
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MotionSection {
+    /// Moments at which the light is gathered. The scene is computed anew for each.
+    pub slices: usize,
+    /// Time that the sensor takes to read its rows from the top to the bottom (s). 0 is a global
+    /// shutter; sensors of phones take 10 to 30 ms.
+    pub readout_s: f64,
+    /// Velocity of the camera (m/s).
+    pub camera_velocity_m_s: [f64; 3],
+    /// Turn of the camera (degrees/s): to the right, upwards, clockwise.
+    pub camera_turn_deg_s: [f64; 3],
+}
+
+impl Default for MotionSection {
+    fn default() -> Self {
+        Self {
+            slices: 8,
+            readout_s: 0.0,
+            camera_velocity_m_s: [0.0; 3],
+            camera_turn_deg_s: [0.0; 3],
+        }
+    }
 }
 
 /// Output options (T-0065).
@@ -322,6 +399,12 @@ pub struct PhenomenonSection {
     /// Time since its start (s).
     #[serde(default)]
     pub time_s: f64,
+    /// Velocity as a whole (m/s), for `[motion]` and series of pictures.
+    #[serde(default)]
+    pub velocity_m_s: [f64; 3],
+    /// Change of `rotation_deg` (degrees/s).
+    #[serde(default)]
+    pub spin_deg_s: [f64; 3],
     /// Inputs that differ from the real defaults, in the units of the catalogue.
     #[serde(default)]
     pub inputs: BTreeMap<String, f64>,

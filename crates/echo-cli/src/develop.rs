@@ -4,6 +4,10 @@
 //! in lux). An exposure of `H = 10 / S` lx·s for the sensitivity `S` is rendered as middle grey 0.18, the
 //! recommended exposure index of ISO 12232. The result is the photograph an exposure of that
 //! length would give; nothing depends on the scene except in the automatic mode, which picks the time.
+//!
+//! `echo-cli render` (`[photo]`) and ECHO Studio develop their pictures here.
+//!
+//! Terms: PH-28-001, PH-28-004, PH-28-013, PH-20-002
 
 use echo_core::spectral::cie1931_2deg;
 use echo_core::units::{Length, Temperature};
@@ -13,9 +17,63 @@ use echo_observer::output::{srgb_encode, xyz_to_linear_srgb};
 use echo_optmat::emission::planck::{PlanckConstants, spectral_radiance};
 use rayon::prelude::*;
 
-use super::build::K_M;
-use crate::doc::{Develop, Exposure, Tone};
-use crate::library;
+use echo_core::rng::Rng;
+use echo_observer::output::denoise::{Look, Parts};
+use echo_observer::sensor::noise::NoiseSource;
+use echo_phenomena::{library, rgb};
+use serde::{Deserialize, Serialize};
+
+/// Luminous efficacy constant of the SI, lm/W (for the CIE 1931 `ȳ`).
+pub const K_M: f64 = 683.0;
+
+/// Exposure rule.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Exposure {
+    /// Shutter time chosen so that the log-average of the frame is middle grey, with a
+    /// compensation in stops. The brightest tenth stays below white.
+    Auto(f64),
+    /// Shutter time, s.
+    Manual(f64),
+}
+
+/// Rendering of the exposed image to the display.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Tone {
+    /// sRGB, values above 1 clip.
+    Clip,
+    /// Highlights are compressed smoothly (not physical).
+    SoftHighlights,
+    /// Curve of a camera: an S over the logarithm of the light.
+    Camera,
+}
+
+/// Development.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Develop {
+    /// ISO sensitivity.
+    pub iso: f64,
+    /// Shutter.
+    pub exposure: Exposure,
+    /// Colour temperature that becomes neutral, K. `None`: D65, or found by itself with `auto_white`.
+    pub white_k: Option<f64>,
+    /// Finds the colour temperature of the light in the picture, as cameras do.
+    #[serde(default)]
+    pub auto_white: bool,
+    /// Share of the light that strays in the lens, %.
+    #[serde(default)]
+    pub glare: f64,
+    /// Removal of the grain that is left by the number of samples, 0 to 2. It is an estimate.
+    #[serde(default)]
+    pub denoise: f64,
+    /// Compression of the large differences of brightness, 0 (one exposure) to 1, as phones do it.
+    #[serde(default)]
+    pub local: f64,
+    /// Noise of the sensor: the light arrives as single photons, and reading adds a little.
+    #[serde(default)]
+    pub grain: bool,
+    /// Tone rendering.
+    pub tone: Tone,
+}
 
 const MID_GREY: f64 = 0.18;
 /// XYZ of D65 with `Y = 1` (IEC 61966-2-1: x = 0.3127, y = 0.3290).
@@ -88,26 +146,106 @@ pub fn encode(x: f32, tone: Tone) -> f32 {
     srgb_encode(x) as f32
 }
 
-/// The picture as the sensor gets it: without the grain of the computation and with the stray light of the
-/// lens. XYZ in, XYZ out.
-pub fn exposed(p: &super::engine::Picture, d: &Develop) -> Vec<[f32; 3]> {
-    let size = (p.width, p.height);
-    let clean = match &p.parts {
-        Some((parts, looks)) if d.denoise > 0.0 && looks.len() == p.width * p.height => {
+/// Inverse of the preview's conversion (linear sRGB to XYZ, IEC 61966-2-1).
+pub fn to_xyz(c: [f64; 3]) -> [f32; 3] {
+    const M: [[f64; 3]; 3] = [
+        [0.412_390_8, 0.357_584_3, 0.180_480_8],
+        [0.212_639_0, 0.715_168_7, 0.072_192_3],
+        [0.019_330_8, 0.119_194_8, 0.950_532_2],
+    ];
+    M.map(|r| (r[0] * c[0] + r[1] * c[1] + r[2] * c[2]) as f32)
+}
+
+/// Picture before the development.
+#[derive(Debug, Clone, Copy)]
+pub struct Negative<'a> {
+    /// Width and height, px.
+    pub size: (usize, usize),
+    /// XYZ of the irradiance on the sensor, W/m².
+    pub xyz: &'a [[f32; 3]],
+    /// The same as independent parts in linear sRGB, and what each pixel looks at, for the removal of
+    /// the grain of the computation.
+    pub parts: Option<(&'a Parts, &'a [Look])>,
+    /// Area of a pixel of the sensor, m².
+    pub pixel_area: f64,
+}
+
+/// The picture as the sensor gets it: without the grain of the computation, with the stray light of the
+/// lens and with the noise of the photons. XYZ in, XYZ out.
+///
+/// Terms: PH-28-004, PH-20-002
+pub fn exposed(p: &Negative<'_>, d: &Develop) -> Vec<[f32; 3]> {
+    let size = p.size;
+    let clean = match p.parts {
+        Some((parts, looks)) if d.denoise > 0.0 && looks.len() == size.0 * size.1 => {
             denoise::denoise(size, parts, looks, d.denoise as f32)
                 .into_iter()
-                .map(|c| super::engine::to_xyz(c.map(f64::from)))
+                .map(|c| to_xyz(c.map(f64::from)))
                 .collect()
         }
         _ => p.xyz.to_vec(),
     };
-    let lit = photo::glare(&clean, size, d.glare * 1e-2);
+    let mut lit = photo::glare(&clean, size, d.glare * 1e-2);
+    // The exposure is that of the light, not of its noise.
+    let time = shutter(&lit, d);
+    if d.grain {
+        lit = noisy(&lit, time, p.pixel_area);
+    }
     if d.local <= 0.0 {
         return lit;
     }
     // `Y` that the exposure makes middle grey.
-    let grey = 10.0 / d.iso / shutter(&lit, d) / K_M;
+    let grey = 10.0 / d.iso / time / K_M;
     photo::compressed(&lit, size, grey, d.local)
+}
+
+/// Electrons that one lux second of daylight frees per square metre in one colour of a sensor. A colour
+/// filter passes about a third of the photons between 400 and 700 nm, and half of those free an electron
+/// (typical of a silicon sensor behind its filters, unverified).
+fn electrons_per_lux_second() -> f64 {
+    static VALUE: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *VALUE.get_or_init(|| {
+        let c = PlanckConstants::from_params(library::params()).expect("the defaults are valid");
+        let (mut photons, mut light) = (0.0, 0.0);
+        for nm in 400..700 {
+            let l = Length::new(f64::from(nm) * 1e-9);
+            let e = rgb::d65(l);
+            photons += e * l.value() / (c.h.value() * c.c.value());
+            light += K_M * e * cie1931_2deg().eval(l)[1];
+        }
+        0.5 / 3.0 * photons / light
+    })
+}
+
+/// Noise of reading a pixel, electrons (a modern sensor, unverified).
+const READ_NOISE: f64 = 2.0;
+
+/// The picture with the scatter of the photons that arrive in `time` seconds, and of the readout.
+///
+/// Terms: PH-06-017, PH-20-002
+fn noisy(xyz: &[[f32; 3]], time: f64, pixel_area: f64) -> Vec<[f32; 3]> {
+    // `Y` 1 W/m² for a neutral pixel frees this many.
+    let k = K_M * time * pixel_area * electrons_per_lux_second();
+    if !(k > 0.0 && k.is_finite()) {
+        return xyz.to_vec();
+    }
+    let rng = Rng::new(0x67_72_61_69_6E, 1);
+    xyz.par_iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let mut noise = NoiseSource::new(rng, i as u32, 0);
+            let c = xyz_to_linear_srgb(p.map(f64::from)).map(|c| {
+                let mean = (c * k).max(0.0);
+                let caught = if mean < 1e9 {
+                    noise.poisson(mean) as f64
+                } else {
+                    mean
+                };
+                (caught + READ_NOISE * noise.standard_normal() + (c * k).min(0.0)) / k
+            });
+            to_xyz(c)
+        })
+        .collect()
 }
 
 /// 8-bit RGBA of the picture.
@@ -146,6 +284,7 @@ mod tests {
             glare: 0.0,
             local: 0.0,
             denoise: 0.0,
+            grain: false,
             tone: Tone::Clip,
         }
     }
@@ -170,5 +309,30 @@ mod tests {
         d.white_k = Some(2856.0);
         let p = linear(&[w], &d)[0];
         assert!((p[0] / p[2] - 1.0).abs() < 0.01, "{p:?}");
+    }
+
+    /// The scatter of a grey card is that of its photons: the square of the mean over the variance is the
+    /// number of electrons.
+    #[test]
+    fn grain_is_that_of_the_photons() {
+        let y = 1e-3_f32;
+        let card = vec![[D65[0] as f32 * y, y, D65[2] as f32 * y]; 40_000];
+        let (time, area) = (0.01, 16e-12);
+        let green: Vec<f64> = noisy(&card, time, area)
+            .iter()
+            .map(|p| xyz_to_linear_srgb(p.map(f64::from))[1])
+            .collect();
+        let n = green.len() as f64;
+        let mean = green.iter().sum::<f64>() / n;
+        let var = green.iter().map(|g| (g - mean).powi(2)).sum::<f64>() / n;
+        // Daylight has about 1.1e16 photons between 400 and 700 nm per lumen second.
+        let electrons = K_M * f64::from(y) * time * area * 1.1e16 / 6.0;
+        let expected = electrons * electrons / (electrons + READ_NOISE * READ_NOISE);
+        assert!((mean / f64::from(y) - 1.0).abs() < 0.01, "{mean}");
+        assert!(
+            (mean * mean / var / expected - 1.0).abs() < 0.08,
+            "{} {expected}",
+            mean * mean / var
+        );
     }
 }

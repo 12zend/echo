@@ -691,51 +691,7 @@ impl Camera {
     }
 }
 
-/// Exposure rule.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub enum Exposure {
-    /// Shutter time chosen so that the log-average of the frame is middle grey, with a
-    /// compensation in stops. The brightest tenth stays below white.
-    Auto(f64),
-    /// Shutter time, s.
-    Manual(f64),
-}
-
-/// Rendering of the exposed image to the display.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Tone {
-    /// sRGB, values above 1 clip.
-    Clip,
-    /// Highlights are compressed smoothly (not physical).
-    SoftHighlights,
-    /// Curve of a camera: an S over the logarithm of the light.
-    Camera,
-}
-
-/// Development.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Develop {
-    /// ISO sensitivity.
-    pub iso: f64,
-    /// Shutter.
-    pub exposure: Exposure,
-    /// Colour temperature that becomes neutral, K. `None`: D65, or found by itself with `auto_white`.
-    pub white_k: Option<f64>,
-    /// Finds the colour temperature of the light in the picture, as cameras do.
-    #[serde(default)]
-    pub auto_white: bool,
-    /// Share of the light that strays in the lens, %.
-    #[serde(default)]
-    pub glare: f64,
-    /// Removal of the grain that is left by the number of samples, 0 to 2. It is an estimate.
-    #[serde(default)]
-    pub denoise: f64,
-    /// Compression of the large differences of brightness, 0 (one exposure) to 1, as phones do it.
-    #[serde(default)]
-    pub local: f64,
-    /// Tone rendering.
-    pub tone: Tone,
-}
+pub use echo_cli::develop::{Develop, Exposure, Tone};
 
 /// Final render settings.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -817,6 +773,7 @@ impl Default for Document {
                 glare: 1.0,
                 denoise: 1.0,
                 local: 0.45,
+                grain: true,
                 tone: Tone::Camera,
             },
             render: RenderSettings {

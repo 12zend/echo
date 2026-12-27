@@ -435,6 +435,9 @@ adc_bits = 14
 [exposure]
 rule = "{rule}"
 iso = 100.0
+
+# photo.png: developed like a camera does it.
+[photo]
 "#
     );
     Ok(s)
