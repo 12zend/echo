@@ -1,13 +1,14 @@
 //! Heat, melting, boiling and other changes of phase, as the things of a laboratory or a kitchen
 //! show them: thermometers, tubes, rails, pistons and walls.
 //!
-//! Terms: PH-06-006, PH-06-007, PH-06-009, PH-06-010, PH-06-019
+//! Terms: PH-06-006, PH-06-007, PH-06-009, PH-06-010, PH-06-019, PH-06-054
 
 use crate::gallery::{Light, Setting, View};
 use crate::{Group, Phenomenon, input};
 
 mod cold;
 mod expand;
+mod pond;
 mod tools;
 mod walls;
 
@@ -68,6 +69,29 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         duration: None,
         view: View::new([-1.0, 0.62, 1.9], [0.62, 1.70, -0.35], 52.0, Light::Void),
         build: walls::ghost_lines,
+    },
+    Phenomenon {
+        id: "frozen_lake",
+        label: "澄んだ氷と泡の柱、氷の下の魚",
+        group: Group::Water,
+        terms: &["PH-06-054"],
+        about: "水は約 4 °C で最も重い（IAPWS の式、echo-thermo）。湖は冷えると 4 °C の水が底にたまり、0 °C の軽い水が上に残って上から凍り、水より軽い氷が浮いてふたになる。魚は氷の下の暖かい水にいる。氷の厚さは寒さの続いた日数からシュテファンの式（水からの熱と雪は入れない）。湖底から出るガスは毎日同じ所に上がり、氷の下で平たい泡になって凍り込む。氷は時間の平方根で厚くなるので、泡の円盤の間は下ほど狭い。円盤の厚さは毛管長から（接触角は unverified）。氷と水の屈折率の差（1.31 と 1.33）は無視して一つの透明な体とし、水の色は純水と岩の粉の吸収と、深い水が返す光（Morel と Prieur の式、粉の係数は unverified）。返す光は魚より下の一つの面から出るとする。氷の下の温度の層の厚さは代表値（unverified）。泡の場所と形、ひび、雪、魚、山は決まった形と乱数",
+        inputs: &[
+            input("days", "寒さの続いた日数", "日", 16.0, 4.0, 60.0),
+            input("air", "気温", "°C", -8.0, -30.0, -2.0),
+            input("every", "泡の出る間", "時間", 24.0, 12.0, 72.0),
+            input("flour", "水に混じる岩の粉", "g/m³", 4.0, 0.1, 10.0),
+            input("fish", "魚の数", "匹", 2.0, 0.0, 2.0),
+            input("seed", "並び", "1", 1.0, 0.0, 99.0),
+        ],
+        duration: None,
+        view: View::new(
+            [0.0, 1.5, 3.2],
+            [0.0, 0.0, -1.7],
+            56.0,
+            Light::Bare(30.0, 160.0),
+        ),
+        build: pond::frozen_lake,
     },
 ];
 

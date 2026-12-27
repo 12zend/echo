@@ -100,3 +100,28 @@ fn water_climbs_a_clean_wall() {
     assert!((climb(0.0) / (2f64.sqrt() * length) - 1.0).abs() < 0.01);
     assert!(climb(0.5 * std::f64::consts::PI).abs() < 1e-9);
 }
+
+/// Water is densest at 3.98 °C with 999.97 kg/m³, against 999.84 at 0 °C (CIPM 2001 tables); ice floats.
+#[test]
+fn four_degree_water_lies_below() {
+    let [warm, most, zero] = super::pond::densest().unwrap();
+    assert!((warm - 3.98).abs() < 0.03, "{warm}");
+    assert!((most - 999.97).abs() < 0.02, "{most}");
+    assert!((zero - 999.84).abs() < 0.02, "{zero}");
+}
+
+/// Bare lake ice grows by Stefan's law: `√(2 k ΔT t / (ρ L))`, 3.5 cm times the root of the freezing
+/// degree days, and a layer of the same time is thinner the deeper it lies.
+#[test]
+fn lake_ice_grows_as_the_root_of_the_frost() {
+    let h = super::pond::grown(16.0, -8.0).unwrap();
+    assert!((h - 0.035 * 128f64.sqrt()).abs() < 0.01, "{h}");
+    let at = |d| super::pond::grown(d, -8.0).unwrap();
+    assert!((at(4.0) - 2.0 * at(1.0)).abs() < 1e-9);
+    // (√15 − √14) / (√3 − √2) = 0.41301.
+    let ratio = (at(15.0) - at(14.0)) / (at(3.0) - at(2.0));
+    assert!((ratio - 0.41301).abs() < 1e-4, "{ratio}");
+    // A flat bubble under ice is some millimetres thick, less than 2 √(γ/ρg) = 5.6 mm.
+    let b = super::pond::pancake(9.81);
+    assert!((0.003..0.0056).contains(&b), "{b}");
+}
