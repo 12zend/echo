@@ -65,6 +65,43 @@ fn shadow(theta: f64, c: f64) -> (f64, f64) {
 }
 
 impl Listener<'_> {
+    /// Time at which the sound that arrives at the time `t` left the source at `at`: the root `s` of
+    /// `s + r(s)/c = t`. `last` is the answer for a slightly earlier `t`. A source faster than sound is
+    /// heard from several places at once; this follows one of them.
+    ///
+    /// Terms: PH-17-017
+    fn left(&self, t: f64, last: Option<f64>, at: impl Fn(f64) -> Vec3<f64>) -> f64 {
+        let late = |s: f64| s + (at(s) - self.head).norm() / self.c - t;
+        // The distance is never negative, so the root lies before `t`; the last one was too early.
+        let (mut hi, mut above) = (t, late(t));
+        let mut lo = last.unwrap_or(t - above - 1.0 / RATE);
+        let mut below = late(lo);
+        while below > 0.0 {
+            (hi, above) = (lo, below);
+            lo -= 2.0 * (t - lo);
+            below = late(lo);
+        }
+        // Regula falsi; the weight of an end that stays is halved (Illinois).
+        for _ in 0..80 {
+            let s = (hi * below - lo * above) / (below - above);
+            if !(s > lo && s < hi) || hi - lo < 1e-10 {
+                break;
+            }
+            let y = late(s);
+            if y.abs() < 1e-10 {
+                return s;
+            }
+            if y > 0.0 {
+                (hi, above) = (s, y);
+                below *= 0.5;
+            } else {
+                (lo, below) = (s, y);
+                above *= 0.5;
+            }
+        }
+        if above < -below { hi } else { lo }
+    }
+
     /// Adds one voice to the ear `side` (−1 left, 1 right), mirrored by `mirror` and weakened by `gain`.
     fn direct(
         &self,
@@ -80,13 +117,17 @@ impl Listener<'_> {
         let k = 2.0 * RATE / (2.0 * w0);
         let (mut last_in, mut last_out) = (0.0, 0.0);
         let mut started = false;
+        let still = (place(voice.path[0].1) - self.head).norm() / self.c;
+        let mut last_left = None;
         for (i, o) in out.iter_mut().enumerate() {
             let t = i as f64 / RATE;
             // The sound that arrives now left when the source was elsewhere.
-            let mut left = t - (place(voice.place(t)) - self.head).norm() / self.c;
-            for _ in 0..3 {
-                left = t - (place(voice.place(left)) - self.head).norm() / self.c;
-            }
+            let left = if voice.path.len() == 1 {
+                t - still
+            } else {
+                self.left(t, last_left, |s| place(voice.place(s)))
+            };
+            last_left = Some(left);
             let to = place(voice.place(left)) - self.head;
             let r = to.norm().max(0.1);
             let theta = (to.dot(self.right) * side / r).clamp(-1.0, 1.0).acos();
@@ -335,15 +376,19 @@ fn one_voice(
     l.direct(&mut wave, voice, side, 1.0, |p| p);
     let middle = voice.place(voice.start + 0.5 * voice.pressure.len() as f64 / RATE);
     if let Some(room) = room {
-        let mut dry = vec![0.0; samples];
-        for (i, p) in voice.pressure.iter().enumerate() {
-            let k = (voice.start * RATE) as usize + i;
-            if k < samples {
-                dry[k] = f64::from(*p);
+        // The walls still ring with what sounded before the first sample.
+        let before = (room.tail * RATE) as usize;
+        let first = (voice.start * RATE).round() as i64 + before as i64;
+        let mut dry = vec![0.0; before + samples];
+        for (k, p) in (first..).zip(&voice.pressure) {
+            if let Some(d) = usize::try_from(k).ok().and_then(|k| dry.get_mut(k)) {
+                *d = f64::from(*p);
             }
         }
         let wet = convolved(&dry, &l.echoes(room, middle, side));
-        wave.iter_mut().zip(wet).for_each(|(a, b)| *a += b);
+        wave.iter_mut()
+            .zip(&wet[before..])
+            .for_each(|(a, b)| *a += b);
     } else if l.ears.ground_echo > 0.0 && l.head.y > 0.0 {
         l.direct(&mut wave, voice, side, l.ears.ground_echo, |p| {
             Vec3::new(p.x, -p.y, p.z)
@@ -549,6 +594,60 @@ mod tests {
         let surface = 2.0 * (12.0 + 20.0 + 15.0);
         let eyring = 24.0 * 10f64.ln() * 60.0 / (343.2 * surface * -(0.7f64).ln());
         assert!((t60 / eyring - 1.0).abs() < 0.25, "{t60} {eyring}");
+    }
+
+    /// Sound that left before the scene began comes back from the walls at its own time.
+    #[test]
+    fn a_room_hears_what_began_before() {
+        let ears = EarsSection::default();
+        let l = listener(&ears);
+        let room = Room {
+            lo: [-2.0, 0.0, -2.0],
+            hi: [2.0, 3.0, 2.0],
+            absorption: 0.3,
+            tail: 0.4,
+        };
+        let click = |start: f64| Voice {
+            path: vec![(0.0, Vec3::new(1.0, 1.5, 0.5))],
+            start,
+            pressure: tone(1000.0, 0.01),
+        };
+        let n = (0.3 * RATE) as usize;
+        let late = one_voice(&l, &click(0.0), 1.0, Some(&room), 2 * n).unwrap();
+        let early = one_voice(&l, &click(-0.1), 1.0, Some(&room), n).unwrap();
+        let shift = (0.1 * RATE) as usize;
+        let top = late.iter().fold(0.0f64, |a, b| a.max(b.abs()));
+        let rest = late[shift..].iter().fold(0.0f64, |a, b| a.max(b.abs()));
+        assert!(rest > 0.01 * top, "nothing left to compare");
+        for (a, b) in early.iter().zip(&late[shift..]) {
+            assert!((a - b).abs() < 1e-3 * top, "{a} {b}");
+        }
+    }
+
+    /// The delay of a jet at M 0.95 that comes nearer 30 m up and 50 m ahead: the root of
+    /// `(1 − M²) τ² − 2 M x τ/c − (x² + h²)/c² = 0`.
+    #[test]
+    fn the_delay_is_right_close_to_the_speed_of_sound() {
+        let ears = EarsSection::default();
+        let l = listener(&ears);
+        let (m, x, h, c) = (0.95f64, 50.0f64, 30.0f64, 343.2f64);
+        let at = |t: f64| Vec3::new(0.0, 1.0 + h, -x + m * c * t);
+        let voice = Voice {
+            path: vec![(-20.0, at(-20.0)), (20.0, at(20.0))],
+            start: -20.0,
+            pressure: Vec::new(),
+        };
+        let mut last = None;
+        for i in 0..200 {
+            let t = f64::from(i) / RATE;
+            last = Some(l.left(t, last, |s| voice.place(s)));
+        }
+        let first = l.left(0.0, None, |s| voice.place(s));
+        let (a, b, d) = (1.0 - m * m, m * x / c, (x * x + h * h) / (c * c));
+        let tau = (b + (b * b + a * d).sqrt()) / a;
+        assert!((-first - tau).abs() < 1e-6, "{} {tau}", -first);
+        let again = l.left(199.0 / RATE, None, |s| voice.place(s));
+        assert!((last.unwrap() - again).abs() < 1e-7);
     }
 
     #[test]
