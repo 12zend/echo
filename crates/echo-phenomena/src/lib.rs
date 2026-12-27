@@ -24,19 +24,34 @@ pub mod library;
 pub mod rgb;
 pub mod surfaces;
 
+mod bench;
+mod breakage;
+mod burning;
+mod complexity;
+mod cosmos;
+mod currents;
 mod electric;
 mod fire;
 mod flows;
+mod globe;
 mod ground;
 mod home;
 mod ice;
+mod kitchen;
 mod light;
+mod living;
 mod matter;
+mod mechanics;
 mod nature;
+mod particles;
 mod places;
+mod sky;
 mod space;
+mod splash;
 mod stuff;
+mod terrain;
 mod water;
+mod waves;
 mod weather;
 
 use std::sync::Arc;
@@ -527,7 +542,7 @@ impl Phenomenon {
 
 /// The catalogue, in display order within each group.
 pub fn catalogue() -> &'static [&'static [Phenomenon]] {
-    static ALL: [&[Phenomenon]; 14] = [
+    static ALL: [&[Phenomenon]; 29] = [
         places::ENTRIES,
         home::ENTRIES,
         light::ENTRIES,
@@ -542,8 +557,46 @@ pub fn catalogue() -> &'static [&'static [Phenomenon]] {
         electric::ENTRIES,
         nature::ENTRIES,
         space::ENTRIES,
+        splash::ENTRIES,
+        breakage::ENTRIES,
+        sky::ENTRIES,
+        terrain::ENTRIES,
+        kitchen::ENTRIES,
+        mechanics::ENTRIES,
+        waves::ENTRIES,
+        particles::ENTRIES,
+        bench::ENTRIES,
+        living::ENTRIES,
+        cosmos::ENTRIES,
+        burning::ENTRIES,
+        currents::ENTRIES,
+        complexity::ENTRIES,
+        globe::ENTRIES,
     ];
     &ALL
+}
+
+/// Surroundings that the modules give for their entries.
+pub(crate) fn settings() -> impl Iterator<Item = &'static (&'static str, gallery::Setting)> {
+    [
+        splash::SETTINGS,
+        breakage::SETTINGS,
+        sky::SETTINGS,
+        terrain::SETTINGS,
+        kitchen::SETTINGS,
+        mechanics::SETTINGS,
+        waves::SETTINGS,
+        particles::SETTINGS,
+        bench::SETTINGS,
+        living::SETTINGS,
+        cosmos::SETTINGS,
+        burning::SETTINGS,
+        currents::SETTINGS,
+        complexity::SETTINGS,
+        globe::SETTINGS,
+    ]
+    .into_iter()
+    .flatten()
 }
 
 /// All entries.

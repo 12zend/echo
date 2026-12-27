@@ -27,6 +27,10 @@ echo-fluid = { path = "../echo-fluid" }
 echo-geo = { path = "../echo-geo" }
 echo-hydro = { path = "../echo-hydro" }
 echo-mech = { path = "../echo-mech" }
+echo-micro = { path = "../echo-micro" }
+echo-perception = { path = "../echo-perception" }
+echo-soft = { path = "../echo-soft" }
+echo-solidstate = { path = "../echo-solidstate" }
 echo-thermo = { path = "../echo-thermo" }
 rayon.workspace = true
 

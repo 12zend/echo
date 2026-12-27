@@ -123,7 +123,7 @@ pub fn setting(id: &str) -> Option<Setting> {
         "chimney" | "cumulus" | "flock" | "mountains" | "tornado" | "contrail" | "lenticular" => {
             Setting::Ground("countryside")
         }
-        _ => return None,
+        _ => return crate::settings().find(|s| s.0 == id).map(|s| s.1),
     })
 }
 

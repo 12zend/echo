@@ -31,10 +31,15 @@ fn entries_are_consistent() {
     }
 }
 
+/// With `ECHO_ENTRIES=id,id` in the environment only these entries are drawn: for work on a few.
+fn wanted(id: &str) -> bool {
+    std::env::var("ECHO_ENTRIES").map_or(true, |list| list.split(',').any(|w| w == id))
+}
+
 /// Failures among the entries of a group.
 fn failures(group: Group) -> Vec<String> {
     entries()
-        .filter(|p| p.group == group)
+        .filter(|p| p.group == group && wanted(p.id))
         .filter_map(|p| {
             let parts = match p.build(library::params(), &[], time(p)) {
                 Ok(parts) => parts,
