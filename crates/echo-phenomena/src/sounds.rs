@@ -3,7 +3,14 @@
 //! A [`Voice`] is a small source: the sound pressure that it makes one metre away in open air, and where it
 //! is. `echo-cli` carries the voices to the ears of the scene: distance, air, ground, walls, head.
 //!
+//! Sounds that go on begin with the first sample, so that far ones come in after their way through the air.
+//!
 //! Terms: PH-17-001, PH-17-002
+
+mod bubbles;
+mod burning;
+mod noise;
+mod thunder;
 
 use crate::shapes::{V, v};
 use crate::{Cx, Phenomenon};
@@ -56,12 +63,62 @@ pub struct Sound {
 }
 
 /// Entries that can be heard.
-pub const SOUNDS: &[Sound] = &[Sound {
-    id: "bouncing_ball",
-    terms: &["PH-17-043", "PH-03-020", "PH-17-002"],
-    about: "はずむたびに球が急に止まって押し返す空気の音。床の板の響きは入れていない。触れている時間は代表値",
-    make: bouncing_ball,
-}];
+pub const SOUNDS: &[Sound] = &[
+    Sound {
+        id: "bouncing_ball",
+        terms: &["PH-17-043", "PH-03-020", "PH-17-002"],
+        about: "はずむたびに球が急に止まって押し返す空気の音。床の板の響きは入れていない。触れている時間は代表値",
+        make: bouncing_ball,
+    },
+    Sound {
+        id: "lightning",
+        terms: &["PH-09-027", "PH-17-002"],
+        about: "絵と同じ曲がった放電路の一節ごとに出る衝撃波を足す。節までの遠さの差がゴロゴロという長さになる。熱と、音になる割合は文献の代表値。枝の音、雲の中の放電、空気の温度による曲がりは入れていない",
+        make: thunder::thunder,
+    },
+    Sound {
+        id: "campfire",
+        terms: &["PH-17-041", "PH-17-043", "PH-12-006"],
+        about: "炎の熱のゆらぎがガスをふくらませる低いうなりと、薪の中の水や樹脂の袋がはじける音。袋の大きさ・数・圧力とゆらぎの割合は仮の値、はじける時刻は乱数",
+        make: burning::campfire,
+    },
+    Sound {
+        id: "gas_burner",
+        terms: &["PH-17-041", "PH-12-003"],
+        about: "管の流れのゆらぎを炎が大きくする音と、根元の細い口から出るガスの噴流の音。流れが層流なら静かで、速くして乱流になると大きくなる。層流に残るゆらぎ（1 %）は仮の値",
+        make: burning::gas_burner,
+    },
+    Sound {
+        id: "tap_stream",
+        terms: &["PH-17-022", "PH-05-041"],
+        about: "絵と同じ時刻に落ちる滴が、下にたまった水へ引き込む気泡の鳴る音。つながった流れなら巻き込む空気の量から求める。気泡ができるかどうかと大きさは、文献の範囲の中の乱数。流しの板の響きは入れていない",
+        make: bubbles::tap_stream,
+    },
+    Sound {
+        id: "rain_shower",
+        terms: &["PH-17-022", "PH-05-044"],
+        about: "雨粒が池や水たまりに落ちて作る気泡の音。粒の大きさは、入力の直径を平均とする指数分布に広げる。草、土、屋根をたたく音は入れていない",
+        make: bubbles::rain_shower,
+    },
+    Sound {
+        id: "soda",
+        terms: &["PH-05-044", "PH-17-012"],
+        about: "絵と同じ泡の列が水面に着いてはじけ、泡の中の気体が穴を通して震える音。ほとんどが耳に聞こえない高さなので、とても小さい",
+        make: bubbles::soda,
+    },
+    Sound {
+        id: "sea",
+        terms: &["PH-17-022", "PH-10-008"],
+        about: "風の強さから波が砕けて失う力を求め、その一部が大小の気泡と気泡の群れの音になる。割合は岸で測られた音の大きさに合わせた。砕ける場所と時刻は乱数で、絵の波頭とは合っていない。風の音は入れていない",
+        make: bubbles::sea,
+    },
+    Sound {
+        id: "dam_break",
+        terms: &["PH-17-022", "PH-05-068"],
+        about: "絵と同じ流れを粗い格子で解き、水の先頭と柱で失われる力の一部が気泡の音になる。割合は海の波と同じ値。コンクリートをたたく音は入れていない",
+        make: bubbles::dam_break,
+    },
+];
 
 /// Sound of the entry `id`.
 pub fn find(id: &str) -> Option<&'static Sound> {
@@ -152,6 +209,39 @@ mod tests {
                 top = w.pressure.iter().fold(top, |a, b| a.max(b.abs()));
             }
             assert!(top > 1e-6, "{}: {top} Pa", s.id);
+        }
+    }
+
+    /// The sound from a later time on is the later part of the sound: films in pieces fit together.
+    /// Thunder and the ball belong to pictures that show all of their time at once.
+    #[test]
+    fn sounds_go_on_with_the_clock() {
+        for s in SOUNDS {
+            let e = crate::find(s.id).unwrap();
+            if ["bouncing_ball", "lightning"].contains(&s.id) {
+                assert!(e.duration.is_none(), "{}", s.id);
+                continue;
+            }
+            let long = e.listen(library::params(), &[], 0.5, 1.0).unwrap();
+            let late = e.listen(library::params(), &[], 1.0, 0.5).unwrap();
+            let half = (0.5 * RATE) as usize;
+            let sum = |voices: &[Voice], from: usize| -> Vec<f64> {
+                let mut out = vec![0.0; half];
+                for w in voices {
+                    assert_eq!(w.pressure.len(), from + half, "{}", s.id);
+                    for (o, p) in out.iter_mut().zip(&w.pressure[from..]) {
+                        *o += f64::from(*p);
+                    }
+                }
+                out
+            };
+            let (a, b) = (sum(&long, half), sum(&late, 0));
+            let top = a.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+            let off = a
+                .iter()
+                .zip(&b)
+                .fold(0.0f64, |m, (x, y)| m.max((x - y).abs()));
+            assert!(top > 0.0 && off < 1e-3 * top, "{}: {off} of {top}", s.id);
         }
     }
 
