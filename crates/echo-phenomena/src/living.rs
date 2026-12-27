@@ -5,9 +5,12 @@
 //!
 //! Terms: PH-14-065, PH-15-033
 
+mod animals;
 mod colonies;
+mod face;
 mod micro;
 mod plants;
+mod skin;
 mod tools;
 
 use crate::Phenomenon;
@@ -28,6 +31,14 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
     colonies::BACTERIA_COLONY,
     colonies::MYCELIUM,
     colonies::LICHEN_SYMBIOSIS,
+    skin::VEINS_ENTRY,
+    skin::SCAB,
+    skin::SWEATING_SKIN,
+    skin::WRINKLES,
+    face::EYE_CLOSEUP,
+    face::HAIR,
+    animals::CHAMELEON,
+    animals::JELLYFISH,
 ];
 
 /// Surroundings of the entries in their sample pictures.
@@ -35,6 +46,10 @@ pub(crate) const SETTINGS: &[(&str, Setting)] = &[
     ("opening_flower", Setting::Place("room")),
     ("germination", Setting::Place("room")),
     ("wilted_plant", Setting::Place("room")),
+    ("veins", Setting::Place("room")),
+    ("eye_closeup", Setting::Place("room")),
+    ("scab", Setting::Place("room")),
+    ("wrinkles", Setting::Place("room")),
     ("bacteria_colony", Setting::Place("room")),
     ("mycelium", Setting::Ground("turf")),
     ("lichen_symbiosis", Setting::Ground("soil")),

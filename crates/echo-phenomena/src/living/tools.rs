@@ -158,6 +158,48 @@ pub(super) fn sheet(
     s.made(&picture(pixels, colour)?, material, false)
 }
 
+/// Sheet that gives off the light `lamp` in the colours of a picture.
+pub(super) fn glowing(
+    n: [usize; 2],
+    f: impl Fn(f64, f64) -> V,
+    pixels: [usize; 2],
+    colour: impl Fn(f64, f64) -> [f64; 3] + Sync,
+    lamp: Spectrum,
+) -> Result<Primitive, String> {
+    let mut s = Sheets::default();
+    s.add(n, ALL, f);
+    let map = SpectralMap {
+        placement: Placement {
+            image: picture(pixels, colour)?,
+            uvs: Arc::new(s.uvs),
+            transform: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            wrap: [Wrap::Clamp; 2],
+        },
+        basis: basis(),
+    };
+    let m = Material::lambertian(crate::flat(0.0))
+        .with_emission_spectrum(lamp)
+        .with_emission_map(map);
+    Ok(Primitive::new(s.s.mesh(false)?, m))
+}
+
+/// Any surface with the picture `colour` thrown on it along z: `lo..hi` in x and y is the unit square.
+pub(super) fn projected(
+    s: Surf,
+    (lo, hi): (V, V),
+    pixels: [usize; 2],
+    colour: impl Fn(f64, f64) -> [f64; 3] + Sync,
+    material: Material,
+) -> Result<Primitive, String> {
+    let at = |p: V| [(p.x - lo.x) / (hi.x - lo.x), (p.y - lo.y) / (hi.y - lo.y)];
+    let place = |i: u32| at(s.v[i as usize]).map(|x| x as f32);
+    let uvs = s.t.iter().map(|t| t.map(place)).collect();
+    let image = picture(pixels, |a, b| {
+        colour(lo.x + (hi.x - lo.x) * a, lo.y + (hi.y - lo.y) * b)
+    })?;
+    Sheets { s, uvs }.made(&image, material, false)
+}
+
 /// Any surface whose points have a place `at` on a chart of colours over the unit square.
 pub(super) fn charted(
     s: Surf,
