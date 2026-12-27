@@ -200,7 +200,7 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
         ));
     }
     primitives.push(tools.with(metal("Fe", 0.3)?)?);
-    // The dark wall of the chamber with the ring of a window, in a trace of light from the cabin.
+    // The dark wall of the chamber with the ring of a window, in weak light from the cabin.
     let wall = [
         (0.0, -0.004),
         (0.060, -0.004),
@@ -214,8 +214,8 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     ];
     let mut wall = Surf::lathe(&wall, 128);
     wall.map(|p| centre + v(p.x, -p.z, p.y - 0.12));
-    primitives.push(wall.with(glaze([0.03, 0.03, 0.033], 0.45, 97)?)?);
-    primitives.push(evening(cx, 1.5)?);
+    primitives.push(wall.with(glaze([0.035, 0.035, 0.038], 0.45, 97)?)?);
+    primitives.push(evening(cx, 15.0)?);
     let mut volumes = Vec::new();
     if c.supply > 0.0 && flame > 0.0 {
         // All the vapour burns in the sheet.

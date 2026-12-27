@@ -124,19 +124,19 @@ mod tests {
     use super::*;
 
     /// The flame finds the rhythm that is measured over pools: `f = 1.5/√d` Hz within a third (the scatter
-    /// of the measurements is about a fifth), and its height goes up and down by more than half.
+    /// of the measurements is about a fifth), and its height goes up and down by more than half. This is the
+    /// flame of the entry on its own grid, 12.6 Hz against 9.5; a finer grid comes nearer (10.8 against 8.7
+    /// for 30 mm and 64 cells).
     #[test]
     fn flickers_as_pools_do() {
-        let d = 0.03;
+        let d = 0.025;
         let fuel = Fuel {
             sheet: SHEET,
             kelvin: KELVIN,
             soot: 1e-6,
         };
-        let mut region = box_of(d, 0.014);
-        region.cells = 26;
-        let mut gas = Round::new(&region, fuel);
-        gas.run(2.0 / rhythm(d));
+        let mut gas = Round::new(&box_of(d, 0.014), fuel);
+        gas.run(SETTLE / rhythm(d));
         let dt = 0.004;
         let tall: Vec<f64> = (0..130)
             .map(|_| {

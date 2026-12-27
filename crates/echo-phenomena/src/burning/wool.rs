@@ -39,11 +39,11 @@ struct Moment {
 ///
 /// The oxygen comes through the still air around the thin fibre and then through the oxide on it, which
 /// grows as `dx/dt = k/(2x)`; the slower way counts. The heat leaves by radiation and into the air.
-fn life(r: f64, sigma: f64, dt: f64, n: usize) -> Vec<Moment> {
+fn life(r: f64, oxygen: f64, sigma: f64, dt: f64, n: usize) -> Vec<Moment> {
     // Air at 1000 K: conductivity 0.07 W/(m K), ρD = 6e-5 kg/(m s); Nu = Sh = 0.5 for a thin fibre in a
     // slow draught (unverified).
     let film = 0.5 * 0.07 / (2.0 * r);
-    let supply = 0.5 * 6e-5 / (2.0 * r) * 1.232f64.ln();
+    let supply = 0.5 * 6e-5 / (2.0 * r) * oxygen.ln_1p();
     // Parabolic constant of iron: 3e-11 m²/s at 1000 °C, 170 kJ/mol (order of magnitude, unverified).
     let growth = |t: f64| 3e-11 * (170e3 / 8.314 * (1.0 / 1273.0 - 1.0 / t)).exp();
     let (mut t, mut burnt) = (1350.0f64, 5e-4f64);
@@ -141,9 +141,9 @@ fn lock(rng: &Rng, i: u32, points: usize, step: f64) -> Vec<V> {
         .map(|k| {
             let at = p;
             let w = |q: u32| rng.uniform_f64(i, 1 + k as u32, q) * 2.0 - 1.0;
-            turn = turn * 0.8 + v(w(0), 0.6 * w(1), w(2)) * 0.10;
+            turn = turn * 0.9 + v(w(0), 0.6 * w(1), w(2)) * 0.05;
             let out = v(p.x / TUFT.x, p.y / TUFT.y, p.z / TUFT.z);
-            let back = (out.norm() - 0.88).max(0.0) * 1.3;
+            let back = (out.norm() - 0.88).max(0.0) * 0.65;
             d = (d + turn - v(out.x, 1.2 * out.y, out.z) * back).normalized();
             p = p + d * step;
             at
@@ -158,7 +158,10 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let rng = Rng::new(seed, 4_911);
     let sigma = cx.si("const.sigma_SB")?;
     let dt = 0.01;
-    let course = life(r, sigma, dt, 1500);
+    // The fibres take the oxygen from each other: between that of fresh air (mass share 0.232) outside and a
+    // third of it inside, in patches by chance (assumed).
+    let courses = [0.08, 0.11, 0.14, 0.17, 0.20, 0.232].map(|o| life(r, o, sigma, dt, 1500));
+    let peak = courses[4].iter().map(|m| m.kelvin).fold(0.0, f64::max);
     let centre = v(0.0, FLOOR + 0.92 * TUFT.y, 0.0);
     // Lit at the right edge in front.
     let lit = centre + v(0.85 * TUFT.x, 0.0, 0.5 * TUFT.z);
@@ -169,15 +172,19 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let mut hot: Vec<Surf> = vec![Surf::default(); bins];
     let mut front = Vec::new();
     let fibres = cx.count("fibres") as u32;
-    let (step, points, each) = (0.0024, 30usize, 40u32);
+    let (step, points, each) = (0.0012, 60usize, 40u32);
     let mut power = 0.0;
     let state = |q: V| -> usize {
         let way = (q - lit).norm();
-        let uneven = 1.0 + 0.8 * noise(seed + 3, q * 150.0, 4);
+        let uneven = 1.0 + 0.8 * noise(seed + 3, q * 150.0, 2);
         let since = time - way / speed * uneven;
         if since < 0.0 {
             return 0;
         }
+        let p = q - centre;
+        let deep = 1.0 - v(p.x / TUFT.x, p.y / TUFT.y, p.z / TUFT.z).norm().min(1.0);
+        let draught = 3.4 - 3.0 * deep + 5.0 * noise(seed + 9, q * 110.0, 3);
+        let course = &courses[draught.clamp(0.0, 5.0) as usize];
         let m = course[((since / dt) as usize).min(course.len() - 1)];
         if m.kelvin < low {
             1
@@ -199,7 +206,7 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
             .enumerate()
             .map(|(k, g)| {
                 // The fibres of a lock cross and wave.
-                let q = v(k as f64 * 0.16, f64::from(i) * 7.3, 0.0);
+                let q = v(k as f64 * 0.08, f64::from(i) * 7.3, 0.0);
                 let w = v(
                     noise(seed + 5, q, 2),
                     noise(seed + 6, q, 2),
@@ -224,7 +231,27 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
             let kind = kinds[from];
             // Oxide makes the fibre thicker.
             let wide_by = if kind == 1 { SWELL.sqrt() } else { 1.0 };
-            let tube = Surf::tube(piece, 3, |_| r * wide_by);
+            let mut tube = Surf::tube(piece, 3, |_| r * wide_by);
+            // The oxide melts at 1650 K, below the peak, and here and there pulls a stretch of the fibre
+            // into a bead: `4/3 R³ = r² L` of iron, swollen by the oxygen. How often is by chance.
+            if kind > 0 && peak > 1650.0 {
+                for q in &piece[1..] {
+                    let at = (q.x * 1e6) as i32 as u32;
+                    if rng.uniform_f64(i, 901, at) < 0.035 {
+                        let long = 0.0024 * (0.3 + 0.9 * rng.uniform_f64(i, 902, at));
+                        let bead = (0.75 * r * r * long * SWELL).cbrt();
+                        let arc: Vec<(f64, f64)> = (0..=6)
+                            .map(|j| {
+                                let (s, c) = (PI * f64::from(j) / 6.0).sin_cos();
+                                (bead * s, -bead * c)
+                            })
+                            .collect();
+                        let mut ball = Surf::lathe(&arc, 9);
+                        ball.map(|p| p + *q);
+                        tube.add(ball);
+                    }
+                }
+            }
             match kind {
                 0 => fresh.add(tube),
                 1 => dead.add(tube),
@@ -259,7 +286,7 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     }
     // Drops of glowing oxide that jump off the front (their number, way and size by chance).
     primitives.extend(sparks(cx, &rng, &front)?);
-    primitives.push(evening(cx, 400.0)?);
+    primitives.push(evening(cx, 700.0)?);
     // Dish of spun aluminium with a low rim.
     let dish = [
         (0.0, 0.0),
@@ -299,11 +326,11 @@ mod tests {
     #[test]
     fn thin_fibres_burn_and_thick_ones_go_out() {
         let peak = |c: &[Moment]| c.iter().map(|m| m.kelvin).fold(0.0, f64::max);
-        let thin = life(20e-6, 5.67e-8, 0.01, 400);
+        let thin = life(20e-6, 0.232, 5.67e-8, 0.01, 400);
         assert!((1300.0..2300.0).contains(&peak(&thin)), "{}", peak(&thin));
         assert!(thin[300].burnt > 0.1, "{}", thin[300].burnt);
         assert!(thin[399].kelvin < AIR + 1.0);
-        let thick = life(500e-6, 5.67e-8, 0.01, 1500);
+        let thick = life(500e-6, 0.232, 5.67e-8, 0.01, 1500);
         assert!(thick[1499].burnt < 0.2, "{}", thick[1499].burnt);
     }
 

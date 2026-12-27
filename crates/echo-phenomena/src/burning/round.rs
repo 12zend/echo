@@ -485,7 +485,7 @@ mod tests {
         let mut f = Round::new(&b, FUEL);
         f.run(0.3);
         for y in [0.04, 0.08] {
-            let free = (2.0 * 9.81 * (1850.0 / 300.0 - 1.0) * y).sqrt();
+            let free = (2.0f64 * 9.81 * (1850.0 / 300.0 - 1.0) * y).sqrt();
             let u = f.up[(y / f.h) as usize * f.nr];
             assert!(u < free && u > 0.35 * free, "{u} {free}");
         }

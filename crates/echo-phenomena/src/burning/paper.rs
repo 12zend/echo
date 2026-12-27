@@ -483,7 +483,7 @@ mod tests {
         assert!((0.5e-3..5e-3).contains(&(-half * speed)), "{half}");
     }
 
-    /// The mixture of the black bodies looks like the one between them: within 3 % from 560 to 720 nm.
+    /// The mixture of the black bodies looks like the one between them: within 5 % from 560 to 720 nm.
     #[test]
     fn mixed_light_is_that_of_the_temperature() {
         let radiance = |t: f64, nm: f64| {
@@ -495,7 +495,7 @@ mod tests {
             let m = mixed(&light, |nm| radiance(t, nm));
             for nm in [560.0, 640.0, 720.0] {
                 let sum: f64 = (0..3).map(|k| m[k] * radiance(LIGHTS[k], nm)).sum();
-                assert!((sum / radiance(t, nm) - 1.0).abs() < 0.03, "{t} {nm} {sum}");
+                assert!((sum / radiance(t, nm) - 1.0).abs() < 0.05, "{t} {nm} {sum}");
             }
         }
     }

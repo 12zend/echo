@@ -35,17 +35,19 @@ pub(super) const GAS_HEAT: f64 = 35.8e6;
 #[cfg(test)]
 const PURE: f64 = 0.055;
 
-/// Light of the radicals whose integral over the wavelength is `total`, W m⁻³ sr⁻¹: CH* at 431 and 390 nm
-/// and `swan` parts of C2* at 473, 516 and 563 nm, as in the candle, where `swan` is 0.6, and under them the
-/// broad glow of CO2*, about as strong as the bands together (order of magnitude, unverified).
+/// Light of the radicals whose integral over the wavelength is `total`, W m⁻³ sr⁻¹: CH* with
+/// heads at 431 and 390 nm and `swan` parts of C2* with heads at 474, 516 and 563 nm, as in the candle, where
+/// `swan` is 0.6. The lines of a sequence run some 20 to 30 nm from its head to the violet (widths unverified),
+/// so the bands stand short of the heads. Under them is the broad glow of CO2*, about twice as
+/// strong as the bands together (order of magnitude, unverified).
 pub(super) fn blue(total: f64, swan: f64) -> Spectrum {
     let radicals = [
-        (431.4, 4.0, 1.0),
-        (388.9, 3.0, 0.15),
-        (473.7, 5.0, 0.25 * swan),
-        (516.5, 5.0, 0.8 * swan),
-        (563.5, 6.0, 0.35 * swan),
-        (430.0, 70.0, 1.15 + 1.4 * swan),
+        (429.0, 7.0, 1.0),
+        (388.5, 4.0, 0.15),
+        (467.0, 9.0, 0.25 * swan),
+        (510.0, 9.0, 0.8 * swan),
+        (555.0, 11.0, 0.35 * swan),
+        (430.0, 70.0, 2.3 + 2.8 * swan),
     ];
     let sum: f64 = radicals.iter().map(|b| b.2).sum();
     rgb::sampled(|l| {

@@ -35,7 +35,8 @@ fn port(watts: f64, air: f64, soot: f64) -> Jet {
         radius: PORT,
         speed: flow / (PI * PORT * PORT),
         sheet: (1.0 + air * AIR_MASS) / (1.0 + AIR_MASS),
-        kelvin: (500.0, 1950.0),
+        // The soot radiates: such flames stay well below the 2230 K of the adiabatic sheet (unverified).
+        kelvin: (500.0, 1780.0),
         soot: soot * (1.0 - 4.0 * 0.45 * air).max(0.0),
     }
 }
@@ -305,7 +306,7 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
         dark.with(matte([0.012; 3]))?,
         crumbs(cx.count("seed") as u64).with(glaze([0.10, 0.05, 0.02], 0.25, 74)?)?,
         pot().with(metal("Cr", 0.07)?)?,
-        evening(cx, 500.0)?,
+        evening(cx, 900.0)?,
     ];
     let gas = watts / GAS_HEAT;
     Ok(Parts {
