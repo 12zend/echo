@@ -113,6 +113,7 @@ fn global_budget_closes_with_meridional_wind_and_land() {
 fn uniform_sea_without_meridional_wind_precipitates_its_evaporation() {
     let (nlat, nlon) = (12, 48);
     let mut input = ocean_input(nlat, nlon);
+    #[allow(clippy::needless_range_loop)]
     for k in 0..nlat * nlon {
         input.potential_evaporation[k] = MassFlux::new(3.0e-5);
     }
@@ -125,6 +126,7 @@ fn uniform_sea_without_meridional_wind_precipitates_its_evaporation() {
         control(),
     )
     .expect("solve");
+    #[allow(clippy::needless_range_loop)]
     for k in 0..nlat * nlon {
         let p = f.precipitation[k].value();
         assert!((p / 3.0e-5 - 1.0).abs() < 1e-9, "cell {k}: {p:e}");
@@ -322,6 +324,7 @@ fn zonal_limit_approaches_the_row_solver() {
     let mut errs = Vec::new();
     for nlon in [180usize, 360, 720] {
         let mut input = ocean_input(nlat, nlon);
+        #[allow(clippy::needless_range_loop)]
         for k in 0..nlat * nlon {
             let j = k % nlon;
             if j >= nlon / 2 {

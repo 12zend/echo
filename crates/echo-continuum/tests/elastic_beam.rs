@@ -95,6 +95,7 @@ fn timoshenko_simply_supported_midspan_matches_closed_form() {
         // Ends have zero deflection, centre has maximum deflection.
         assert!(sol.deflection[0].value().abs() < 1e-14);
         assert!(sol.deflection[elements].value().abs() < 1e-14);
+        #[allow(clippy::needless_range_loop)]
         for i in 1..elements {
             assert!(sol.deflection[i].value() <= d_mid + 1e-15);
         }
