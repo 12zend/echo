@@ -759,6 +759,13 @@ pub struct SensorSection {
     pub black_level_dn: u16,
     /// ADC bit depth, `1..=16`.
     pub adc_bits: u32,
+    /// CCD without anti-blooming: electrons above the full well run over along the column.
+    #[serde(default)]
+    pub blooming: bool,
+    /// Share of the shutter time during which a CCD shifts the picture past the light, 0 to 1. A bright
+    /// spot then draws a line over its whole column.
+    #[serde(default)]
+    pub smear: f64,
     /// Colour filter array phase: `"rggb"`, `"grbg"`, `"gbrg"` or `"bggr"` (T-0065). Absent means
     /// a monochrome sensor, the same as before the CFA existed.
     #[serde(default)]

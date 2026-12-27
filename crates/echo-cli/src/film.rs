@@ -276,7 +276,17 @@ pub fn take(
         };
         if let Some(p) = &file.photo {
             let settings = settings(p, &setup)?;
-            let lit = develop::exposed(&negative, &settings);
+            let lit = if setup.overflow == (false, 0.0) {
+                develop::exposed(&negative, &settings)
+            } else {
+                // The charge runs over in the sensor, before any processing.
+                let flat = Develop {
+                    local: 0.0,
+                    ..settings
+                };
+                let lit = run_over(&setup, &flat, develop::exposed(&negative, &flat));
+                develop::compressed(&lit, negative.size, &settings)
+            };
             photo = Some(Photo {
                 width: setup.width,
                 height: setup.height,
@@ -326,6 +336,26 @@ pub fn take(
         photo,
         eye,
     })
+}
+
+/// The picture (XYZ) of a sensor whose charge runs over. A pixel is full at the exposure `78/S` lx·s, the
+/// saturation-based speed of ISO 12232, whatever its size. What comes from the neighbours fills all
+/// colours alike.
+///
+/// Terms: PH-28-005
+fn run_over(setup: &RenderSetup, d: &Develop, mut lit: Vec<[f32; 3]>) -> Vec<[f32; 3]> {
+    let full = 78.0 / d.iso / develop::shutter(&lit, d) / develop::K_M;
+    let before: Vec<f64> = lit.iter().map(|c| f64::from(c[1]).max(0.0)).collect();
+    let after = render::overflow(setup.overflow, setup.width, full, before.clone());
+    for ((c, a), b) in lit.iter_mut().zip(&after).zip(&before) {
+        // The light itself stays above white; only its surplus has gone to the neighbours.
+        if a > b {
+            for (v, w) in c.iter_mut().zip(develop::D65) {
+                *v += ((a - b) * w) as f32;
+            }
+        }
+    }
+    lit
 }
 
 fn check(m: &MotionSection) -> Result<(), CliError> {

@@ -20,6 +20,7 @@
 pub mod cfa;
 pub mod expected;
 pub mod noise;
+pub mod overflow;
 pub mod readout;
 
 use core::fmt;

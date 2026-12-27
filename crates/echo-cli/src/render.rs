@@ -208,6 +208,12 @@ pub(crate) fn expose(
             (expected, preview, develop)
         }
     };
+    let expected_e = overflow(
+        setup.overflow,
+        setup.width,
+        setup.sensor.full_well_e,
+        expected_e,
+    );
     let raw = read_frame(&setup.sensor, &expected_e, setup.seed, STREAM_SENSOR).map_err(err)?;
     Ok(Frame {
         width: setup.width,
@@ -219,6 +225,28 @@ pub(crate) fn expose(
         white_balance: record,
         spectral,
     })
+}
+
+/// The charge of a CCD that runs over and is drawn along the columns.
+///
+/// Terms: PH-28-005
+pub(crate) fn overflow(
+    (blooming, smear): (bool, f64),
+    width: usize,
+    full_well: f64,
+    electrons: Vec<f64>,
+) -> Vec<f64> {
+    use echo_observer::sensor::overflow::{bloomed, smeared};
+    let e = if smear > 0.0 {
+        smeared(&electrons, width, smear)
+    } else {
+        electrons
+    };
+    if blooming {
+        bloomed(&e, width, full_well)
+    } else {
+        e
+    }
 }
 
 /// What each pixel looks at, as means over `samples` rays: a guide for [`denoise`].

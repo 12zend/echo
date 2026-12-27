@@ -199,6 +199,17 @@ pub fn exposed(p: &Negative<'_>, d: &Develop) -> Vec<[f32; 3]> {
     photo::compressed(&lit, size, grey, d.local)
 }
 
+/// The compression of large differences of brightness alone.
+///
+/// Terms: PH-28-013
+pub(crate) fn compressed(lit: &[[f32; 3]], size: (usize, usize), d: &Develop) -> Vec<[f32; 3]> {
+    if d.local <= 0.0 {
+        return lit.to_vec();
+    }
+    let grey = 10.0 / d.iso / shutter(lit, d) / K_M;
+    photo::compressed(lit, size, grey, d.local)
+}
+
 /// Electrons that one lux second of daylight frees per square metre in one colour of a sensor. A colour
 /// filter passes about a third of the photons between 400 and 700 nm, and half of those free an electron
 /// (typical of a silicon sensor behind its filters, unverified).

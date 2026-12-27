@@ -156,6 +156,8 @@ pub struct RenderSetup {
     pub qe: echo_core::spectral::Spectrum,
     /// Sensor parameters, including pixel area and exposure time.
     pub sensor: SensorParams,
+    /// Charge runs over along the columns (CCD), and the share of the time of its transfer.
+    pub overflow: (bool, f64),
     /// Pixel pitch `(x, y)` on the sensor.
     pub pitch: (Length, Length),
     /// Planck constants from `params/`.
@@ -945,6 +947,7 @@ fn build_inner(
     // Sensor and exposure. The sunny-16 rule gives t = (N/16)^2 / ISO, so N^2 / t is fixed.
     let s = &file.sensor;
     check_unit_interval("sensor qe", s.qe)?;
+    check_unit_interval("sensor smear", s.smear)?;
     let manual = match (file.exposure.rule.as_str(), file.exposure.time_s) {
         ("sunny16" | "auto", None) => None,
         ("manual", Some(t)) if t.is_finite() && t > 0.0 => Some(t),
@@ -1065,6 +1068,7 @@ fn build_inner(
         path,
         qe,
         sensor,
+        overflow: (s.blooming, s.smear),
         pitch,
         constants,
         sun_model,
