@@ -16,6 +16,7 @@ use echo_light::integrator::{Material, Portal, Primitive};
 use rayon::prelude::*;
 
 use crate::gallery::{Light, View};
+use crate::home::{Hanging, curtain};
 use crate::shapes::{Surf, V, noise, perpendicular, v};
 use crate::{Cx, Group, Parts, Phenomenon, input, stuff};
 
@@ -569,7 +570,7 @@ fn woods(cx: &Cx) -> Result<Parts, String> {
 }
 
 /// Boards side by side in the plane `y = top`, along `x`, from `lo` to `hi` (x, z).
-fn boards(
+pub(crate) fn boards(
     rng: &Rng,
     set: u32,
     (lo, hi): ([f64; 2], [f64; 2]),
@@ -723,6 +724,36 @@ fn room(cx: &Cx) -> Result<Parts, String> {
         herd(tm, tc, stuff::oak(cx.get("varnish"), 75)?),
         herd(vec![leg], legs, stuff::oak(0.4, 76)?),
     ];
+    if cx.get("curtain") > 0.5 {
+        // Sheer curtains, a little open in the middle, on both windows.
+        let hang = |a: f64, b: f64, seed: u64| {
+            let middle = 0.5 * (a + b);
+            let mut s = Surf::default();
+            for (k, top, hem) in [
+                (0, (a - 0.12, middle - 0.02), (a - 0.12, middle - 0.09)),
+                (1, (middle + 0.02, b + 0.12), (middle + 0.07, b + 0.12)),
+            ] {
+                s.add(curtain(
+                    &Hanging {
+                        top,
+                        hem,
+                        y: (yb + 0.13, ya - 0.10),
+                        fullness: 1.7,
+                        pleat: 0.13,
+                        z: 0.07,
+                    },
+                    seed + k,
+                ));
+            }
+            s
+        };
+        let mut veil = hang(za, zb, 301);
+        veil.map(|p| v(lo.x + p.z, p.y, p.x));
+        let mut near = hang(xa, xb, 311);
+        near.map(|p| v(p.x, p.y, hi.z - p.z));
+        veil.add(near);
+        parts.push(veil.round(stuff::sheer([0.93, 0.93, 0.91], 0.24, 77)?)?);
+    }
     if cx.get("shelf") > 0.5 {
         parts.extend(shelf(
             &rng,
@@ -826,10 +857,11 @@ pub(crate) static ENTRIES: &[Phenomenon] = &[
         label: "窓のある部屋と机",
         group: Group::Place,
         terms: &["PH-08-007", "PH-08-085", "PH-08-086"],
-        about: "漆喰の壁、松の床、樫の机、本棚。左と手前の窓から空の光が入る。机の上面が高さ 0 で、その上に物を置く。窓のガラスは入れない",
+        about: "漆喰の壁、松の床、樫の机、本棚。左と手前の窓から、レースのカーテンを通った光が入る。机の上面が高さ 0 で、その上に物を置く。窓のガラスは入れない",
         inputs: &[
             input("varnish", "机のつや", "1", 0.55, 0.0, 1.0),
             input("shelf", "本棚（0 か 1）", "1", 1.0, 0.0, 1.0),
+            input("curtain", "レースのカーテン（0 か 1）", "1", 1.0, 0.0, 1.0),
             SEED,
         ],
         duration: None,

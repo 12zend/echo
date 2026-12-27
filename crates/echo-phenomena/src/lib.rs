@@ -28,6 +28,7 @@ mod electric;
 mod fire;
 mod flows;
 mod ground;
+mod home;
 mod ice;
 mod light;
 mod matter;
@@ -526,8 +527,9 @@ impl Phenomenon {
 
 /// The catalogue, in display order within each group.
 pub fn catalogue() -> &'static [&'static [Phenomenon]] {
-    static ALL: [&[Phenomenon]; 13] = [
+    static ALL: [&[Phenomenon]; 14] = [
         places::ENTRIES,
+        home::ENTRIES,
         light::ENTRIES,
         fire::ENTRIES,
         air::ENTRIES,

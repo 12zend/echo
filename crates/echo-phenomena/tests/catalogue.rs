@@ -62,7 +62,7 @@ macro_rules! every_entry_gives_a_picture {
 
 every_entry_gives_a_picture!(
     light Light, fire Fire, air Air, water Water, matter Matter, earth Earth, electric Electric,
-    pattern Pattern, space Space, life Life
+    pattern Pattern, space Space, life Life, place Place
 );
 
 /// In the air of a scene no entry moves air of its own, and the warm ones tell what they give.

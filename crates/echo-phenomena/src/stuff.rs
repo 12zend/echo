@@ -13,7 +13,7 @@ use echo_core::spectral::Spectrum;
 use echo_light::integrator::Material;
 use echo_light::integrator::extended::ToLocal;
 use echo_light::integrator::extended::grain::{Grain, Pattern, Term};
-use echo_light::integrator::extended::surface::{Extended, Real};
+use echo_light::integrator::extended::surface::{Extended, Real, Weave};
 
 use crate::surfaces::special;
 use crate::{library, rgb};
@@ -70,10 +70,16 @@ pub(crate) struct Kit {
 
 impl Kit {
     pub(crate) fn made(self) -> Made {
+        self.woven(Weave::default())
+    }
+
+    /// The same as cloth.
+    pub(crate) fn woven(self, weave: Weave) -> Made {
         let mut m = Real::new(self.tones, self.tone, self.index)?;
         m.alpha = self.alpha;
         m.relief = self.relief;
         m.through = self.through;
+        m.weave = weave;
         if self.lying {
             m.to_local = ToLocal {
                 linear: Mat3::from_rows([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]]),
@@ -487,6 +493,114 @@ pub(crate) fn linen(colour: [f64; 3], pitch: f64, seed: u32) -> Made {
         relief: heights(vec![term(Pattern::Weave, pitch, 0.16 * pitch, seed)]),
         through: 0.2,
         lying: true,
+    }
+    .woven(Weave {
+        fuzz: 0.03,
+        ..Weave::default()
+    })
+}
+
+/// Threads of a cloth that hangs or is wrapped around something: the pattern lies in the plane `x`, `y`.
+fn threads(colour: [f64; 3], pitch: f64, deep: f64, seed: u32) -> Kit {
+    let slub = |axis: usize, s: u32| {
+        let mut size = [0.8 * pitch; 3];
+        size[axis] = 40.0 * pitch;
+        fractal(size, 2, 0.14, s)
+    };
+    Kit {
+        tones: colours(&[colour.map(|c| 0.62 * c), colour]),
+        tone: grain(
+            0.55,
+            (0.0, 1.0),
+            vec![
+                term(Pattern::Weave, pitch, 0.35, seed),
+                slub(0, seed + 1),
+                slub(1, seed + 2),
+                fractal([0.25; 3], 3, 0.10, seed + 3),
+            ],
+        ),
+        index: 1.0,
+        alpha: Grain::even(0.8),
+        relief: heights(vec![term(Pattern::Weave, pitch, deep * pitch, seed)]),
+        through: 0.0,
+        lying: false,
+    }
+}
+
+/// Sheer curtain of clear polyester: `open` of it is gaps. The fibres swallow almost nothing; most of the
+/// light that meets a thread goes on, spread by about 20° (values unverified).
+pub(crate) fn sheer(colour: [f64; 3], open: f64, seed: u32) -> Made {
+    let mut k = threads(colour, 4.5e-4, 0.05, seed);
+    k.through = 0.58;
+    k.woven(Weave {
+        open,
+        ahead: 0.55,
+        spread: 0.35,
+        fuzz: 0.0,
+    })
+}
+
+/// Heavy curtain or upholstery: thick threads with short loose fibres.
+pub(crate) fn upholstery(colour: [f64; 3], seed: u32) -> Made {
+    threads(colour, 1.3e-3, 0.14, seed).woven(Weave {
+        fuzz: 0.05,
+        ..Weave::default()
+    })
+}
+
+/// Fleece or a blanket: fibres stand off in tufts of a few millimetres.
+pub(crate) fn fleece(colour: [f64; 3], seed: u32) -> Made {
+    Kit {
+        tones: colours(&[
+            colour.map(|c| 0.66 * c),
+            colour,
+            colour.map(|c| 1.0 - 0.8 * (1.0 - c)),
+        ]),
+        tone: grain(
+            0.5,
+            (0.0, 1.0),
+            vec![
+                fractal([0.006; 3], 4, 0.55, seed),
+                fractal([0.12; 3], 3, 0.20, seed + 1),
+            ],
+        ),
+        index: 1.0,
+        alpha: Grain::even(0.9),
+        relief: heights(vec![
+            fractal([0.006; 3], 4, 1.3e-3, seed + 2),
+            fractal([0.05; 3], 2, 2.5e-3, seed + 3),
+        ]),
+        through: 0.0,
+        lying: false,
+    }
+    .woven(Weave {
+        fuzz: 0.16,
+        ..Weave::default()
+    })
+}
+
+/// Velvet: a dense pile that stands upright. Seen from above the light is lost between the fibres; at a
+/// slant their sides shine.
+pub(crate) fn velvet(colour: [f64; 3], seed: u32) -> Made {
+    let mut k = threads(colour, 9e-4, 0.05, seed);
+    k.tones = colours(&[colour.map(|c| 0.35 * c), colour.map(|c| 0.7 * c)]);
+    k.relief = heights(vec![fractal([0.03; 3], 3, 1.2e-3, seed + 5)]);
+    k.woven(Weave {
+        fuzz: 0.30,
+        ..Weave::default()
+    })
+}
+
+/// Paper: matte, and a little light goes through.
+pub(crate) fn leaf_of_paper(colour: [f64; 3], seed: u32) -> Made {
+    Kit {
+        tones: colours(&[colour.map(|c| 0.93 * c), colour]),
+        tone: grain(0.5, (0.0, 1.0), vec![fractal([0.05; 3], 4, 0.3, seed)]),
+        index: 1.3,
+        alpha: Grain::even(0.6),
+        relief: heights(vec![fractal([0.03; 3], 3, 1.5e-4, seed + 1)]),
+        through: 0.12,
+        lying: false,
     }
     .made()
 }
