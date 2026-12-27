@@ -12,6 +12,7 @@ fn small(id: &str) -> String {
         .replace("width = 480", "width = 48")
         .replace("height = 320", "height = 32")
         .replace("spp = 64", "spp = 8")
+        .replace("paths = 4000", "paths = 60")
 }
 
 fn build(text: &str) -> Result<setup::RenderSetup, String> {
@@ -164,7 +165,7 @@ fn the_air_is_described_in_one_place() {
 #[test]
 fn a_moving_thing_smears_and_leans() {
     let photo = |speed: f64, shutter: f64, motion: &str| {
-        let text = small("bent_ruler");
+        let text = small("candle");
         let (head, rest) = text.split_once("[[phenomenon]]").unwrap();
         let tail = &rest[rest.find("[sensor]").unwrap()..];
         // Lamp before a black background, seen from 1 m: 48 px show 0.36 m.
@@ -178,11 +179,6 @@ fn a_moving_thing_smears_and_leans() {
                 Some("focus_distance_m") => "focus_distance_m = 1.0",
                 Some("enabled") => "enabled = false",
                 _ => l,
-            })
-            .filter(|l| {
-                !l.contains("[sky]")
-                    && !l.starts_with("temperature_k")
-                    && !l.starts_with("horizontal_ratio")
             })
             .collect::<Vec<_>>()
             .join("\n");
@@ -223,4 +219,20 @@ fn a_moving_thing_smears_and_leans() {
     let shift = centre(&moving) - centre(&still);
     let expected = 0.05 / (0.95 * 0.036 / 0.05) * 48.0;
     assert!((shift - expected).abs() < 1.0, "{shift} {expected}");
+}
+
+/// The sample scenes under the open sky have the Sun where the view wants it.
+#[test]
+fn the_sun_of_the_samples_stands_where_the_view_wants_it() {
+    use echo_phenomena::gallery::Light;
+    let sea = echo_phenomena::find("sea").unwrap();
+    let Light::Sky(high, azimuth) = sea.view.light else {
+        panic!("the sea has a sky");
+    };
+    let s = build(&small("sea")).unwrap();
+    let d = s.sun_direction;
+    assert!((d.y.asin().to_degrees() - high).abs() < 0.5, "{d:?}");
+    let off = (d.z.atan2(d.x).to_degrees() - azimuth).rem_euclid(360.0);
+    assert!(off.min(360.0 - off) < 0.5, "{d:?}");
+    assert!(s.atmos.is_some());
 }

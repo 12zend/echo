@@ -302,6 +302,39 @@ pub fn list(id: Option<&str>) -> Result<String, CliError> {
     Ok(out)
 }
 
+/// Time (UTC) on the equator on 2026-03-20 at which the Sun stands `elevation` degrees high in the afternoon,
+/// and the direction of north that brings it to `azimuth` (degrees from `+x` towards `+z`). `None` when
+/// it does not stand so high or so low on that day.
+fn sun_stands((elevation, azimuth): (f64, f64)) -> Option<(String, f64)> {
+    let earth =
+        echo_cosmos::earth::EarthModel::from_params(echo_phenomena::library::params()).ok()?;
+    let start = crate::atmos::parse_utc("2026-03-20T12:10:00Z").ok()?;
+    let sun = |minutes: u32| {
+        let place = crate::atmos::Place {
+            latitude_deg: 0.0,
+            longitude_east_deg: 0.0,
+            height_m: 0.0,
+            utc_seconds_j2000: start + 60.0 * f64::from(minutes),
+            delta_t_s: 69.2,
+            north_azimuth_deg: 0.0,
+        };
+        Some(crate::atmos::sun_geometry(&place, &earth).ok()?.direction)
+    };
+    let (minutes, direction) = (0..350)
+        .filter_map(|m| Some((m, sun(m)?)))
+        .min_by(|a, b| {
+            let off = |d: Vec3<f64>| (d.y.asin().to_degrees() - elevation).abs();
+            off(a.1).total_cmp(&off(b.1))
+        })
+        .filter(|(_, d)| (d.y.asin().to_degrees() - elevation).abs() < 1.0)?;
+    let clock = 12 * 60 + 10 + minutes;
+    let found = direction.z.atan2(direction.x).to_degrees();
+    Some((
+        format!("2026-03-20T{:02}:{:02}:00Z", clock / 60, clock % 60),
+        (azimuth - found).rem_euclid(360.0),
+    ))
+}
+
 /// Scene file that shows an entry in its suggested view.
 ///
 /// # Errors
@@ -340,6 +373,11 @@ pub fn example(id: &str) -> Result<String, CliError> {
         None => ground,
     };
     let (e, a) = sun.unwrap_or((45.0, 0.0));
+    // The sky of the real atmosphere, wherever there is one.
+    let place_of_sun = match sun {
+        Some(at) if sky > 0.0 => sun_stands(at),
+        _ => None,
+    };
     let distance = (0..3)
         .map(|k| (v.eye[k] - v.target[k]).powi(2))
         .sum::<f64>()
@@ -369,9 +407,7 @@ sensor_width_m = 0.036
 sensor_height_m = 0.024
 
 [sun]
-zenith_deg = {:?}
-azimuth_deg = {a:?}
-enabled = {}
+{}enabled = {}
 
 [ground]
 albedo = {:?}
@@ -393,7 +429,14 @@ enabled = {}
         // Close things need a small opening to be sharp.
         if distance < 1.0 { 22.0 } else { 8.0 },
         distance.max(1.1 * focal),
-        (90.0 - e).clamp(0.5, 89.5),
+        if place_of_sun.is_some() {
+            String::new()
+        } else {
+            format!(
+                "zenith_deg = {:?}\nazimuth_deg = {a:?}\n",
+                (90.0 - e).clamp(0.5, 89.5)
+            )
+        },
         sun.is_some(),
         ground.unwrap_or(0.25),
         ground.is_some(),
@@ -401,7 +444,19 @@ enabled = {}
     if let Some(Setting::Ground(finish)) = setting {
         let _ = writeln!(s, "finish = {{ id = \"{finish}\" }}");
     }
-    if sky > 0.0 {
+    if let Some((utc, north)) = place_of_sun {
+        let _ = write!(
+            s,
+            "\n# A place on the equator at the equinox, at the hour at which the Sun stands so high.\n\
+             [place_time]\nlatitude_deg = 0.0\nlongitude_deg = 0.0\nutc = \"{utc}\"\n\
+             delta_t_s = 69.2\nnorth_azimuth_deg = {north:.3}\n\n\
+             # Computed once (about half a minute), then kept.\n\
+             [atmosphere]\nmodel = \"us1976\"\nground_albedo = 0.2\npaths = 4000\nseed = 1\n"
+        );
+        if matches!(v.light, Light::Bare(..)) && distance > 5.0 {
+            s.push_str("visibility_km = 40.0\n");
+        }
+    } else if sky > 0.0 {
         let _ = write!(
             s,
             "\n[sky]\ntemperature_k = 5772.0\nhorizontal_ratio = {sky}\n"

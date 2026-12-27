@@ -262,6 +262,83 @@ fn sea_mesh(state: &SeaState, half: f64, n: usize, time: f64, foam: f64) -> (Sur
     (sea, crest, slope)
 }
 
+/// The sea around the square `|x|, |z| ≤ half` out to the horizon and beyond, on the round Earth. Its cells
+/// grow with the distance; each wave fades out where the cells no longer show it.
+fn far_sea(state: &SeaState, half: f64, time: f64, radius: f64) -> Surf {
+    let waves: Vec<[f64; 6]> = state
+        .components()
+        .iter()
+        .map(|c| {
+            let (s, cs) = c.direction.sin_cos();
+            let k = c.wavenumber.value();
+            let w = c.frequency.value();
+            [k * cs, k * s, c.phase - w * time, c.amplitude.value(), k, w]
+        })
+        .collect();
+    let (inner, outer) = (120usize, 90usize);
+    let cell = 2.0 * half / inner as f64;
+    let reach = 4.0e4f64.max(4.0 * half);
+    // Steps that grow evenly from the cell of the middle to the far end.
+    let sum = |q: f64| cell * q * (q.powi(outer as i32) - 1.0) / (q - 1.0);
+    let (mut lo, mut hi) = (1.0 + 1e-6, 2.0);
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if sum(mid) < reach - half {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let mut line = vec![half];
+    let mut step = cell;
+    for _ in 0..outer {
+        step *= lo;
+        line.push(line[line.len() - 1] + step);
+    }
+    let line: Vec<f64> = line
+        .iter()
+        .rev()
+        .map(|x| -x)
+        .chain((1..inner).map(|i| cell * i as f64 - half))
+        .chain(line.iter().copied())
+        .collect();
+    let n = line.len();
+    let width = |i: usize| line[(i + 1).min(n - 1)] - line[i.saturating_sub(1)];
+    let v: Vec<V> = (0..n * n)
+        .into_par_iter()
+        .map(|i| {
+            let (a, b) = (i % n, i / n);
+            let q = v(line[a], 0.0, line[b]);
+            let coarse = 0.5 * width(a).max(width(b));
+            let mut p = q;
+            for [kx, kz, phase, a, k, _] in &waves {
+                // Full above eight cells per wave, gone below four.
+                let seen = (2.0 * PI / k / coarse / 4.0 - 1.0).clamp(0.0, 1.0);
+                if seen > 0.0 {
+                    let (sin, cos) = (kx * q.x + kz * q.z + phase).sin_cos();
+                    p.y += seen * a * cos;
+                    p.x -= seen * a * sin * kx / k;
+                    p.z -= seen * a * sin * kz / k;
+                }
+            }
+            p.y -= (q.x * q.x + q.z * q.z) / (2.0 * radius);
+            p
+        })
+        .collect();
+    let mut t = Vec::new();
+    for b in 0..n - 1 {
+        for a in 0..n - 1 {
+            if (outer..outer + inner).contains(&a) && (outer..outer + inner).contains(&b) {
+                continue;
+            }
+            let i = |a: usize, b: usize| (b * n + a) as u32;
+            t.push([i(a, b), i(a, b + 1), i(a + 1, b + 1)]);
+            t.push([i(a, b), i(a + 1, b + 1), i(a + 1, b)]);
+        }
+    }
+    Surf { v, t }
+}
+
 /// Material of the sea: the waves finer than the mesh are its roughness.
 fn sea_surface(cx: &Cx, wind: f64, resolved: f64) -> Result<Material, String> {
     // Cox and Munk (1954): variance of the slope 0.003 + 0.00512 U.
@@ -287,7 +364,12 @@ fn sea(cx: &Cx) -> Result<Parts, String> {
     let seed = cx.count("seed") as u64;
     let (state, _) = sea_state(cx, wind, cx.get("fetch"), seed, 4.0 * cell)?;
     let (sea, foam, slope) = sea_mesh(&state, half, n, cx.time, whitecaps(wind));
-    let mut parts = vec![sea.with(sea_surface(cx, wind, slope)?)?];
+    let far = far_sea(&state, half, cx.time, cx.si("env.planet.mean_radius")?);
+    let mut parts = vec![
+        sea.with(sea_surface(cx, wind, slope)?)?,
+        // Far away most waves are finer than the mesh.
+        far.round(sea_surface(cx, wind, 0.2 * slope)?)?,
+    ];
     if !foam.t.is_empty() {
         parts.push(foam.with(matte(FOAM))?);
     }
@@ -819,7 +901,12 @@ fn iceberg(cx: &Cx) -> Result<Parts, String> {
     let (state, _) = sea_state(cx, wind, 50.0, seed, 8.0 * half / n as f64)?;
     let (sea, foam, slope) = sea_mesh(&state, half, n, cx.time, whitecaps(wind));
     let snow = Material::lambertian(library::surface("snow_melting_mSnw01a")?);
-    let mut parts = vec![block.with(snow)?, sea.with(sea_surface(cx, wind, slope)?)?];
+    let far = far_sea(&state, half, cx.time, cx.si("env.planet.mean_radius")?);
+    let mut parts = vec![
+        block.with(snow)?,
+        sea.with(sea_surface(cx, wind, slope)?)?,
+        far.round(sea_surface(cx, wind, 0.2 * slope)?)?,
+    ];
     if !foam.t.is_empty() {
         parts.push(foam.with(matte(FOAM))?);
     }
