@@ -13,6 +13,7 @@ mod air;
 mod ground;
 mod impacts;
 mod kit;
+mod play;
 mod tones;
 mod water;
 
@@ -321,6 +322,24 @@ pub const SOUNDS: &[Sound] = &[
         terms: &["PH-17-002"],
         about: "燃えた気体が膨らんで空気を押す低い一発の音。絵は燃え終わった所から始まるので、音はその前に出ていて、離れた所にだけ遅れて届く。燃える時間は燃料の量の式。炎のごうごうという音は入れていない",
         make: air::fireball,
+    },
+    Sound {
+        id: "ballistic_trail",
+        terms: &["PH-17-043", "PH-03-020"],
+        about: "二つの円盤が当たる一回の音。時刻と速さの変わり方は絵と同じ。円盤の硬さは代表値で、音の大きさは桁の見積もり。円盤の響きと、台の穴から出る空気の音は入れていない",
+        make: play::ballistic_trail,
+    },
+    Sound {
+        id: "race_down_ramp",
+        terms: &["PH-17-043", "PH-17-023"],
+        about: "球、円板、輪が坂の下の止めに当たる音と、板と銅の輪の響き。着く時刻と速さは絵と同じ。木の硬さと響きの消え方は代表値で、大きさは桁の見積もり。転がる音は入れていない",
+        make: play::race_down_ramp,
+    },
+    Sound {
+        id: "brazil_nut",
+        terms: &["PH-17-043"],
+        about: "瓶を振るたびに豆が落ちて当たり合う音。振る時刻は絵と同じ。粒ごとの時刻と速さは乱数。豆の硬さは代表値で、大きさは桁の見積もり。瓶の響きは入れていない",
+        make: play::brazil_nut,
     },
 ];
 
