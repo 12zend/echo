@@ -35,11 +35,12 @@ pub(super) fn haze(middle: V, wide: f64, clear: f64) -> Result<Volume, String> {
 }
 
 /// Rise of a hot column in still air with the stability `n2` (1/s²), averaged over its width: volume, momentum
-/// and buoyancy after Morton, Taylor & Turner (1956), air drawn in at a tenth of the speed. `f` is the flux of
+/// and buoyancy after Morton, Taylor & Turner (1956), air drawn in at 0.13 of the mean
+/// speed (their 0.093 for a bell-shaped profile, times √2). `f` is the flux of
 /// buoyancy over π (m⁴/s³), `r0` and `w0` the radius and the speed at the vent. `(height, radius, speed)`
 /// until it stops.
 pub(super) fn column(f: f64, n2: f64, r0: f64, w0: f64) -> Vec<(f64, f64, f64)> {
-    let draw = 0.1;
+    let draw = 0.13;
     let slope = |y: [f64; 3]| {
         let m = y[1].max(0.0).sqrt();
         [2.0 * draw * m.sqrt(), 2.0 * y[2] * y[0], -n2 * y[0]]

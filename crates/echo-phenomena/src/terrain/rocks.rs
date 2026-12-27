@@ -173,8 +173,7 @@ pub(super) fn folded_strata(cx: &Cx) -> Result<Parts, String> {
         let p = v(x, 0.0, z);
         let front =
             foot(x) * (-(z - 0.4).max(0.0) / 1.7).exp() + 0.10 * noise(seed + 6, p * 0.3, 4);
-        let back =
-            top(x) + 0.10 * (-z - 2.0).max(0.0).min(45.0) + 0.3 * noise(seed + 7, p * 0.4, 4);
+        let back = top(x) + 0.10 * (-z - 2.0).clamp(0.0, 45.0) + 0.3 * noise(seed + 7, p * 0.4, 4);
         let edge = face(x.clamp(-half, half), top(x)) - 0.25;
         let inside = step(edge + 0.02, edge - 0.10, z);
         let wing = step(half - 3.0, half + 9.0, x.abs()) * step(7.0, -3.0, z);
@@ -597,7 +596,7 @@ pub(super) fn tafoni(cx: &Cx) -> Result<Parts, String> {
     };
     let mut wall = Surf::grid(1250, 480, true, |u, h| {
         // More cells on the side that is looked at (+z, u near 0.75).
-        let u = 0.75 + (u - 0.5) + 0.105 * (2.0 * PI * (u - 0.5)).sin() * -1.0;
+        let u = 0.75 + (u - 0.5) + -(0.105 * (2.0 * PI * (u - 0.5)).sin());
         shape(u, h)
     });
     let centre = v(0.0, 0.7, 0.0);
@@ -943,16 +942,13 @@ pub(super) fn limestone_cave(cx: &Cx) -> Result<Parts, String> {
 pub(super) struct Floods {
     pub(super) n: usize,
     pub(super) h: Vec<f64>,
-    /// How recently water has run over a cell, 0 to 1.
-    pub(super) wet: Vec<f64>,
     /// When water last ran over a cell, 0 (never) to 1 (now).
     pub(super) last: Vec<f64>,
 }
 
 impl Floods {
     pub(super) fn run(
-        n: usize,
-        cell: f64,
+        (n, cell): (usize, f64),
         need: f64,
         sea: Option<f64>,
         floods: usize,
@@ -1018,7 +1014,7 @@ impl Floods {
                 }
             }
         }
-        Self { n, h, wet, last }
+        Self { n, h, last }
     }
 
     /// Value of a table between the cells.
@@ -1041,8 +1037,7 @@ pub(super) fn alluvial_fan(cx: &Cx) -> Result<Parts, String> {
     let need = cx.get("slope").to_radians().tan();
     let (n, cell) = (240usize, 14.0);
     let built = Floods::run(
-        n,
-        cell,
+        (n, cell),
         need,
         None,
         cx.count("floods"),
@@ -1243,8 +1238,7 @@ pub(super) fn delta(cx: &Cx) -> Result<Parts, String> {
     let shore = 40usize;
     let deep = cx.get("deep");
     let built = Floods::run(
-        n,
-        cell,
+        (n, cell),
         need,
         Some(0.0),
         cx.count("floods"),
@@ -1337,7 +1331,7 @@ pub(super) fn delta(cx: &Cx) -> Result<Parts, String> {
                 0.62,
                 river(x, z) + 0.12 * noise(seed + 6, p * (1.0 / 60.0), 3),
             );
-        h.clamp(-deep, 6.0 + h.max(0.0).min(9.0)) + hills - cut
+        h.clamp(-deep, 6.0 + h.clamp(0.0, 9.0)) + hills - cut
             + 0.35 * noise(seed + 7, p * (1.0 / 90.0), 4)
     };
     let land = vista(DELTA, (1800.0, 60_000.0), (1000, 760), ground);

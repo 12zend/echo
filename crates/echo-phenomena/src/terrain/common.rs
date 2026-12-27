@@ -4,22 +4,18 @@
 use std::f64::consts::PI;
 use std::sync::Arc;
 
-use echo_core::math::Mat3;
 use echo_core::rng::Rng;
 use echo_core::spectral::Spectrum;
 use echo_light::geometry::{HerdCopy, Mesh, TriangleMesh, icosphere};
-use echo_light::integrator::extended::Volume;
 use echo_light::integrator::extended::grain::{Grain, Pattern};
 use echo_light::integrator::{Material, Primitive};
-use echo_light::volume::heterogeneous::Lattice;
 use echo_optmat::ocean::water_body::WaterBody;
 use rayon::prelude::*;
 
-use crate::fields::cloud;
 use crate::places::{herd, shared, upright};
-use crate::shapes::{Surf, V, noise, perpendicular, v};
+use crate::shapes::{Surf, V, noise, v};
 use crate::stuff::{self, Kit, fractal, grain, term};
-use crate::{Cx, phases, rgb};
+use crate::{Cx, rgb};
 
 pub(super) const YEAR: f64 = 3.155_76e7;
 
@@ -86,32 +82,35 @@ pub(super) fn painted(
     kind: impl Fn(V, V) -> usize + Sync,
     paints: Vec<Material>,
 ) -> Result<Vec<Primitive>, String> {
-    let faces: Vec<V> =
+    let kinds: Vec<usize> =
         s.t.par_iter()
             .map(|t| {
                 let [a, b, c] = t.map(|i| s.v[i as usize]);
-                (b - a).cross(c - a)
+                kind((a + b + c) * (1.0 / 3.0), (b - a).cross(c - a).normalized())
             })
             .collect();
+    parted(s, &kinds, paints)
+}
+
+/// The same with the number of the paint of each triangle.
+pub(super) fn parted(
+    s: &Surf,
+    kinds: &[usize],
+    paints: Vec<Material>,
+) -> Result<Vec<Primitive>, String> {
     let mut normals = vec![v(0.0, 0.0, 0.0); s.v.len()];
-    for (t, n) in s.t.iter().zip(&faces) {
+    for t in &s.t {
+        let [a, b, c] = t.map(|i| s.v[i as usize]);
+        let n = (b - a).cross(c - a);
         for &i in t {
-            normals[i as usize] = normals[i as usize] + *n;
+            normals[i as usize] = normals[i as usize] + n;
         }
     }
-    let kinds: Vec<usize> =
-        s.t.par_iter()
-            .zip(&faces)
-            .map(|(t, n)| {
-                let [a, b, c] = t.map(|i| s.v[i as usize]);
-                kind((a + b + c) * (1.0 / 3.0), n.normalized())
-            })
-            .collect();
     let mut out = Vec::new();
     for (k, m) in paints.into_iter().enumerate() {
         let mut place = vec![u32::MAX; s.v.len()];
         let (mut points, mut dirs, mut tris) = (Vec::new(), Vec::new(), Vec::new());
-        for (t, _) in s.t.iter().zip(&kinds).filter(|x| *x.1 == k) {
+        for (t, _) in s.t.iter().zip(kinds).filter(|x| *x.1 == k) {
             tris.push(t.map(|i| {
                 let i = i as usize;
                 if place[i] == u32::MAX {
@@ -282,16 +281,6 @@ pub(super) fn conifers(
         herd(stems, copies.clone(), stuff::bark(1201 + set)?),
         herd(crowns, copies, needles(1202 + set)?),
     ])
-}
-
-/// Copy that is not turned.
-pub(super) fn placed(mesh: u32, scale: f64, position: V) -> HerdCopy {
-    HerdCopy {
-        mesh,
-        rotation: Mat3::identity(),
-        scale,
-        position,
-    }
 }
 
 /// House with a gable roof and windows, middle of its foot at the origin, ridge along `x`.
@@ -489,7 +478,7 @@ pub(super) fn water_colour(chlorophyll: f64, silt: f64) -> Spectrum {
             + 0.45 * (-0.5 * ((nm - 675.0) / 12.0).powi(2)).exp();
         let a = w.c() - w.b()
             + 0.06 * c.powf(0.65) * (plankton + 0.2 * (-(nm - 440.0) / 70.0).exp())
-            + 40.0 * silt * (-0.011 * (nm - 443.0)).exp();
+            + 16.0 * silt * (-0.009 * (nm - 443.0)).exp();
         let back = 0.5 * w.b() + 0.3 * c.powf(0.62) * 0.01 * 550.0 / nm + 500.0 * 0.02 * silt;
         0.33 * back / (a + back)
     })
@@ -645,36 +634,10 @@ pub(super) fn snowfield(size: f64, seed: u32) -> Result<Material, String> {
     .made()
 }
 
-/// Ash or dust in the air with the extinction `sigma` (1/m) at the density 1; `kept` is the share of the
-/// light that a grain does not swallow, at 400 and at 700 nm.
-pub(super) fn ash(density: Lattice, sigma: f64, kept: [f64; 2], g: f64) -> Result<Volume, String> {
-    let share = move |nm: f64| {
-        kept[0] + (kept[1] - kept[0]) * ((nm - 400.0) / 300.0).clamp(0.0, 1.0).powf(0.7)
-    };
-    cloud(
-        density,
-        rgb::sampled(|l| sigma * (1.0 - share(l.value() * 1e9))),
-        rgb::sampled(|l| sigma * share(l.value() * 1e9)),
-        phases::hg(g)?,
-    )
-}
-
-/// Pipe along `path` that swells and thins by chance.
-pub(super) fn root(path: &[V], sides: usize, r: impl Fn(usize) -> f64) -> Surf {
-    Surf::tube(path, sides, r)
-}
-
-/// Two directions across `d`.
-pub(super) fn across(d: V) -> (V, V) {
-    let a = perpendicular(d);
-    (a, d.cross(a))
-}
-
-/// Plates around scattered points, one to a square of the side 1: number of the nearest point, its place and
+/// Plates around scattered points, one to a square of the side 1: number of the nearest point and
 /// the distance to the border of its plate.
 pub(super) struct Plate {
     pub(super) id: [i64; 2],
-    pub(super) site: [f64; 2],
     pub(super) edge: f64,
 }
 
@@ -708,9 +671,5 @@ pub(super) fn plate(rng: &Rng, x: f64, z: f64, wild: f64) -> Plate {
             (n.2 * n.2 - own.2 * own.2) / (2.0 * l)
         })
         .fold(f64::INFINITY, f64::min);
-    Plate {
-        id: own.0,
-        site: own.1,
-        edge,
-    }
+    Plate { id: own.0, edge }
 }

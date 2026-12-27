@@ -336,7 +336,7 @@ pub(super) fn debris_flow(cx: &Cx) -> Result<Parts, String> {
         let p = v(x, 0.0, z);
         let e = half * (1.0 + 0.18 * noise(seed + 1, p * 0.33, 3));
         // Steep banks and woods above them.
-        let bank = 3.0 * step(0.75 * e, 1.55 * e, d) + 0.42 * (d - 1.5 * e).max(0.0).min(60.0);
+        let bank = 3.0 * step(0.75 * e, 1.55 * e, d) + 0.42 * (d - 1.5 * e).clamp(0.0, 60.0);
         fall(x) - 0.35 * (1.0 - (d / e).min(1.0).powi(2))
             + bank * (1.0 + 0.25 * noise(seed + 2, p * 0.12, 3))
             + 0.20 * noise(seed + 3, p * 0.7, 4) * step(0.4 * e, 1.2 * e, d)
@@ -639,7 +639,7 @@ pub(super) fn rockfall(cx: &Cx) -> Result<Parts, String> {
         let turn = 5.0 * noise(seed, v(0.0, 0.0, z / 34.0), 3);
         let q = x + turn;
         let base = if q < top {
-            high + 42.0 * step(3.0, 5.6, top - q) + 0.35 * (top - q - 5.0).max(0.0).min(140.0)
+            high + 42.0 * step(3.0, 5.6, top - q) + 0.35 * (top - q - 5.0).clamp(0.0, 140.0)
         } else if q < 0.0 {
             -q * angle.tan()
         } else {
@@ -652,7 +652,7 @@ pub(super) fn rockfall(cx: &Cx) -> Result<Parts, String> {
             + rough * (0.10 + 0.55 * step(4.0, -4.0, q) + 1.4 * cliff)
             + 0.9 * step(6.0, 30.0, q) * noise(seed + 2, p * 0.05, 3)
     };
-    let land = vista(FALL, (3.0, 2500.0), (900, 600), |x, z| ground(x, z));
+    let land = vista(FALL, (3.0, 2500.0), (900, 600), ground);
     // The face of the cliff as a sheet of its own, with ledges along the beds and steps at the joints.
     let mut face = Surf::grid(1000, 330, false, |a, h| {
         let z = 60.0 * (2.0 * a - 1.0) - 60.0 * (2.0 * a - 1.0).powi(2).max(0.25) + 15.0;
@@ -778,14 +778,14 @@ pub(super) fn rockfall(cx: &Cx) -> Result<Parts, String> {
     }
     primitives.push(herd(shapes, copies, stuff::stone("rock_limestone", 1434)?));
     let places: Vec<(V, f64)> = (0..700u32)
-        .filter_map(|i| {
+        .map(|i| {
             let u = |k| rng.uniform_f64(i, 6, k);
             let (x, z) = if i % 3 == 0 {
                 (top - 7.0 - 60.0 * u(0), 260.0 * (u(1) - 0.5))
             } else {
                 (12.0 + 60.0 * u(0), -30.0 - 170.0 * u(1))
             };
-            Some((v(x, ground(x, z) - 0.2, z), 6.0 + 9.0 * u(2)))
+            (v(x, ground(x, z) - 0.2, z), 6.0 + 9.0 * u(2))
         })
         .collect();
     primitives.extend(conifers(&rng, 350, &places, |_| v(0.0, 0.0, 0.0))?);

@@ -1,5 +1,6 @@
 //! Eruptions, slides, glaciers and the shaping of land and coast.
 
+mod coast;
 mod common;
 mod ice;
 mod rocks;
@@ -340,6 +341,87 @@ pub(crate) static ENTRIES: &[Phenomenon] = &[
         view: seen(ice::TUNDRA, 46.0, (30.0, -50.0)),
         build: ice::permafrost_polygons,
     },
+    Phenomenon {
+        id: "tsunami",
+        label: "岸に着く津波",
+        group: Group::Water,
+        terms: &["PH-05-039"],
+        about: "深い海で低く長かった波が、浅くなるにつれて遅く高くなり、岸に乗り上げる。高さの増し方と、湾での水の動きは浅水波の式で解く。しぶきと泡の模様は乱数、建物は動かない。災害の予測には使えない",
+        inputs: &[
+            input("height", "沖での高さ", "m", 1.0, 0.0, 4.0),
+            input("deep", "沖の深さ", "km", 4.0, 0.1, 8.0),
+            SEED,
+        ],
+        duration: Some(90.0),
+        view: seen(coast::WAVE, 34.0, (38.0, 80.0)),
+        build: coast::tsunami,
+    },
+    Phenomenon {
+        id: "whirlpool",
+        label: "渦潮",
+        group: Group::Water,
+        terms: &["PH-10-024", "PH-10-007"],
+        about: "狭い海峡の両側で潮の高さが違うと速い流れが走り、その縁が巻いて渦になる。流れの速さ、渦の回る速さ、くぼみの深さは計算。泡の筋は決まった渦巻きの形で、流れそのものは解かない",
+        inputs: &[
+            input("tide", "潮の高さの半分", "m", 0.75, 0.0, 6.0),
+            input("depth", "海峡の外の深さ", "m", 40.0, 5.0, 200.0),
+            input("narrow", "海峡で速くなる倍率", "倍", 9.0, 1.0, 20.0),
+            input("wide", "渦に巻き込む縁の長さ", "m", 8.0, 1.0, 40.0),
+            SEED,
+        ],
+        duration: Some(20.0),
+        view: seen(coast::WHIRL, 46.0, (40.0, -60.0)),
+        build: coast::whirlpool,
+    },
+    Phenomenon {
+        id: "rogue_wave",
+        label: "巨大波（フリーク波）",
+        group: Group::Water,
+        terms: &["PH-10-025", "PH-10-009"],
+        about: "そろったうねりの中で、波どうしが力を集めて一つだけ三倍の高さになる。深い水の波の式（非線形シュレーディンガー方程式）の厳密な解を使う。風の波は統計から作り、崩れる泡は波の急さで決める。横の広がりは決まった形",
+        inputs: &[
+            input("swell", "周りのうねりの高さ", "m", 7.0, 0.5, 14.0),
+            input("period", "うねりの周期", "秒", 12.0, 6.0, 20.0),
+            input("wind", "風", "m/s", 15.0, 2.0, 30.0),
+            SEED,
+        ],
+        duration: Some(24.0),
+        view: seen(coast::FREAK, 27.0, (30.0, 60.0)),
+        build: coast::rogue_wave,
+    },
+    Phenomenon {
+        id: "rip_current",
+        label: "離岸流",
+        group: Group::Water,
+        terms: &["PH-10-020", "PH-10-021"],
+        about: "波は沖の浅瀬で砕けて岸へ水を運び、水は浅瀬の切れ目から沖へ戻る。切れ目は深いので波が砕けず、白い帯の中の暗い道に見える。波の向き、砕ける所、岸に沿う流れと沖への流れは式から計算。浅瀬の形と泡の模様は乱数",
+        inputs: &[
+            input("height", "波の高さ", "m", 1.1, 0.1, 4.0),
+            input("period", "波の周期", "秒", 8.0, 3.0, 18.0),
+            input("angle", "波の来る向き（沖で）", "°", 12.0, 0.0, 60.0),
+            input("minutes", "流れ始めてからの時間", "分", 4.0, 0.0, 30.0),
+            input("pull", "流れの強さ", "倍", 1.0, 0.0, 3.0),
+            SEED,
+        ],
+        duration: Some(24.0),
+        view: seen(coast::RIP, 48.0, (52.0, 60.0)),
+        build: coast::rip_current,
+    },
+    Phenomenon {
+        id: "tide_flat",
+        label: "干潟",
+        group: Group::Water,
+        terms: &["PH-10-006"],
+        about: "月の引力で海面が半日ごとに上下し、遠浅の岸が現れたり沈んだりする。海面の高さは一番大きい成分（12 時間 25 分）だけで計算。砂の波模様、水路、生き物の跡は乱数",
+        inputs: &[
+            input("range", "干満の差", "m", 3.0, 0.1, 14.0),
+            input("slope", "岸の傾き（1 km で）", "m", 2.0, 0.2, 20.0),
+            SEED,
+        ],
+        duration: Some(44_714.0),
+        view: seen(coast::FLAT, 50.0, (24.0, -128.0)),
+        build: coast::tide_flat,
+    },
 ];
 
 /// Surroundings of the entries in their sample pictures.
@@ -352,8 +434,280 @@ pub(crate) static SETTINGS: &[(&str, Setting)] = &[
 mod tests {
     use super::*;
 
+    const G: f64 = 9.806_65;
+
+    fn near(a: f64, b: f64, share: f64) {
+        assert!((a / b - 1.0).abs() < share, "{a} against {b}");
+    }
+
+    /// Entry with inputs, for the quantities that are computed from them.
+    fn cx(id: &str, given: &[(&str, f64)], time: f64) -> crate::Cx<'static> {
+        let e = ENTRIES.iter().find(|e| e.id == id).unwrap();
+        let given: Vec<(String, f64)> = given.iter().map(|g| (g.0.to_string(), g.1)).collect();
+        crate::Cx::new(crate::library::params(), e.inputs, &given, time).unwrap()
+    }
+
     #[test]
-    fn the_list_is_not_empty() {
-        assert!(!ENTRIES.is_empty() && !SETTINGS.is_empty());
+    fn plumes_reach_the_height_of_briggs() {
+        // Δh = 5.0 F^(1/4) N^(−3/4), F over π (Briggs 1969), for a start without momentum of its own.
+        let (f, n2): (f64, f64) = (2.0e6, 1.1e-4);
+        let top = volcano::column(f, n2, 1.0, 1.0).last().unwrap().0;
+        near(top, 5.0 * f.powf(0.25) * n2.powf(-0.375), 0.1);
+    }
+
+    #[test]
+    fn magma_bursts_at_the_pressure_of_sparks() {
+        // 10–20 MPa and some hundred m/s for 4 % of water (Sparks 1978, unverified); none without water.
+        let (speed, pressure) = volcano::blast(0.04).unwrap();
+        assert!((8e6..2.2e7).contains(&pressure), "{pressure}");
+        assert!((250.0..700.0).contains(&speed), "{speed}");
+        assert!(volcano::blast(1e-4).is_none());
+    }
+
+    #[test]
+    fn ash_flows_run_as_far_as_the_box_model() {
+        // (5 Fr √(g' c) V^1.5 / v)^(2/5), Dade & Huppert (1995).
+        let v = 3.0e4;
+        let end = volcano::run_out(v, G).last().unwrap().1;
+        let far = 5.0 * 1.19 * (4000.0 * G * 0.005f64).sqrt() * v.powf(1.5) / 0.3;
+        near(end, (far + 100.0f64.powf(2.5)).powf(0.4), 0.05);
+    }
+
+    #[test]
+    fn deep_water_boils_hotter_and_jets_as_high_as_old_faithful() {
+        // Steam tables: 120.2 °C at 2 bar, 179.9 °C at 10 bar.
+        near(volcano::boil(2.0e5) - 273.15, 120.2, 0.005);
+        near(volcano::boil(1.0e6) - 273.15, 179.9, 0.01);
+        let (_, _, high) = volcano::spout(20.0, 0.6, G);
+        assert!((15.0..56.0).contains(&high), "{high}");
+    }
+
+    #[test]
+    fn wet_slopes_fail_and_dry_ones_hold() {
+        let (dry, still) = slopes::slide(&cx("landslide", &[("water", 0.0)], 0.0), 12.0).unwrap();
+        let (wet, way) = slopes::slide(&cx("landslide", &[], 0.0), 12.0).unwrap();
+        assert!(dry > 1.0 && still == 0.0, "{dry} {still}");
+        assert!(wet < 1.0 && (5.0..150.0).contains(&way), "{wet} {way}");
+    }
+
+    #[test]
+    fn mud_at_rest_balances_its_strength() {
+        // Slope of the surface from the balance of forces, against differences of the profile.
+        let (plug, slope) = (0.7, 0.19f64);
+        for s in [0.5, 2.0, 6.0] {
+            let e = 1e-3;
+            let h = slopes::snout(s, plug, slope, 1.0);
+            let rise = (slopes::snout(s + e, plug, slope, 1.0)
+                - slopes::snout(s - e, plug, slope, 1.0))
+                / (2.0 * e);
+            near(h * (slope.tan() + rise), plug * slope.tan(), 1e-3);
+        }
+        near(slopes::snout(1e3, plug, slope, 1.0), plug, 1e-6);
+    }
+
+    #[test]
+    fn rocks_fall_freely_before_they_strike() {
+        use echo_core::units::{Acceleration, Length};
+        use echo_geo::slope::rockfall::Rockfall;
+        let law = Rockfall::new(Acceleration::new(G), Length::new(0.5), 0.3, 0.5).unwrap();
+        // On level ground the path is that of a ball that is let go: 5 m take √(2 h / g).
+        let fall = (10.0 / G).sqrt();
+        let p = slopes::tumble(&law, (0.0, 1e3), 5.0, 0.9 * fall, |_| 0.0).unwrap();
+        near(p.at[1] - 0.5, 5.0 * (1.0 - 0.81), 1e-9);
+        let p = slopes::tumble(&law, (0.0, 1e3), 5.0, 1.1 * fall, |_| 0.0).unwrap();
+        assert_eq!(p.hits.len(), 1);
+        near(p.hits[0].0, fall, 1e-9);
+    }
+
+    #[test]
+    fn loose_sand_fails_only_when_shaken_hard() {
+        assert!(slopes::liquid_layer(0.05, 1.0).is_none());
+        let (top, foot) = slopes::liquid_layer(0.25, 1.0).unwrap();
+        assert!(top < 2.0 && foot > 8.0, "{top} {foot}");
+        // 3 m down with the water at 1 m: 0.65 a σ/σ' r_d = 0.25 at 0.25 g and σ/σ' = 57/37.4.
+        near(
+            slopes::shaken(3.0, 0.25, 1.0) * 0.11,
+            0.65 * 0.25 * 57.0 / 37.38 * 0.977,
+            1e-3,
+        );
+    }
+
+    #[test]
+    fn folds_keep_the_length_of_the_beds() {
+        // For low folds the length grows by (π A/λ)²: 1/(1 − e) = 1 + π² a².
+        let e = 1e-3;
+        near(rocks::fold_height(e), e.sqrt() / std::f64::consts::PI, 0.01);
+        // Biot (1961): 2π h (R/6)^(1/3).
+        near(
+            rocks::fold_length(1.0, 48.0),
+            4.0 * std::f64::consts::PI,
+            1e-12,
+        );
+        // Grains are kept: 40 % of a bed of mud at the top, 1 − 0.6/e at 2 km.
+        near(
+            rocks::pressed(1.0, 2000.0),
+            0.4 / (1.0 - 0.6 / std::f64::consts::E),
+            1e-12,
+        );
+    }
+
+    #[test]
+    fn shells_are_replaced_or_lost() {
+        let (stone, lost) = rocks::replaced(1e8, 3e-4);
+        near(stone, 0.25, 1e-9);
+        near(stone + lost, 1.0, 1e-9);
+    }
+
+    #[test]
+    fn hollows_grow_at_the_rate_and_stop() {
+        near(rocks::eaten(1.0, 1.0, 0.1), 1e-3, 0.01);
+        near(rocks::eaten(1e6, 1.0, 0.1), 0.09, 1e-9);
+    }
+
+    #[test]
+    fn caves_grow_by_the_calcium_of_the_soil() {
+        // 0.48 mol/m³ under open air, and the cube root of the pressure (Stumm & Morgan).
+        near(rocks::dissolved(4e-4), 0.48, 0.1);
+        near(
+            rocks::dissolved(2e-2) / rocks::dissolved(4e-4),
+            50f64.cbrt(),
+            0.02,
+        );
+        // 0.01–0.3 mm a year are measured (unverified); no growth without a difference.
+        let rate = 1e3 * rocks::dripstone(0.02, 0.002);
+        assert!((0.01..0.3).contains(&rate), "{rate}");
+        assert_eq!(rocks::dripstone(0.002, 0.002), 0.0);
+        // The form widens upwards.
+        assert!(rocks::ideal(3.0) > rocks::ideal(2.0) && rocks::ideal(1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn floods_build_a_cone_of_the_slope_that_they_need() {
+        let (n, cell, load, floods) = (120usize, 10.0, 20.0, 6000usize);
+        let slope = |need: f64| {
+            let f = rocks::Floods::run((n, cell), need, None, floods, load, 3, |_, _| 0.0);
+            // No more lies there than the floods brought; a part has left over the edges.
+            let lies: f64 = f.h.iter().sum();
+            let share = lies / (load * floods as f64);
+            assert!((0.5..1.05).contains(&share), "{share}");
+            let h = |j: usize| (50..70).map(|i| f.h[j * n + i]).sum::<f64>() / 20.0;
+            (h(15) - h(45)) / (30.0 * cell)
+        };
+        // Channels wind, so that the ground falls a little less than they do.
+        let (a, b) = (slope(0.05), slope(0.1));
+        assert!((0.4..1.0).contains(&(a / 0.05)), "{a}");
+        near(b / a, 2.0, 0.25);
+    }
+
+    #[test]
+    fn glaciers_carry_what_falls_on_them() {
+        let s = ice::stream(520.0, 7e-3, G).unwrap();
+        // Ice through a section is all that has gathered above it.
+        let i = 25;
+        let gathered: f64 = (0..=i)
+            .filter(|&k| s.thick[k] > 1.0)
+            .map(|k| s.gain[k] * s.dx)
+            .sum();
+        near(s.thick[i] * s.speed[i] / 1.25, gathered, 0.1);
+        assert!((60.0..400.0).contains(&s.thick.iter().copied().fold(0.0, f64::max)));
+        assert!(s.end() < 90.0 * s.dx);
+    }
+
+    #[test]
+    fn narrow_bergs_roll_and_wide_ones_stand() {
+        // Critical width over height √(6 r (1 − r)).
+        let r = ice::ICE / ice::SEA;
+        let least = (6.0 * r * (1.0 - r)).sqrt();
+        let tilt = |k: f64| {
+            ice::roll(k * least * 100.0, 100.0, 0.02, 60.0, G)
+                .tilt
+                .abs()
+        };
+        assert!(tilt(0.6) > 0.6, "{}", tilt(0.6));
+        assert!(tilt(1.3) < 0.05, "{}", tilt(1.3));
+        // Archimedes: afloat at rest the share r is under water.
+        near(
+            ice::sunk(50.0, 100.0, 50.0 - 100.0 * r, 0.0).0,
+            5000.0 * r,
+            1e-9,
+        );
+    }
+
+    #[test]
+    fn sea_ice_thickens_as_the_root_of_the_cold() {
+        // Stefan without snow: √(2 k ΔT t / (ρ L)), 120 days at 23.13 K below freezing.
+        let h = ice::frozen(120.0, -25.0, 0.0).unwrap();
+        near(
+            h,
+            f64::sqrt(2.0 * 2.1 * 23.13 * 120.0 * 86_400.0 / (917.0 * 3.34e5)),
+            5e-3,
+        );
+        assert!(ice::frozen(120.0, -25.0, 0.15).unwrap() < h);
+    }
+
+    #[test]
+    fn warm_summers_thaw_deeper() {
+        near(
+            ice::thawed(90.0, 10.0).unwrap() / ice::thawed(90.0, 5.0).unwrap(),
+            2f64.sqrt(),
+            1e-9,
+        );
+        assert!((0.3..1.5).contains(&ice::thawed(90.0, 5.0).unwrap()));
+        assert!((0.05..0.9).contains(&ice::heaved(600.0).unwrap()));
+    }
+
+    #[test]
+    fn whirls_are_as_deep_as_their_speed_allows() {
+        // Lamb and Oseen: the depth at the middle is Γ² ln 2 / (4π² g · 2 ν t) with v² /(g r) summed over r.
+        let (gamma, nu, age) = (60.0, 0.1, 20.0);
+        let k = gamma * gamma / (4.0 * std::f64::consts::PI.powi(2) * G);
+        // ∫ (1 − e^(−r²/a))² / r³ dr = ln 2 / a.
+        near(
+            coast::hollow(gamma, nu, age, 0.0, G),
+            k * 2f64.ln() / (4.0 * nu * age),
+            0.01,
+        );
+    }
+
+    #[test]
+    fn freak_waves_are_three_times_as_high_and_obey_their_equation() {
+        let (a, k, omega) = (2.0, 0.03, 0.54);
+        let size = |x, t| {
+            let (re, im) = coast::breather(x, t, a, k, omega);
+            f64::hypot(re, im)
+        };
+        near(size(0.0, 0.0), 3.0, 1e-12);
+        near(size(1e6, 0.0), 1.0, 1e-3);
+        // i A_t = ± ((ω/8k²) A_xx + (ω k²/2)|A|² A).
+        let f = |x, t| coast::breather(x, t, a, k, omega);
+        let (x, t, dx, dt) = (90.0, 60.0, 0.5, 0.5);
+        let (p, q, m) = (f(x + dx, t), f(x - dx, t), f(x, t));
+        let bend = |a: f64, b: f64, c: f64| (a + b - 2.0 * c) / (dx * dx);
+        let own = 0.5 * omega * k * k * a * a * (m.0 * m.0 + m.1 * m.1);
+        let c = omega / (8.0 * k * k);
+        let right = (
+            c * bend(p.0, q.0, m.0) + own * m.0,
+            c * bend(p.1, q.1, m.1) + own * m.1,
+        );
+        let (late, soon) = (f(x, t + dt), f(x, t - dt));
+        let left = (
+            -(late.1 - soon.1) / (2.0 * dt),
+            (late.0 - soon.0) / (2.0 * dt),
+        );
+        let sign = if left.0 * right.0 + left.1 * right.1 > 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+        let off = (left.0 - sign * right.0).hypot(left.1 - sign * right.1);
+        assert!(off < 1e-3 * right.0.hypot(right.1), "{off}");
+    }
+
+    #[test]
+    fn the_tide_turns_twice_a_day() {
+        let day = 24.841_2 * 3600.0;
+        near(coast::tide(1.5, 0.0), 1.5, 1e-12);
+        near(coast::tide(1.5, 0.25 * day), -1.5, 1e-9);
+        near(coast::tide(1.5, 0.5 * day), 1.5, 1e-9);
     }
 }

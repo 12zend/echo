@@ -132,10 +132,10 @@ pub(super) fn glacier(cx: &Cx) -> Result<Parts, String> {
         let s = way(z);
         let p = v(x, 0.0, z);
         let d = x - middle(z);
-        let floor = ice.at(&ice.bed, s.clamp(0.0, 7100.0)) - low - 0.03 * (z.max(0.0)).min(600.0);
+        let floor = ice.at(&ice.bed, s.clamp(0.0, 7100.0)) - low - 0.03 * z.clamp(0.0, 600.0);
         let q = d.abs() / half(z);
         // Trough of a glacier: flat floor and steep sides, then ridges.
-        let side = 95.0 * q.powi(2).min(4.0) + 185.0 * (q - 1.6).max(0.0).min(4.5);
+        let side = 95.0 * q.powi(2).min(4.0) + 185.0 * (q - 1.6).clamp(0.0, 4.5);
         let ridge = 1.0
             - 1.2 * noise(seed + 1, p * (1.0 / 640.0), 1).abs()
             - 0.6 * noise(seed + 2, p * (1.0 / 260.0), 1).abs()
@@ -195,8 +195,7 @@ pub(super) fn glacier(cx: &Cx) -> Result<Parts, String> {
         } else {
             0.0
         };
-        let hump =
-            2.2 * noise(seed + 8, p * (1.0 / 21.0), 5) + 0.9 * (1.0 - step(0.0, 9.0, line)) * -1.0;
+        let hump = 2.2 * noise(seed + 8, p * (1.0 / 21.0), 5) + 0.9 * (step(0.0, 9.0, line) - 1.0);
         Some((y + hump - cut, cut))
     };
     // Stones that fell on the ice where two arms meet travel down in bands.
@@ -222,7 +221,7 @@ pub(super) fn glacier(cx: &Cx) -> Result<Parts, String> {
             let ragged = noise(seed + 10, m * (1.0 / 45.0), 5);
             let on = top(m.x, m.z).filter(|t| t.0 > rock(m.x, m.z) - 0.4);
             if let Some((_, cut)) = on {
-                if m.y > snow_line + 45.0 * ragged && n.y > 0.55 {
+                if ice.at(&ice.gain, way(m.z)) + 0.32 * ragged > 0.0 && n.y > 0.55 {
                     3
                 } else if band(m.x, m.z) + 0.6 * ragged > 0.62 && cut < 2.0 {
                     2
