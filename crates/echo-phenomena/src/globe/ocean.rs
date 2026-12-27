@@ -187,7 +187,7 @@ fn ocean_eddies(cx: &Cx) -> Result<Parts, String> {
     )?);
     let sky = |e: f64, s: f64| -> [Column; 1] {
         let (x, z) = (e / 1e3, s / 1e3);
-        let c = fair(seed + 60, x, z, 0.05 + cx.get("clouds"));
+        let c = fair(seed + 60, x, z, 0.17 + cx.get("clouds"));
         [Column {
             base: 800.0,
             top: 1300.0 + 1500.0 * c,

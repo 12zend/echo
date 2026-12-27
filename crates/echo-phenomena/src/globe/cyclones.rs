@@ -210,11 +210,21 @@ fn midlatitude_cyclone(cx: &Cx) -> Result<Parts, String> {
             0.0,
         );
         let spot = rough(seed + 7, v(x / 13.0, 0.0, z / 13.0), 5, 0.75);
+        // The showers come in groups with gaps.
+        let group = ramp(
+            -0.45,
+            0.25,
+            rough(seed + 11, v(x / 260.0, 0.0, z / 260.0), 4, 0.55),
+        );
         let open = cold
+            * (0.15 + 0.85 * group)
             * ramp(
                 0.40,
                 1.0,
-                (-((c1 - c0) / 0.24).powi(2)).exp() * (0.95 + 0.9 * wander) + 0.9 * spot,
+                (-((c1 - c0) / 0.24).powi(2)).exp() * (0.95 + 0.9 * wander)
+                    + 1.15 * spot
+                    + 0.3 * group
+                    - 0.25,
             );
         // Warm side: decks of low clouds and small heaps.
         let warm = 1.0 - ramp(-160.0, -30.0, north);
@@ -226,12 +236,12 @@ fn midlatitude_cyclone(cx: &Cx) -> Result<Parts, String> {
         let edge = (1.0
             - ramp(1000.0, 1290.0, x.abs() + rag).max(ramp(760.0, 990.0, z.abs() + rag)))
             * (1.0 - ramp(1240.0, 1300.0, x.abs()).max(ramp(940.0, 1000.0, z.abs())));
-        let top = 5.5 + 3.4 * main + 1.6 * line + 1.5 * bumps * main;
+        let top = 5.5 + 3.4 * main + 1.6 * line + (2.6 * bumps + 1.3 * thread) * main;
         [
             Column {
                 base: 900.0,
                 top: 1e3 * top.clamp(2.0, 11.5),
-                depth: edge * (30.0 * thick * (1.0 + 0.5 * texture).max(0.1) + 26.0 * line),
+                depth: edge * (30.0 * thick * (1.0 + 1.1 * texture).max(0.06) + 26.0 * line),
             },
             Column {
                 base: 8.2e3,

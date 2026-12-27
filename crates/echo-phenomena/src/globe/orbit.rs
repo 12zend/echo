@@ -671,7 +671,10 @@ mod tests {
         let (clear, green, chalk) = (water(0.05, 0.0), water(5.0, 0.0), water(0.5, 0.03));
         assert!(clear[2] > 3.0 * clear[1] && clear[2] > 0.02 && clear[2] < 0.15);
         assert!(green[1] > green[2] && green[2] < 0.3 * clear[2]);
-        assert!(chalk[1] > 5.0 * green[1]);
+        // By hand at 550 nm, near the middle of the green: pure water takes 0.0565 1/m and the algae some
+        // 0.004 1/m, 0.033 1/m is thrown back, so that 0.5·0.033/(0.0605 + 0.033) = 0.18 returns.
+        assert!((chalk[1] - 0.18).abs() < 0.02, "{chalk:?}");
+        assert!(chalk[1] > green[1] && green[1] > clear[1]);
         for (a, b) in [(0.05, 0.0), (1.0, 0.01), (20.0, 0.1)] {
             let (p, q) = (water(a, b), tint(a, b));
             assert!((0..3).all(|k| (p[k] - q[k]).abs() < 0.004), "{p:?} {q:?}");

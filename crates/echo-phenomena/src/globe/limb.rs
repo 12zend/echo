@@ -39,9 +39,9 @@ struct Glow {
     lines: &'static [(f64, f64)],
 }
 
-/// Green and red lines of oxygen, sodium and the bands of hydroxyl. Columns of a year of an active Sun
+/// Green and red lines of oxygen, and sodium (25 R) with the bands of hydroxyl in one layer. Columns of a year of an active Sun
 /// (Leinert et al. 1998, table 13; unverified); the red line is that of the quiet hours after midnight.
-const GLOWS: [Glow; 4] = [
+const GLOWS: [Glow; 3] = [
     Glow {
         peak: 97e3,
         wide: 6e3,
@@ -61,22 +61,19 @@ const GLOWS: [Glow; 4] = [
         lines: &[(630.0, 1.0)],
     },
     Glow {
-        peak: 90e3,
-        wide: 5e3,
-        made: 1e7,
-        shine: 1.0,
-        quench: 0.0,
-        column: 25.0,
-        lines: &[(589.3, 1.0)],
-    },
-    Glow {
-        peak: 87e3,
+        peak: 88e3,
         wide: 5e3,
         made: 1e8,
         shine: 1.0,
         quench: 0.0,
-        column: 290.0,
-        lines: &[(622.0, 0.07), (650.0, 0.14), (686.0, 0.27), (730.0, 0.52)],
+        column: 315.0,
+        lines: &[
+            (589.3, 0.08),
+            (622.0, 0.06),
+            (650.0, 0.13),
+            (686.0, 0.25),
+            (730.0, 0.48),
+        ],
     },
 ];
 
@@ -177,7 +174,7 @@ fn limb_airglow(cx: &Cx) -> Result<Parts, String> {
     let drift = 60.0 * cx.time;
     let mut volumes = Vec::new();
     for (k, glow) in GLOWS.iter().enumerate() {
-        let line = [green, red, 1.0, 1.0][k] * make * cx.get("strength");
+        let line = [green, red, 1.0][k] * make * cx.get("strength");
         // Photons per second and cubic metre against the height, every kilometre.
         let share = glow.column * 1e10 / glow.sum()?;
         let table = (0..=340)

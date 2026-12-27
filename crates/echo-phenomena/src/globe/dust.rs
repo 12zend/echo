@@ -213,13 +213,14 @@ pub(super) const DUST_PLUME: Phenomenon = Phenomenon {
 mod tests {
     use super::*;
 
-    /// Grains of 0.1 mm start to move at 0.21 to 0.22 m/s at the ground (Bagnold 1941), which is a wind of
-    /// some 5 m/s over smooth ground; far above that the sand grows with the third power of the wind.
+    /// Grains of 0.1 mm start to move at `0.1 √(ρ_p g d/ρ)` = 0.147 m/s at the ground (Bagnold 1941), which
+    /// is a wind of 3.39 m/s at 10 m over ground with a roughness of 1 mm (logarithmic wind). Far above that
+    /// the sand grows with the third power of the wind.
     #[test]
     fn dust_needs_a_strong_wind() {
         let cx = Cx::new(library::params(), DUST_PLUME.inputs, &[], 0.0).unwrap();
-        assert!(moved(&cx, 4.0).unwrap() == 0.0);
-        assert!(moved(&cx, 6.0).unwrap() > 0.0);
+        assert!(moved(&cx, 3.3).unwrap() == 0.0);
+        assert!(moved(&cx, 3.5).unwrap() > 0.0);
         let steep = (moved(&cx, 200.0).unwrap() / moved(&cx, 100.0).unwrap()).log2();
         assert!((2.95..3.1).contains(&steep), "{steep}");
     }
