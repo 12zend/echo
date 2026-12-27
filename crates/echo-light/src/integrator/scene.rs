@@ -428,6 +428,8 @@ pub struct Scene {
     /// Set by [`Self::use_extended`] or by the content.
     extended: bool,
     polarizing: bool,
+    /// Holds curtains.
+    veiled: bool,
     lights: Cache,
 }
 
@@ -461,6 +463,7 @@ impl Scene {
             clear: false,
             extended: false,
             polarizing: false,
+            veiled: false,
             lights: Cache::default(),
         }
     }
@@ -644,11 +647,35 @@ impl Scene {
             .sum()
     }
 
+    /// Whether curtains hang in the scene.
+    pub(crate) fn is_veiled(&self) -> bool {
+        self.veiled
+    }
+
+    /// Whether a part of an opening lies above the plane through `x` with the normal `n`.
+    pub(crate) fn portal_above(&self, x: Vec3<f64>, n: Vec3<f64>) -> bool {
+        self.portals.iter().any(|p| {
+            let near = p.origin - x;
+            [
+                near,
+                near + p.edge_u,
+                near + p.edge_v,
+                near + p.edge_u + p.edge_v,
+            ]
+            .iter()
+            .any(|c| c.dot(n) > 1e-6)
+        })
+    }
+
     /// Adds a primitive.
     ///
     /// Terms: PH-08-002
     pub fn push(&mut self, primitive: Primitive) {
         self.extended |= primitive.material.is_extended();
+        self.veiled |= matches!(
+            &primitive.material.surface,
+            SpectralSurface::Extended(e) if e.is_veil()
+        );
         self.polarizing |= matches!(
             &primitive.material.surface,
             SpectralSurface::Extended(e) if e.is_polarizing()

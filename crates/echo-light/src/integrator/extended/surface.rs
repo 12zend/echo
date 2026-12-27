@@ -230,12 +230,77 @@ pub struct Real {
     pub relief: Option<Grain>,
     /// Share of the diffuse light that leaves at the back.
     pub through: f64,
+    /// Cloth.
+    pub weave: Weave,
     /// Frame of the fields.
     pub to_local: ToLocal,
     /// `1 − K` of the face, seen from inside.
     escape: f64,
     /// What a flat boundary lets through of even light, over the same for `alpha` in steps of 1/8.
     passes: [f64; 9],
+}
+
+/// What makes a sheet of threads differ from a sheet of paper. All zero: no cloth.
+///
+/// Terms: PH-08-007, PH-08-011, PH-08-022
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Weave {
+    /// Share of the sheet that is open between the threads, seen straight on.
+    pub open: f64,
+    /// Share of the light through the threads that keeps about its direction: clear fibres are lenses that
+    /// spread it a little.
+    pub ahead: f64,
+    /// Width of that spread, rad.
+    pub spread: f64,
+    /// Optical depth of the loose fibres that stand off the threads.
+    pub fuzz: f64,
+}
+
+impl Weave {
+    /// Open share along a ray with the cosine `mu`. Threads are cylinders: seen at the angle θ across it, a
+    /// thread of the width `d` covers `d √(1 + tan²θ)` of the sheet. The two directions of the cloth share
+    /// the slope of the ray.
+    ///
+    /// Terms: PH-08-011
+    fn gap(&self, mu: f64) -> f64 {
+        if self.open <= 0.0 {
+            return 0.0;
+        }
+        let covered = 1.0 - self.open.min(1.0).sqrt();
+        let mu2 = (mu * mu).max(1e-6);
+        let wide = (1.0 + 0.5 * (1.0 - mu2) / mu2).sqrt();
+        (1.0 - covered * wide).max(0.0).powi(2)
+    }
+
+    /// Density (1/sr) of the light that went on within the spread, at the cosine `c` from straight on.
+    fn onward(&self, c: f64) -> f64 {
+        let k = 1.0 / (self.spread * self.spread).max(1e-6);
+        k / (2.0 * PI * (1.0 - (-2.0 * k).exp())) * (k * (c - 1.0)).exp()
+    }
+
+    /// What the loose fibres leave of the light on the way in and out, and the light they send back
+    /// themselves (1/sr) for a cloth of the reflectance `rho`. One fibre keeps `√rho`, far more than the cloth,
+    /// where the light meets many: a thin layer that scatters once and
+    /// evenly to all sides (Chandrasekhar 1960, *Radiative Transfer*, §47). Half of what a fibre scatters on the
+    /// way in goes on to the cloth; on the way out half goes on and half comes back to the cloth, which returns
+    /// `rho` of it. The mean of both counts for either way, so that light and eye can change places. At grazing views the layer is long and the cloth gets a bright rim.
+    ///
+    /// Terms: PH-08-007, PH-08-022
+    fn fibres(&self, rho: f64, mu_i: f64, mu_o: f64, back: bool) -> (f64, f64) {
+        if self.fuzz <= 0.0 {
+            return (1.0, 0.0);
+        }
+        let a = rho.sqrt();
+        let (i, o) = (mu_i.max(1e-4), mu_o.max(1e-4));
+        let way = 1.0 / i + 1.0 / o;
+        let left = (-self.fuzz * (1.0 - 0.5 * a - 0.25 * a * rho) * way).exp();
+        let own = if back {
+            a / (4.0 * PI * (i + o)) * -(-self.fuzz * way).exp_m1()
+        } else {
+            0.0
+        };
+        (left, own)
+    }
 }
 
 /// Reflectance of a clear face of the index `n` for unpolarized light at the cosine `c` outside.
@@ -302,6 +367,7 @@ impl Real {
             alpha: Grain::even(0.5),
             relief: None,
             through: 0.0,
+            weave: Weave::default(),
             to_local: ToLocal::identity(),
             escape: t / (index * index),
             passes: std::array::from_fn(|k| t / pass(k as f64 / 8.0)),
@@ -353,7 +419,16 @@ impl Real {
         }
     }
 
-    fn resolve<const N: usize>(&self, hit: &At<N>) -> Event<N> {
+    fn resolve<const N: usize>(&self, hit: &At<N>, draw: &mut Draw) -> Event<N> {
+        // Between the threads.
+        if self.weave.open > 0.0 && draw.next() < self.weave.gap(hit.wo.z) {
+            return Event::Delta(Delta {
+                wi: hit.wo * -1.0,
+                weight: [1.0; N],
+                hero: false,
+                jones: None,
+            });
+        }
         let q = hit.local.map_or(hit.point, |p| p.point);
         let n2 = self.index * self.index;
         let least = if hit.coarse { 2 } else { u8::MAX };
@@ -383,6 +458,7 @@ impl Real {
             index: self.index,
             alpha,
             through: self.through,
+            weave: self.weave,
             gloss,
         };
         Event::Lobe(lobe, [1.0; N], None)
@@ -450,6 +526,7 @@ pub(crate) enum Lobe<const N: usize> {
         index: f64,
         alpha: f64,
         through: f64,
+        weave: Weave,
         /// Chance of the face.
         gloss: f64,
     },
@@ -1013,7 +1090,7 @@ impl Extended {
             Self::Grating(s) => s.resolve(hit, draw),
             Self::Fluorescent(s) => s.resolve(hit, draw),
             Self::Sheet(_) => Event::Sheet,
-            Self::Real(s) => s.resolve(hit),
+            Self::Real(s) => s.resolve(hit, draw),
             Self::Retro(s) => {
                 let albedo = std::array::from_fn(|i| s.albedo.eval(hit.lambdas[i]) * hit.tint[i]);
                 let lobe = Lobe::Retro {
@@ -1062,6 +1139,7 @@ impl Extended {
                 let (s, ..) = f.stack(point, l, front);
                 respond(&s, cos, l).transmittance
             })),
+            Self::Real(r) if r.weave.open > 0.0 => Some([r.weave.gap(cos); N]),
             _ => None,
         }
     }
@@ -1071,11 +1149,17 @@ impl Extended {
         matches!(self, Self::Sheet(s) if !matches!(s.kind, SheetKind::Filter(_)))
     }
 
+    /// Whether the surface is a curtain: it spreads the light of the opening that it covers.
+    pub(crate) fn is_veil(&self) -> bool {
+        matches!(self, Self::Real(r) if r.weave.open > 0.0 && r.through > 0.0)
+    }
+
     /// Whether light goes straight on through the surface.
     pub(crate) fn is_straight(&self) -> bool {
         match self {
             Self::Sheet(_) => true,
             Self::Film(f) => f.is_free(),
+            Self::Real(r) => r.weave.open > 0.0,
             _ => false,
         }
     }
@@ -1117,16 +1201,30 @@ impl<const N: usize> Lobe<N> {
             index,
             alpha,
             through,
+            weave,
             ..
         } = self
         {
             if wo.z <= 0.0 || wi.z == 0.0 {
                 return 0.0;
             }
-            let share = if wi.z > 0.0 { 1.0 - through } else { *through };
+            let share = if wi.z > 0.0 {
+                1.0 - through
+            } else {
+                *through * (1.0 - weave.ahead)
+            };
             let pass = |mu: f64| 1.0 - rough_face(*index, mu, *alpha);
             let under = pass(wi.z.abs()) * pass(wo.z) * ground[i] / PI;
             let mut f = share * under;
+            if weave.ahead > 0.0 && wi.z < 0.0 {
+                // Symmetric in both directions, and it keeps the light to the second order of the spread.
+                let slant = (wo.z.max(0.02) * (-wi.z).max(0.02)).sqrt();
+                f += through * weave.ahead * ground[i] * weave.onward(-wi.dot(wo)) / slant;
+            }
+            if weave.fuzz > 0.0 {
+                let (left, own) = weave.fibres(ground[i], wi.z.abs(), wo.z, wi.z > 0.0);
+                f = f * left + own;
+            }
             if wi.z > 0.0 && *index > 1.0 {
                 let h = (wi + wo).normalized();
                 let g = Ggx::new(*alpha);
@@ -1174,6 +1272,7 @@ impl<const N: usize> Lobe<N> {
         if let Self::Real {
             alpha,
             through,
+            weave,
             gloss,
             ..
         } = self
@@ -1181,8 +1280,15 @@ impl<const N: usize> Lobe<N> {
             if wo.z <= 0.0 {
                 return 0.0;
             }
-            let share = if wi.z > 0.0 { 1.0 - through } else { *through };
+            let share = if wi.z > 0.0 {
+                1.0 - through
+            } else {
+                *through * (1.0 - weave.ahead)
+            };
             let mut p = (1.0 - gloss) * share * wi.z.abs() / PI;
+            if weave.ahead > 0.0 {
+                p += (1.0 - gloss) * through * weave.ahead * weave.onward(-wi.dot(wo));
+            }
             if wi.z > 0.0 && *gloss > 0.0 {
                 p += gloss * Ggx::new(*alpha).reflection_pdf(wo, wi);
             }
@@ -1199,12 +1305,22 @@ impl<const N: usize> Lobe<N> {
         }
     }
 
+    /// Share of the samples of a matte surface that are worth sending to the openings.
+    pub(crate) fn openness(&self) -> f64 {
+        match self {
+            Self::Real { weave, gloss, .. } if weave.open <= 0.0 => 0.5 * (1.0 - gloss),
+            Self::Lambert(_) | Self::Under { .. } => 0.5,
+            _ => 0.0,
+        }
+    }
+
     /// Direction towards the light.
     pub(crate) fn sample(&self, wo: Vec3<f64>, draw: &mut Draw) -> Option<Vec3<f64>> {
         let (a, b) = (draw.next(), draw.next());
         if let Self::Real {
             alpha,
             through,
+            weave,
             gloss,
             ..
         } = self
@@ -1216,6 +1332,15 @@ impl<const N: usize> Lobe<N> {
             let (s, c) = (2.0 * PI * b).sin_cos();
             let q = a.sqrt();
             let side = if *through > 0.0 && draw.next() < *through {
+                if weave.ahead > 0.0 && draw.next() < weave.ahead {
+                    let k = 1.0 / (weave.spread * weave.spread).max(1e-6);
+                    let mu = 1.0 + (a + (1.0 - a) * (-2.0 * k).exp()).ln() / k;
+                    return Some(crate::volume::heterogeneous::scatter_direction(
+                        wo * -1.0,
+                        mu.clamp(-1.0, 1.0),
+                        b,
+                    ));
+                }
                 -1.0
             } else {
                 1.0

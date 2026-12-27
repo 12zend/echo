@@ -1085,10 +1085,37 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
                     if let Some(l) = switched {
                         lambdas = l;
                     }
-                    let Some(wi_local) = lobe.sample(wo_local, &mut draw) else {
-                        break;
+                    // Curtains shine, but no lamp table knows them. Behind curtains a part of the samples goes
+                    // to the openings; the density is that of both ways together, so the mean stays.
+                    let aim = if scene.is_veiled() && scene.portal_above(hit.point, normal) {
+                        lobe.openness()
+                    } else {
+                        0.0
                     };
-                    let wi = frame.to_world(wi_local);
+                    let density = |dir: Vec3<f64>, l: Vec3<f64>| {
+                        let p = lobe.pdf(l, wo_local);
+                        if aim > 0.0 {
+                            (1.0 - aim) * p + aim * scene.portal_solid_angle_pdf(hit.point, dir)
+                        } else {
+                            p
+                        }
+                    };
+                    let aimed = if aim > 0.0 && draw.next() < aim {
+                        scene
+                            .sample_portal_point(draw.next(), draw.next(), draw.next())
+                            .map(|q| (q - hit.point).normalized())
+                    } else {
+                        None
+                    };
+                    let (wi, wi_local) = match aimed {
+                        Some(d) => (d, frame.to_local(d)),
+                        None => {
+                            let Some(l) = lobe.sample(wo_local, &mut draw) else {
+                                break;
+                            };
+                            (frame.to_world(l), l)
+                        }
+                    };
                     let exit = exitant_frame(wo, wi);
                     let p_k = to_vertex::<N, POL>(&pending, &exit, &incident);
                     let respond = |dir: Vec3<f64>, _: Kind| {
@@ -1108,7 +1135,7 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
                         } else {
                             pending
                         };
-                        (lobe.pdf(l, wo_local), (value, m))
+                        (density(dir, l), (value, m))
                     };
                     let site = Site {
                         scene,
@@ -1124,7 +1151,7 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
                     site.direct::<POL>(&respond, &|_| medium, &mut out, &mut draw);
                     left_water = 0;
                     coarse = true;
-                    let pdf = lobe.pdf(wi_local, wo_local);
+                    let pdf = density(wi, wi_local);
                     if pdf <= 0.0 || !open(wi, wi_local) {
                         break;
                     }

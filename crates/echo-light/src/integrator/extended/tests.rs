@@ -667,6 +667,109 @@ fn a_real_material_keeps_the_light() {
     assert!((0.88..1.01).contains(&bumpy), "{bumpy}");
 }
 
+/// Cloth of threads that absorb nothing keeps the light as well: sheer, and with loose fibres, which scatter
+/// once and so lose a little.
+#[test]
+fn cloth_keeps_the_light() {
+    let shine = |weave: surface::Weave, through: f64| {
+        let Extended::Real(mut m) = real(0.999, 1.0, through, 0.0) else {
+            unreachable!()
+        };
+        m.weave = weave;
+        let mut s = sky(1.0);
+        s.push(sphere([0.0; 3], 1.0, ext(Extended::Real(m))));
+        let look = |x: f64| mean(&s, ray([0.0, 0.0, 5.0], [x, 0.2, 0.0]), 40_000).0;
+        (look(0.3), look(0.93))
+    };
+    let sheer = surface::Weave {
+        open: 0.3,
+        ahead: 0.6,
+        spread: 0.25,
+        fuzz: 0.0,
+    };
+    let (a, b) = shine(sheer, 0.6);
+    assert!(
+        (0.93..1.01).contains(&a) && (0.80..1.01).contains(&b),
+        "{a} {b}"
+    );
+    let furry = surface::Weave {
+        fuzz: 0.15,
+        ..surface::Weave::default()
+    };
+    let (a, b) = shine(furry, 0.0);
+    assert!(
+        (0.90..1.01).contains(&a) && (0.75..1.01).contains(&b),
+        "{a} {b}"
+    );
+}
+
+/// A floor behind a curtain: the samples that aim at the opening do not change the mean, only the noise.
+#[test]
+fn aiming_at_the_window_keeps_the_mean() {
+    let look = |aim: bool| {
+        let mut s = sky(1.0);
+        let wall = |a: Vec3<f64>, u: Vec3<f64>, v: Vec3<f64>| {
+            let t = TriangleMesh::new(vec![a, a + u, a + u + v, a + v], vec![[0, 1, 2], [0, 2, 3]]);
+            Mesh::new(t.unwrap())
+        };
+        let v = Vec3::new;
+        let grey = || real(0.6, 1.0, 0.0, 0.0);
+        // A closed box with a window of 1 m² in the wall at x = 0, which a curtain covers.
+        for (a, u, w) in [
+            (v(0.0, 0.0, 0.0), v(3.0, 0.0, 0.0), v(0.0, 0.0, 3.0)),
+            (v(0.0, 3.0, 0.0), v(3.0, 0.0, 0.0), v(0.0, 0.0, 3.0)),
+            (v(3.0, 0.0, 0.0), v(0.0, 3.0, 0.0), v(0.0, 0.0, 3.0)),
+            (v(0.0, 0.0, 0.0), v(3.0, 0.0, 0.0), v(0.0, 3.0, 0.0)),
+            (v(0.0, 0.0, 3.0), v(3.0, 0.0, 0.0), v(0.0, 3.0, 0.0)),
+            (v(0.0, 0.0, 0.0), v(0.0, 1.0, 0.0), v(0.0, 0.0, 3.0)),
+            (v(0.0, 2.0, 0.0), v(0.0, 1.0, 0.0), v(0.0, 0.0, 3.0)),
+            (v(0.0, 1.0, 0.0), v(0.0, 1.0, 0.0), v(0.0, 0.0, 1.0)),
+            (v(0.0, 1.0, 2.0), v(0.0, 1.0, 0.0), v(0.0, 0.0, 1.0)),
+        ] {
+            s.push(Primitive::new(wall(a, u, w), ext(grey())));
+        }
+        let Extended::Real(mut m) = real(0.9, 1.0, 0.6, 0.0) else {
+            unreachable!()
+        };
+        m.weave.open = 0.2;
+        s.push(Primitive::new(
+            wall(v(0.05, 0.9, 0.9), v(0.0, 1.2, 0.0), v(0.0, 0.0, 1.2)),
+            ext(Extended::Real(m)),
+        ));
+        if aim {
+            s.add_portal(crate::integrator::Portal::new(
+                v(0.0, 1.0, 1.0),
+                v(0.0, 1.0, 0.0),
+                v(0.0, 0.0, 1.0),
+            ));
+        }
+        mean(&s, ray([2.0, 1.5, 1.5], [1.2, 0.0, 1.4]), 60_000).0
+    };
+    let (blind, aimed) = (look(false), look(true));
+    assert!((aimed / blind - 1.0).abs() < 0.04, "{blind} {aimed}");
+}
+
+/// The Sun goes straight through the gaps of a net, less at a slant, and the light behind is the open share.
+#[test]
+fn the_sun_shines_through_a_net() {
+    let behind = |open: f64, slant: f64| {
+        let Extended::Real(mut m) = real(0.0, 1.0, 0.0, 0.0) else {
+            unreachable!()
+        };
+        m.weave.open = open;
+        let mut s = sky(1.0);
+        s.push(Primitive::new(
+            Shape::Plane(Plane::new(Vec3::zero(), Vec3::new(0.0, 0.0, 1.0))),
+            ext(Extended::Real(m)),
+        ));
+        mean(&s, ray([0.0, 0.0, 1.0], [slant, 0.0, 0.0]), 60_000).0
+    };
+    assert!((behind(0.4, 0.0) - 0.4).abs() < 0.01);
+    // Threads cover 1 − √0.4 of each direction; at 45° they look √1.5 times as wide.
+    let slant = (1.0 - (1.0 - 0.4f64.sqrt()) * 1.5f64.sqrt()).powi(2);
+    assert!((behind(0.4, 1.0) - slant).abs() < 0.01);
+}
+
 /// A rough bright ground under an even sky stays bright towards the horizon.
 #[test]
 fn rough_ground_is_not_black_at_grazing_angles() {
