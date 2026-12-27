@@ -6,6 +6,7 @@
 //! Terms: PH-14-065, PH-15-033
 
 mod animals;
+mod clot;
 mod colonies;
 mod face;
 mod micro;
@@ -32,9 +33,11 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
     micro::OSMOSIS_CELLS,
     micro::CILIA,
     micro::CHEMOTAXIS,
+    clot::BLOOD_CLOT,
     colonies::BACTERIA_COLONY,
     colonies::MYCELIUM,
     colonies::LICHEN_SYMBIOSIS,
+    colonies::CORAL,
     skin::VEINS_ENTRY,
     skin::SCAB,
     skin::SWEATING_SKIN,

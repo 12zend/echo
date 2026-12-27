@@ -680,16 +680,20 @@ fn mimosa(cx: &Cx) -> Result<Parts, String> {
     stalks.add(Surf::tube(&path, 12, |i| 0.0021 - 0.00003 * i as f64));
     // Azimuth, place on the stem, length of the stalk, touched.
     let fronds = [
-        (1.15f64, 0.50, 0.062, true),
-        (3.55, 0.62, 0.055, false),
-        (2.35, 0.86, 0.045, false),
-        (5.6, 0.93, 0.036, false),
-        (4.6, 0.30, 0.060, false),
+        (0.75f64, 0.66, 0.060, true),
+        (3.35, 0.74, 0.056, false),
+        (2.15, 0.52, 0.058, false),
+        (5.2, 0.84, 0.050, false),
+        (4.1, 0.40, 0.062, false),
+        (1.7, 0.95, 0.036, false),
+        (5.9, 0.28, 0.058, false),
+        (3.0, 0.20, 0.050, false),
+        (0.1, 0.985, 0.026, false),
     ];
     for (f, (azimuth, on, stalk, touched)) in fronds.into_iter().enumerate() {
         let u = |j: u32, c: u32| rng.uniform_f64(j, f as u32, c);
         let foot = stem(on);
-        let arm = 0.062 * (0.85 + 0.3 * u(0, 0)) * (stalk / 0.06f64).sqrt();
+        let arm = 0.070 * (0.85 + 0.3 * u(0, 0)) * (stalk / 0.06f64).sqrt();
         // Time since the signal passed a place at the distance `d` along the way from the tip.
         let since = |d: f64| {
             if touched {
@@ -807,7 +811,7 @@ pub(super) const MIMOSA: Phenomenon = Phenomenon {
         SEED,
     ],
     duration: Some(9.0),
-    view: View::new([0.10, 0.30, 0.30], [0.018, 0.150, 0.015], 32.0, ROOM),
+    view: View::new([0.10, 0.315, 0.26], [0.022, 0.158, 0.015], 32.0, ROOM),
     build: mimosa,
 };
 
@@ -1340,7 +1344,7 @@ fn autumn_leaves(cx: &Cx) -> Result<Parts, String> {
         fall += 1;
         let u = |c| rng.uniform_f64(i, 0, c);
         let c = v(0.62 * (u(0) - 0.5), 0.0, 0.42 * (u(1) - 0.55));
-        if u(2) > smooth(-0.35, 0.35, noise(seed + 60, c * 9.0, 2)) {
+        if u(2) > smooth(-0.75, 0.45, noise(seed + 60, c * 9.0, 2)) {
             continue;
         }
         let size = 0.052 * (0.55 + 0.75 * u(3));
@@ -1411,7 +1415,7 @@ pub(super) const AUTUMN_LEAVES: Phenomenon = Phenomenon {
     inputs: &[
         input("loss", "1 日に減る葉緑素の割合", "1/日", 0.13, 0.01, 0.5),
         input("spread", "葉ごとの日数のずれ", "日", 9.0, 0.0, 20.0),
-        input("count", "枚数", "1", 62.0, 1.0, 120.0),
+        input("count", "枚数", "1", 70.0, 1.0, 120.0),
         SEED,
     ],
     duration: Some(32.0 * 86_400.0),
@@ -1419,7 +1423,7 @@ pub(super) const AUTUMN_LEAVES: Phenomenon = Phenomenon {
         [0.03, 0.42, 0.33],
         [0.0, 0.0, 0.012],
         34.0,
-        Light::Day(38.0, 215.0),
+        Light::Day(40.0, 140.0),
     ),
     build: autumn_leaves,
 };
@@ -1471,9 +1475,10 @@ fn photosynthesis_bubbles(cx: &Cx) -> Result<Parts, String> {
     let mut bubbles = Surf::default();
     let shoots = [
         (0.000, 0.012, 0.118, 0.10),
-        (-0.034, -0.008, 0.150, -0.12),
-        (0.036, -0.016, 0.142, 0.20),
-        (0.018, -0.045, 0.185, 0.05),
+        (-0.003, 0.004, 0.119, -0.02),
+        (0.024, 0.008, 0.1155, 0.03),
+        (-0.034, -0.012, 0.150, -0.12),
+        (0.036, -0.045, 0.185, 0.05),
         (-0.062, -0.040, 0.170, 0.10),
         (0.068, -0.048, 0.165, -0.10),
         (-0.018, -0.060, 0.200, -0.05),
@@ -1662,9 +1667,9 @@ pub(super) const PHOTOSYNTHESIS_BUBBLES: Phenomenon = Phenomenon {
     ],
     duration: Some(20.0),
     view: View::new(
-        [0.016, 0.124, 0.090],
-        [0.013, 0.1225, 0.0],
-        17.0,
+        [0.016, 0.128, 0.090],
+        [0.0155, 0.1265, 0.0],
+        13.5,
         Light::Bare(35.0, 330.0),
     ),
     build: photosynthesis_bubbles,

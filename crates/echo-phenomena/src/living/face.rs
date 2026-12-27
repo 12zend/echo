@@ -436,7 +436,9 @@ fn hair(cx: &Cx) -> Result<Parts, String> {
         let layer = 0.0008 + 0.011 * u(3) * u(3);
         let size = long * (0.93 + 0.09 * u(4)) * if u(5) < 0.05 { 0.6 + 0.4 * u(6) } else { 1.0 };
         let ds = size / f64::from(steps);
-        let mut d = (v(0.35 * side, 0.1, 0.35) + n * 0.7).normalized();
+        // Combed: it starts along the skin, a little away from the parting.
+        let comb = v(0.55 * side, -0.9, 0.35);
+        let mut d = ((comb - n * comb.dot(n)).normalized() + n * 0.10).normalized();
         let mut path = Vec::with_capacity(steps as usize + 1);
         path.push(p);
         let mut length = 0.0f64;
@@ -515,7 +517,7 @@ pub(super) const HAIR: Phenomenon = Phenomenon {
     label: "伸びる髪のつや",
     group: Group::Life,
     terms: &["PH-15-043", "PH-08-083"],
-    about: "後ろから見た髪。切りそろえた髪が月に 1 cm ほどの一定の速さで伸びる。一本ずつが細い円柱なので、光の帯が毛の向きと直角に伸びて見える（形から出る異方性の反射）。毛の曲がりは、太さとかたさと重さから決まる長さ（約 5 cm）で下へ向く簡単な規則で、色は決めた値、毛どうしの押し合いは入れない。本数は実物（10 万本ほど）より少ない。毛の中を通る光は入れない",
+    about: "後ろから見た髪。切りそろえた髪が月に 1 cm ほどの一定の速さで伸びる。一本ずつが細い円柱なので、光の帯が毛の向きと直角に伸びて見える（形から出る異方性の反射）。毛の曲がりは、櫛でとかした向きから、太さとかたさと重さで決まる長さ（約 5 cm）で下へ向く簡単な規則で、色は決めた値、毛どうしの押し合いは入れない。本数は実物（10 万本ほど）より少ない。毛の中を通る光は入れない",
     inputs: &[
         input("cut", "切った長さ", "cm", 20.0, 3.0, 60.0),
         input("thick", "毛の太さ", "µm", 95.0, 40.0, 150.0),

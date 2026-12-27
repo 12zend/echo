@@ -758,6 +758,227 @@ pub(super) const LICHEN_SYMBIOSIS: Phenomenon = Phenomenon {
     build: lichen_symbiosis,
 };
 
+// ---------------------------------------------------------------- coral
+
+/// Reflectance at `nm` of coral with `cells` million algae on each cm² over its white skeleton: light crosses
+/// the tissue twice, and even light goes twice as far in a layer as it is thick. Bands of chlorophyll a and c and of peridinin with 0.35 of peak absorbance (ln) for a
+/// million cells (order of magnitude, unverified).
+///
+/// Terms: PH-14-071
+fn coral_reflectance(cells: f64, nm: f64) -> f64 {
+    let band = |m: f64, w: f64| bell(nm, m, w);
+    let algae = band(438.0, 24.0)
+        + 0.55 * band(465.0, 18.0)
+        + 0.80 * band(500.0, 34.0)
+        + 0.25 * band(545.0, 22.0)
+        + 0.10 * band(630.0, 16.0)
+        + 0.22 * band(600.0, 60.0)
+        + 0.60 * band(675.0, 11.0);
+    // Clean aragonite throws back about 0.8 of the light.
+    0.8 * (-4.0 * 0.35 * cells * algae).exp()
+}
+
+fn coral(cx: &Cx) -> Result<Parts, String> {
+    let seed = cx.count("seed") as u64;
+    let rng = Rng::new(seed, 0xC02A);
+    let help = cx.si("bio.plants_animals.mutualism")?.clamp(0.0, 0.9);
+    // Both partners gain as in the model of mutual help; a gain of one stands for 2 million algae on a cm².
+    let cells = 2.0 * (partners(help) - 1.0);
+    let tone = |share: f64| super::tissue::colour(|l| coral_reflectance(cells * share, l));
+    let r0 = 0.075;
+    // Lumpy dome.
+    let dome = |d: V| {
+        let r = r0 * (1.0 + 0.16 * noise(seed + 1, d * 2.0, 3));
+        v(d.x * r * 1.15, d.y * r * 0.80, d.z * r)
+    };
+    let up = |d: V| {
+        let e = crate::shapes::perpendicular(d);
+        let f = d.cross(e);
+        let h = 0.02;
+        let at = |q: V| dome(q.normalized());
+        let (a, b) = (at(d + e * h) - at(d - e * h), at(d + f * h) - at(d - f * h));
+        let n = a.cross(b).normalized();
+        if n.dot(d) < 0.0 { n * -1.0 } else { n }
+    };
+    let count = cx.count("polyps") as u32;
+    let mut parts = Vec::new();
+    let spots: Vec<V> = (0..count)
+        .map(|i| {
+            let u = |c| rng.uniform_f64(i, 0, c);
+            let y = 1.0 - 1.08 * (f64::from(i) + 0.5) / f64::from(count) + 0.02 * (u(0) - 0.5);
+            let y = y.min(1.0);
+            let a = 2.399_963 * f64::from(i) + 0.10 * (u(1) - 0.5);
+            let s = (1.0 - y * y).max(0.0).sqrt();
+            v(s * a.cos(), y, s * a.sin())
+        })
+        .collect();
+    // Skin between the polyps with a low wall about each.
+    let gap = (2.0 * PI * 1.08 / f64::from(count.max(1))).sqrt();
+    let around = |a: f64, w: f64| {
+        let (s, c) = (2.0 * PI * a).sin_cos();
+        let t = 1.75 * w.max(1e-4);
+        v(t.sin() * c, t.cos(), -t.sin() * s)
+    };
+    let near = |d: V| {
+        spots
+            .iter()
+            .map(|q| (*q - d).norm())
+            .fold(f64::MAX, f64::min)
+            / gap
+    };
+    let table: Vec<[f64; 3]> = (0..=40).map(|i| tone(f64::from(i) / 20.0)).collect();
+    let shade = |x: f64| {
+        let q = (x * 20.0).clamp(0.0, 39.99);
+        mix(table[q as usize], table[q as usize + 1], q.fract())
+    };
+    parts.push(sheet(
+        [420, 200],
+        |a, w| {
+            let d = around(a, w);
+            let q = near(d);
+            dome(d) + up(d) * (0.0011 * bell(q, 0.36, 0.10) - 0.0010 * bell(q, 0.0, 0.2))
+        },
+        [1400, 700],
+        |a, w| {
+            let d = around(a, w);
+            shade(0.55 + 0.35 * noise(seed + 2, d * 30.0, 3) + 0.4 * bell(near(d), 0.0, 0.25))
+        },
+        ground(
+            0.12,
+            0.02,
+            1.35,
+            grain(0.35, (0.2, 0.7), vec![fractal([0.003; 3], 3, 0.1, 1711)]),
+            vec![fractal([0.0008; 3], 3, 5e-5, 1712)],
+            1710,
+        )
+        .made()?,
+    )?);
+    // Polyps: a short stem with a mouth disc and two rings of tentacles, algae inside but few in the tips.
+    let arms = 20u32;
+    let sort = 6u32;
+    let mut stems = Vec::new();
+    let mut tips = Vec::new();
+    for m in 0..sort {
+        let u = |i: u32, c: u32| rng.uniform_f64(i, 10 + m, c);
+        let mut s = Surf::lathe(
+            &[
+                (0.0024, -0.002),
+                (0.0021, 0.002),
+                (0.0020, 0.005),
+                (0.0024, 0.0072),
+                (0.0026, 0.0078),
+                (0.0020, 0.0082),
+                (0.0010, 0.0080),
+                (0.0006, 0.0085),
+                (0.0003, 0.0080),
+                (0.0, 0.0074),
+            ],
+            28,
+        );
+        let mut knobs = Surf::default();
+        for i in 0..arms {
+            let a = 2.0 * PI * (f64::from(i) + 0.35 * (u(i, 0) - 0.5)) / f64::from(arms);
+            let out = v(a.cos(), 0.0, a.sin());
+            let low = if i % 2 == 0 { 0.75 } else { 0.25 };
+            let long = 0.0062 * (0.75 + 0.5 * u(i, 1));
+            let n = 9;
+            let mut p = out * 0.0023 + v(0.0, 0.0078, 0.0);
+            let mut path = vec![p];
+            for j in 0..n {
+                let t = f64::from(j) / f64::from(n);
+                let lift: f64 = 1.15 - low + (0.9 * u(i, 2) - 0.7) * t;
+                let side = v(-out.z, 0.0, out.x) * (0.8 * (u(i, 3) - 0.5) * t);
+                let d = (out * lift.cos() + v(0.0, lift.sin(), 0.0) + side).normalized();
+                p = p + d * (long / f64::from(n));
+                path.push(p);
+            }
+            s.add(Surf::tube(&path, 8, |j| {
+                0.00060 * (1.0 - 0.45 * j as f64 / f64::from(n))
+            }));
+            knobs.add(super::tools::ball(p, v(0.00048, 0.00048, 0.00048), 7));
+        }
+        stems.push(shared(s, true)?);
+        tips.push(shared(knobs, true)?);
+    }
+    let copies: Vec<HerdCopy> = spots
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            let u = |c| rng.uniform_f64(i as u32, 1, c);
+            let at = dome(*d);
+            // The swell bends them back and forth, a little later farther on.
+            let sway = 0.24 * (2.0 * PI * cx.time / 4.0 - 26.0 * at.x - 9.0 * at.z).sin();
+            let lean = v(sway + 0.25 * (u(0) - 0.5), 0.0, 0.25 * (u(1) - 0.5));
+            HerdCopy {
+                mesh: (u(2) * f64::from(sort)) as _,
+                rotation: upright((up(*d) + lean).normalized(), 2.0 * PI * u(3)),
+                scale: (0.80 + 0.35 * u(4)) * (gap * r0 / 0.0085).clamp(0.6, 1.6),
+                position: at,
+            }
+        })
+        .collect();
+    parts.push(herd(
+        stems,
+        copies.clone(),
+        stuff::glaze(shade(0.85), 0.45, 1715)?,
+    ));
+    parts.push(herd(tips, copies, stuff::glaze(shade(0.12), 0.45, 1717)?));
+    // Sand and rubble below, blue water behind.
+    let floor = Surf::grid(300, 240, false, |a, b| {
+        let p = v(1.6 * (a - 0.5), 0.0, 0.5 - 1.3 * b);
+        p + v(0.0, -0.012 + 0.018 * noise(seed + 5, p * 7.0, 4), 0.0)
+    });
+    parts.push(floor.round(stuff::sand("sand_del2_dry", 1719)?)?);
+    let mut rubble = Surf::default();
+    for i in 0..420u32 {
+        let u = |c| rng.uniform_f64(i, 2, c);
+        let (x, z) = (0.8 * (u(0) - 0.5), 0.26 - 0.62 * u(1));
+        let r = 0.003 + 0.016 * u(2).powi(4);
+        let mut b = super::tools::ball(v(0.0, 0.0, 0.0), v(r, 0.6 * r, r * (0.5 + 0.8 * u(3))), 9);
+        b.map(|p| {
+            super::tools::spun(
+                p * (1.0 + 0.5 * noise(seed + 70 + u64::from(i), p * (0.9 / r), 3)),
+                2.0 * PI * u(4),
+                v(
+                    x,
+                    0.018 * noise(seed + 5, v(x, 0.0, z) * 7.0, 4) - 0.012 + 0.3 * r,
+                    z,
+                ),
+            )
+        });
+        rubble.add(b);
+    }
+    parts.push(rubble.round(stuff::stone("rock_limestone", 1721)?)?);
+    parts.push(super::tools::glowing(
+        [1, 1],
+        |a, b| v(3.0 * (a - 0.5), -0.3 + 1.6 * b, -0.8),
+        [600, 400],
+        |a, b| {
+            let f = 1.0 + 0.10 * noise(seed + 9, v(4.0 * a, 3.0 * b, 0.0), 3);
+            [0.02 * f, (0.07 + 0.22 * b) * f, (0.22 + 0.42 * b) * f]
+        },
+        crate::rgb::sampled(|l| 1.6e6 * crate::rgb::d65(l)),
+    )?);
+    Ok(parts.into())
+}
+
+pub(super) const CORAL: Phenomenon = Phenomenon {
+    id: "coral",
+    label: "藻と暮らすサンゴ",
+    group: Group::Life,
+    terms: &["PH-14-071"],
+    about: "サンゴの体の中には褐虫藻が住み、光合成の糖を渡し、代わりに住みかと養分を受け取る。互いに助け合う二つの集まりの式から藻の数を求め、葉緑素とペリジニンの吸収で白い骨格の色を茶に変える。助け合いの強さを 0 にすると藻がいなくなり骨格の白になる。藻の数の目安と吸収の強さは桁の代表値（未照合）。ポリプの形と並び、うねりで揺れる角度、後ろの水の明るさは決めた値と乱数。サンゴ自身の蛍光と、水による光の色の変化は入れない",
+    inputs: &[input("polyps", "ポリプの数", "1", 520.0, 60.0, 700.0), SEED],
+    duration: Some(8.0),
+    view: View::new(
+        [0.05, 0.098, 0.265],
+        [0.0, 0.034, 0.0],
+        32.0,
+        Light::Bare(55.0, 130.0),
+    ),
+    build: coral,
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -776,5 +997,20 @@ mod tests {
     fn partners_reach_twice_the_number() {
         assert!((partners(0.5) - 2.0).abs() < 1e-6);
         assert!((partners(0.0) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn algae_turn_the_skeleton_brown() {
+        let c = |n: f64| super::super::tissue::colour(|l| coral_reflectance(n, l));
+        assert!(c(0.0).iter().all(|x| (x - 0.8).abs() < 1e-9));
+        let brown = c(2.0);
+        assert!(brown[0] > brown[1] && brown[1] > brown[2]);
+        // Four times 0.35 for each million, times the two bands that reach 675 nm.
+        assert!(
+            (coral_reflectance(1.0, 675.0) / 0.8
+                - (-1.4f64 * (0.60 + 0.22 * bell(675.0, 600.0, 60.0))).exp())
+            .abs()
+                < 0.01
+        );
     }
 }

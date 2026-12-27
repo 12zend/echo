@@ -359,6 +359,12 @@ mod tests {
         for (x, deep) in [(0.0, 12.0), (15.0, 1.0)] {
             assert!(u.ratios(x, deep, 1.0, &nm).iter().all(|r| *r > 0.97));
         }
+        // Red falls most, blue least: the skin turns towards grey and blue.
+        let skin = echo_body::skin_optics::optics::SkinState::resting();
+        let far = colour(|nm| skin.reflectance(nm));
+        let t = UnderSkin::new(1.0, 0.65, 3000).tint(0.0, 1.0, 1.5, |nm| skin.reflectance(nm));
+        println!("tint {t:?} skin {far:?}");
+        assert!(t[0] < t[1] && t[1] < t[2], "{t:?}");
         // A very wide pool right under the face looks like thick blood.
         let pool = u.ratios(0.0, 0.0, 400.0, &[620.0])[0];
         let [skin, _, _] = u.absorb(620.0);
