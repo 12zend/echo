@@ -2,21 +2,23 @@
 //!
 //! Terms: PH-09-024, PH-09-025
 
+use std::f64::consts::PI;
+use std::sync::Arc;
+
 use echo_atmos::thunderstorm::charge::{
     ChargeColumn, ChargeColumnConfig, ChargeTransferLaw, ColumnBoundary, breakdown_field,
 };
 use echo_core::rng::Rng;
 use echo_core::units::{Area, Quantity, Temperature, Time, Velocity};
-use echo_light::geometry::{Shape, Sphere};
-use echo_light::integrator::{Material, Primitive};
-use std::f64::consts::PI;
+use echo_light::integrator::extended::VolumeEmission;
+use rayon::prelude::*;
 
 use super::limb::towns;
-use super::orbit::{Column, Globe, ramp, rough};
+use super::orbit::{Column, DROPS, Globe, nodes, placed_with, ramp, rough};
 use super::{SEED, text};
 use crate::gallery::{Light, View};
-use crate::shapes::v;
-use crate::{Cx, Group, Parts, Phenomenon, flat, input, rgb};
+use crate::shapes::{V, v};
+use crate::{Cx, Group, Parts, Phenomenon, input, rgb};
 
 /// Height of a layer of the storm, m.
 const LAYER: f64 = 500.0;
@@ -118,10 +120,10 @@ fn thunderstorm_flashes(cx: &Cx) -> Result<Parts, String> {
             },
         ]
     };
-    let half = 270e3;
-    let clouds = globe.clouds(([-half; 2], [half; 2]), 15.5e3, [400, 70, 400], sky)?;
     let mut primitives = vec![globe.sea(6.0, [0.0; 3])?];
     primitives.extend(towns(&globe, seed + 3, cx.get("towns")));
+    // Points of light: place on the globe, height, and the power that they send out, W.
+    let mut balls: Vec<(V, f64, f64)> = Vec::new();
     // Flashes that begin while the shutter is open. Each cell has its own beat, which charging sets.
     for (i, [x, z, r]) in cells.iter().enumerate() {
         if !pause.is_finite() {
@@ -134,13 +136,9 @@ fn thunderstorm_flashes(cx: &Cx) -> Result<Parts, String> {
         for n in first..=last {
             let u = |k| u(1 + (n + 100_000) as u32, k);
             // A flash sends out some 10 MJ of light, nearly white (typical order; unverified). The channel
-            // is drawn as a few balls along its way through the cloud.
+            // stands as a few points along its way through the cloud.
             let energy = 1e7 * (-(1.0 - u(0)).max(1e-6).ln());
             let parts = 5;
-            let size = 260.0;
-            let area = 4.0 * PI * size * size * f64::from(parts);
-            let bright = energy / open / (PI * area) / 300e-9;
-            let light = rgb::sampled(|l| bright * (550e-9 / l.value()).powf(1.5));
             let (mut a, mut b, mut h) = (
                 1e3 * (x + 0.5 * r * (u(1) - 0.5)),
                 1e3 * (z + 0.5 * r * (u(2) - 0.5)),
@@ -148,16 +146,77 @@ fn thunderstorm_flashes(cx: &Cx) -> Result<Parts, String> {
             );
             for k in 0..parts as u32 {
                 let q = |j: u32| u(4 + 3 * k + j);
-                primitives.push(Primitive::new(
-                    Shape::Sphere(Sphere::new(globe.point(a, b, h), size)),
-                    Material::lambertian(flat(0.5)).with_emission_spectrum(light.clone()),
-                ));
+                balls.push((globe.point(a, b, h), h, energy / open / f64::from(parts)));
                 a += 5200.0 * (q(0) - 0.5);
                 b += 5200.0 * (q(1) - 0.5);
                 h = (h + 1900.0 * q(2)).min(11.2e3);
             }
         }
     }
+    // Light that is scattered many times spreads like heat. A cloud with the reduced scattering `σ′` around a
+    // point source of the power `P` holds the fluence `3σ′P/4π (1/r − 1/r′)`, where `r′` is measured from the
+    // mirror image of the source in a plane `0.71/σ′` above the top. Each metre sends `σ′/4π` of it to the eye
+    // and dims what lies behind.
+    let half = 270e3;
+    let n = 540usize;
+    let step = 2.0 * half / (n - 1) as f64;
+    let columns: Vec<[Column; 2]> = (0..n * n)
+        .into_par_iter()
+        .map(|i| {
+            let at = |k: usize| k as f64 * step - half;
+            sky(at(i % n), at(i / n))
+        })
+        .collect();
+    let low = globe.point(half, half, 0.0).y;
+    let deep = 15.5e3;
+    let span = (v(-half, low, -half), v(half, deep, half));
+    let count = [360, ((deep - low) / 330.0) as usize, 360];
+    let dense = |p: V| -> (f64, f64) {
+        let (e, s, h) = globe.place(p);
+        let k = |a: f64| (((a + half) / step).round().max(0.0) as usize).min(n - 1);
+        let mut sum = 0.0;
+        let mut top: f64 = 0.0;
+        for c in &columns[k(s) * n + k(e)] {
+            if c.depth > 0.0 {
+                let inside = ramp(c.base - 200.0, c.base + 200.0, h)
+                    * (1.0 - ramp(c.top - 250.0, c.top + 250.0, h));
+                sum += (1.0 - DROPS) * c.depth / (c.top - c.base).max(300.0) * inside;
+                top = top.max(c.top);
+            }
+        }
+        (sum, top)
+    };
+    // Reduced scattering in the middle of a tower, 1/m.
+    let usual = (1.0 - DROPS) * 70.0 / 12e3;
+    let field = nodes(span, count, |p| dense(p).0)?;
+    let shine = nodes(span, count, |p| {
+        let (here, top) = dense(p);
+        if here <= 0.0 {
+            return 0.0;
+        }
+        let up = globe.place(p).2;
+        let sum: f64 = balls
+            .iter()
+            .map(|(at, h, power)| {
+                let d = *at - p;
+                let r = d.dot(d).sqrt();
+                if r > 60e3 {
+                    return 0.0;
+                }
+                // Within one free path the light has not spread yet.
+                let r = r.max(1.0 / usual);
+                let across = (r * r - (up - h).powi(2)).max(0.0);
+                let plane = top.max(*h) + 0.71 / usual;
+                let far = (across + (2.0 * plane - h - up).powi(2)).sqrt();
+                power * 3.0 * usual / (4.0 * PI) * (1.0 / r - 1.0 / far).max(0.0)
+            })
+            .sum();
+        here * sum / (4.0 * PI)
+    })?;
+    // The light is spread over the 300 nm that are seen, more of it in the blue.
+    let light = rgb::sampled(|l| (550e-9 / l.value()).powf(1.5) / 300e-9);
+    let glow = VolumeEmission::Field(Arc::new(shine.0), light);
+    let clouds = placed_with(field, 1.0, glow)?;
     Ok(Parts {
         primitives,
         volumes: vec![clouds],
@@ -170,7 +229,7 @@ pub(super) const THUNDERSTORM_FLASHES: Phenomenon = Phenomenon {
     label: "軌道から見た夜の雷雲",
     group: Group::Air,
     terms: &["PH-09-024", "PH-09-025"],
-    about: "高さ 420 km から見た夜の雷雲。霰と氷の粒がぶつかって電荷が分かれ、上下にたまる。その電場が放電を始める強さになるまでの時間を雲の柱で計算し、光る間隔にする。稲妻は雲の中にあり、散乱された光で雲が内側から光る。1 枚はシャッターを開けていた間に始まった稲妻を全て写す。粒の数、1 回の光の量は代表値、雲の並びと光る順、街の明かりは乱数",
+    about: "高さ 420 km から見た夜の雷雲。霰と氷の粒がぶつかって電荷が分かれ、上下にたまる。その電場が放電を始める強さになるまでの時間を雲の柱で計算し、光る間隔にする。稲妻は雲の中にあり、散乱された光が拡散して雲が内側から光る（拡散の式）。1 枚はシャッターを開けていた間に始まった稲妻を全て写す。粒の数、1 回の光の量は代表値、雲の並びと光る順、街の明かりは乱数",
     inputs: &[
         input("updraft", "上昇流", "m/s", 6.0, 2.0, 8.0),
         input("exposure", "シャッターを開ける時間", "s", 10.0, 0.1, 60.0),

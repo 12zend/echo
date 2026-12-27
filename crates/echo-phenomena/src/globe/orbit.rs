@@ -36,7 +36,7 @@ use crate::shapes::{Surf, V, v};
 use crate::{Cx, flat, phases, rgb, stuff};
 
 /// Asymmetry of the scattering by drops and ice crystals in the visible, about 0.85 (drops; unverified).
-const DROPS: f64 = 0.85;
+pub(super) const DROPS: f64 = 0.85;
 /// Asymmetry that the clouds are drawn with. Light that is scattered many times spreads alike when
 /// `σ (1 − g)` is the same (van de Hulst 1980, similarity).
 const DRAWN: f64 = 0.35;
@@ -391,12 +391,13 @@ pub(super) fn placed(
     Ok(cloud(l, absorb, scatter, phase)?.placed(&map))
 }
 
-/// Values of a box that shine and leave the light that passes alone.
+/// Values of a box that shine and take the share `absorb` of the light that passes.
 pub(super) fn placed_with(
     (l, map): (Lattice, ToLocal),
+    absorb: f64,
     light: VolumeEmission,
 ) -> Result<Volume, String> {
-    Ok(cloud(l, flat(0.0), flat(0.0), phases::hg(0.0)?)?
+    Ok(cloud(l, flat(absorb), flat(0.0), phases::hg(0.0)?)?
         .with_emission(light)
         .placed(&map))
 }

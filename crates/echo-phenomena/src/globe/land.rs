@@ -146,7 +146,7 @@ fn river_plume(cx: &Cx) -> Result<Parts, String> {
                 let (x, z) = (e / 1e3, s / 1e3);
                 let n = rough(seed + 41, v(x / 12.0, 0.0, z / 12.0), 6, 0.6);
                 let field = lot(seed, (x / 0.5) as i64, (z / 0.4) as i64, 7);
-                let farm = mix(soil, grass, 0.25 + 0.6 * field);
+                let farm = mix(soil, grass, 0.5 + 0.5 * field);
                 let wood = ramp(-0.15, 0.25, n + level(x, z) / 900.0);
                 let c = mix(farm, trees, wood);
                 let land = coast(x, z) < 0.0 && river(x, z) < 0.0;
@@ -184,7 +184,7 @@ pub(super) const RIVER_PLUME: Phenomenon = Phenomenon {
     inputs: &[
         input("flow", "川の流量", "m³/s", 12_000.0, 500.0, 200_000.0),
         input("mud", "川の土の濃さ", "g/m³", 180.0, 0.0, 2000.0),
-        input("grain", "土の粒の直径", "µm", 6.0, 1.0, 60.0),
+        input("grain", "土の粒の直径", "µm", 10.0, 1.0, 60.0),
         input("latitude", "緯度", "°", 40.0, 10.0, 70.0),
         input("clouds", "雲の多さ", "1", 0.0, -1.0, 1.0),
         SEED,
@@ -283,13 +283,25 @@ fn monsoon(cx: &Cx) -> Result<Parts, String> {
                 let up = height(x, z);
                 let n = rough(seed + 41, v(x / 110.0, 0.0, z / 110.0), 7, 0.6);
                 // The slope to the sea is wet all year; behind the range rain is scarce.
-                let wet = (1.0 - ramp(60.0, 110.0, d)) * 0.55 + 1.1 * rain + 0.35 * n - 0.15;
+                let wet = (1.0 - ramp(60.0, 110.0, d)) * 0.55 + 1.1 * rain + 0.55 * n + 0.08;
+                // Rivers keep a green strip, stony ground shows through the dry soil.
+                let bed = rough(seed + 43, v(x / 130.0, 0.0, z / 130.0), 6, 0.55).abs();
+                let wet = wet + 0.45 * ramp(0.035, 0.0, bed);
+                let bare = mix(
+                    soil,
+                    rock,
+                    0.75 * ramp(
+                        -0.35,
+                        0.55,
+                        rough(seed + 42, v(x / 60.0, 0.0, z / 60.0), 7, 0.62) + up / 1500.0,
+                    ),
+                );
                 let plants = mix(
                     grass,
                     trees,
                     ramp(0.3, 0.9, wet - 0.3 * ramp(110.0, 160.0, d)),
                 );
-                let c = mix(soil, plants, ramp(0.0, 0.8, wet));
+                let c = mix(bare, plants, ramp(0.0, 0.8, wet));
                 let c = mix(
                     c,
                     mix(rock, soil, 0.5),
@@ -322,7 +334,7 @@ fn monsoon(cx: &Cx) -> Result<Parts, String> {
                     595.0,
                     z.abs() + 50.0 * mid,
                 ));
-            let tower = ramp(0.50, 1.15, damp + 0.55 * mid + 0.45 * big + 0.28 * small) * edge;
+            let tower = ramp(0.62, 1.45, damp + 0.85 * mid + 0.60 * big + 0.28 * small) * edge;
             let veil = ramp(0.35, 1.2, damp + 0.6 * big + 0.3 * mid) * edge;
             let heap = fair(seed + 8, x, z, -0.25 + 0.35 * damp) * edge;
             [
@@ -362,7 +374,7 @@ pub(super) const MONSOON: Phenomenon = Phenomenon {
     view: View::new(
         [-250e3, 1500e3, 620e3],
         [20e3, 0.0, 10e3],
-        32.0,
+        24.0,
         Light::Space(52.0, 110.0),
     ),
     build: monsoon,
@@ -447,9 +459,10 @@ fn urban_heat_snow(cx: &Cx) -> Result<Parts, String> {
         for [a, b, r] in &towns {
             let (dx, dz) = (x - a, z - b);
             // Towns grow along the roads that lead out of them.
-            let arms = 0.28 * (5.0 * dz.atan2(dx) + a).cos().max(0.0);
+            let d = dx.hypot(dz).max(1e-6);
+            let arms = 0.75 * rough(seed + 4, v(1.7 * dx / d + *a, *b, 1.7 * dz / d), 3, 0.6);
             let q = dx.hypot(dz) / r;
-            most = most.max(1.0 - ramp(0.45, 1.25, q * (1.0 - arms) + 0.5 * n));
+            most = most.max(1.0 - ramp(0.7, 1.35, q * (1.0 - arms) + 1.1 * n));
         }
         most
     };
@@ -542,7 +555,7 @@ pub(super) const URBAN_HEAT_SNOW: Phenomenon = Phenomenon {
     about: "705 km の高さから見た、雪の日の数日後の街。建物は日の光を多く吸い、空に逃げる熱を遮り、人の出す熱も加わって、周りの雪原より温かい。街の占める割合ごとに地面の熱の出入りを 1 日計算し、0 ℃ を越えた分だけ雪を溶かす。溶ける速さの係数と家並みの広がりは代表値、街・畑・森の並びは乱数で、実在の街ではない",
     inputs: &[
         input("snow", "積もった雪（水にして）", "mm", 12.0, 0.0, 80.0),
-        input("days", "雪がやんでからの日数", "日", 1.5, 0.0, 20.0),
+        input("days", "雪がやんでからの日数", "日", 3.0, 0.0, 20.0),
         input("air", "気温", "°C", -3.0, -25.0, 10.0),
         input("heat", "人の出す熱", "W/m²", 20.0, 0.0, 200.0),
         input("size", "街の半径", "km", 10.0, 1.0, 20.0),

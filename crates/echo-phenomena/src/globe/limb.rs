@@ -13,7 +13,7 @@ use echo_atmos::upper_and_chemistry::{
 };
 use echo_core::rng::Rng;
 use echo_light::geometry::{Shape, Sphere};
-use echo_light::integrator::extended::VolumeEmission;
+use echo_light::integrator::extended::{Volume, VolumeEmission};
 use echo_light::integrator::{Material, Primitive};
 
 use super::orbit::{Column, Globe, Span, nodes, placed_with, ramp, rough, water};
@@ -159,6 +159,48 @@ pub(super) fn towns(globe: &Globe, seed: u64, share: f64) -> Vec<Primitive> {
         .collect()
 }
 
+/// A layer of the glow in a box, `line` times as bright as its known column and with the pattern
+/// `waves(e, s)`.
+fn shining(
+    globe: &Globe,
+    span: &Span,
+    glow: &Glow,
+    line: f64,
+    waves: impl Fn(f64, f64) -> f64 + Sync,
+) -> Result<Volume, String> {
+    // Photons per second and cubic metre against the height, every kilometre.
+    let share = glow.column * 1e10 / glow.sum()?;
+    let table = (0..=340)
+        .map(|i| Ok(line * share * glow.rate(1e3 * f64::from(i))?))
+        .collect::<Result<Vec<f64>, String>>()?;
+    let most = table.iter().copied().fold(1e-300, f64::max);
+    let field = nodes((span.0, span.1), span.2, |p: V| {
+        let (e, s, h) = globe.place(p);
+        let q = (h / 1e3).clamp(0.0, 339.0);
+        let i = q as usize;
+        let a = table[i] + (table[i + 1] - table[i]) * (q - i as f64);
+        if a < 1e-4 * most {
+            0.0
+        } else {
+            a / most * waves(e, s)
+        }
+    })?;
+    let light = rgb::sampled(|l| {
+        let nm = l.value() * 1e9;
+        glow.lines
+            .iter()
+            .map(|(at, part)| {
+                // Photons to all sides, spread over a line 8 nm wide.
+                let energy = 6.626_070_15e-34 * 2.997_924_58e8 / (at * 1e-9);
+                let width = 8e-9 * (2.0 * PI).sqrt();
+                most * part * energy / (4.0 * PI) / width * (-0.5 * ((nm - at) / 8.0).powi(2)).exp()
+            })
+            .sum()
+    });
+    let emit = Arc::new(field.0.clone());
+    placed_with(field, 0.0, VolumeEmission::Field(emit, light))
+}
+
 fn limb_airglow(cx: &Cx) -> Result<Parts, String> {
     let seed = cx.count("seed") as u64;
     let globe = Globe::new(cx)?;
@@ -175,41 +217,12 @@ fn limb_airglow(cx: &Cx) -> Result<Parts, String> {
     let mut volumes = Vec::new();
     for (k, glow) in GLOWS.iter().enumerate() {
         let line = [green, red, 1.0][k] * make * cx.get("strength");
-        // Photons per second and cubic metre against the height, every kilometre.
-        let share = glow.column * 1e10 / glow.sum()?;
-        let table = (0..=340)
-            .map(|i| Ok(line * share * glow.rate(1e3 * f64::from(i))?))
-            .collect::<Result<Vec<f64>, String>>()?;
-        let most = table.iter().copied().fold(1e-300, f64::max);
         let long = if k == 1 { 900.0 } else { 260.0 };
-        let field = nodes((span.0, span.1), span.2, |p: V| {
-            let (e, s, h) = globe.place(p);
-            let q = (h / 1e3).clamp(0.0, 339.0);
-            let i = q as usize;
-            let a = table[i] + (table[i + 1] - table[i]) * (q - i as f64);
-            if a < 1e-4 * most {
-                return 0.0;
-            }
-            // Waves from below make the layers patchy.
+        // Waves from below make the layers patchy.
+        volumes.push(shining(&globe, &span, glow, line, |e, s| {
             let at = v((e / 1e3 - drift) / long, k as f64 * 7.0, s / 1e3 / long);
-            a / most * (1.0 + 1.1 * rough(seed + 5, at, 4, 0.55)).max(0.1)
-        })?;
-        let light = rgb::sampled(|l| {
-            let nm = l.value() * 1e9;
-            glow.lines
-                .iter()
-                .map(|(at, part)| {
-                    // Photons to all sides, spread over a line 8 nm wide.
-                    let energy = 6.626_070_15e-34 * 2.997_924_58e8 / (at * 1e-9);
-                    let width = 8e-9 * (2.0 * PI).sqrt();
-                    most * part * energy / (4.0 * PI) / width
-                        * (-0.5 * ((nm - at) / 8.0).powi(2)).exp()
-                })
-                .sum()
-        });
-        let emit = Arc::new(field.0.clone());
-        let glowing = placed_with(field, VolumeEmission::Field(emit, light))?;
-        volumes.push(glowing);
+            (1.0 + 1.1 * rough(seed + 5, at, 4, 0.55)).max(0.1)
+        })?);
     }
     let mut primitives = vec![globe.sea(7.0, [0.0; 3])?];
     primitives.extend(stars(seed, 900));
@@ -334,5 +347,64 @@ mod tests {
         // The unit of the rates cancels in the picture.
         let one = g.rate(g.peak).unwrap() / g.made;
         assert!((got / (want * one) - 1.0).abs() < 1e-3);
+    }
+
+    /// The picture has the brightness of the slanted layer over black ground: 2.4 to 6 times that of the
+    /// view straight down (van Rhijn), and some six times more again at the edge, where the sight runs along
+    /// the layer without meeting the ground. So the ground near the edge is rightly green.
+    #[test]
+    fn ground_shines_as_the_slanted_layer() {
+        let cx = Cx::new(crate::library::params(), LIMB_AIRGLOW.inputs, &[], 0.0).unwrap();
+        let globe = Globe::new(&cx).unwrap();
+        let (x, z) = (300e3, 1900e3);
+        let low = globe.point(x, z, 0.0).y;
+        let span: Span = (v(-x, low, -z), v(x, 330e3, z), [24, 330, 170]);
+        let glow = &GLOWS[0];
+        let volume = shining(&globe, &span, glow, 1.0, |_, _| 1.0).unwrap();
+        let ball = Sphere::new(v(0.0, -globe.radius, 0.0), globe.radius);
+        let parts = Parts {
+            primitives: vec![Primitive::new(
+                Shape::Sphere(ball),
+                Material::lambertian(flat(0.0)),
+            )],
+            volumes: vec![volume],
+            ..Parts::default()
+        };
+        let view =
+            |eye: V, to: V| View::new([eye.x, eye.y, eye.z], [to.x, to.y, to.z], 0.05, Light::Void);
+        let scene = crate::gallery::stage(parts, &view(V::zero(), V::zero()), cx.params).unwrap();
+        let seen = |eye: V, to: V| {
+            let shot = crate::gallery::shoot(&scene, &view(eye, to), (12, 12), 64, 1);
+            shot.xyz.iter().map(|c| c[1]).sum::<f64>() / shot.xyz.len() as f64
+        };
+        let down = seen(v(0.0, 420e3, 0.0), v(0.0, 0.0, 1.0));
+        let eye = v(0.0, 0.0, HORIZON);
+        // Places on the ground at 300 and 900 km on this side of the edge.
+        for near in [300e3, 900e3] {
+            let to = globe.point(0.0, near, 0.0);
+            let up = (to + v(0.0, globe.radius, 0.0)).normalized();
+            let rise = (eye - to).normalized().dot(up).asin();
+            let want = echo_atmos::upper_and_chemistry::van_rhijn_factor(rise, 97e3, globe.radius)
+                .unwrap();
+            let got = seen(eye, to) / down;
+            assert!((got / want - 1.0).abs() < 0.12, "{near} {got} {want}");
+        }
+        // Along the layer: the sum of its shape over the line of sight that touches the height `t`.
+        let shape = |h: f64| glow.rate(h).unwrap();
+        let aim = v(0.0, 100e3, 0.0);
+        // The line still climbs over the origin: it comes closest to the Earth nearer to the camera.
+        let t = (globe.radius + aim.y) * (aim.y / HORIZON).atan().cos() - globe.radius;
+        let want = (-1500..1500)
+            .map(|i| {
+                let s = 1e3 * (f64::from(i) + 0.5);
+                1e3 * shape((globe.radius + t).hypot(s) - globe.radius)
+            })
+            .sum::<f64>()
+            / glow.sum().unwrap();
+        let got = seen(eye, aim) / down;
+        assert!(
+            want > 25.0 && (got / want - 1.0).abs() < 0.15,
+            "{got} {want}"
+        );
     }
 }
