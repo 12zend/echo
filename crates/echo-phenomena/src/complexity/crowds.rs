@@ -293,7 +293,7 @@ fn traffic_jam(cx: &Cx) -> Result<Parts, String> {
         .iter()
         .map(|&(x, u, a)| {
             // The middle of the car is half a length behind its nose.
-            let t = (x - 2.0) / r;
+            let t = (x - 2.0) / r + PI;
             // Lamps are on while the brake is pressed: slowing by more than the engine does, or standing.
             (
                 v(r * t.cos(), 0.0, -r * t.sin()),
