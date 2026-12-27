@@ -168,6 +168,50 @@ fn ordinary_scenes_keep_their_expectation() {
     }
 }
 
+/// The colours of a path that part at a glass ball are walked one by one: the mean of each stays that of
+/// the plain path tracer, which follows only one.
+#[test]
+fn walking_every_colour_keeps_each_mean() {
+    let glass = Glass::from_function("steep", [0.3, 1.0], |l| 1.9 - 0.6e6 * l.value());
+    let mut scene = sky(0.3);
+    scene.set_sun(sun());
+    scene.push(ground(0.5));
+    scene.push(sphere(
+        [0.0, 0.0, 1.0],
+        0.5,
+        Material::surface(SpectralSurface::dielectric_between(glass, None, 0.0).unwrap()),
+    ));
+    let config = PathConfig::default();
+    let r = ray([0.2, -4.0, 1.2], [0.2, 0.0, 1.1]);
+    let bands = |scene: &Scene| {
+        let rng = Rng::new(11, 1);
+        let n = 60_000;
+        let mut sums = [(0.0, 0.0); 3];
+        for s in 0..n {
+            let w = SampledWavelengths::<N>::sample_hero(rng.uniform_f64(0, s, 2));
+            let l = trace_path(scene, r, &w, &rng, 0, s, &config);
+            let mut one = [0.0; 3];
+            for (v, l) in l.iter().zip(w.nm()) {
+                one[(((l - LAMBDA_MIN_NM) / (LAMBDA_MAX_NM - LAMBDA_MIN_NM) * 3.0) as usize)
+                    .min(2)] += v.value();
+            }
+            for (a, v) in sums.iter_mut().zip(one) {
+                a.0 += v;
+                a.1 += v * v;
+            }
+        }
+        let n = f64::from(n);
+        sums.map(|(a, b)| (a / n, ((b / n - (a / n).powi(2)) / n).sqrt()))
+    };
+    let plain = bands(&scene);
+    scene.use_extended();
+    for (a, b) in plain.into_iter().zip(bands(&scene)) {
+        agree(a, b);
+        // Less noise, though not for nothing: these paths cost four times as much.
+        assert!(b.1 < 0.7 * a.1, "{a:?} {b:?}");
+    }
+}
+
 #[test]
 fn lamps_found_by_sampling_and_by_chance_agree() {
     let lamp = |r: f64| Material::lambertian(flat(0.2)).with_emission(SpectralRadiance::new(r));

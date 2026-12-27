@@ -370,10 +370,7 @@ impl Build {
                 prims.len() / 2
             }
         };
-        self.nodes.push(Node::Inner {
-            bounds,
-            second: 0,
-        });
+        self.nodes.push(Node::Inner { bounds, second: 0 });
         let (left, right) = prims.split_at_mut(mid);
         self.build_range(left);
         let second = self.nodes.len() as u32;
