@@ -396,15 +396,32 @@ pub(super) fn shock(cx: &Cx, thick: f64, hot: f64, cold: f64) -> Result<Vec<(f64
         .collect()
 }
 
+/// Stress (Pa) at which the bottom of the tumbler breaks, the largest that it feels, and the time (s) at which it
+/// breaks.
+pub(crate) struct Shock {
+    pub(crate) limit: f64,
+    pub(crate) most: f64,
+    pub(crate) when: Option<f64>,
+}
+
+/// Cracks that the stress `most` opens where `limit` is enough for one.
+pub(crate) fn cracks(most: f64, limit: f64) -> usize {
+    ((most / limit).powi(2).round() as usize).clamp(1, 7)
+}
+
+pub(crate) fn shocked(cx: &Cx) -> Result<Shock, String> {
+    let limit = strength(1e-6 * cx.get("flaw"))? * cx.si("continuum.fracture.toughness.scale")?;
+    let course = shock(cx, 1e-3 * cx.get("base"), cx.get("hot"), cx.get("cold"))?;
+    let most = course.iter().fold(0.0f64, |m, p| m.max(p.1));
+    let when = course.iter().find(|p| p.1 > limit).map(|p| p.0);
+    Ok(Shock { limit, most, when })
+}
+
 pub(super) fn thermal_shock(cx: &Cx) -> Result<Parts, String> {
-    let (hot, cold) = (cx.get("hot"), cx.get("cold"));
     let seed = cx.count("seed") as u64;
     let base = 1e-3 * cx.get("base");
     let (r, wall, high) = (0.034, 0.0026, 0.098);
-    let limit = strength(1e-6 * cx.get("flaw"))? * cx.si("continuum.fracture.toughness.scale")?;
-    let course = shock(cx, base, hot, cold)?;
-    let most = course.iter().fold(0.0f64, |m, p| m.max(p.1));
-    let when = course.iter().find(|p| p.1 > limit).map(|p| p.0);
+    let Shock { limit, most, when } = shocked(cx)?;
     let glass = Surf::lathe(
         &[
             (0.0, 0.0008),
@@ -447,7 +464,7 @@ pub(super) fn thermal_shock(cx: &Cx) -> Result<Parts, String> {
     ];
     if when.is_some_and(|t| cx.time >= t) {
         // The stored energy goes with the square of the stress; each crack takes the share that one needs.
-        let count = ((most / limit).powi(2).round() as usize).clamp(1, 7);
+        let count = cracks(most, limit);
         let mut cracks = Surf::default();
         let mid = r + 0.5 * wall;
         for i in 0..count {

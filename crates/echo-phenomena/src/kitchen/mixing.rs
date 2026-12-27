@@ -204,27 +204,85 @@ fn fizz(acid: f64, celsius: f64) -> Result<f64, String> {
     Ok(rate * 8.314_462_618 * (celsius + 273.15) / 101_325.0)
 }
 
-fn fizzing_acid(cx: &Cx) -> Result<Parts, String> {
-    let seed = cx.count("seed") as u64;
-    let rng = Rng::new(seed, 0xF122);
-    let (r, high, wall, level) = (0.038, 0.105, 0.002, 0.082);
+/// Half of the length and of the width of the egg, m.
+const EGG: (f64, f64) = (0.0285, 0.0215);
+/// Radius of a bubble that leaves the shell, m, and places where they grow.
+pub(crate) const FULL: f64 = 5.5e-4;
+pub(crate) const SITES: u32 = 1500;
+
+/// Gas that the whole egg gives off, m³/s.
+pub(crate) fn given_off(cx: &Cx) -> Result<f64, String> {
+    let (long, wide) = EGG;
     let gas = fizz(cx.get("acid"), 20.0)?;
-    let vinegar = medium(|l| 1.6 * ((520.0 - l) / 70.0).exp(), |_| 0.0, 0.0)?;
-    let mut parts = tumbler(r, high, wall, level, Some(vinegar))?;
-    // Hen's egg, lying: 57 × 43 mm.
-    let (long, wide) = (0.0285, 0.0215);
-    let c = v(0.0, 0.006 + wide + 0.0004, 0.0);
+    let area = 4.0
+        * PI
+        * ((2.0 * (long * wide).powf(1.6) + (wide * wide).powf(1.6)) / 3.0).powf(1.0 / 1.6);
+    Ok(gas * area)
+}
+
+/// Height of the vinegar, m.
+pub(crate) const LEVEL: f64 = 0.082;
+
+/// Middle of the egg.
+fn middle() -> V {
+    v(0.0, 0.006 + EGG.1 + 0.0004, 0.0)
+}
+
+/// Point of the shell in the unit direction `d`; the egg is blunt on one side.
+fn egg(d: V) -> V {
+    let (long, wide) = EGG;
     let turn = 0.35f64;
-    let egg = |d: V| {
-        // `d` is a unit direction; blunt on one side.
-        let w = wide * (1.0 - 0.13 * d.x);
-        let p = v(long * d.x, w * d.y, w * d.z);
-        c + v(
+    let w = wide * (1.0 - 0.13 * d.x);
+    let p = v(long * d.x, w * d.y, w * d.z);
+    middle()
+        + v(
             p.x * turn.cos() + p.z * turn.sin(),
             p.y,
             p.z * turn.cos() - p.x * turn.sin(),
         )
-    };
+}
+
+/// Place on the shell where the bubbles number `i` grow.
+pub(crate) fn foot(seed: u64, i: u32) -> V {
+    let rng = Rng::new(seed, 0xF122);
+    let u = |k| rng.uniform_f64(i, 1, k);
+    let (y, a) = (2.0 * u(0) - 1.0, 2.0 * PI * u(1));
+    let q = (1.0 - y * y).sqrt();
+    egg(v(q * a.cos(), y, q * a.sin()))
+}
+
+/// Time between two bubbles of that place, and how many have left at `time` with the grown part of the next.
+pub(crate) fn clock(seed: u64, i: u32, period: f64, time: f64) -> (f64, f64) {
+    let rng = Rng::new(seed, 0xF122);
+    let u = |k| rng.uniform_f64(i, 1, k);
+    // Before the first bubble is full only the part since the start has grown.
+    let own = period * (0.5 + u(2));
+    (own, time / own + u(3) * smooth(0.0, period, time))
+}
+
+/// Speed (m/s) with which a bubble of the radius `a` rises.
+pub(crate) fn rising(a: f64) -> Result<f64, String> {
+    Ok(bubble_terminal_velocity(
+        Length::new(a),
+        Density::new(1005.0),
+        Density::new(1.8),
+        Acceleration::new(9.81),
+        Quantity::new(1.1e-3),
+        Quantity::new(1.5e-5),
+        BubbleInterface::Contaminated,
+    )
+    .map_err(text)?
+    .value())
+}
+
+fn fizzing_acid(cx: &Cx) -> Result<Parts, String> {
+    let seed = cx.count("seed") as u64;
+    let rng = Rng::new(seed, 0xF122);
+    let (r, high, wall, level) = (0.038, 0.105, 0.002, LEVEL);
+    let vinegar = medium(|l| 1.6 * ((520.0 - l) / 70.0).exp(), |_| 0.0, 0.0)?;
+    let mut parts = tumbler(r, high, wall, level, Some(vinegar))?;
+    // Hen's egg, lying: 57 × 43 mm.
+    let c = middle();
     let mut shell = ball(v(0.0, 0.0, 0.0), v(1.0, 1.0, 1.0), 90);
     shell.map(egg);
     let brown = {
@@ -257,29 +315,14 @@ fn fizzing_acid(cx: &Cx) -> Result<Parts, String> {
         k
     };
     parts.push(shell.round(brown.made()?)?);
-    let area = 4.0
-        * PI
-        * ((2.0 * (long * wide).powf(1.6) + (wide * wide).powf(1.6)) / 3.0).powf(1.0 / 1.6);
+    let gas = given_off(cx)?;
     // A bubble holds on until buoyancy beats the grip of its foot, at a radius of about 0.55 mm; nuclei
     // share the gas, so each grows as the cube root of the time.
-    let full: f64 = 5.5e-4;
+    let full = FULL;
     let volume = 4.0 / 3.0 * PI * full.powi(3);
-    let sites = 1500u32;
-    let period = f64::from(sites) * volume / (gas * area).max(1e-15);
-    let speed = |a: f64| -> Result<f64, String> {
-        Ok(bubble_terminal_velocity(
-            Length::new(a),
-            Density::new(1005.0),
-            Density::new(1.8),
-            Acceleration::new(9.81),
-            Quantity::new(1.1e-3),
-            Quantity::new(1.5e-5),
-            BubbleInterface::Contaminated,
-        )
-        .map_err(text)?
-        .value())
-    };
-    let up = speed(full)?;
+    let sites = SITES;
+    let period = f64::from(sites) * volume / gas.max(1e-15);
+    let up = rising(full)?;
     let mut bubbles = Vec::new();
     let mut froth = Vec::new();
     let one = |at: V, scale: f64| HerdCopy {
@@ -290,14 +333,9 @@ fn fizzing_acid(cx: &Cx) -> Result<Parts, String> {
     };
     for i in 0..sites {
         let u = |k| rng.uniform_f64(i, 1, k);
-        let (y, a) = (2.0 * u(0) - 1.0, 2.0 * PI * u(1));
-        let q = (1.0 - y * y).sqrt();
-        let d = v(q * a.cos(), y, q * a.sin());
-        let foot = egg(d);
+        let foot = foot(seed, i);
         let out = (foot - c).normalized();
-        // Before the first bubble is full only the part since the start has grown.
-        let own = period * (0.5 + u(2));
-        let clock = cx.time / own + u(3) * smooth(0.0, period, cx.time);
+        let (own, clock) = clock(seed, i, period, cx.time);
         let age = clock.fract();
         let size = full * age.cbrt();
         if size > 5e-5 {
@@ -323,7 +361,7 @@ fn fizzing_acid(cx: &Cx) -> Result<Parts, String> {
         }
     }
     // Froth: a bubble lasts some seconds on vinegar, held by the protein of the shell.
-    let froths = ((gas * area / volume) * 6.0 * smooth(0.0, 8.0, cx.time)).min(2500.0) as u32;
+    let froths = ((gas / volume) * 6.0 * smooth(0.0, 8.0, cx.time)).min(2500.0) as u32;
     for i in 0..froths {
         let u = |k| rng.uniform_f64(i, 2, k);
         // They gather at the wall.

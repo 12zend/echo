@@ -541,11 +541,13 @@ fn muddy_stone(seed: u32) -> Result<echo_light::integrator::Material, String> {
 
 /// Middle, spin and contacts of a rock at `time` that comes loose at `start` (way along the slope) and
 /// `drop` above it. Slope at `angle` until the way `end`, level ground after that.
-pub(super) struct Path {
-    pub(super) at: [f64; 2],
-    pub(super) turned: f64,
+pub(crate) struct Path {
+    pub(crate) at: [f64; 2],
+    pub(crate) turned: f64,
     /// `(time, way)` of the contacts.
-    pub(super) hits: Vec<(f64, f64)>,
+    pub(crate) hits: Vec<(f64, f64)>,
+    /// Change of the speed across the ground at each of them, m/s.
+    pub(crate) blows: Vec<f64>,
 }
 
 pub(super) fn tumble(
@@ -565,6 +567,7 @@ pub(super) fn tumble(
     let (mut state, mut gap, mut way) = (zero, drop, 0.0);
     let (mut clock, mut turned) = (0.0, 0.0);
     let mut hits = Vec::new();
+    let mut blows = Vec::new();
     let mut tilt = angle;
     for k in 0..400 {
         let t = law
@@ -592,8 +595,10 @@ pub(super) fn tumble(
         let (vn, vs) = (state.normal_velocity.value(), state.slope_velocity.value());
         state.normal_velocity = Velocity::new((vn * c - vs * e).min(0.0));
         state.slope_velocity = Velocity::new(vs * c + vn * e);
+        let into = state.normal_velocity.value();
         state = law.impact(&state).map_err(text)?;
         let (vn, vs) = (state.normal_velocity.value(), state.slope_velocity.value());
+        blows.push(vn - into);
         state.normal_velocity = Velocity::new((vn * c + vs * e).max(0.0));
         state.slope_velocity = Velocity::new(vs * c - vn * e);
         if way > end && tilt > 0.0 {
@@ -622,15 +627,56 @@ pub(super) fn tumble(
         let (s, c) = angle.sin_cos();
         [end * c + way - end, -end * s + gap + r]
     };
-    Ok(Path { at, turned, hits })
+    Ok(Path {
+        at,
+        turned,
+        hits,
+        blows,
+    })
+}
+
+/// Height of the slope under the cliff, m.
+pub(crate) const FALLS: f64 = 30.0;
+
+/// Rock of the rockfall: radius, time since it came loose, place along the cliff, way.
+pub(crate) struct Loose {
+    pub(crate) r: f64,
+    pub(crate) since: f64,
+    pub(crate) z: f64,
+    pub(crate) path: Path,
+}
+
+/// The rock number `i` at `time`; none before it comes loose.
+pub(crate) fn loose(cx: &Cx, i: u32, time: f64) -> Result<Option<Loose>, String> {
+    let g = gravity(cx)?;
+    let rng = Rng::new(cx.count("seed") as u64, 0x20CF);
+    let angle = cx.get("slope").to_radians();
+    let end = FALLS / angle.sin();
+    let u = |k| rng.uniform_f64(i, 3, k);
+    let r = 0.5 * cx.get("size") * (0.35 + 0.65 * u(0));
+    let law = Rockfall::new(
+        Acceleration::new(g),
+        Length::new(r),
+        cx.get("bounce"),
+        cx.get("grip"),
+    )
+    .map_err(text)?;
+    let since = time - 1.6 * u(1);
+    if since <= 0.0 {
+        return Ok(None);
+    }
+    let z = 17.0 * (u(2) - 0.5);
+    let path = tumble(&law, (angle, end), 6.0 + 14.0 * u(3), since, |k| {
+        0.30 * (rng.uniform_f64(i, 10 + k, 0) - 0.5)
+    })?;
+    Ok(Some(Loose { r, since, z, path }))
 }
 
 pub(super) fn rockfall(cx: &Cx) -> Result<Parts, String> {
-    let g = gravity(cx)?;
     let seed = cx.count("seed") as u64;
     let rng = Rng::new(seed, 0x20CF);
     let angle = cx.get("slope").to_radians();
-    let high = 30.0;
+    let high = FALLS;
     let end = high / angle.sin();
     // The foot of the slope is at x = 0; the cliff stands on top of it.
     let top = -end * angle.cos();
@@ -714,21 +760,12 @@ pub(super) fn rockfall(cx: &Cx) -> Result<Parts, String> {
             tumbled(&rng, i, 2, 10, big, v(x, ground(x, z) + 0.15 * big, z))
         })
         .collect();
-    let bounce = cx.get("bounce");
     let mut puffs: Vec<(V, f64)> = Vec::new();
     for i in 0..cx.count("count") as u32 {
         let u = |k| rng.uniform_f64(i, 3, k);
-        let r = 0.5 * cx.get("size") * (0.35 + 0.65 * u(0));
-        let law = Rockfall::new(Acceleration::new(g), Length::new(r), bounce, cx.get("grip"))
-            .map_err(text)?;
-        let since = cx.time - 1.6 * u(1);
-        if since <= 0.0 {
+        let Some(Loose { r, since, z, path }) = loose(cx, i, cx.time)? else {
             continue;
-        }
-        let z = 17.0 * (u(2) - 0.5);
-        let path = tumble(&law, (angle, end), 6.0 + 14.0 * u(3), since, |k| {
-            0.30 * (rng.uniform_f64(i, 10 + k, 0) - 0.5)
-        })?;
+        };
         let shift = 5.0 * noise(seed, v(0.0, 0.0, z / 34.0), 3);
         let at = |p: [f64; 2]| {
             let x = top + p[0] - shift;

@@ -2,8 +2,8 @@
 //!
 //! Terms: PH-04-002, PH-04-008, PH-04-009
 
-mod glass;
-mod grains;
+pub(crate) mod glass;
+pub(crate) mod grains;
 mod metal;
 mod sheets;
 mod soft;

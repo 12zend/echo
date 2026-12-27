@@ -249,6 +249,8 @@ pub(super) struct Swarm {
     classes: Vec<(f64, f64)>,
     /// Swing over that of [`bubble`].
     swing: f64,
+    /// Bubbles a second that are rung one by one.
+    single: f64,
 }
 
 impl Swarm {
@@ -272,11 +274,21 @@ impl Swarm {
             .map(|(a, n)| 4.0 / 3.0 * PI * a.powi(3) * n)
             .sum();
         classes.iter_mut().for_each(|c| c.1 *= air / volume);
-        Self { classes, swing }
+        Self {
+            classes,
+            swing,
+            single: 6000.0,
+        }
+    }
+
+    /// Only `most` bubbles a second one by one: for large ones, which ring long and run together sooner.
+    pub(super) fn singly(mut self, most: f64) -> Self {
+        self.single = most;
+        self
     }
 
     /// Adds the swarm; `share(t)` between 0 and 1 is its strength. Up to 6000 of the largest bubbles a
-    /// second are rung one by one. The rest is noise with the same spectrum (Campbell's theorem: the
+    /// second (see [`Self::singly`]) are rung one by one. The rest is noise with the same spectrum (Campbell's theorem: the
     /// power of pulses at random times is their number times the energy of one).
     pub(super) fn add(
         &self,
@@ -286,7 +298,7 @@ impl Swarm {
     ) -> Result<(), String> {
         let mut few = 0.0;
         let mut cut = self.classes.len();
-        while cut > 0 && few + self.classes[cut - 1].1 <= 6000.0 {
+        while cut > 0 && few + self.classes[cut - 1].1 <= self.single {
             cut -= 1;
             few += self.classes[cut].1;
         }

@@ -1,11 +1,11 @@
 //! Eruptions, slides, glaciers and the shaping of land and coast.
 
-mod coast;
+pub(crate) mod coast;
 mod common;
-mod ice;
+pub(crate) mod ice;
 mod rocks;
-mod slopes;
-mod volcano;
+pub(crate) mod slopes;
+pub(crate) mod volcano;
 
 use crate::gallery::{Light, Setting, View};
 use crate::{Group, Phenomenon, input};

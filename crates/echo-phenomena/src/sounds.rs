@@ -10,10 +10,13 @@ use crate::{Cx, Phenomenon};
 use echo_params::ParamSet;
 
 mod air;
+mod earth;
+mod fronts;
 mod ground;
 mod impacts;
 mod kit;
 mod play;
+mod small;
 mod tones;
 mod water;
 
@@ -341,6 +344,72 @@ pub const SOUNDS: &[Sound] = &[
         about: "瓶を振るたびに豆が落ちて当たり合う音。振る時刻は絵と同じ。粒ごとの時刻と速さは乱数。豆の硬さは代表値で、大きさは桁の見積もり。瓶の響きは入れていない",
         make: play::brazil_nut,
     },
+    Sound {
+        id: "rockfall",
+        terms: &["PH-17-043"],
+        about: "岩が斜面で跳ねるたびの鈍い音と、砕けた小石が当たる音。跳ねる時刻と強さは絵と同じ計算。小石の速さは乱数。岩の角がつぶれる強さは代表値で、大きさは桁の見積もり",
+        make: earth::rockfall,
+    },
+    Sound {
+        id: "eruption",
+        terms: &["PH-17-041"],
+        about: "火口から音より速く噴き出す灰と気体の噴流の轟音。速さと太さは絵と同じ計算。大部分は低すぎて聞こえず、聞こえるのは高い側の端だけ。強弱の波は決めた形で、大きさは桁の見積もり。岩の落ちる音と雷は入れていない",
+        make: earth::eruption,
+    },
+    Sound {
+        id: "geyser",
+        terms: &["PH-17-041", "PH-17-022"],
+        about: "蒸気と湯の噴流の音と、落ちてくる湯が巻き込む泡の音。速さ、高さ、終わる時刻は絵と同じ計算。落ちる湯はその飛ぶ時間だけ遅れる。大きさは桁の見積もり",
+        make: earth::geyser,
+    },
+    Sound {
+        id: "ice_calving",
+        terms: &["PH-17-022"],
+        about: "回る氷の側面が海をたたいて泡立てる音。回る速さは絵と同じ計算で、泡の量は砕ける波と同じ式。大きさは桁の見積もり。氷が割れる音は、割れ方を計算していないので入れていない",
+        make: earth::ice_calving,
+    },
+    Sound {
+        id: "rogue_wave",
+        terms: &["PH-17-022"],
+        about: "うねりの山が急になって崩れるときの泡の音。山の高さ、急さ、時刻は絵と同じ計算で、泡の量は砕ける波と同じ式。中央の一つがいちばん大きい。大きさは桁の見積もり。風で立つ小さな白波と風の音は入れていない",
+        make: fronts::rogue_wave,
+    },
+    Sound {
+        id: "tsunami",
+        terms: &["PH-17-022"],
+        about: "波の前面が空気を巻き込む泡の音。前面の場所と段差は絵と同じ浅水波の計算から取り、空気の量は跳水の測定式で決める。乾いた陸に上がった先端、物が壊れて流れる音は入れていない。大きさは桁の見積もり",
+        make: fronts::tsunami,
+    },
+    Sound {
+        id: "dam_break",
+        terms: &["PH-17-022"],
+        about: "流れの前面が空気を巻き込む泡の音。前面の場所と段差は絵と同じ浅水波の計算から取り、空気の量は跳水の測定式で決める。前面が水槽を出た後（深さ 20 cm で約 1 秒）と、下流が乾いているときは鳴らない。仕切り板を抜く音と柱に当たるしぶきは入れていない。大きさは桁の見積もり",
+        make: fronts::dam_break,
+    },
+    Sound {
+        id: "thermal_shock",
+        terms: &["PH-17-023"],
+        about: "底が割れる瞬間の音。時刻と割れ目の数は絵と同じ計算。ためた弾性のエネルギーの 0.3 % が底の板を鳴らすと置いた、桁の見積もり。割れなければ鳴らない。注ぐ水と湯気の音は入れていない",
+        make: small::thermal_shock,
+    },
+    Sound {
+        id: "hopper_arch",
+        terms: &["PH-17-043", "PH-04-025"],
+        about: "玉が玉や壁に当たるたびの音。当たる時刻と速さは絵と同じ玉一つずつの計算から取り、触れている時間はガラスのヘルツ接触で求める。毎秒 2 cm より遅い接触と、こすれる音、漏斗と皿の板が鳴る音は入れていない",
+        make: small::hopper_arch,
+    },
+    Sound {
+        id: "curve_ball",
+        terms: &["PH-17-043", "PH-17-023"],
+        about: "球が台に落ちた瞬間の音。落ちる時刻、場所、速さは絵と同じ計算。球が急に向きを変える音と、台の板が押されて動く音を足す。球の殻が鳴る高い音（文献ではラケットに当てたとき 8.5〜12 kHz）と、打つ音は入れていない。台を外れた球は鳴らさない",
+        make: small::curve_ball,
+    },
+    Sound {
+        id: "fizzing_acid",
+        terms: &["PH-17-022"],
+        about: "水面に着いた泡がはじける音。着く時刻は絵と同じ計算。泡の中の圧力が抜ける量は表面張力から求める。はじけるまでの時間は平均 6 秒の乱数。初めの数十秒は泡が離れないので鳴らず、その後も 1 m ではほとんど聞こえないほど小さい",
+        make: small::fizzing_acid,
+    },
 ];
 
 /// Sound of the entry `id`.
@@ -529,7 +598,13 @@ mod tests {
     fn every_sound_can_be_made() {
         for s in SOUNDS {
             let e = crate::find(s.id).unwrap();
-            let voices = e.listen(library::params(), &[], 0.0, 3.0).unwrap();
+            // The first crest breaks later than that, and the first bubbles take most of a minute to grow.
+            let time = match s.id {
+                "rogue_wave" => 11.0,
+                "fizzing_acid" => 90.0,
+                _ => 0.0,
+            };
+            let voices = e.listen(library::params(), &[], time, 3.0).unwrap();
             assert!(!voices.is_empty(), "{}", s.id);
             let mut top = 0.0f32;
             for w in &voices {
@@ -550,18 +625,36 @@ mod tests {
         "sandstorm",
         "gust_front",
         "fireball",
+        "rockfall",
+        "eruption",
+        "geyser",
+        "ice_calving",
+        "rogue_wave",
+        "tsunami",
     ];
 
     /// What is heard from 0.7 s on is the rest of what is heard from the start.
     #[test]
     fn every_sound_goes_on() {
+        // All voices of the time from 0 on; what began earlier is cut off, not moved.
+        let heard = |id: &str, time: f64, seconds: f64| {
+            let e = crate::find(id).unwrap();
+            let mut p = vec![0.0f64; (seconds * RATE).round() as usize];
+            for w in e.listen(library::params(), &[], time, seconds).unwrap() {
+                let first = (w.start * RATE).round() as i64;
+                for (i, x) in w.pressure.iter().enumerate() {
+                    let at = usize::try_from(first + i as i64).ok();
+                    if let Some(q) = at.and_then(|k| p.get_mut(k)) {
+                        *q += f64::from(*x);
+                    }
+                }
+            }
+            p
+        };
         let mut bad = Vec::new();
         for s in SOUNDS {
-            if EARLIER.contains(&s.id) {
-                continue;
-            }
-            let whole = check::heard_from(s.id, &[], 0.0, 1.5);
-            let rest = check::heard_from(s.id, &[], 0.7, 0.8);
+            let whole = heard(s.id, 0.0, 1.5);
+            let rest = heard(s.id, 0.7, 0.8);
             let first = (0.7 * RATE).round() as usize;
             let off = whole[first..].iter().zip(&rest);
             let off = off.fold(0.0f64, |a, (x, y)| a.max((x - y).abs()));
