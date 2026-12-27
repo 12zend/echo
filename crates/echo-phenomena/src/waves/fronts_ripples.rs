@@ -238,9 +238,53 @@ fn per_candela() -> f64 {
     1.0 / y
 }
 
-fn white(luminance: f64) -> Spectrum {
+pub(super) fn white(luminance: f64) -> Spectrum {
     let k = luminance * per_candela();
     rgb::sampled(|l| k * rgb::d65(l))
+}
+
+/// Upright screen between two corners, seen from `+z`, that sends out the luminances `shown` (cd/m²), rows from
+/// the top.
+pub(super) fn glowing(
+    [lo, hi]: [V; 2],
+    (columns, rows): (usize, usize),
+    shown: &[f64],
+) -> Result<Primitive, String> {
+    let texels = shown
+        .iter()
+        .map(|&l| [l as f32, l as f32, l as f32, 1.0])
+        .collect();
+    let image = Image::new(columns, rows, texels).ok_or("empty screen")?;
+    let pane = Surf::grid(1, 1, false, |a, b| {
+        v(lo.x + (hi.x - lo.x) * a, lo.y + (hi.y - lo.y) * b, lo.z)
+    });
+    let uvs = pane
+        .t
+        .iter()
+        .map(|t| {
+            t.map(|i| {
+                let p = pane.v[i as usize];
+                [
+                    ((p.x - lo.x) / (hi.x - lo.x)) as f32,
+                    ((hi.y - p.y) / (hi.y - lo.y)) as f32,
+                ]
+            })
+        })
+        .collect();
+    let basis: [Spectrum; 3] =
+        std::array::from_fn(|k| rgb::sampled(|l| rgb::basis_at(l)[k] * rgb::d65(l)));
+    let glow = Material::lambertian(flat(0.35))
+        .with_emission(SpectralRadiance::new(per_candela()))
+        .with_emission_map(SpectralMap {
+            placement: Placement {
+                image: Arc::new(image),
+                uvs: Arc::new(uvs),
+                transform: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                wrap: [Wrap::Clamp; 2],
+            },
+            basis: Arc::new(basis),
+        });
+    pane.with(glow)
 }
 
 /// The apparatus around the water.
@@ -267,44 +311,12 @@ impl Bench<'_> {
         };
         let lux = screen_light(self.relief, open, PIXELS);
         let (low, high, half) = PANE;
-        let texels = lux
-            .iter()
-            .map(|e| {
-                let l = (THROUGH * e / PI) as f32;
-                [l, l, l, 1.0]
-            })
-            .collect();
-        let image = Image::new(PIXELS, PIXELS, texels).ok_or("empty screen")?;
-        let pane = Surf::grid(1, 1, false, |a, b| {
-            v(half * (2.0 * a - 1.0), low + (high - low) * b, SCREEN)
-        });
-        let uvs = pane
-            .t
-            .iter()
-            .map(|t| {
-                t.map(|i| {
-                    let p = pane.v[i as usize];
-                    [
-                        (p.x / (2.0 * half) + 0.5) as f32,
-                        ((high - p.y) / (high - low)) as f32,
-                    ]
-                })
-            })
-            .collect();
-        let basis: [Spectrum; 3] =
-            std::array::from_fn(|k| rgb::sampled(|l| rgb::basis_at(l)[k] * rgb::d65(l)));
-        let glow = Material::lambertian(flat(0.35))
-            .with_emission(SpectralRadiance::new(per_candela()))
-            .with_emission_map(SpectralMap {
-                placement: Placement {
-                    image: Arc::new(image),
-                    uvs: Arc::new(uvs),
-                    transform: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-                    wrap: [Wrap::Clamp; 2],
-                },
-                basis: Arc::new(basis),
-            });
-        let mut parts = vec![pane.with(glow)?];
+        let shown: Vec<f64> = lux.iter().map(|e| THROUGH * e / PI).collect();
+        let mut parts = vec![glowing(
+            [v(-half, low, SCREEN), v(half, high, SCREEN)],
+            (PIXELS, PIXELS),
+            &shown,
+        )?];
         parts.extend(self.more);
 
         // Water in its tray of glass.
@@ -411,7 +423,7 @@ impl Bench<'_> {
 
 /// Darkened room: a wooden bench in front of a plastered wall, and a little light from a far window
 /// behind the camera on the left.
-fn dim_room() -> Result<Vec<Primitive>, String> {
+pub(super) fn dim_room() -> Result<Vec<Primitive>, String> {
     let table = Surf::block(v(-1.3, -0.04, -0.45), v(1.3, 0.0, 0.75), 3e-3);
     let wall = Surf::grid(1, 1, false, |a, b| {
         v(3.0 * (2.0 * a - 1.0), -1.0 + 3.6 * b, -0.95)
