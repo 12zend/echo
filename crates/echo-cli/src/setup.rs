@@ -431,8 +431,6 @@ fn build_inner(
     let uses_catalogue = crate::phenomena::used(file);
     if uses_catalogue {
         for (on, what) in [
-            (polarizer.is_some(), "camera.polarizer_deg"),
-            (r.caustics.is_some(), "render.caustics"),
             (r.caustic_map.is_some(), "render.caustic_map"),
             (r.camera_branch > 0, "render.camera_branch"),
         ] {
@@ -770,11 +768,6 @@ fn build_inner(
         scene.set_sun(sun);
     }
     if let Some(km) = file.atmosphere.as_ref().and_then(|a| a.visibility_km) {
-        if polarizer.is_some() {
-            return Err(CliError(
-                "atmosphere.visibility_km does not work with a polarizer".into(),
-            ));
-        }
         let haze = Haze::new(&scene, km * 1e3, albedo)
             .ok_or_else(|| CliError("atmosphere.visibility_km must be positive".into()))?;
         scene.set_haze(haze);
@@ -811,6 +804,13 @@ fn build_inner(
         return Err(CliError(
             "caustics = \"light_tracer\" needs the thin lens: a multi-surface lens cannot connect a \
              point to the image directly (T-0050)"
+                .into(),
+        ));
+    }
+    if caustic_on && !(scene.volumes().is_empty() && scene.benders().is_empty()) {
+        return Err(CliError(
+            "caustics = \"light_tracer\" follows straight rays through clear air: it cannot be \
+             combined with smoke, clouds, flames or curved rays"
                 .into(),
         ));
     }
@@ -889,6 +889,16 @@ fn build_inner(
         }
     };
     let caustic_light = if caustic_on {
+        // Shiny and clear bodies of the catalogue send light on as well.
+        if uses_catalogue {
+            for p in scene.primitives() {
+                if let echo_light::integrator::PrimitiveShape::Mesh(m) = &p.shape
+                    && p.material.surface.is_specular()
+                {
+                    cup_points.extend(m.mesh().vertices.iter().copied());
+                }
+            }
+        }
         let spheres: Vec<([f64; 3], f64)> = file
             .spheres
             .iter()

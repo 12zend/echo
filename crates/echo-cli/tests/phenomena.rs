@@ -57,16 +57,35 @@ fn mistakes_are_named() {
     for (from, to, what) in [
         ("kind = \"candle\"", "kind = \"candel\"", "candel"),
         ("speed = ", "sped = ", "sped"),
-        (
-            "f_number = 22",
-            "polarizer_deg = 0.0\nf_number = 22",
-            "polarizer_deg",
-        ),
+        ("spp = 8", "camera_branch = 1\nspp = 8", "camera_branch"),
     ] {
         assert!(text.contains(from), "{from}");
         let e = build(&text.replace(from, to)).err().unwrap();
         assert!(e.contains(what), "{e}");
     }
+}
+
+/// A filter in front of the camera works with entries: two crossed filters share the light between them.
+#[test]
+fn filters_share_the_light_of_an_entry() {
+    let text = small("oil_slick").replace("spp = 8", "spp = 64");
+    let sum = |t: &str| -> f64 {
+        let s = build(t).unwrap();
+        let f = render::render(&s, 4).unwrap();
+        // The exposure follows the brightness of the picture.
+        f.expected_e.iter().sum::<f64>() / s.sensor.exposure.value()
+    };
+    let with = |deg: f64| {
+        assert!(text.contains("[camera]"));
+        sum(&text.replace("[camera]", &format!("[camera]\npolarizer_deg = {deg:?}")))
+    };
+    let (all, flat, tall) = (sum(&text), with(0.0), with(90.0));
+    assert!(
+        ((flat + tall) / all - 1.0).abs() < 0.03,
+        "{flat} {tall} {all}"
+    );
+    // Light reflected off a wet road is polarized along the road.
+    assert!((flat / tall - 1.0).abs() > 0.05, "{flat} {tall}");
 }
 
 /// Scene with one air: a stick of incense and a candle.

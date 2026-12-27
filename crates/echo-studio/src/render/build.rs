@@ -173,19 +173,13 @@ impl Builder {
         if let Some(air) = shared {
             self.blow(doc, air, draft, (sources, obstacles), &mut setup.scene)?;
         }
-        if setup.polarizer.is_some() {
-            if setup.scene.is_extended() {
-                return Err("偏光フィルターは、現象や仕上げのある場面ではまだ使えません".into());
-            }
-        } else {
-            if let Sky::Physical { visibility, .. } = &doc.world.sky
-                && let Some(h) = Haze::new(&setup.scene, visibility * 1e3, 0.15)
-            {
-                setup.scene.set_haze(h);
-            }
-            // It also finds the sunlight that comes through the surface of water.
-            setup.scene.use_extended();
+        if let Sky::Physical { visibility, .. } = &doc.world.sky
+            && let Some(h) = Haze::new(&setup.scene, visibility * 1e3, 0.15)
+        {
+            setup.scene.set_haze(h);
         }
+        // It also finds the sunlight that comes through the surface of water.
+        setup.scene.use_extended();
         // The light tracer follows straight rays through clear air only.
         if !setup.scene.volumes().is_empty() || !setup.scene.benders().is_empty() {
             return Ok(setup);
