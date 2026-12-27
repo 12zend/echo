@@ -111,8 +111,7 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
         let at = |r: f64| v(x, r * cos, r * sin);
         let around = at(RADIUS);
         let rough = noise(seed + 2, around * 60.0, 4);
-        let wood =
-            RADIUS * (1.0 + 0.035 * noise(seed + 3, around * 14.0, 3)) + 0.0012 * rough;
+        let wood = RADIUS * (1.0 + 0.035 * noise(seed + 3, around * 14.0, 3)) + 0.0012 * rough;
         if char < 2e-4 {
             return (at(wood), 293.0, 0.0, char);
         }
@@ -131,7 +130,12 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
         let down = char * 0.75;
         let into = (1.0 - (edge - half) / 0.05).clamp(0.0, 1.0);
         let dome = 0.10 * size * grown * (1.0 - (edge / 0.5).min(1.0)).powi(2);
-        let fine = 0.0005 * noise(seed + 6, v(x * 260.0, around.y * 900.0, around.z * 900.0), 3);
+        let fine = 0.0005
+            * noise(
+                seed + 6,
+                v(x * 260.0, around.y * 900.0, around.z * 900.0),
+                3,
+            );
         // Char is burnt away from outside: the log grows thin.
         let lost = 0.45 * char + 0.12 * size * grown * (own(1) - 0.5);
         let r = wood - lost - dome + fine - into * into * (3.0 - 2.0 * into) * down;
@@ -139,10 +143,9 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
         let open = opening(into * down, (2.0 * half * size).max(1e-4)).max(0.12);
         // Air comes to some parts of the log more than to others, and the draught changes.
         let draught = v(0.0, 0.02 * cx.time, 0.0);
-        let air = (0.62
-            + 0.75 * noise(seed + 7, around * 22.0 + draught, 3)
-            + 0.25 * (own(2) - 0.5))
-            .clamp(0.05, 1.2);
+        let air =
+            (0.62 + 0.75 * noise(seed + 7, around * 22.0 + draught, 3) + 0.25 * (own(2) - 0.5))
+                .clamp(0.05, 1.2);
         let t = ember(flux * air * grown, open, sigma);
         // Ash stays where the char is hottest and nothing brushes it off.
         let ash = ((air - 0.55) * 1.6 + 0.5 * noise(seed + 8, around * 210.0, 3)).clamp(0.0, 1.0)
@@ -182,10 +185,7 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
                 let t = mean(|n| n.1);
                 let hot = (((t - low) / wide + u).max(-1.0) + 1.0) as usize;
                 let grey = (mean(|n| n.2) * (ashes - 1) as f64 + 0.5 + 0.8 * u).max(0.0) as usize;
-                quad(
-                    &mut coal[hot.min(bins) * ashes + grey.min(ashes - 1)],
-                    p,
-                );
+                quad(&mut coal[hot.min(bins) * ashes + grey.min(ashes - 1)], p);
                 heat += (p[1] - p[0]).cross(p[3] - p[0]).norm() * 10.0 * (t - 293.0);
             }
         }
@@ -213,8 +213,7 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
             // The thin ash hides part of the glow.
             let through = 0.9 * (1.0 - 0.6 * grey);
             m = m.with_emission_spectrum(rgb::sampled(|l| {
-                through
-                    * echo_optmat::emission::planck::spectral_radiance(&planck, l, t).value()
+                through * echo_optmat::emission::planck::spectral_radiance(&planck, l, t).value()
             }));
         }
         primitives.push(s.round(m)?);

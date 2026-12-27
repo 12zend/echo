@@ -63,8 +63,7 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let each = watts / PORTS as f64;
     let co = co_equilibrium_mole_fraction(1.0 / air.max(1e-3)).map_err(text)?;
     // Three sizes of flames: no two ports are quite alike.
-    let flames = [0.88, 1.0, 1.12]
-        .map(|k| Flame::new(&port(k * each, air, cx.get("soot") * 1e-6)));
+    let flames = [0.88, 1.0, 1.12].map(|k| Flame::new(&port(k * each, air, cx.get("soot") * 1e-6)));
     let flames = flames.into_iter().collect::<Result<Vec<_>, _>>()?;
     let ds = 5e-4;
     let tall = flames[2].tall;
@@ -82,7 +81,11 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let sizes: Vec<usize> = (0..PORTS)
         .map(|k| {
             let s = noise(seed + 1, v(3.1 * k as f64, 0.5, 0.5), 1);
-            if s < -0.25 { 0 } else { usize::from(s > 0.25) + 1 }
+            if s < -0.25 {
+                0
+            } else {
+                usize::from(s > 0.25) + 1
+            }
         })
         .collect();
     let near = |k: usize, p: V| -> [f64; 3] {
@@ -159,7 +162,9 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     for k in 0..PORTS {
         let (s, c) = (2.0 * PI * k as f64 / PORTS as f64).sin_cos();
         let q = |r: f64| v(r * c, HIGH, r * s);
-        holes.add(Surf::tube(&[q(RING - 0.002), q(RING + 0.0008)], 14, |_| PORT));
+        holes.add(Surf::tube(&[q(RING - 0.002), q(RING + 0.0008)], 14, |_| {
+            PORT
+        }));
     }
     let mut grate = Surf::default();
     for k in 0..4 {

@@ -24,7 +24,14 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         about: "両端の開いたガラス管の中の炎。熱の出方が音とそろうと音が育ち、ガスの速さが音の高さで揺れて青い円錐に段がつく。音の育ち方は炎の置き場所と管の長さから、段は G 方程式から計算する。時間はスローモーション。揺れの上限と音の損失は与えた値",
         inputs: &[
             input("length", "管の長さ", "m", 1.5, 0.6, 1.6),
-            input("place", "炎の位置（管の下端から、長さに対する比）", "1", 0.25, 0.05, 0.9),
+            input(
+                "place",
+                "炎の位置（管の下端から、長さに対する比）",
+                "1",
+                0.25,
+                0.05,
+                0.9,
+            ),
             input("speed", "ガスの速さ", "m/s", 1.0, 0.6, 2.0),
         ],
         duration: Some(0.12),
@@ -38,7 +45,14 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         terms: &["PH-12-028", "PH-12-008"],
         about: "ガスに先に混ざる空気が少ないと、炎が長く黄色くなり、一酸化炭素が残る。空気の割合から炎の長さとすすの量を求める。黄色はすすの光で、一酸化炭素は見えない（その分の熱だけ減らす）。先の揺れと穴ごとの差は乱数",
         inputs: &[
-            input("air", "先に混ざる空気（必要な量に対して）", "%", 12.0, 8.0, 65.0),
+            input(
+                "air",
+                "先に混ざる空気（必要な量に対して）",
+                "%",
+                12.0,
+                8.0,
+                65.0,
+            ),
             input("power", "火力", "kW", 3.5, 2.8, 6.0),
             input("soot", "すすの量", "ppm", 1.0, 0.0, 10.0),
             input("seed", "揺れの種", "1", 1.0, 0.0, 999.0),
@@ -60,7 +74,12 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
             input("seed", "むらの種", "1", 1.0, 0.0, 999.0),
         ],
         duration: Some(180.0),
-        view: View::new([-0.035, 0.085, 0.10], [-0.040, 0.003, 0.012], 27.0, Light::Overcast),
+        view: View::new(
+            [-0.035, 0.085, 0.10],
+            [-0.040, 0.003, 0.012],
+            27.0,
+            Light::Overcast,
+        ),
         build: paper::build,
     },
     Phenomenon {
@@ -76,7 +95,12 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
             input("seed", "形の種", "1", 1.0, 0.0, 999.0),
         ],
         duration: Some(300.0),
-        view: View::new([0.10, 0.25, 0.42], [0.03, 0.045, 0.0], 32.0, Light::Overcast),
+        view: View::new(
+            [0.10, 0.25, 0.42],
+            [0.03, 0.045, 0.0],
+            32.0,
+            Light::Overcast,
+        ),
         build: log::build,
     },
     Phenomenon {

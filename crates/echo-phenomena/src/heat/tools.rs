@@ -19,7 +19,12 @@ pub(super) fn in_water(id: &str) -> Result<Material, String> {
 }
 
 /// The triangles of `s` with their middle below `y` get `below`, the others `above`.
-pub(super) fn split(s: Surf, y: f64, below: Material, above: Material) -> Result<Vec<Primitive>, String> {
+pub(super) fn split(
+    s: Surf,
+    y: f64,
+    below: Material,
+    above: Material,
+) -> Result<Vec<Primitive>, String> {
     let (mut lo, mut hi) = (Surf::default(), Surf::default());
     lo.v.clone_from(&s.v);
     hi.v.clone_from(&s.v);
@@ -53,7 +58,11 @@ pub(super) fn rounded_cube(half: f64, e: f64, n: usize) -> Surf {
                 p[axis] = sign;
                 p[(axis + 1) % 3] = a;
                 p[(axis + 2) % 3] = b;
-                let norm = p.iter().map(|c: &f64| c.abs().powf(e)).sum::<f64>().powf(1.0 / e);
+                let norm = p
+                    .iter()
+                    .map(|c: &f64| c.abs().powf(e))
+                    .sum::<f64>()
+                    .powf(1.0 / e);
                 v(p[0], p[1], p[2]) * (half / norm)
             });
             s.add(face);

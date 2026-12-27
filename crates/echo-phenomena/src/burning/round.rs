@@ -54,7 +54,11 @@ pub(super) struct Round {
 
 /// Slope that keeps a profile free of new peaks (van Leer).
 fn limited(a: f64, b: f64) -> f64 {
-    if a * b <= 0.0 { 0.0 } else { 2.0 * a * b / (a + b) }
+    if a * b <= 0.0 {
+        0.0
+    } else {
+        2.0 * a * b / (a + b)
+    }
 }
 
 impl Round {
@@ -123,15 +127,29 @@ impl Round {
                 let (r0, r1) = (i as f64, (i + 1) as f64);
                 let mid = r0 + 0.5;
                 // Outer face.
-                let f = face(self.out[k], at(x - 1, y), at(x, y), at(x + 1, y), at(x + 2, y))
-                    - spread * (at(x + 1, y) - at(x, y)) / h;
+                let f = face(
+                    self.out[k],
+                    at(x - 1, y),
+                    at(x, y),
+                    at(x + 1, y),
+                    at(x + 2, y),
+                ) - spread * (at(x + 1, y) - at(x, y)) / h;
                 new[k] -= dt / h * f * r1 / mid;
                 if i + 1 < nr {
                     new[k + 1] += dt / h * f * r1 / (mid + 1.0);
                 }
                 // Upper face.
-                let f = face(self.up[k], at(x, y - 1), at(x, y), at(x, y + 1), at(x, y + 2))
-                    - if j + 1 < ny { spread * (at(x, y + 1) - at(x, y)) / h } else { 0.0 };
+                let f = face(
+                    self.up[k],
+                    at(x, y - 1),
+                    at(x, y),
+                    at(x, y + 1),
+                    at(x, y + 2),
+                ) - if j + 1 < ny {
+                    spread * (at(x, y + 1) - at(x, y)) / h
+                } else {
+                    0.0
+                };
                 new[k] -= dt / h * f;
                 if j + 1 < ny {
                     new[k + nr] += dt / h * f;
@@ -182,7 +200,11 @@ impl Round {
             let (u, v) = (self.out.clone(), self.up.clone());
             let get = |q: &[f64], i: isize, j: isize, odd: bool| -> f64 {
                 if j < 0 {
-                    return if odd { 0.0 } else { q[i.clamp(0, nr as isize - 1) as usize] };
+                    return if odd {
+                        0.0
+                    } else {
+                        q[i.clamp(0, nr as isize - 1) as usize]
+                    };
                 }
                 q[j.min(ny as isize - 1) as usize * nr + i.clamp(0, nr as isize - 1) as usize]
             };
@@ -244,10 +266,15 @@ impl Round {
                     };
                     let (low, high) = (get(&v, x, y - 1, true), get(&v, x, y + 1, true));
                     let side = |i: isize, j: isize| if i < 0 { 0.0 } else { get(&u, i, j, false) };
-                    let w = 0.25 * (side(x, y) + side(x - 1, y) + side(x, y + 1) + side(x - 1, y + 1));
+                    let w =
+                        0.25 * (side(x, y) + side(x - 1, y) + side(x, y + 1) + side(x - 1, y + 1));
                     let bend = (left + right + low + high - 4.0 * c) / (h * h)
                         + (right - left) / (2.0 * h * rm);
-                    let next = if j + 1 < ny { self.mixture[k + nr] } else { self.mixture[k] };
+                    let next = if j + 1 < ny {
+                        self.mixture[k + nr]
+                    } else {
+                        self.mixture[k]
+                    };
                     let warm = heat(0.5 * (self.mixture[k] + next), zs, cold, peak);
                     self.up[k] = c + dt
                         * (self.spread * bend + 9.81 * (warm / 300.0 - 1.0)
@@ -277,9 +304,14 @@ impl Round {
             for i in 0..nr {
                 let k = j * nr + i;
                 let mid = i as f64 + 0.5;
-                let left = if i == 0 { 0.0 } else { self.out[k - 1] * i as f64 };
+                let left = if i == 0 {
+                    0.0
+                } else {
+                    self.out[k - 1] * i as f64
+                };
                 let low = if j == 0 { 0.0 } else { self.up[k - nr] };
-                source[k] = ((self.out[k] * (i + 1) as f64 - left) / mid + self.up[k] - low) / h / dt;
+                source[k] =
+                    ((self.out[k] * (i + 1) as f64 - left) / mid + self.up[k] - low) / h / dt;
             }
         }
         let mut p = vec![0.0; nr * ny];
@@ -298,7 +330,11 @@ impl Round {
                 let (a, b) = (i as f64 / mid, (i + 1) as f64 / mid);
                 // At the outer face the pressure is zero half a cell away.
                 let side = if i + 1 == nr { 2.0 * b } else { b };
-                let (pc, pd) = if i == 0 { (0.0, 0.0) } else { (c[i - 1], d[i - 1]) };
+                let (pc, pd) = if i == 0 {
+                    (0.0, 0.0)
+                } else {
+                    (c[i - 1], d[i - 1])
+                };
                 let w = -(a + side + stiff) - a * pc;
                 c[i] = b / w;
                 d[i] = (row[i] * h * h - a * pd) / w;
@@ -382,8 +418,15 @@ mod tests {
         let mut f = Round::new(&b, GAS);
         let volume = PI * 0.005f64.powi(2) * 0.005;
         let rate = supply(80.0, &GAS, volume);
-        f.run(0.05, |r, y, _| if r < 0.005 && y < 0.005 { rate } else { 0.0 });
-        assert!((f.held() / (80.0 / 15e6 * 0.05) - 1.0).abs() < 0.02, "{}", f.held());
+        f.run(
+            0.05,
+            |r, y, _| if r < 0.005 && y < 0.005 { rate } else { 0.0 },
+        );
+        assert!(
+            (f.held() / (80.0 / 15e6 * 0.05) - 1.0).abs() < 0.02,
+            "{}",
+            f.held()
+        );
         let fast = f.up.iter().copied().fold(0.0, f64::max);
         for j in 1..f.ny {
             for i in 1..f.nr {

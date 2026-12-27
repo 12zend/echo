@@ -47,11 +47,7 @@ fn turned(c: V, profile: &[(f64, f64)]) -> Surf {
 fn brewster(cx: &Cx) -> Result<Parts, String> {
     let (x0, half) = (TILE_AT[0], 0.16);
     // Black glass: crown glass whose body takes up the light within a fraction of a millimetre.
-    let tile = Surf::block(
-        v(x0 - half, 1e-4, -half),
-        v(x0 + half, TILE, half),
-        0.0006,
-    );
+    let tile = Surf::block(v(x0 - half, 1e-4, -half), v(x0 + half, TILE, half), 0.0006);
     let black = with_medium("N-BK7", |_| 2.0e4, |_| 0.0, 0.0)?;
     // A porcelain cup and an orange on it.
     let cup = turned(
@@ -113,7 +109,11 @@ fn circular_filter(
         ScalarField::Uniform(path),
         v((turn + 0.25 * PI).cos(), 0.0, (turn + 0.25 * PI).sin()),
     );
-    let (upper, lower) = if polarizer_up { (pol, wave) } else { (wave, pol) };
+    let (upper, lower) = if polarizer_up {
+        (pol, wave)
+    } else {
+        (wave, pol)
+    };
     let y0 = MIRROR + 0.0015;
     // Black anodised ring with its thread.
     let mut frame = Surf::lathe(
@@ -143,7 +143,9 @@ fn circular(cx: &Cx) -> Result<Parts, String> {
     // Mirror tile of 30 cm: silver behind 4 mm of glass, seen as the silver face; dark green edge.
     let tile = Surf::block(v(-0.15, 0.0, -0.15), v(0.15, MIRROR - 1e-4, 0.15), 0.0008);
     p.push(tile.with(matte([0.05, 0.08, 0.07]))?);
-    let face = Surf::grid(1, 1, false, |a, b| v(-0.149 + 0.298 * a, MIRROR, 0.149 - 0.298 * b));
+    let face = Surf::grid(1, 1, false, |a, b| {
+        v(-0.149 + 0.298 * a, MIRROR, 0.149 - 0.298 * b)
+    });
     p.push(face.with(metal("Ag", 0.0)?)?);
     Ok(p.into())
 }
@@ -158,9 +160,14 @@ pub(super) const BREWSTER: Phenomenon = Phenomenon {
             窓と湯のみとオレンジの映り込みが消え、板は黒くなる。filter を 90° にすると映り込みが戻る。反射の\
             強さは光の計算（偏光を追う経路追跡、フレネルの式）がそのまま出す。フィルターは理想の直線偏光子で\
             レンズの 3 cm 前にあり、カメラを動かすとずれる",
-    inputs: &[
-        input("filter", "フィルターの軸（絵の縦から）", "°", 0.0, 0.0, 90.0),
-    ],
+    inputs: &[input(
+        "filter",
+        "フィルターの軸（絵の縦から）",
+        "°",
+        0.0,
+        0.0,
+        90.0,
+    )],
     duration: None,
     view: View::new(TILE_EYE, TILE_AT, 30.0, Light::Day(28.0, 190.0)),
     build: brewster,
@@ -177,7 +184,14 @@ pub(super) const CIRCULAR: Phenomenon = Phenomenon {
             裏返した右の一枚は普通の灰色のフィルターに見える。波長板の位相差 137.5 nm は安価なフィルムの\
             見積もり（unverified）。偏光子と波長板は理想の薄板",
     inputs: &[
-        input("retardance", "波長板の位相差（550 nm の波長に対して）", "波長", 0.25, 0.0, 0.5),
+        input(
+            "retardance",
+            "波長板の位相差（550 nm の波長に対して）",
+            "波長",
+            0.25,
+            0.0,
+            0.5,
+        ),
         input("turn", "フィルターの向き", "°", 20.0, 0.0, 180.0),
     ],
     duration: None,
@@ -207,7 +221,10 @@ mod tests {
         let (eye, at) = (TILE_EYE, TILE_AT);
         let d = [eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]];
         let incidence = (d[0].hypot(d[2])).atan2(d[1]);
-        assert!((incidence - theta).abs() < 0.3f64.to_radians(), "{incidence} {theta}");
+        assert!(
+            (incidence - theta).abs() < 0.3f64.to_radians(),
+            "{incidence} {theta}"
+        );
         let a = amplitudes(ComplexIor::real(1.0), ComplexIor::real(n), incidence);
         assert!(a.r_p.norm_sqr() < 1e-5 && a.r_s.norm_sqr() > 0.13);
         // Filter across: a share of `R_p / (R_p + R_s)` of the reflection is left.

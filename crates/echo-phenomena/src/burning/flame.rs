@@ -201,8 +201,8 @@ impl Flame {
                     let up = jet
                         .velocity(Quantity::new(y))
                         .map_or(1.0, |u| u.value().max(0.1));
-                    left -= 2.0 * soot_burning(kelvin, 0.2095 * -x) / (SOOT_DENSITY * GRAIN) * dy
-                        / up;
+                    left -=
+                        2.0 * soot_burning(kelvin, 0.2095 * -x) / (SOOT_DENSITY * GRAIN) * dy / up;
                     left = left.max(0.0);
                 }
                 // Scalar dissipation, the rate at which fuel and air meet (Peters 1984).

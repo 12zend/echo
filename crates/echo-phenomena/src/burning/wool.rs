@@ -128,7 +128,10 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
             }
         };
         let mut from = 0;
-        let kinds: Vec<usize> = path.windows(2).map(|w| state((w[0] + w[1]) * 0.5)).collect();
+        let kinds: Vec<usize> = path
+            .windows(2)
+            .map(|w| state((w[0] + w[1]) * 0.5))
+            .collect();
         for k in 1..=kinds.len() {
             if k < kinds.len() && kinds[k] == kinds[from] {
                 continue;

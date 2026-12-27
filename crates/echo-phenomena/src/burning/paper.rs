@@ -61,7 +61,10 @@ fn arrivals(
     start: impl Fn(usize) -> f64,
     speed: impl Fn(usize, usize) -> f64 + Sync,
 ) -> Vec<f64> {
-    let slow: Vec<f64> = (0..nx * nz).into_par_iter().map(|i| 1.0 / speed(i % nx, i / nx)).collect();
+    let slow: Vec<f64> = (0..nx * nz)
+        .into_par_iter()
+        .map(|i| 1.0 / speed(i % nx, i / nx))
+        .collect();
     let mut t = vec![f64::INFINITY; nx * nz];
     let mut queue = BinaryHeap::new();
     let key = |t: f64| (t * 1e6) as u64;
@@ -145,7 +148,10 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let steps = 9usize;
     let grey = 7usize;
     let mut sheets: Vec<Surf> = vec![Surf::default(); steps + grey];
-    let points: Vec<_> = (0..nx * nz).into_par_iter().map(|k| place(k % nx, k / nx)).collect();
+    let points: Vec<_> = (0..nx * nz)
+        .into_par_iter()
+        .map(|k| place(k % nx, k / nx))
+        .collect();
     sheets.iter_mut().for_each(|s| s.v = points.clone());
     let rng = echo_core::rng::Rng::new(seed, 4_912);
     let mut front = Vec::new();
@@ -192,13 +198,8 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let values: Vec<f64> = (0..nz * layers)
         .flat_map(|k| warm[k / layers * nx..][..nx].iter().copied())
         .collect();
-    let kelvin = Lattice::new(
-        v(-a, -0.001, -b),
-        Length::new(h),
-        [nx, layers, nz],
-        values,
-    )
-    .map_err(text)?;
+    let kelvin =
+        Lattice::new(v(-a, -0.001, -b), Length::new(h), [nx, layers, nz], values).map_err(text)?;
     let kelvin = ScalarField::Grid(Arc::new(kelvin));
     let mut primitives = Vec::new();
     // Colour of the ash by the mineral filler, white chalk or clay.
@@ -282,7 +283,12 @@ mod tests {
         let t = arrivals((101, 41), 1e-3, |_| 0.0, |_, _| 3e-4);
         assert!((t[20 * 101 + 90] / (0.09 / 3e-4) - 1.0).abs() < 1e-9);
         // From one lit corner it is round to 3 %.
-        let t = arrivals((101, 101), 1e-3, |j| if j == 0 { 0.0 } else { 1e9 }, |_, _| 1.0);
+        let t = arrivals(
+            (101, 101),
+            1e-3,
+            |j| if j == 0 { 0.0 } else { 1e9 },
+            |_, _| 1.0,
+        );
         for a in [0.2f64, 0.6, 1.0, 1.4] {
             let (x, z) = ((90.0 * a.cos()) as usize, (90.0 * a.sin()) as usize);
             let d = ((x * x + z * z) as f64).sqrt() * 1e-3;
