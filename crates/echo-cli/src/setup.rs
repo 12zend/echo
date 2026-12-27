@@ -607,6 +607,10 @@ fn build_inner(
         crate::phenomena::add(p, &params, air.as_mut(), &mut scene, &mut materials)?;
     }
 
+    for s in &file.screens {
+        crate::screen::add(s, &params, base_dir, &mut scene, &mut materials)?;
+    }
+
     // Cups with water and ice (T-0063). The cup frame is mapped to the scene in `objects`.
     let mut cup_points: Vec<Vec3<f64>> = Vec::new();
     for c in &file.cups {

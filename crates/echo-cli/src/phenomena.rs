@@ -19,6 +19,7 @@ use crate::config::{AirSection, CupSection, FinishSection, PhenomenonSection, Sc
 /// Whether the scene has anything of the catalogue.
 pub(crate) fn used(file: &SceneFile) -> bool {
     !file.phenomena.is_empty()
+        || !file.screens.is_empty()
         || file.air.is_some()
         || file.ground.finish.is_some()
         || file.spheres.iter().any(|s| s.finish.is_some())

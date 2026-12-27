@@ -9,7 +9,7 @@ use std::time::Instant;
 use echo_cli::world::{self, World};
 use echo_cli::{CliError, err, film, output};
 
-const USAGE: &str = "usage: echo-cli render <scene.toml> --out <dir> [--params <dir>] [--threads <n>]\n       echo-cli sky-dome <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli moon-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli planet-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli lab list|verify [--params <dir>]\n       echo-cli lab run <id> --out <dir> [--params <dir>]\n       echo-cli phenomena [<id>]\n       echo-cli phenomena example <id> > <scene.toml>";
+const USAGE: &str = "usage: echo-cli render <scene.toml> --out <dir> [--params <dir>] [--threads <n>]\n       echo-cli sky-dome <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli moon-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli planet-view <scene.toml> --out <dir> [--params <dir>] [--utc <YYYY-MM-DDTHH:MM:SSZ>]\n       echo-cli lab list|verify [--params <dir>]\n       echo-cli lab example <id> > <scene.toml>\n       echo-cli lab run <id> --out <dir> [--params <dir>]\n       echo-cli phenomena [<id>]\n       echo-cli phenomena example <id> > <scene.toml>";
 
 struct RenderArgs {
     scene: PathBuf,
@@ -226,6 +226,10 @@ fn run_lab_command(args: &[String], world: &World) -> Result<(), CliError> {
             } else {
                 Err(CliError(problems.join("\n")))
             }
+        }
+        ["example", id] => {
+            print!("{}", echo_cli::screen::example(id)?);
+            Ok(())
         }
         ["run", id] => {
             let out = out.ok_or_else(|| CliError(format!("missing --out <dir>\n{USAGE}")))?;

@@ -50,6 +50,9 @@ pub struct SceneFile {
     /// Entries of the catalogue of phenomena (`echo-cli phenomena` lists them).
     #[serde(default, rename = "phenomenon")]
     pub phenomena: Vec<PhenomenonSection>,
+    /// Monitors that show the result of a lab or a picture.
+    #[serde(default, rename = "screen")]
+    pub screens: Vec<ScreenSection>,
     /// Air that all things of the scene share. Absent means that the phenomena which need air move
     /// their own.
     #[serde(default)]
@@ -478,6 +481,58 @@ pub struct PhenomenonSection {
     /// Inputs that differ from the real defaults, in the units of the catalogue.
     #[serde(default)]
     pub inputs: BTreeMap<String, f64>,
+}
+
+/// Monitor on a stand: the display of an instrument.
+///
+/// Terms: PH-28-013, PH-20-007
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenSection {
+    /// Lab whose picture it shows (`echo-cli lab list`).
+    #[serde(default)]
+    pub lab: Option<String>,
+    /// Which picture of the lab, from 0. Its curves come after its images.
+    #[serde(default)]
+    pub image: usize,
+    /// Picture file (PNG or JPEG) in place of a lab, relative to the scene file.
+    #[serde(default)]
+    pub file: Option<String>,
+    /// Where its foot stands (m).
+    #[serde(default)]
+    pub position: [f64; 3],
+    /// Turn about the vertical (degrees). 0 looks along `+z`.
+    #[serde(default)]
+    pub turn_deg: f64,
+    /// Width of the lit area (m).
+    #[serde(default = "default_screen_width")]
+    pub width_m: f64,
+    /// Luminance of white (cd/m²).
+    #[serde(default = "default_screen_white")]
+    pub white_cd_m2: f64,
+}
+
+impl Default for ScreenSection {
+    fn default() -> Self {
+        Self {
+            lab: None,
+            image: 0,
+            file: None,
+            position: [0.0; 3],
+            turn_deg: 0.0,
+            width_m: default_screen_width(),
+            white_cd_m2: default_screen_white(),
+        }
+    }
+}
+
+fn default_screen_width() -> f64 {
+    0.52
+}
+
+/// Usual for an office monitor.
+fn default_screen_white() -> f64 {
+    200.0
 }
 
 /// Air of the scene: a room, a garden or a landscape. Every flame, lamp, hot body, cup of water and

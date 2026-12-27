@@ -261,6 +261,19 @@ pub fn hear(file: &SceneFile, params: &ParamSet, ears: &EarsSection) -> Result<H
     let samples = (ears.seconds * RATE) as usize;
     let mut out = [vec![0.0f64; samples], vec![0.0f64; samples]];
     let mut sources = Vec::new();
+    for s in &file.screens {
+        let voices = crate::screen::voices(s, params)?;
+        if voices.is_empty() {
+            continue;
+        }
+        sources.push(format!("screen: {}", s.lab.as_deref().unwrap_or("")));
+        for (side, ear) in [-1.0, 1.0].into_iter().zip(&mut out) {
+            for v in &voices {
+                let wave = one_voice(&listener, v, side, room.as_ref(), samples)?;
+                ear.iter_mut().zip(wave).for_each(|(a, b)| *a += b);
+            }
+        }
+    }
     for p in &file.phenomena {
         let entry = echo_phenomena::find(&p.kind)
             .ok_or_else(|| CliError(format!("unknown phenomenon: {}", p.kind)))?;

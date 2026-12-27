@@ -85,6 +85,15 @@ seconds = 20.0
 seconds = 5.0
 ```
 
+目に見えない現象は、測定器の画面として場面に置く。`[[screen]]` は、ラボ（`echo-cli lab list`）の絵か曲線をモニターに映す。見本は `echo-cli lab example <ラボ>`。画面の絵は計算の結果であって、場面の中の物ではない。進捗表（`coverage/`）では、場面そのものに出る用語を `3D:`、画面で見る用語を `画面:` と分けて書く。
+
+```toml
+[[screen]]
+lab = "micro.quantum_tunnel"   # または file = "graph.png"
+image = 0                      # 何枚目か。曲線は絵の後に続く
+position = [0.0, 0.0, 0.0]
+```
+
 現象は `velocity_m_s` と `spin_deg_s` で全体を動かせる。時間で進む現象の連番は次のように作る。
 
 ```bash

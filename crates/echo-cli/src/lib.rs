@@ -28,6 +28,7 @@ pub mod planet_view;
 pub mod rainbow;
 pub mod reference;
 pub mod render;
+pub mod screen;
 pub mod setup;
 pub mod sky;
 pub mod sky_cache;

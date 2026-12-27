@@ -219,8 +219,26 @@ fn guide(old: &str) -> Result<String, CliError> {
     Ok(format!("{}{}{}", &old[..a], tables(), &old[b..]))
 }
 
-/// A coverage table with fresh `3D:` notes at the end of the last cell.
-fn coverage(old: &str, shown: &BTreeMap<&'static str, Vec<String>>) -> String {
+/// For each term, the labs that compute it: `[[screen]]` shows them on a monitor in a scene.
+///
+/// Terms: PH-20-007, PH-31-017
+pub fn on_screen() -> BTreeMap<&'static str, Vec<String>> {
+    let mut out: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
+    for lab in crate::lab::all_labs() {
+        for t in lab.terms {
+            out.entry(t).or_default().push(lab.id.to_string());
+        }
+    }
+    out
+}
+
+/// A coverage table with fresh notes at the end of the last cell: `3D:` names what shows the term in a
+/// scene; a term without one has `画面:` with the first lab that a monitor can show.
+fn coverage(
+    old: &str,
+    shown: &BTreeMap<&'static str, Vec<String>>,
+    screens: &BTreeMap<&'static str, Vec<String>>,
+) -> String {
     let mut out = String::with_capacity(old.len());
     for line in old.lines() {
         let id = line
@@ -238,12 +256,16 @@ fn coverage(old: &str, shown: &BTreeMap<&'static str, Vec<String>>) -> String {
             .split("3D:")
             .next()
             .unwrap_or("")
+            .split("画面:")
+            .next()
+            .unwrap_or("")
             .trim()
             .trim_end_matches(';')
             .trim();
         let fresh = shown
             .get(id.as_str())
-            .map(|l| format!("3D: {}", l.join(", ")));
+            .map(|l| format!("3D: {}", l.join(", ")))
+            .or_else(|| Some(format!("画面: {}", screens.get(id.as_str())?.first()?)));
         let note = match (own, fresh) {
             ("", None) => String::new(),
             ("", Some(f)) => f,
@@ -269,11 +291,11 @@ pub fn stale(root: &Path) -> Result<Vec<(std::path::PathBuf, String)>, CliError>
     let path = root.join("docs/guides/phenomena.md");
     let old = fs::read_to_string(&path).map_err(err)?;
     check(path, guide(&old)?, &old);
-    let shown = shown();
+    let (shown, screens) = (shown(), on_screen());
     for i in 1..=31 {
         let path = root.join(format!("coverage/s{i:02}.md"));
         let old = fs::read_to_string(&path).map_err(err)?;
-        check(path, coverage(&old, &shown), &old);
+        check(path, coverage(&old, &shown, &screens), &old);
     }
     Ok(out)
 }
@@ -284,16 +306,22 @@ pub fn stale(root: &Path) -> Result<Vec<(std::path::PathBuf, String)>, CliError>
 /// Fails when a file cannot be read or written.
 pub fn write(root: &Path) -> Result<String, CliError> {
     let stale = stale(root)?;
+    let shown = shown();
     for (path, text) in &stale {
         fs::write(path, text).map_err(err)?;
     }
     Ok(format!(
-        "{} files written; {} terms are shown in rendered scenes ({} entries, {} finishes, {} sounds)\n",
+        "{} files written; {} terms are shown in rendered scenes ({} entries, {} finishes, {} sounds), \
+         {} more on a monitor\n",
         stale.len(),
-        shown().len(),
+        shown.len(),
         entries().count(),
         FINISHES.len(),
-        SOUNDS.len()
+        SOUNDS.len(),
+        on_screen()
+            .keys()
+            .filter(|t| !shown.contains_key(*t))
+            .count()
     ))
 }
 
@@ -305,8 +333,14 @@ mod tests {
     fn notes_are_replaced_and_kept() {
         let shown = BTreeMap::from([("PH-01-001", vec!["a".to_string(), "b".to_string()])]);
         let old = "| ID | 備考 |\n| PH-01-001 | T-1 lab; 3D: old |\n| PH-01-002 | T-2; 3D: gone |\n| PH-01-003 |  |\n";
-        let new = "| ID | 備考 |\n| PH-01-001 | T-1 lab; 3D: a, b |\n| PH-01-002 | T-2 |\n| PH-01-003 |  |\n";
-        assert_eq!(coverage(old, &shown), new);
+        let new = "| ID | 備考 |\n| PH-01-001 | T-1 lab; 3D: a, b |\n| PH-01-002 | T-2 |\n| PH-01-003 | 画面: x.y |\n";
+        let screens = BTreeMap::from([
+            ("PH-01-001", vec!["x.y".to_string()]),
+            ("PH-01-003", vec!["x.y".to_string(), "x.z".to_string()]),
+        ]);
+        assert_eq!(coverage(old, &shown, &screens), new);
+        // Writing twice changes nothing.
+        assert_eq!(coverage(new, &shown, &screens), new);
     }
 
     /// `echo-cli phenomena write-docs` brings the documents up to date.
