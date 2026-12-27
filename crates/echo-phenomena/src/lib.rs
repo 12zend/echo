@@ -26,30 +26,39 @@ pub mod screen;
 pub mod sounds;
 pub mod surfaces;
 
+mod apparatus;
+mod beakers;
 mod bench;
+mod bodies;
 mod breakage;
 mod burning;
+mod cells;
 mod complexity;
 mod cosmos;
 mod currents;
+mod depths;
 mod electric;
 mod fire;
 mod flows;
 mod globe;
 mod ground;
+mod heat;
 mod home;
 mod ice;
+mod illusions;
 mod kitchen;
 mod light;
 mod living;
 mod matter;
 mod mechanics;
+mod metals;
 mod nature;
 mod particles;
 mod places;
 mod sky;
 mod space;
 mod splash;
+mod streams;
 mod stuff;
 mod terrain;
 mod water;
@@ -544,7 +553,7 @@ impl Phenomenon {
 
 /// The catalogue, in display order within each group.
 pub fn catalogue() -> &'static [&'static [Phenomenon]] {
-    static ALL: [&[Phenomenon]; 29] = [
+    static ALL: [&[Phenomenon]; 38] = [
         places::ENTRIES,
         home::ENTRIES,
         light::ENTRIES,
@@ -574,6 +583,15 @@ pub fn catalogue() -> &'static [&'static [Phenomenon]] {
         currents::ENTRIES,
         complexity::ENTRIES,
         globe::ENTRIES,
+        heat::ENTRIES,
+        metals::ENTRIES,
+        beakers::ENTRIES,
+        streams::ENTRIES,
+        apparatus::ENTRIES,
+        bodies::ENTRIES,
+        cells::ENTRIES,
+        illusions::ENTRIES,
+        depths::ENTRIES,
     ];
     &ALL
 }
@@ -596,6 +614,15 @@ pub(crate) fn settings() -> impl Iterator<Item = &'static (&'static str, gallery
         currents::SETTINGS,
         complexity::SETTINGS,
         globe::SETTINGS,
+        heat::SETTINGS,
+        metals::SETTINGS,
+        beakers::SETTINGS,
+        streams::SETTINGS,
+        apparatus::SETTINGS,
+        bodies::SETTINGS,
+        cells::SETTINGS,
+        illusions::SETTINGS,
+        depths::SETTINGS,
     ]
     .into_iter()
     .flatten()
