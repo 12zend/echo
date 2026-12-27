@@ -3,6 +3,7 @@
 //! Terms: PH-07-001, PH-07-004, PH-07-005, PH-07-015, PH-07-016, PH-07-020, PH-07-021, PH-07-036,
 //! PH-07-038, PH-07-047, PH-07-049, PH-07-051
 
+mod charge;
 mod coils;
 mod magnets;
 mod sparks;
@@ -16,6 +17,48 @@ fn text(e: impl std::fmt::Debug) -> String {
 
 /// Entries of the catalogue.
 pub(crate) const ENTRIES: &[Phenomenon] = &[
+    Phenomenon {
+        id: "static_hair",
+        label: "静電気で逆立つ髪",
+        group: Group::Electric,
+        terms: &["PH-07-001", "PH-07-002", "PH-07-047"],
+        about: "毛糸の帽子を脱いで同じ種類の電気を帯びた髪が、互いに押し合って広がる。髪の一本ずつを、曲げの硬さ、重さ、ほかの髪の電気の力が釣り合う形にする。電気は髪に均等に分けて置き（一本ごとの差は乱数）、時間とともに空気へ逃げて髪が下りる。動く髪は、計算では太さ 0.075 mm、絵では数本が寄った細い束として太く描く。頭に沿って寝たままの大多数の髪は一枚の面で代える。頭は発泡材のかつら台で、決まった形",
+        inputs: &[
+            input("charge", "髪にたまった電気", "nC", 900.0, 0.0, 4000.0),
+            input("length", "髪の長さ", "cm", 17.0, 2.0, 40.0),
+            input(
+                "count",
+                "電気を帯びて動く髪の数",
+                "本",
+                4500.0,
+                100.0,
+                12000.0,
+            ),
+            input("drawn", "描く太さ", "mm", 0.32, 0.05, 2.0),
+            input("leak", "電気が 1/e に減る時間", "s", 60.0, 1.0, 10000.0),
+            SEED,
+        ],
+        duration: Some(60.0),
+        view: View::new([0.40, 0.36, 0.62], [0.0, 0.265, 0.0], 32.0, Light::Studio),
+        build: charge::static_hair,
+    },
+    Phenomenon {
+        id: "charged_balloon",
+        label: "押し合う風船と吸いつく紙くず",
+        group: Group::Electric,
+        terms: &["PH-07-001", "PH-07-047", "PH-07-004"],
+        about: "同じ布でこすった二つの風船が押し合って離れ、机の紙くずを引き上げる。開く角度はクーロンの力と重さの釣り合い、紙が飛ぶ場所は机に呼び出された電気（鏡像法）で決まる。風船の電気は中心の点に置き換える。紙の場所と飛び出す時刻は乱数",
+        inputs: &[
+            input("charge", "風船ひとつの電気", "nC", 400.0, 0.0, 3500.0),
+            input("weight", "風船の重さ", "g", 4.0, 0.5, 30.0),
+            input("height", "机からの高さ", "cm", 2.2, 0.5, 60.0),
+            input("paper", "紙くずの数", "枚", 700.0, 0.0, 3000.0),
+            SEED,
+        ],
+        duration: Some(0.8),
+        view: View::new([0.10, 0.25, 0.86], [0.0, 0.135, 0.0], 34.0, Light::Studio),
+        build: charge::charged_balloon,
+    },
     Phenomenon {
         id: "induction_heating",
         label: "コイルの中で赤くなる鋼",
@@ -175,6 +218,8 @@ const SEED: crate::Input = input("seed", "乱れの種", "1", 1.0, 0.0, 999.0);
 
 /// Surroundings of the entries in their sample pictures.
 pub(crate) const SETTINGS: &[(&str, Setting)] = &[
+    ("static_hair", Setting::Place("room")),
+    ("charged_balloon", Setting::Place("room")),
     ("induction_heating", Setting::Place("room")),
     ("eddy_brake", Setting::Place("room")),
     ("paramagnetic_oxygen", Setting::Place("room")),
