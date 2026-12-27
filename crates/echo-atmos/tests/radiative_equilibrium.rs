@@ -481,6 +481,7 @@ fn windowed_grey_warms_surface_and_cools_upper_levels_with_more_absorber() {
             );
         }
         // Stratospheric layers are in radiative equilibrium.
+        #[allow(clippy::needless_range_loop)]
         for i in 0..caps {
             assert!(
                 sol.layer_radiative_heating[i].value().abs() < 1.0e-7,

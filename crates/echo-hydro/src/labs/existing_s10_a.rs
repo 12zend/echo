@@ -1744,6 +1744,7 @@ fn permafrost(p: &ParamSet) -> Result<LabOutput, LabError> {
         })
         .collect();
     let mut temp_profile = Vec::new();
+    #[allow(clippy::needless_range_loop)]
     for i in 0..24 {
         let depth = (i as f64 + 0.5) * dz;
         temp_profile.push((depth, column.temperature[i] - 273.15));
