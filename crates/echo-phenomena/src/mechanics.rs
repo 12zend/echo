@@ -107,9 +107,9 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         ],
         duration: Some(15.0),
         view: View::new(
-            [0.05, 0.47, 0.62],
-            [0.0, 0.44, 0.0],
-            32.0,
+            [0.05, 0.5, 0.75],
+            [0.0, 0.46, 0.0],
+            34.0,
             Light::Day(40.0, 120.0),
         ),
         build: swing::driven_springs,
