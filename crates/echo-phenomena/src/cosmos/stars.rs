@@ -7,6 +7,8 @@ use echo_cosmos::stellar::{
     apparent_magnitude, nova_magnitude, pulsar_luminosity_p_pdot, pulse_phase,
 };
 
+use rayon::prelude::*;
+
 use super::{PC, V_ZERO, constants, field_stars, lines, planck_with, point, text};
 use crate::gallery::{Light, View};
 use crate::shapes::{V, noise, v};
@@ -80,9 +82,10 @@ pub(super) fn nova(cx: &Cx) -> Result<Parts, String> {
 
 /// Distance of the Crab Nebula, 2.0 kpc (Trimble 1973; unverified).
 const CRAB_DISTANCE: f64 = 2.0e3 * PC;
-/// The nebula from the Earth, some eight minutes of arc.
+/// The nebula from the Earth, some six minutes of arc high, with the camera
+/// turned so that the long axis lies nearly across the picture.
 pub(super) const CRAB_VIEW: View =
-    View::new([0.0, 0.0, CRAB_DISTANCE], [0.0; 3], 0.135, Light::Void);
+    View::new([0.0, 0.0, CRAB_DISTANCE], [0.0; 3], 0.099, Light::Void);
 /// Moment of inertia of a neutron star, 10³⁸ kg m² (the usual value; unverified).
 const INERTIA: f64 = 1e38;
 
@@ -108,6 +111,121 @@ pub(super) fn pulse(phase: f64, alpha: f64, zeta: f64, width: f64) -> f64 {
     raw(phase) / mean.max(1e-300)
 }
 
+/// Share of the light that the dust in front of the Crab lets through at the wavelength `l` (m): 1.6
+/// magnitudes in V (Miller 1973; unverified), as 1/λ.
+fn crab_dust(l: f64) -> f64 {
+    10f64.powf(-0.4 * 1.6 * 550e-9 / l)
+}
+
+/// Share of the power of the spin-down that leaves the Crab as light between 360 and 830 nm: 2.5 % (the
+/// optical luminosity of some 1.3e30 W against 4.6e31 W; Hester 2008; unverified).
+const CRAB_OPTICAL: f64 = 0.025;
+
+/// Light of the nebula per wavelength over that of the whole band, 1/m: F_ν ∝ ν^−0.8 is
+/// F_λ ∝ λ^−1.2.
+fn crab_continuum(l: f64) -> f64 {
+    let norm: f64 = (360..830)
+        .map(|nm| ((f64::from(nm) + 0.5) / 550.0).powf(-1.2) * 1e-9)
+        .sum();
+    (l / 550e-9).powf(-1.2) / norm
+}
+
+/// Half axes of the nebula, pc: 4.4 by 2.9 pc (Hester 2008; unverified).
+const CRAB_AXES: (f64, f64) = (2.2, 1.45);
+
+/// Distance of `q` (pc, `x` along the long axis) from the middle of the nebula in units of that of its
+/// ragged outline.
+fn crab_outline(seed: u64, q: V) -> f64 {
+    let ragged = 1.0 + 0.20 * noise(seed + 2, q * 0.9, 2) + 0.07 * noise(seed + 3, q * 3.1, 2);
+    (q.x / CRAB_AXES.0)
+        .hypot(q.y / CRAB_AXES.1)
+        .hypot(q.z / CRAB_AXES.1)
+        / ragged
+}
+
+/// Synchrotron light along the line of sight at (`x`, `y`), relative units.
+fn crab_glow(seed: u64, x: f64, y: f64) -> f64 {
+    let far = (x / CRAB_AXES.0).hypot(y / CRAB_AXES.1);
+    if far > 1.25 {
+        return 0.0;
+    }
+    let deep = 1.2 * CRAB_AXES.1 * (1.0 - (far / 1.25).powi(2)).sqrt();
+    let n = 48;
+    let step = 2.0 * deep / f64::from(n);
+    (0..n)
+        .map(|i| {
+            let q = v(x, y, -deep + (f64::from(i) + 0.5) * step);
+            let s = crab_outline(seed, q);
+            let inside = 1.0 / (1.0 + ((s - 0.78) / 0.045).exp());
+            // Fibres of the magnetic field.
+            let fibres = 1.0 + 0.7 * noise(seed + 4, v(q.x * 1.6, q.y * 4.0, q.z * 4.0), 3);
+            inside * (0.20 + 1.45 * (-(s / 0.44).powi(2)).exp()) * fibres.max(0.1) * step
+        })
+        .sum()
+}
+
+/// Gas of low (H, N, S) and high (O III) ionisation along the line of sight at (`x`, `y`), relative
+/// units. It hangs as a cage of threads on the outer half of the nebula: on each of five ragged shells,
+/// front and back, a thread runs where a random field is zero, thick ones and finer ones between them,
+/// bent by a second field, with beads and gaps (after pictures of Hubble; made up, unverified).
+fn crab_cage(seed: u64, x: f64, y: f64) -> [f64; 2] {
+    let mut sum = [0.0; 2];
+    let far = (x / CRAB_AXES.0).hypot(y / CRAB_AXES.1);
+    if far > 1.35 {
+        return sum;
+    }
+    for shell in 0..5u32 {
+        let k = u64::from(shell);
+        let base = 0.60 + 0.095 * f64::from(shell);
+        for side in [-1.0, 1.0] {
+            let at = v(x, y, side * (1.0 + f64::from(shell)));
+            // Bays and lobes, and tufts that stick out.
+            let ragged = 1.0
+                + 0.17 * noise(seed + 60 + k, at * 1.2, 2)
+                + 0.10 * noise(seed + 70 + k, at * 5.0, 3);
+            let cos2 = 1.0 - (far / (base * ragged)).powi(2);
+            if cos2 <= 0.0 {
+                continue;
+            }
+            let cos = cos2.sqrt();
+            let edge = (cos / 0.30).min(1.0);
+            let slant = edge * edge * (3.0 - 2.0 * edge) / (cos + 0.40);
+            let p = v(x, y, side * cos * CRAB_AXES.1 * base);
+            let bend = |s: u64, f: f64| {
+                v(
+                    noise(seed + s, p * f, 2),
+                    noise(seed + s + 1, p * f, 2),
+                    noise(seed + s + 2, p * f, 2),
+                )
+            };
+            let w = p + bend(11, 1.8) * 0.26 + bend(14, 7.0) * 0.045;
+            let much = |s: u64, f: f64| (0.5 + 1.5 * noise(seed + s + k, p * f, 2)).clamp(0.0, 1.5);
+            let mut gas = 0.0;
+            for (j, often, thin, amount) in [
+                (0u64, 1.25, 0.018, 1.0),
+                (1, 2.6, 0.022, 0.8),
+                (2, 5.5, 0.034, 0.5),
+                (3, 12.0, 0.060, 0.22),
+            ] {
+                let field = noise(seed + 20 + 10 * k + j, w * often, 2);
+                let q = field / (thin * (0.45 + 0.9 * much(80 + 7 * j, 3.0)));
+                gas += amount * much(110 + 7 * j, 1.6).powi(2) * (1.0 + q * q).powf(-1.4);
+            }
+            let beads = (2.3 * noise(seed + 150 + k, p * 9.0, 3)).exp();
+            let gas = gas * beads * slant;
+            // Oxygen loses two electrons nearer to the pulsar and in the thinner gas.
+            let high = (0.36
+                + 1.0 * noise(seed + 41, p * 2.4, 2)
+                + 0.5 * noise(seed + 42, p * 13.0, 2)
+                + 1.1 * (0.78 - base))
+                .clamp(0.05, 0.92);
+            sum[0] += gas * (1.0 - high);
+            sum[1] += gas * high;
+        }
+    }
+    sum
+}
+
 /// The Crab Nebula and its pulsar.
 pub(super) fn pulsar(cx: &Cx) -> Result<Parts, String> {
     let seed = cx.count("seed") as u64;
@@ -121,88 +239,98 @@ pub(super) fn pulsar(cx: &Cx) -> Result<Parts, String> {
     let spin = pulsar_luminosity_p_pdot(INERTIA, Time::new(period), p_dot)
         .map_err(text)?
         .value();
-    // Optical synchrotron light: about 2.5 % of the spin-down power falls between 360 and 830 nm
-    // (the optical luminosity of the Crab, some 1.3e30 W against 4.6e31 W; Hester 2008; unverified).
-    // The spectrum F_ν ∝ ν^−0.8 is F_λ ∝ λ^−1.2.
-    let optical = 0.025 * spin;
-    let synchro = {
-        let norm: f64 = (360..830)
-            .map(|nm| ((f64::from(nm) + 0.5) * 1e-9 / 550e-9).powf(-1.2) * 1e-9)
-            .sum();
-        rgb::sampled(move |l| (l.value() / 550e-9).powf(-1.2) / norm)
+    let optical = CRAB_OPTICAL * spin;
+    // Nothing in the nebula hides anything behind it, so the light along each line of sight is summed here.
+    let (nx, ny) = (1200usize, 800usize);
+    let cell = 0.0048;
+    // Long axis 12° from the lower edge of the picture.
+    let turn = 12f64.to_radians().sin_cos();
+    // Coordinates along the axes of the nebula of a point of the picture, pc.
+    let place = |i: f64, j: f64| {
+        let (x, y) = ((i - 0.5 * nx as f64) * cell, (0.5 * ny as f64 - j) * cell);
+        (turn.1 * x + turn.0 * y, -turn.0 * x + turn.1 * y)
     };
-    // The nebula: an ellipsoid of 4.4 by 2.9 pc (Hester 2008; unverified), the synchrotron light
-    // filling it, brighter towards the pulsar; filaments of gas on its outer shell glow in Hα,
-    // [N II], [S II], [O I], He I and a little [O III] with some 0.3 of the optical synchrotron
-    // power (unverified).
-    let (a, b) = (2.2 * PC, 1.45 * PC);
-    let turn = |p: V| -> V {
-        // Long axis 125° from north on the sky.
-        let (s, c) = (35f64).to_radians().sin_cos();
-        v(c * p.x + s * p.y, -s * p.x + c * p.y, p.z)
+    let threads: Vec<[f64; 2]> = (0..nx * ny)
+        .into_par_iter()
+        .map(|i| {
+            let (x, y) = place((i % nx) as f64 + 0.5, (i / nx) as f64 + 0.5);
+            crab_cage(seed, x, y)
+        })
+        .collect();
+    // The smooth light changes slowly: every fourth point is enough.
+    let (mx, my) = (nx / 4 + 2, ny / 4 + 2);
+    let coarse: Vec<f64> = (0..mx * my)
+        .into_par_iter()
+        .map(|i| {
+            let (x, y) = place(4.0 * (i % mx) as f64, 4.0 * (i / mx) as f64);
+            crab_glow(seed, x, y)
+        })
+        .collect();
+    let smooth = |i: usize, j: usize| {
+        let (x, y) = ((i as f64 + 0.5) / 4.0, (j as f64 + 0.5) / 4.0);
+        let (a, b) = (x as usize, y as usize);
+        let (u, w) = (x.fract(), y.fract());
+        let at = |a: usize, b: usize| coarse[a + mx * b];
+        (at(a, b) * (1.0 - u) + at(a + 1, b) * u) * (1.0 - w)
+            + (at(a, b + 1) * (1.0 - u) + at(a + 1, b + 1) * u) * w
     };
-    let shape = |p: V| -> f64 {
-        let q = turn(p);
-        let wob = 1.0 + 0.08 * noise(seed + 2, q * (1.0 / PC), 3);
-        (q.x / a).hypot(q.y / b).hypot(q.z / b) / wob
+    let mut texels: Vec<[f64; 3]> = threads
+        .iter()
+        .enumerate()
+        .map(|(i, t)| [smooth(i % nx, i / nx), t[0], t[1]])
+        .collect();
+    // Power (W) of the three kinds of light. The lines give some half as much as the synchrotron light
+    // (unverified).
+    let powers = [optical, 0.30 * optical, 0.17 * optical];
+    for (k, power) in powers.into_iter().enumerate() {
+        let whole = texels.iter().map(|c| c[k]).sum::<f64>() * (cell * PC).powi(2);
+        let scale = power / (4.0 * PI * whole.max(1e-300));
+        texels.iter_mut().for_each(|c| c[k] *= scale);
+    }
+    // Lines of one kind of gas, their shares before the dust (after Hester 2008; unverified).
+    let seen = |list: &[(f64, f64)]| {
+        let list: Vec<(f64, f64)> = list
+            .iter()
+            .map(|&(nm, share)| (nm, share * crab_dust(nm * 1e-9)))
+            .collect();
+        lines(&list, 5.0)
     };
-    // Volume of the ellipsoid and the shell, for the normalisation.
-    let vol = 4.0 / 3.0 * PI * a * b * b;
-    let filament_power = 0.3 * optical;
-    let e = 1.2 * a;
-    let volumes = super::glowing(
-        (v(-e, -e, -e), v(e, e, e)),
-        161,
-        4,
-        |p| {
-            let s = shape(p);
-            if s > 1.15 {
-                return [0.0; 2];
-            }
-            let inside = 1.0 / (1.0 + ((s - 0.95) / 0.03).exp());
-            // Brighter towards the middle, where the electrons are fresh.
-            let core = 0.6 + 2.0 * (-(s / 0.35).powi(2)).exp();
-            let wisps = 1.0 + 0.25 * noise(seed + 4, turn(p) * (3.0 / PC), 3);
-            let j_sync = optical / (4.0 * PI * vol) * inside * core * wisps / 1.25;
-            let q = turn(p) * (1.0 / PC);
-            let sheet = (1.0 - noise(seed + 9, q * 3.0, 3).abs()).powi(20);
-            let rim = (-((s - 0.92) / 0.09).powi(2)).exp();
-            let j_fil = filament_power / (4.0 * PI * vol * 0.035) * sheet * rim;
-            [j_sync, j_fil]
-        },
-        [
-            synchro,
-            lines(
-                &[
-                    (656.3, 0.35),
-                    (658.4, 0.2),
-                    (654.8, 0.07),
-                    (671.6, 0.1),
-                    (673.1, 0.08),
-                    (630.0, 0.08),
-                    (587.6, 0.06),
-                    (500.7, 0.05),
-                    (495.9, 0.02),
-                ],
-                8.0,
-            ),
-        ],
+    let basis = [
+        rgb::sampled(|l| crab_continuum(l.value()) * crab_dust(l.value())),
+        // Hydrogen, [N II], [S II], [O I], He I.
+        seen(&[
+            (656.3, 0.27),
+            (658.4, 0.22),
+            (654.8, 0.07),
+            (671.6, 0.12),
+            (673.1, 0.13),
+            (630.0, 0.07),
+            (636.4, 0.02),
+            (587.6, 0.03),
+            (486.1, 0.07),
+        ]),
+        // [O III], He II.
+        seen(&[(500.7, 0.70), (495.9, 0.235), (468.6, 0.065)]),
+    ];
+    let sky = super::sheet(
+        &CRAB_VIEW,
+        (v(0.0, 0.0, 0.0), cell * nx as f64 * PC),
+        (nx, &texels),
+        basis,
+        [[0.3, 0.3, 0.3], [0.6, 0.2, 0.1], [0.05, 0.4, 0.3]],
     )?;
     // The pulsar: V of 16.5 on average (Percival et al. 1993; unverified), a flat spectrum in F_ν.
     let phase = pulse_phase(cx.time, period, 0.0).map_err(text)?;
     let now = pulse(phase, alpha, zeta, width);
     let m = 16.5;
     let eye = v(0.0, 0.0, CRAB_DISTANCE);
-    let seeing = (0.5 * CRAB_VIEW.fov).to_radians() / 180.0;
+    let seeing = (0.5 * CRAB_VIEW.fov).to_radians() / 330.0;
     let mut primitives = vec![point(v(0.0, 0.0, 0.0), eye, seeing, move |l| {
         now * V_ZERO * 10f64.powf(-0.4 * m) * (550e-9 / l).powi(2)
     })];
-    primitives.extend(field_stars(cx, &CRAB_VIEW, -5.8, 19.0, 300, seed)?);
-    Ok(Parts {
-        primitives,
-        volumes,
-        ..Parts::default()
-    })
+    primitives.push(sky);
+    primitives.extend(field_stars(cx, &CRAB_VIEW, -5.8, 18.0, 300, seed)?);
+    Ok(primitives.into())
 }
 
 #[cfg(test)]
@@ -222,6 +350,22 @@ mod tests {
         assert!((later - peak - 2.0).abs() < 0.01, "{later}");
         let before = nova_brightness(&cx, 1.0).unwrap();
         assert!((before - 15.0).abs() < 0.01, "{before}");
+    }
+
+    /// The power of the spin-down behind the dust gives the nebula the brightness that it has on the sky,
+    /// V = 8.4 (SIMBAD; unverified).
+    ///
+    /// Terms: PH-18-020
+    #[test]
+    fn the_crab_is_as_bright_as_on_the_sky() {
+        let spin = pulsar_luminosity_p_pdot(INERTIA, Time::new(0.0335), 4.2e-13)
+            .unwrap()
+            .value();
+        let l = 550e-9;
+        let flux = CRAB_OPTICAL * spin * crab_continuum(l) * crab_dust(l)
+            / (4.0 * PI * CRAB_DISTANCE.powi(2));
+        let m = -2.5 * (flux / V_ZERO).log10();
+        assert!((m - 8.4).abs() < 0.5, "{m}");
     }
 
     /// The Crab pulsar loses some 4.6e31 W of its rotation (Hester 2008, 5e31 W; unverified). With

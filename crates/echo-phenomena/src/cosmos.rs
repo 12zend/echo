@@ -16,14 +16,15 @@ use echo_core::rng::Rng;
 use echo_core::spectral::Spectrum;
 use echo_cosmos::stars::GalaxyModel;
 use echo_light::geometry::{Shape, Sphere};
-use echo_light::integrator::Primitive;
 use echo_light::integrator::extended::{ToLocal, Volume, VolumeEmission};
+use echo_light::integrator::texture::{Image, Placement, SpectralMap, Wrap};
+use echo_light::integrator::{Material, Primitive};
 use echo_light::volume::heterogeneous::Lattice;
 use rayon::prelude::*;
 
 use crate::fields::cloud;
 use crate::gallery::{Setting, View};
-use crate::shapes::{V, v};
+use crate::shapes::{Surf, V, v};
 use crate::surfaces::matte;
 use crate::{Cx, Group, Phenomenon, flat, input, phases, rgb};
 
@@ -206,6 +207,88 @@ pub(super) fn dust((field, map): (Lattice, ToLocal)) -> Result<Volume, String> {
         phases::hg(0.0)?,
     )?
     .placed(&map))
+}
+
+/// Picture of glowing gas or of unresolved stars that hide nothing behind them: the light along every line
+/// of sight, summed beforehand, on a sheet across the view. The radiance does not depend on the distance of
+/// the sheet, which stands behind the [`field_stars`]. `texels` holds, for `w` columns by rows from the top
+/// left, the amounts of three kinds of light; `basis` their spectra, W m⁻² sr⁻¹ m⁻¹ for an amount of one.
+/// `wide` is the width of the sheet at the distance of the target, m, and `middle` its centre there.
+///
+/// `guide` gives the colour of each kind of light, with a sum of at most one. The sheet has it as its
+/// reflectance; nothing shines on it, but the step that removes the grain of the computation keeps edges
+/// where the colour of the surface changes, and would blur the threads of a nebula otherwise.
+pub(super) fn sheet(
+    view: &View,
+    (middle, wide): (V, f64),
+    (w, texels): (usize, &[[f64; 3]]),
+    basis: [Spectrum; 3],
+    guide: [[f64; 3]; 3],
+) -> Result<Primitive, String> {
+    let rows = texels.len() / w;
+    let eye = v(view.eye[0], view.eye[1], view.eye[2]);
+    let target = v(view.target[0], view.target[1], view.target[2]);
+    let forward = (target - eye).normalized();
+    let right = forward.cross(v(0.0, 1.0, 0.0)).normalized();
+    let up = right.cross(forward);
+    let away = 3.3;
+    let (a, b) = (0.5 * wide, 0.5 * wide * rows as f64 / w as f64);
+    let corner = |x: f64, y: f64| eye + (middle + right * (a * x) + up * (b * y) - eye) * away;
+    let surf = Surf {
+        v: vec![
+            corner(-1.0, -1.0),
+            corner(1.0, -1.0),
+            corner(1.0, 1.0),
+            corner(-1.0, 1.0),
+        ],
+        t: vec![[0, 1, 2], [0, 2, 3]],
+    };
+    let uv = [[0.0f32, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+    let uvs = Arc::new(vec![[uv[0], uv[1], uv[2]], [uv[0], uv[2], uv[3]]]);
+    let map = |f: &(dyn Fn(&[f64; 3]) -> [f64; 3] + Sync), basis: [Spectrum; 3]| {
+        let image = texels
+            .iter()
+            .map(|c| {
+                let c = f(c).map(|x| x as f32);
+                [c[0], c[1], c[2], 1.0]
+            })
+            .collect();
+        Ok::<_, String>(SpectralMap {
+            placement: Placement {
+                image: Arc::new(Image::new(w, rows, image).ok_or("image")?),
+                uvs: uvs.clone(),
+                transform: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                wrap: [Wrap::Clamp; 2],
+            },
+            basis: Arc::new(basis),
+        })
+    };
+    let mean: [f64; 3] = std::array::from_fn(|k| {
+        (texels.iter().map(|c| c[k]).sum::<f64>() / texels.len() as f64).max(1e-300)
+    });
+    // In proportion to the light, up to the brightest half per cent.
+    let colour = |c: &[f64; 3]| -> [f64; 3] {
+        std::array::from_fn(|j| (0..3).map(|k| guide[k][j] * c[k]).sum())
+    };
+    let mut order: Vec<f64> = texels.iter().map(|c| colour(c)[1]).collect();
+    order.sort_by(f64::total_cmp);
+    let top = order[order.len() * 995 / 1000].max(1e-300);
+    let tone = move |c: &[f64; 3]| colour(c).map(|x| (0.9 * x / top).min(0.95));
+    let one: [Spectrum; 3] = std::array::from_fn(|k| rgb::sampled(move |l| rgb::basis_at(l)[k]));
+    // The strength of the lamp, seen by the search for lights; the image is relative to it.
+    let at = echo_core::units::Length::new(580e-9);
+    let level = (0..3)
+        .map(|k| mean[k] * basis[k].eval(at))
+        .sum::<f64>()
+        .max(1e-300);
+    let glow = Material {
+        emission: echo_core::units::SpectralRadiance::new(level),
+        ..Material::lambertian(flat(1.0))
+    };
+    surf.with(
+        glow.with_emission_map(map(&|c| c.map(|x| x / level), basis)?)
+            .with_reflectance_map(map(&tone, one)?),
+    )
 }
 
 /// Star too small to be resolved, drawn as a disc of the angular radius `seeing` (rad) seen from
@@ -450,7 +533,7 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         label: "かに星雲とパルサー",
         group: Group::Space,
         terms: &["PH-18-019", "PH-18-020"],
-        about: "超新星の跡に残った中性子星が 33 ミリ秒で回り、磁極の光の束が視線を横切るたびに光る（周期・周期の伸び・磁軸の傾き・束の幅は param）。回転が遅くなって失うエネルギー 4π²IṖ/P³ が星雲の電子を光らせ、その 2.5 % が青白いシンクロトロンの光になる（未照合）。外側の網目の筋は水素・窒素・硫黄・酸素の線で光る。星雲の形は決まった楕円体、むらと筋は乱数。時間は本当の速さ",
+        about: "超新星の跡に残った中性子星が 33 ミリ秒で回り、磁極の光の束が視線を横切るたびに光る（周期・周期の伸び・磁軸の傾き・束の幅は param）。回転が遅くなって失うエネルギー 4π²IṖ/P³ が星雲の電子を光らせ、その 2.5 % が青白いシンクロトロンの光になる（未照合）。外側の網目の筋は水素・窒素・硫黄・酸素の線で光る。星雲は 4.4×2.9 pc の楕円体で、縁のでこぼこと網目の筋は乱数の場がゼロになる所に置いた作り物。手前の塵が 1.6 等暗く赤くする（未照合）。奥を隠さない光なので、視線に沿った和を背後の一枚の面に描く。時間は本当の速さ",
         inputs: &[SEED],
         duration: Some(0.067),
         view: stars::CRAB_VIEW,
@@ -485,7 +568,7 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         label: "巨大楕円銀河の相対論的ジェット",
         group: Group::Space,
         terms: &["PH-18-023"],
-        about: "M87 のような銀河の中心から、光速に近いプラズマの噴流が出る。こちらへ向かう側の光はドップラー効果で δ^(2+α) 倍に強まり、反対側はほとんど見えない。塊は見かけの速さ β sinθ/(1−β cosθ) で光速より速く動いて見える。光はシンクロトロンの冪（α = 0.7）で青白く、銀河は古い星の黄色い光をヘルンクイストの形に置く。塊の場所と球状星団の場所は乱数。光を吸うものは無いので、視線の向きに押しつぶして置く。時間は 1 秒を 10 年に縮める",
+        about: "M87 のような銀河の中心から、光速に近いプラズマの噴流が出る。こちらへ向かう側の光はドップラー効果で δ^(2+α) 倍に強まり、反対側はほとんど見えない。塊は見かけの速さ β sinθ/(1−β cosθ) で光速より速く動いて見える。光はシンクロトロンの冪（α = 0.7）で青白く、銀河は古い星の黄色い光で、中心が平らな Nuker の形に置き、明るさは全光度のヘルンクイスト球に 40″ で合わせる（未照合）。塊の初めの場所は M87 のハッブルの写真を目で読んだ値、球状星団の場所とジェットのねじれは乱数。光を吸うものは無いので、視線に沿った和を一枚の面に描く。時間は 1 秒を 10 年に縮める",
         inputs: &[
             input("lorentz", "ローレンツ因子 Γ", "1", 4.0, 1.05, 20.0),
             input("angle", "視線とジェットの角度", "°", 17.0, 2.0, 90.0),
