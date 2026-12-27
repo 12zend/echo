@@ -519,14 +519,14 @@ fn cold_front(cx: &Cx) -> Result<Parts, String> {
         let small = if s < -1.6 * width {
             1300.0 * (2.2 * cell - 0.55)
         } else {
-            -900.0
+            -4000.0
         };
         // Layer cloud in the warm air.
         let layer = noise(seed + 8, v(p.x / 5000.0, 0.0, p.z / 9000.0), 4);
         let sheet = if s > 0.8 * width {
             (520.0 * (layer - 0.10) - (p.y - 2100.0).abs()).min(0.12 * (s - 0.8 * width))
         } else {
-            -900.0
+            -4000.0
         };
         let d = (tower.min(9800.0) - (p.y - base))
             .max(small - (p.y - base))
@@ -629,7 +629,7 @@ fn billows(cx: &Cx) -> Result<Parts, String> {
     // Time in units of the wavelength over 2π and half the difference of the winds.
     let unit = wave / (2.0 * PI) / (0.5 * shear);
     let k = 2.0 * PI / wave;
-    let count = 7.0;
+    let count = 5.0;
     let half = (count + 1.5) * wave * 0.5;
     let tall = 0.62 * wave;
     let (nx, ny) = (860usize, 150usize);
@@ -662,7 +662,7 @@ fn billows(cx: &Cx) -> Result<Parts, String> {
             q.y + 0.03 * wave * noise(seed + 2, p * (3.0 / wave), 3),
         );
         // Damp air came from below the boundary; the foot of the layer is dry again.
-        let damp = edge(-from + 0.30 * rough, 0.35) * edge(from + 1.15 + 1.0 * rough, 0.7);
+        let damp = edge(-from + 0.30 * rough, 0.35) * edge(from + 2.0 + 1.0 * rough, 0.8);
         let ends =
             edge(half - 0.4 * wave - q.x.abs(), 0.9 * wave) * edge(side - q.z.abs(), 0.6 * side);
         damp * ends * (0.75 + rough).max(0.0)

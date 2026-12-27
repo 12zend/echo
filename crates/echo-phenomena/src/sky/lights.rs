@@ -2,20 +2,24 @@
 //! clouds.
 
 use std::f64::consts::PI;
+use std::sync::Arc;
 
+use echo_core::math::Mat3;
 use echo_core::units::{Length, Pressure, Temperature};
+use echo_light::integrator::extended::{ToLocal, VolumeEmission};
+use echo_light::volume::heterogeneous::Lattice;
 use echo_optmat::air::refractive_index;
 use rayon::prelude::*;
 
 use super::SEED;
 use super::heaven::{
-    BANDS, Haze, Heaven, Light as Bands, aim, bands, colour, country, far_disk, pane, sun_size,
+    BANDS, Haze, Heaven, Light as Bands, aim, bands, colour, country, far_disk, hg, pane, sun_size,
     wave,
 };
 use super::scenery::{Grove, copse, fields, land, rolling, sea};
-use crate::fields::{filled, stretched};
+use crate::fields::{cloud as cloud_of, stretched};
 use crate::gallery::{Light, View};
-use crate::shapes::{noise, v};
+use crate::shapes::{V, noise, v};
 use crate::{Cx, Group, Parts, Phenomenon, flat, input, phases, rgb, stuff};
 
 fn belt(cx: &Cx) -> Result<Parts, String> {
@@ -105,7 +109,7 @@ fn ice_mirror(c: f64) -> f64 {
 /// Light that level plates of ice send along `d`, per unit of their area and of the irradiance (1/sr).
 /// A plate mirrors the Sun when its normal halves the angle between them. Tilts are spread as a normal
 /// distribution with the rms angle `tilt`; both faces reflect.
-fn glint(d: echo_core::math::Vec3<f64>, sun: echo_core::math::Vec3<f64>, tilt: f64) -> f64 {
+fn glint(d: V, sun: V, tilt: f64) -> f64 {
     // Light travels along −sun and leaves along −d (towards the eye).
     let n = sun + d * -1.0;
     let half = if n.norm() > 1e-9 {
@@ -133,7 +137,7 @@ fn pillar(cx: &Cx) -> Result<Parts, String> {
     let side = sun.cross(v(0.0, 1.0, 0.0)).normalized();
     let rise = side.cross(sun);
     let seed = cx.count("seed") as u64;
-    let light = |d: echo_core::math::Vec3<f64>| {
+    let light = |d: V| {
         let base = chart.at(d);
         if d.y < 0.0 {
             return base;
@@ -309,7 +313,7 @@ fn flash(cx: &Cx) -> Result<Parts, String> {
         .map(|i| sky.look(eye, aim(0.02 * f64::from(i) / 63.0, -0.5 * PI), sunk))
         .collect();
     let fine = 48;
-    let look = |d: echo_core::math::Vec3<f64>| {
+    let look = |d: V| {
         let (up, side) = (d.y.asin(), d.x.atan2(-d.z));
         let apparent = up + horizon;
         let (mut l, left) = clear[((up / 0.02 * 63.0).clamp(0.0, 63.0) + 0.5) as usize];
@@ -402,7 +406,7 @@ fn rays(cx: &Cx) -> Result<Parts, String> {
     let drift = 8.0 * cx.time;
     let middle = v(0.0, 0.0, -9e3);
     // A broken deck: thick where the noise is high, open elsewhere.
-    let field = |p: echo_core::math::Vec3<f64>| {
+    let field = |p: V| {
         let q = v(p.x - drift, 0.0, p.z);
         let wide =
             noise(seed, q * (1.0 / 2600.0), 3) + 0.35 * noise(seed + 1, q * (1.0 / 600.0), 3);
@@ -416,30 +420,120 @@ fn rays(cx: &Cx) -> Result<Parts, String> {
     };
     let lo = v(-half, base - 0.12 * thick, middle.z - half);
     let hi = v(half, base + 1.35 * thick, middle.z + half);
-    // Droplets of 8 µm, 0.3 g/m³.
-    let sigma = 1.5 * 0.3e-3 / (1000.0 * 8e-6);
+    let n = [320usize, 56, 320];
+    let cell = v(
+        (hi.x - lo.x) / (n[0] - 1) as f64,
+        (hi.y - lo.y) / (n[1] - 1) as f64,
+        (hi.z - lo.z) / (n[2] - 1) as f64,
+    );
+    let node = |i: usize, j: usize, k: usize| {
+        lo + v(i as f64 * cell.x, j as f64 * cell.y, k as f64 * cell.z)
+    };
+    let deck: Vec<f64> = (0..n[0] * n[1] * n[2])
+        .into_par_iter()
+        .map(|i| field(node(i % n[0], i / n[0] % n[1], i / (n[0] * n[1]))))
+        .collect();
+    let at = |p: V| {
+        let c = [
+            (p.x - lo.x) / cell.x,
+            (p.y - lo.y) / cell.y,
+            (p.z - lo.z) / cell.z,
+        ]
+        .map(|x| (x + 0.5).floor());
+        if (0..3).any(|a| c[a] < 0.0 || c[a] >= n[a] as f64) {
+            return 0.0;
+        }
+        deck[c[0] as usize + n[0] * (c[1] as usize + n[1] * c[2] as usize)]
+    };
+    // Droplets of 8 µm, 0.3 g/m³. Three quarters of the light goes on almost straight and counts as not
+    // scattered.
+    let sigma = 0.25 * 1.5 * 0.3e-3 / (1000.0 * 8e-6);
     let g = (0.86 - 0.75) / (1.0 - 0.75);
-    let cloud = stretched(
-        (lo, hi),
-        [320, 60, 320],
-        field,
-        flat(0.0),
-        flat(0.25 * sigma),
-        phases::hg(g)?,
-    )?;
-    // Haze below the clouds, by the visual range (Koschmieder).
+    let cloud = stretched((lo, hi), n, at, flat(0.0), flat(sigma), phases::hg(g)?)?;
+    // Sunlight that is left below the clouds, on the level of their lower side.
+    let wide = 640usize;
+    let step = 2.0 * half / (wide - 1) as f64;
+    let shade: Vec<f64> = (0..wide * wide)
+        .into_par_iter()
+        .map(|i| {
+            let foot = v(
+                lo.x + (i % wide) as f64 * step,
+                lo.y,
+                lo.z + (i / wide) as f64 * step,
+            );
+            let pieces = 90;
+            let ds = (hi.y - lo.y) / sun.y / f64::from(pieces);
+            let sum: f64 = (0..pieces)
+                .map(|k| at(foot + sun * (ds * (f64::from(k) + 0.5))))
+                .sum();
+            (-sigma * sum * ds).exp()
+        })
+        .collect();
+    let lit = |p: V| {
+        let q = p + sun * ((lo.y - p.y) / sun.y);
+        let (a, b) = ((q.x - lo.x) / step, (q.z - lo.z) / step);
+        let last = (wide - 2) as f64;
+        if a < 0.0 || b < 0.0 || a > last || b > last {
+            return 0.6;
+        }
+        let (i, j) = (a as usize, b as usize);
+        let (f, g) = (a - i as f64, b - j as f64);
+        let t = |i: usize, j: usize| shade[j * wide + i];
+        (t(i, j) * (1.0 - f) + t(i + 1, j) * f) * (1.0 - g)
+            + (t(i, j + 1) * (1.0 - f) + t(i + 1, j + 1) * f) * g
+    };
+    // Haze below the clouds, by the visual range (Koschmieder). Its light is sunlight scattered once,
+    // towards an eye near the origin.
     let haze = 3.912 / (1e3 * cx.get("range"));
     let kept = 0.95;
-    let air = filled(
-        v(-half, 0.0, middle.z - half),
-        v(half, base - 0.12 * thick, middle.z + half),
-        rgb::sampled(|l| (1.0 - kept) * haze * (l.value() / 550e-9).powf(-1.0)),
-        rgb::sampled(|l| kept * haze * (l.value() / 550e-9).powf(-1.0)),
-        phases::hg(0.7)?,
-    )?;
+    let eye = v(0.0, 1.7, 0.0);
+    let m = [230usize, 34, 250];
+    let (from, to) = (v(-half, 0.0, middle.z - half), v(half, lo.y, middle.z + half));
+    let grid = v(
+        (to.x - from.x) / (m[0] - 1) as f64,
+        (to.y - from.y) / (m[1] - 1) as f64,
+        (to.z - from.z) / (m[2] - 1) as f64,
+    );
+    let shining: Vec<f64> = (0..m[0] * m[1] * m[2])
+        .into_par_iter()
+        .map(|i| {
+            let p = from
+                + v(
+                    (i % m[0]) as f64 * grid.x,
+                    (i / m[0] % m[1]) as f64 * grid.y,
+                    (i / (m[0] * m[1])) as f64 * grid.z,
+                );
+            lit(p) * hg(0.7, (p - eye).normalized().dot(sun))
+        })
+        .collect();
+    let table = |values: Vec<f64>| {
+        Lattice::new(v(0.0, 0.0, 0.0), Length::new(1.0), m, values).map_err(super::text)
+    };
+    let beam: Bands = sky.beam(base, sun);
+    let source = rgb::sampled(|l| {
+        let b = ((l.value() - wave(0)) / (wave(1) - wave(0))).clamp(0.0, (BANDS - 1) as f64);
+        let i = (b as usize).min(BANDS - 2);
+        let e = beam[i] + (beam[i + 1] - beam[i]) * (b - i as f64);
+        kept * haze * (l.value() / 550e-9).powf(-1.0) * e
+    });
+    let map = ToLocal {
+        linear: Mat3::from_rows([
+            [1.0 / grid.x, 0.0, 0.0],
+            [0.0, 1.0 / grid.y, 0.0],
+            [0.0, 0.0, 1.0 / grid.z],
+        ]),
+        translation: v(-from.x / grid.x, -from.y / grid.y, -from.z / grid.z),
+    };
+    let air = cloud_of(
+        table(vec![1.0; m[0] * m[1] * m[2]])?,
+        rgb::sampled(|l| haze * (l.value() / 550e-9).powf(-1.0)),
+        flat(0.0),
+        phases::hg(0.0)?,
+    )?
+    .with_emission(VolumeEmission::Field(Arc::new(table(shining)?), source))
+    .placed(&map);
     let mut primitives = fields(cx, seed, 200.0, 40)?;
     primitives.push(sky.chart(2.0, sun).dome()?);
-    let beam: Bands = sky.beam(base, sun);
     primitives.push(far_disk(sun, sun_size(cx)?, &beam));
     Ok(Parts {
         primitives,
@@ -453,12 +547,12 @@ pub(super) const RAYS: Phenomenon = Phenomenon {
     label: "薄明光線（天使のはしご）",
     group: Group::Light,
     terms: &["PH-08-111"],
-    about: "雲の切れ間から来た日の光を、下のもやの粒が散らして、光の筋と雲の影の筋が見える。筋は本当は平行で、遠近で広がって見える。雲の中と空気の中の散乱を光線追跡で計算する。雲の形は乱数",
+    about: "雲の切れ間から来た日の光を、下のもやの粒が散らして、光の筋と雲の影の筋が見える。筋は本当は平行で、遠近で広がって見える。雲の中の散乱は光線追跡で、もやの光は一度だけ散った日の光を場所ごとに計算する（原点の近くの目に向かう分）。雲の形は乱数",
     inputs: &[
         input("sun", "太陽の高さ", "°", 20.0, 3.0, 80.0),
         input("base", "雲の底の高さ", "m", 1500.0, 300.0, 5000.0),
         input("thick", "雲の厚さ", "m", 500.0, 100.0, 3000.0),
-        input("cover", "雲の割合", "%", 62.0, 0.0, 100.0),
+        input("cover", "雲の割合", "%", 55.0, 0.0, 100.0),
         input("range", "もやの視程", "km", 22.0, 2.0, 200.0),
         SEED,
     ],
