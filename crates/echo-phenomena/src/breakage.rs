@@ -1,6 +1,6 @@
 //! Things that bend for good, tear, break, wear and sort themselves.
 //!
-//! Terms: PH-04-002, PH-04-008, PH-04-009
+//! Terms: PH-04-002, PH-04-007, PH-04-008, PH-04-009
 
 mod glass;
 mod grains;
@@ -249,7 +249,7 @@ pub(crate) static ENTRIES: &[Phenomenon] = &[
         id: "bent_spoon",
         label: "曲がったスプーン",
         group: Group::Matter,
-        terms: &["PH-04-002", "PH-04-006"],
+        terms: &["PH-04-002", "PH-04-006", "PH-04-007"],
         about: "柄の先を押したときの曲げモーメントから、加工硬化するステンレス鋼の曲がりを長さに沿って計算する。離すと弾性の分だけ戻り、残りが永久変形になる。細い首で一番曲がる。手前は曲げる前の同じスプーン。スプーンの形は決まった形",
         inputs: &[
             input("force", "押す力", "N", 23.0, 0.0, 60.0),
