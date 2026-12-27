@@ -1,7 +1,7 @@
 //! Heat, melting, boiling and other changes of phase, as the things of a laboratory or a kitchen
 //! show them: thermometers, tubes, rails, pistons and walls.
 //!
-//! Terms: PH-06-006, PH-06-007, PH-06-009, PH-06-010, PH-06-019, PH-06-054
+//! Terms: PH-04-056, PH-06-006, PH-06-007, PH-06-009, PH-06-010, PH-06-019, PH-06-054
 
 use crate::gallery::{Light, Setting, View};
 use crate::{Group, Phenomenon, input};
@@ -9,6 +9,7 @@ use crate::{Group, Phenomenon, input};
 mod cold;
 mod expand;
 mod pond;
+mod shore;
 mod tools;
 mod walls;
 
@@ -92,6 +93,34 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
             Light::Bare(30.0, 160.0),
         ),
         build: pond::frozen_lake,
+    },
+    Phenomenon {
+        id: "wet_sand_footprint",
+        label: "濡れた砂浜の足あと（ダイラタンシー）",
+        group: Group::Matter,
+        terms: &["PH-04-056"],
+        about: "波が引いた砂は粒が密に詰まり、すき間が水で満ちて光っている。足が沈むと周りの砂がずれて粒どうしが乗り上げ、すき間が増える（ダイラタンシー、増え方はずれの tan ψ 倍、echo-continuum）。増えたすき間が表面の水を吸い込むので、足あとの周りだけ白っぽく乾いて見える。水は砂の中をしみ上がって戻り（ダルシーの流れ、透水係数はヘーゼンの式）、十数秒で元の暗い濡れた色に戻る。ずれが及ぶ幅、光る水の膜の厚さ、水の戻る勾配（1 とする）は代表値（unverified）。砂の色は測定値（乾と湿）の間を混ぜる。足の形、縁の崩れ、泡、貝がら、小石は決まった形と乱数",
+        inputs: &[
+            input("sink", "足の沈む深さ", "mm", 14.0, 5.0, 40.0),
+            input("angle", "ダイラタンシー角", "°", 16.0, 0.0, 25.0),
+            input(
+                "grain",
+                "砂粒の大きさ（細かい方から 10 %）",
+                "mm",
+                0.12,
+                0.08,
+                0.6,
+            ),
+            input("seed", "並び", "1", 1.0, 0.0, 99.0),
+        ],
+        duration: Some(8.0),
+        view: View::new(
+            [0.0, 0.50, 0.52],
+            [0.0, 0.0, -0.10],
+            45.0,
+            Light::Bare(48.0, 205.0),
+        ),
+        build: shore::footprints,
     },
 ];
 

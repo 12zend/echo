@@ -118,10 +118,28 @@ fn lake_ice_grows_as_the_root_of_the_frost() {
     assert!((h - 0.035 * 128f64.sqrt()).abs() < 0.01, "{h}");
     let at = |d| super::pond::grown(d, -8.0).unwrap();
     assert!((at(4.0) - 2.0 * at(1.0)).abs() < 1e-9);
-    // (√15 − √14) / (√3 − √2) = 0.41301.
     let ratio = (at(15.0) - at(14.0)) / (at(3.0) - at(2.0));
-    assert!((ratio - 0.41301).abs() < 1e-4, "{ratio}");
+    let roots = (15f64.sqrt() - 14f64.sqrt()) / (3f64.sqrt() - 2f64.sqrt());
+    assert!((ratio - roots).abs() < 1e-9, "{ratio} {roots}");
     // A flat bubble under ice is some millimetres thick, less than 2 √(γ/ρg) = 5.6 mm.
     let b = super::pond::pancake(9.81);
     assert!((0.003..0.0056).contains(&b), "{b}");
+}
+
+/// Sheared dense sand takes up `tan ψ` times the shear in pores: beside a foot that sank by 14 mm at
+/// ψ = 16° that is 4.0 mm of water. Fine beach sand (d₁₀ = 0.12 mm) lets it rise by 0.144 mm/s
+/// (Hazen), so the pale patch closes from outside and is gone in half a minute.
+#[test]
+fn trodden_sand_drinks_its_film_and_gives_it_back() {
+    use super::shore::{hazen, missing};
+    let k = hazen(0.12e-3);
+    assert!((k - 1.44e-4).abs() < 1e-9, "{k}");
+    let psi = 16f64.to_radians();
+    let at = |away, time| missing(14e-3, psi, 0.036, k, away, time);
+    assert!((at(0.0, 0.0) - 4.01e-3).abs() < 2e-5, "{}", at(0.0, 0.0));
+    assert!((at(0.036, 0.0) / at(0.0, 0.0) - (-1f64).exp()).abs() < 1e-9);
+    assert!(at(0.0, 27.0) > 0.0 && at(0.0, 28.5) == 0.0);
+    // Further out the water is back sooner; sand that does not dilate stays wet.
+    assert!(at(0.05, 8.0) < 0.1e-3 && at(0.0, 8.0) > 2.5e-3);
+    assert_eq!(missing(14e-3, 0.0, 0.036, k, 0.0, 0.0), 0.0);
 }
