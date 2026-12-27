@@ -109,28 +109,87 @@ fn sea_state(
     Ok((state, spectrum.significant_wave_height().value()))
 }
 
+/// Reflectance of dense foam: about 0.55 in the visible (Koepke 1984; as commonly quoted, unverified).
+const FOAM: [f64; 3] = [0.54, 0.55, 0.55];
+
+/// Life of the foam that a breaking crest leaves (s): e-folding time of whitecaps, 3.85 s in salt water
+/// (Monahan & Zietlow 1969; as commonly quoted, unverified).
+const FOAM_LIFE: f64 = 3.85;
+
+/// Foam on each of `m × m` pieces of still water over `|x|, |z| ≤ half`, 0 to 1. A crest breaks where the
+/// waves press the surface together most. The foam stays on the water, which moves in circles, while the
+/// crest runs on, and fades. The limit of breaking is chosen so that foam covers the share `cover`.
+fn foam_left(waves: &[[f64; 6]], half: f64, m: usize, cover: f64) -> Vec<f64> {
+    if cover <= 0.0 {
+        return vec![0.0; m * m];
+    }
+    // Long waves carry the crests that break; the finest ones only cost time.
+    let (moments, step) = (9, 0.9);
+    let pressed: Vec<[f32; 9]> = (0..m * m)
+        .into_par_iter()
+        .map(|i| {
+            let at = |j: usize| half * (2.0 * (j as f64 + 0.5) / m as f64 - 1.0);
+            let (x, z) = (at(i % m), at(i / m));
+            let mut sums = [[0.0f64; 3]; 9];
+            for [kx, kz, phase, a, k, w] in waves {
+                // Turn by the wave's own angle from one moment to the one before.
+                let (mut sin, mut cos) = (kx * x + kz * z + phase).sin_cos();
+                let (ds, dc) = (w * step).sin_cos();
+                for t in &mut sums {
+                    let c = a * cos / k;
+                    t[0] += c * kx * kx;
+                    t[1] += c * kz * kz;
+                    t[2] += c * kx * kz;
+                    (sin, cos) = (sin * dc + cos * ds, cos * dc - sin * ds);
+                }
+            }
+            sums.map(|[xx, zz, xz]| ((1.0 - xx) * (1.0 - zz) - xz * xz) as f32)
+        })
+        .collect();
+    let fade: Vec<f64> = (0..moments)
+        .map(|j| (-(f64::from(j) * step) / FOAM_LIFE).exp())
+        .collect();
+    let foam = |limit: f64| -> Vec<f64> {
+        pressed
+            .par_iter()
+            .map(|p| {
+                p.iter()
+                    .zip(&fade)
+                    .map(|(&p, f)| ((limit - f64::from(p)) / 0.08).clamp(0.0, 1.0) * f)
+                    .fold(0.0, f64::max)
+            })
+            .collect()
+    };
+    let (mut lo, mut hi) = (-1.0, 1.5);
+    for _ in 0..24 {
+        let mid = 0.5 * (lo + hi);
+        if foam(mid).iter().sum::<f64>() > cover * (m * m) as f64 {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    foam(lo)
+}
+
 /// Surface of a sea as a mesh with `n` cells over the width `2 half`, and the foam on it as another.
 fn sea_mesh(state: &SeaState, half: f64, n: usize, time: f64, foam: f64) -> (Surf, Surf, f64) {
-    let waves: Vec<[f64; 5]> = state
+    let waves: Vec<[f64; 6]> = state
         .components()
         .iter()
         .map(|c| {
             let (s, cs) = c.direction.sin_cos();
             let k = c.wavenumber.value();
-            [
-                k * cs,
-                k * s,
-                c.phase - c.frequency.value() * time,
-                c.amplitude.value(),
-                k,
-            ]
+            let w = c.frequency.value();
+            [k * cs, k * s, c.phase - w * time, c.amplitude.value(), k, w]
         })
         .collect();
-    let mut s = Surf::heights((half, half), (n, n), |_, _| 0.0);
+    let flat = Surf::heights((half, half), (n, n), |_, _| 0.0);
+    let mut s = flat.clone();
     // Particles of the surface move in circles: sharp crests and flat troughs.
     s.v.par_iter_mut().for_each(|p| {
         let q = *p;
-        for [kx, kz, phase, a, k] in &waves {
+        for [kx, kz, phase, a, k, _] in &waves {
             let (sin, cos) = (kx * q.x + kz * q.z + phase).sin_cos();
             p.y += a * cos;
             p.x -= a * sin * kx / k;
@@ -138,35 +197,68 @@ fn sea_mesh(state: &SeaState, half: f64, n: usize, time: f64, foam: f64) -> (Sur
         }
     });
     let slope: f64 = waves.iter().map(|w| 0.5 * (w[3] * w[4]).powi(2)).sum();
-    // Foam where the surface is pressed together most: cells that shrank most.
-    let cell = (2.0 * half / n as f64).powi(2) / 2.0;
-    let mut squeezed: Vec<(f64, usize)> =
-        s.t.iter()
-            .enumerate()
-            .map(|(i, t)| {
-                let [a, b, c] = t.map(|i| s.v[i as usize]);
-                ((b - a).cross(c - a).y * 0.5 / cell, i)
-            })
-            .collect();
-    squeezed.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let count = (foam * s.t.len() as f64) as usize;
-    let white: std::collections::HashSet<usize> = squeezed[..count.min(squeezed.len())]
-        .iter()
-        .map(|x| x.1)
-        .collect();
-    let (mut sea, mut crest) = (s.clone(), s.clone());
-    sea.t =
-        s.t.iter()
-            .enumerate()
-            .filter(|(i, _)| !white.contains(i))
-            .map(|(_, t)| *t)
-            .collect();
-    crest.t =
-        s.t.iter()
-            .enumerate()
-            .filter(|(i, _)| white.contains(i))
-            .map(|(_, t)| *t)
-            .collect();
+    let m = (n / 2).max(1);
+    let left = foam_left(&waves, half, m, foam);
+    // Foam at a point of still water, between the pieces.
+    let at = |q: V| {
+        let g = |x: f64| ((x / half + 1.0) * 0.5 * m as f64 - 0.5).clamp(0.0, (m - 1) as f64);
+        let (x, z) = (g(q.x), g(q.z));
+        let (i, j) = (x as usize, z as usize);
+        let (f, e) = (x - i as f64, z - j as f64);
+        let (i1, j1) = ((i + 1).min(m - 1), (j + 1).min(m - 1));
+        (left[j * m + i] * (1.0 - f) + left[j * m + i1] * f) * (1.0 - e)
+            + (left[j1 * m + i] * (1.0 - f) + left[j1 * m + i1] * f) * e
+    };
+    // Old foam is a lace of threads around holes: it covers the share that is left. The pattern of the
+    // holes is random.
+    let cell = 2.0 * half / n as f64;
+    let size = (2.0 * cell).max(0.35);
+    let white = |q: V| {
+        let c = at(q);
+        if c < 0.06 {
+            return false;
+        }
+        let web = |k: f64, d: f64| noise(7, v(q.x + d, 0.0, q.z - d) * (k / size), 2).abs();
+        let threads = (web(1.0, 0.0) + 0.6 * web(2.7, 31.0)).min(1.0);
+        threads < c.powf(0.8) * 0.9
+    };
+    let fine = 4usize;
+    let (mut sea, mut crest) = (
+        Surf {
+            v: s.v.clone(),
+            t: Vec::new(),
+        },
+        Surf::default(),
+    );
+    for t in &s.t {
+        let [a, b, c] = t.map(|i| flat.v[i as usize]);
+        if [a, b, c].iter().all(|q| at(*q) < 0.06) {
+            sea.t.push(*t);
+            continue;
+        }
+        let [pa, pb, pc] = t.map(|i| s.v[i as usize]);
+        // Pieces of the triangle, on the same plane.
+        let mix = |a: V, b: V, c: V, i: usize, j: usize| {
+            a + (b - a) * (i as f64 / fine as f64) + (c - a) * (j as f64 / fine as f64)
+        };
+        let mut piece = |k: [(usize, usize); 3]| {
+            let q = k
+                .iter()
+                .fold(V::zero(), |q, &(i, j)| q + mix(a, b, c, i, j) * (1.0 / 3.0));
+            let to = if white(q) { &mut crest } else { &mut sea };
+            let first = to.v.len() as u32;
+            to.v.extend(k.map(|(i, j)| mix(pa, pb, pc, i, j)));
+            to.t.push([first, first + 1, first + 2]);
+        };
+        for i in 0..fine {
+            for j in 0..fine - i {
+                piece([(i, j), (i + 1, j), (i, j + 1)]);
+                if i + j + 2 <= fine {
+                    piece([(i + 1, j), (i + 1, j + 1), (i, j + 1)]);
+                }
+            }
+        }
+    }
     (sea, crest, slope)
 }
 
@@ -197,7 +289,7 @@ fn sea(cx: &Cx) -> Result<Parts, String> {
     let (sea, foam, slope) = sea_mesh(&state, half, n, cx.time, whitecaps(wind));
     let mut parts = vec![sea.with(sea_surface(cx, wind, slope)?)?];
     if !foam.t.is_empty() {
-        parts.push(foam.with(matte([0.75, 0.77, 0.78]))?);
+        parts.push(foam.with(matte(FOAM))?);
     }
     Ok(parts.into())
 }
@@ -729,7 +821,7 @@ fn iceberg(cx: &Cx) -> Result<Parts, String> {
     let snow = Material::lambertian(library::surface("snow_melting_mSnw01a")?);
     let mut parts = vec![block.with(snow)?, sea.with(sea_surface(cx, wind, slope)?)?];
     if !foam.t.is_empty() {
-        parts.push(foam.with(matte([0.75, 0.77, 0.78]))?);
+        parts.push(foam.with(matte(FOAM))?);
     }
     Ok(parts.into())
 }
@@ -750,7 +842,7 @@ pub(crate) static ENTRIES: &[Phenomenon] = &[
         label: "風が立てる海の波",
         group: Group::Water,
         terms: &["PH-10-008", "PH-05-037", "PH-08-078"],
-        about: "風の強さと吹く距離から波のスペクトルを決めて重ね合わせる。白波の面積も風で決まる",
+        about: "風の強さと吹く距離から波のスペクトルを決めて重ね合わせる。砕けた波頭の泡は水に残り、4 秒ほどで薄れる。泡の面積は風で決まり、泡の穴の模様は乱数",
         inputs: &[
             input("wind", "風", "m/s", 8.0, 0.5, 25.0),
             input("fetch", "風が吹く距離", "km", 100.0, 1.0, 1000.0),
@@ -898,3 +990,27 @@ pub(crate) static ENTRIES: &[Phenomenon] = &[
         build: iceberg,
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The foam covers the share that the wind asks for.
+    #[test]
+    fn foam_covers_what_the_wind_asks_for() {
+        let waves: Vec<[f64; 6]> = (0..30)
+            .map(|i| {
+                let k = 0.05 * 1.12f64.powi(i);
+                let d = 0.6 * (f64::from(i) * 2.4).sin();
+                let w = (9.81 * k).sqrt();
+                [k * d.cos(), k * d.sin(), f64::from(i * i), 0.066 / k, k, w]
+            })
+            .collect();
+        for cover in [0.005, 0.03] {
+            let foam = foam_left(&waves, 100.0, 120, cover);
+            let mean = foam.iter().sum::<f64>() / foam.len() as f64;
+            assert!((mean / cover - 1.0).abs() < 0.05, "{mean} {cover}");
+        }
+        assert!(foam_left(&waves, 100.0, 20, 0.0).iter().all(|&f| f == 0.0));
+    }
+}
