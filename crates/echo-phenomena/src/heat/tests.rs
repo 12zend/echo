@@ -143,3 +143,38 @@ fn trodden_sand_drinks_its_film_and_gives_it_back() {
     assert!(at(0.05, 8.0) < 0.1e-3 && at(0.0, 8.0) > 2.5e-3);
     assert_eq!(missing(14e-3, 0.0, 0.036, k, 0.0, 0.0), 0.0);
 }
+
+/// Soda-lime glass: working point 10³ Pa s near 1020 °C, softening point 10^6.6 Pa s near 724 °C,
+/// annealing point 10¹² Pa s near 555 °C (certificate values of SRM 710, from memory, unverified). No step
+/// anywhere: that is what tells a glass from a melting crystal.
+#[test]
+fn glass_stiffens_without_a_melting_point() {
+    use super::blown::{cooled, viscosity};
+    for (celsius, log) in [(1020.0, 3.0), (724.0, 6.6), (555.0, 12.0)] {
+        let e = viscosity(celsius + 273.15).log10();
+        assert!((e - log).abs() < 0.12, "{celsius} {e}");
+    }
+    // A wall of 4 mm loses 0.9 σ T⁴ = 181 kW/m² at 1373 K, that is 14.8 K/s, and air takes some more.
+    let t = cooled(5.670_374e-8, 1373.15, 4e-3, 1.0);
+    assert!((13.0..16.5).contains(&(1373.15 - t)), "{t}");
+    // Twice as thick, half as fast.
+    let u = cooled(5.670_374e-8, 1373.15, 8e-3, 2.0);
+    assert!((t - u).abs() < 1e-6);
+}
+
+/// The bulb holds the glass and the breath that went into it, and its wall is some millimetres thick.
+#[test]
+fn breath_and_glass_make_the_bulb() {
+    use super::blown::{blow, droop};
+    let (r, wall) = blow(0.330 / 2450.0, 260e-6);
+    assert!((0.035..0.055).contains(&r), "{r}");
+    assert!((0.002..0.006).contains(&wall), "{wall}");
+    // A ball of the same breath and glass: radius outside (3 V / 4π)^⅓ = 45.5 mm.
+    let ball = (3.0 * (260e-6 + 0.330 / 2450.0) / (4.0 * std::f64::consts::PI)).cbrt();
+    assert!((r / ball - 0.93).abs() < 0.12, "{r} {ball}");
+    // More breath: wider and thinner.
+    let (r2, w2) = blow(0.330 / 2450.0, 520e-6);
+    assert!(r2 > r && w2 < wall);
+    // Rod of 10 mm radius, 3 cm long, 10⁵ Pa s under 0.1 N m: M L / (3 η π r⁴/4) = 1.27 rad/s.
+    assert!((droop(1e5, 0.1, 0.03, 0.01, 0.0) - 1.273).abs() < 0.002);
+}

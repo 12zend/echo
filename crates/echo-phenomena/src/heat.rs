@@ -1,11 +1,12 @@
 //! Heat, melting, boiling and other changes of phase, as the things of a laboratory or a kitchen
 //! show them: thermometers, tubes, rails, pistons and walls.
 //!
-//! Terms: PH-04-056, PH-06-006, PH-06-007, PH-06-009, PH-06-010, PH-06-019, PH-06-054
+//! Terms: PH-04-056, PH-06-006, PH-06-007, PH-06-009, PH-06-010, PH-06-019, PH-06-027, PH-06-054
 
 use crate::gallery::{Light, Setting, View};
 use crate::{Group, Phenomenon, input};
 
+mod blown;
 mod cold;
 mod expand;
 mod pond;
@@ -121,6 +122,25 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
             Light::Bare(48.0, 205.0),
         ),
         build: shore::footprints,
+    },
+    Phenomenon {
+        id: "blown_glass",
+        label: "吹きガラス（ガラス転移と粘度）",
+        group: Group::Fire,
+        terms: &["PH-06-027"],
+        about: "ガラスには決まった融点がなく、冷えるにつれて粘度が連続して大きくなり、やがて固体のようになる（ガラス転移）。炉から出した約 1050 °C のガラスを竿の先で吹く。ガラスと息の量から球の大きさと壁の厚さが決まり、壁は放射と空気で冷えるので、薄い側面は早く暗くなり、厚い先と首は熱が残る。竿は首の熱を奪う（その深さと届く長さは写真に合わせた値、unverified）。回す手を止めると、首が粘度（VFT の式、SRM 710 の定数、unverified）に応じて重みで曲がる。光はガラスの中の全体から出て、通る厚さと吸収で決まる（キルヒホッフ）。吸収は色の薄いこはく色のガラス程度の一つの値（unverified）、熱容量と放射率は代表値（unverified）。壁の厚さの中の温度の差は入れない。球の形、作業場、道具、鎖は決まった形と乱数",
+        inputs: &[
+            input("hot", "炉から出したときの温度", "°C", 1050.0, 900.0, 1250.0),
+            input("seconds", "炉から出してからの時間", "秒", 12.0, 0.0, 60.0),
+            input("glass", "ガラスの量", "g", 330.0, 100.0, 800.0),
+            input("air", "吹き込んだ息", "mL", 260.0, 60.0, 1200.0),
+            input("still", "竿を回さない時間", "秒", 1.0, 0.0, 10.0),
+            input("dark", "ガラスの光の吸収", "1/m", 30.0, 1.0, 300.0),
+            input("furnace", "炉の温度", "°C", 1180.0, 900.0, 1400.0),
+        ],
+        duration: Some(6.0),
+        view: View::new([0.12, 1.13, 0.84], [0.045, 0.983, 0.0], 18.5, Light::Void),
+        build: blown::blown_glass,
     },
 ];
 

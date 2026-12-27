@@ -293,7 +293,7 @@ pub(crate) fn grimy(
 }
 
 /// Old bricks behind a forge, black with soot in broad clouds, the mortar washed out.
-fn sooty_bricks(seed: u32) -> Result<Material, String> {
+pub(crate) fn sooty_bricks(seed: u32) -> Result<Material, String> {
     let joints = Pattern::Joints {
         ratio: 0.31,
         joint: 0.045,
