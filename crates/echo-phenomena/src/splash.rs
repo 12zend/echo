@@ -2,6 +2,8 @@
 
 mod drops;
 mod layers;
+mod pots;
+mod sea;
 mod tanks;
 mod tools;
 
@@ -21,6 +23,13 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
     layers::CELLS,
     layers::TEARS,
     layers::STAIN,
+    pots::BOILING,
+    pots::VORTEX,
+    pots::TAPS,
+    pots::PASTE,
+    pots::PROPELLER,
+    sea::BREAKING,
+    sea::FOUNTAIN,
 ];
 
 /// Surroundings of the entries in their sample pictures.
@@ -36,4 +45,9 @@ pub(crate) const SETTINGS: &[(&str, Setting)] = &[
     ("benard_cells", Setting::Place("room")),
     ("wine_tears", Setting::Place("room")),
     ("coffee_ring", Setting::Place("room")),
+    ("boiling_pot", Setting::Place("room")),
+    ("sink_vortex", Setting::Place("room")),
+    ("jet_transition", Setting::Place("room")),
+    ("cornstarch", Setting::Place("room")),
+    ("fountain", Setting::Ground("turf")),
 ];
