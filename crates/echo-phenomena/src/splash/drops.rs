@@ -10,7 +10,7 @@ use echo_fluid::drops_and_spray::{coalesced_radius, impact_weber, inertial_neck_
 use echo_light::integrator::Primitive;
 use rayon::prelude::*;
 
-use super::tools::{blend, iso, liquid, plain_water, rod, text, tint};
+use super::tools::{blend, iso, light_pad, liquid, plain_water, rod, text, tint};
 use crate::gallery::{Light, View};
 use crate::shapes::{Surf, V, noise, v};
 use crate::surfaces::{coat, metal};
@@ -48,8 +48,7 @@ impl Crown {
 
     /// Foot of the crown: `(2/3)^(1/4) √V D^(3/4) h^(-1/4) √t`.
     fn foot(&self, t: f64) -> f64 {
-        (2.0f64 / 3.0).powf(0.25) * self.speed.sqrt() * self.drop.powf(0.75)
-            / self.film.powf(0.25)
+        (2.0f64 / 3.0).powf(0.25) * self.speed.sqrt() * self.drop.powf(0.75) / self.film.powf(0.25)
             * t.max(0.0).sqrt()
     }
 
@@ -70,10 +69,7 @@ impl Crown {
     fn place(&self, s: f64, t: f64) -> (f64, f64) {
         let (out, up, _) = self.sheet(s);
         let a = t - s;
-        (
-            self.foot(s) + out * a,
-            up * a - 0.5 * self.gravity * a * a,
-        )
+        (self.foot(s) + out * a, up * a - 0.5 * self.gravity * a * a)
     }
 
     /// Sheet from the rim to the foot as points `(r, y, half thickness)`, and the rim.
@@ -149,7 +145,9 @@ fn crown(cx: &Cx) -> Result<Parts, String> {
     // has just formed.
     let formed = 0.18 * c.film.max(1e-3) / 1e-3 * 1e-2;
     let (_, young) = c.at(formed);
-    let count = (2.0 * PI * young.r / (9.01 * young.radius)).round().clamp(8.0, 60.0);
+    let count = (2.0 * PI * young.r / (9.01 * young.radius))
+        .round()
+        .clamp(8.0, 60.0);
     // Each finger keeps the speed that the rim had then, while tension holds the rim back.
     let speed = {
         let e = 2e-4;
@@ -165,9 +163,7 @@ fn crown(cx: &Cx) -> Result<Parts, String> {
     }
     let round = |a: f64, r: f64, y: f64| v(r * a.cos(), y, r * a.sin());
     // The rim is not level: it dips between the fingers and wavers with the drop's own unevenness.
-    let waver = |a: f64| {
-        1.0 + 0.07 * noise(seed, v(1.4 * a.cos(), 1.4 * a.sin(), 0.0), 3)
-    };
+    let waver = |a: f64| 1.0 + 0.07 * noise(seed, v(1.4 * a.cos(), 1.4 * a.sin(), 0.0), 3);
     let mut fingers = Vec::new();
     let mut beads: Vec<(V, f64)> = Vec::new();
     if flying {
@@ -272,7 +268,11 @@ fn crown(cx: &Cx) -> Result<Parts, String> {
         d.min(p.y - (floor - 0.0015))
     };
     let lo = v(-wide, floor - 0.0022, -wide);
-    let hi = v(wide, high.max(level + 1.2 * c.drop - c.speed * t.min(0.0)), wide);
+    let hi = v(
+        wide,
+        high.max(level + 1.2 * c.drop - c.speed * t.min(0.0)),
+        wide,
+    );
     let mut milk = iso(lo, hi, cx.get("grain") * 1e-3, |p| {
         // Ends inside of the box; the rest of the layer goes on from there.
         body(p).min(wide - 3e-4 - p.x.hypot(p.z))
@@ -366,7 +366,12 @@ impl Merging {
             inertial_neck_radius(self.tension, self.density, self.radius, t, 1.1).map_err(text)
         };
         let one = coalesced_radius(self.radius, self.radius).map_err(text)?;
-        let q = |t: f64| Ok::<f64, String>(neck(t)? / (2.0 * self.radius + (one - 2.0 * self.radius) * (neck(t)? / one).min(1.0)));
+        let q = |t: f64| {
+            Ok::<f64, String>(
+                neck(t)?
+                    / (2.0 * self.radius + (one - 2.0 * self.radius) * (neck(t)? / one).min(1.0)),
+            )
+        };
         let (mut lo, mut hi) = (0.0, 1.0);
         for _ in 0..50 {
             let mid = 0.5 * (lo + hi);
@@ -408,7 +413,11 @@ fn merge(cx: &Cx) -> Result<Parts, String> {
         let press = half * half * half / (6.0 * l2);
         let mut s = Surf::grid(96, 110, true, |a, b| {
             let phi = PI * (1.0 - b);
-            let r = if b == 0.0 || b == 1.0 { 0.0 } else { rho(phi) * phi.sin() };
+            let r = if b == 0.0 || b == 1.0 {
+                0.0
+            } else {
+                rho(phi) * phi.sin()
+            };
             let (s, c) = (2.0 * PI * a).sin_cos();
             v(rho(phi) * phi.cos(), r * c, -r * s)
         });
@@ -440,7 +449,11 @@ fn merge(cx: &Cx) -> Result<Parts, String> {
         let u = |k| rng.uniform_f64(i, 0, k);
         let r = m.radius * 0.95 * (0.12f64).powf(u(0));
         let (x, z) = (0.034 * (u(1) - 0.5), 0.034 * (u(2) - 0.5));
-        if placed.len() > 34 || placed.iter().any(|p| (p.0 - x).hypot(p.1 - z) < p.2 + 1.3 * r) {
+        if placed.len() > 34
+            || placed
+                .iter()
+                .any(|p| (p.0 - x).hypot(p.1 - z) < p.2 + 1.3 * r)
+        {
             continue;
         }
         placed.push((x, z, r));
@@ -457,13 +470,25 @@ fn merge(cx: &Cx) -> Result<Parts, String> {
             + 0.012 * far * far * (1.0 + noise(seed, v(3.0 * a.cos(), 3.0 * a.sin(), 0.0), 2))
     };
     let sheet = Surf::grid(480, 110, true, |a, b| {
-        let r = 0.085 * (1.0 - b) * (1.0 + 0.05 * noise(seed + 1, v(2.0 * (2.0 * PI * a).cos(), 2.0 * (2.0 * PI * a).sin(), 0.0), 3));
+        let r = 0.085
+            * (1.0 - b)
+            * (1.0
+                + 0.05
+                    * noise(
+                        seed + 1,
+                        v(2.0 * (2.0 * PI * a).cos(), 2.0 * (2.0 * PI * a).sin(), 0.0),
+                        3,
+                    ));
         let (s, c) = (2.0 * PI * a).sin_cos();
         let (x, z) = (r * c, -r * s);
         v(x, shape(x, z), z)
     });
     let mut stalk = Surf::tube(
-        &[v(0.0, -0.05, 0.0), v(0.002, 0.004, 0.0), v(0.0, flat - 6e-4, 0.0)],
+        &[
+            v(0.0, -0.05, 0.0),
+            v(0.002, 0.004, 0.0),
+            v(0.0, flat - 6e-4, 0.0),
+        ],
         16,
         |_| 0.0022,
     );
@@ -471,7 +496,11 @@ fn merge(cx: &Cx) -> Result<Parts, String> {
     Ok(vec![
         water.round(plain_water()?)?,
         sheet.round(stuff::leaf(
-            &[[0.03, 0.085, 0.022], [0.05, 0.13, 0.03], [0.085, 0.19, 0.045]],
+            &[
+                [0.03, 0.085, 0.022],
+                [0.05, 0.13, 0.03],
+                [0.085, 0.19, 0.045],
+            ],
             812,
         )?)?,
         stalk.round(stuff::foliage(813)?)?,
@@ -494,11 +523,19 @@ struct Vapour {
 const STEAM: (f64, f64, f64, f64) = (0.031, 1.45e-5, 0.52, 2.257e6);
 
 impl Vapour {
+    /// Radius of the flat foot of a drop of the radius `r`. A puddle stands on all of itself; a small ball on
+    /// so much that the pressure `2σ/r` in it carries its weight: `√(2/3) r²/l`.
+    fn foot(&self, r: f64) -> f64 {
+        (r * r / self.length * (2f64 / 3.0).sqrt()).min(r)
+    }
+
+    /// Thickness of the film under a drop of the radius `r`: steam given off at the rate `k ΔT / (L ρᵥ e)`
+    /// flows out below the foot `f` and holds the mean pressure `3 η v f² / 2 e³`, which is that in the drop,
+    /// `2 ρ g l` in a puddle and `2 ρ g l² / r` in a ball (Biance et al. 2003).
     fn film(&self, r: f64) -> f64 {
         let (k, eta, rho, latent) = STEAM;
-        (3.0 * k * self.hot * eta * r * r
-            / (latent * rho * self.density * self.gravity * self.length))
-            .powf(0.25)
+        let pressure = 2.0 * self.density * self.gravity * self.length * (self.length / r).max(1.0);
+        (1.5 * k * self.hot * eta * self.foot(r).powi(2) / (latent * rho * pressure)).powf(0.25)
     }
 
     /// Radius after `t` seconds of a puddle that starts with `r`.
@@ -507,14 +544,15 @@ impl Vapour {
         let steps = 400;
         let dt = t / f64::from(steps);
         for _ in 0..steps {
-            // Puddles are two capillary lengths thick; small drops are balls whose foot is r²/l.
+            // Puddles are two capillary lengths thick; small drops are balls.
             let puddle = r > 1.5 * self.length;
-            let (foot, high) = if puddle {
-                (r, 2.0 * self.length)
+            let high = if puddle {
+                2.0 * self.length
             } else {
-                ((r * r / self.length).min(r), 4.0 / 3.0 * r)
+                4.0 / 3.0 * r
             };
-            let lost = k * self.hot * PI * foot * foot / (self.film(foot) * latent);
+            let foot = self.foot(r);
+            let lost = k * self.hot * PI * foot * foot / (self.film(r) * latent);
             let grow = if puddle { 2.0 } else { 3.0 } * PI * r * high * self.density;
             r = (r - lost / grow * dt).max(2e-4);
         }
@@ -556,9 +594,18 @@ fn leidenfrost(cx: &Cx) -> Result<Parts, String> {
         .into_par_iter()
         .map(|i| {
             let volume = 1e-11 * (1.2e6f64).powf(f64::from(i) / 13.0);
-            sessile_drop(&water, Quantity::new(angle.to_radians()), Quantity::new(volume))
-                .map(|d| (d.profile.iter().map(|p| p.0.value()).fold(0.0, f64::max), volume))
-                .map_err(text)
+            sessile_drop(
+                &water,
+                Quantity::new(angle.to_radians()),
+                Quantity::new(volume),
+            )
+            .map(|d| {
+                (
+                    d.profile.iter().map(|p| p.0.value()).fold(0.0, f64::max),
+                    volume,
+                )
+            })
+            .map_err(text)
         })
         .collect::<Result<Vec<(f64, f64)>, String>>()?;
     let mut placed: Vec<(f64, f64, f64)> = Vec::new();
@@ -568,7 +615,11 @@ fn leidenfrost(cx: &Cx) -> Result<Parts, String> {
             break;
         }
         let u = |k| rng.uniform_f64(i, 0, k);
-        let first = if i == 0 { biggest } else { biggest * (0.09f64).powf(u(0)) };
+        let first = if i == 0 {
+            biggest
+        } else {
+            biggest * (0.09f64).powf(u(0))
+        };
         // All swing with the same period about the middle, so their distances from each other turn rigidly.
         let (a, q) = if i == 0 {
             (0.022, 0.6)
@@ -597,8 +648,12 @@ fn leidenfrost(cx: &Cx) -> Result<Parts, String> {
         let k = sizes.partition_point(|s| s.0 < r).clamp(1, sizes.len() - 1);
         let (p, q) = (sizes[k - 1], sizes[k]);
         let volume = (p.1.ln() + (q.1 / p.1).ln() * (r / p.0).ln() / (q.0 / p.0).ln()).exp();
-        let shape = sessile_drop(&water, Quantity::new(angle.to_radians()), Quantity::new(volume))
-            .map_err(text)?;
+        let shape = sessile_drop(
+            &water,
+            Quantity::new(angle.to_radians()),
+            Quantity::new(volume),
+        )
+        .map_err(text)?;
         let high = shape.height.value();
         let every = (shape.profile.len() / 60).max(1);
         let mut p: Vec<(f64, f64)> = shape
@@ -617,7 +672,13 @@ fn leidenfrost(cx: &Cx) -> Result<Parts, String> {
         }
         let mut drop = Surf::lathe(&outline, 144);
         // Large puddles pulse as stars: ω² = n (n² − 1) σ / (ρ r³), Rayleigh for a flat drop.
-        let n = if r > 2.4 * l { 5.0 } else if r > 1.4 * l { 3.0 } else { 0.0 };
+        let n = if r > 2.4 * l {
+            5.0
+        } else if r > 1.4 * l {
+            3.0
+        } else {
+            0.0
+        };
         let sway = if n > 0.0 && holds {
             let w = (n * (n * n - 1.0) * tension / (density * r.powi(3))).sqrt();
             0.07 * (w * cx.time + 2.0 * PI * u(3)).cos()
@@ -667,8 +728,10 @@ fn leidenfrost(cx: &Cx) -> Result<Parts, String> {
     handle.map(|p| v(p.x, p.y, p.z));
     pan.add(handle);
     Ok(vec![
-        // Brushed aluminium.
-        pan.round(metal("Al", 0.3)?)?,
+        // Brushed stainless steel: its skin is chromium.
+        pan.round(metal("Cr", 0.24)?)?,
+        // Lamp of the hood.
+        light_pad(v(-0.26, 0.42, -0.26), v(0.26, 0.428, 0.16))?,
         drops.round(plain_water()?)?,
     ]
     .into())
@@ -716,7 +779,11 @@ fn coil_radius(nu: f64, g: f64, a: f64, u: f64) -> f64 {
     let (mut lo, mut hi) = (1e-6, 1.0);
     for _ in 0..80 {
         let r: f64 = 0.5 * (lo + hi);
-        if nu * a * a * u / r.powi(4) > g + u * u / r { lo = r } else { hi = r }
+        if nu * a * a * u / r.powi(4) > g + u * u / r {
+            lo = r
+        } else {
+            hi = r
+        }
     }
     // The thread cannot pass through itself.
     lo.max(1.05 * a)
@@ -833,7 +900,13 @@ fn honey(cx: &Cx) -> Result<Parts, String> {
             let q = p - end;
             let r = q.x.hypot(q.z);
             let mantle = 0.0142 * (1.0 - ((q.y - 0.016) / 0.0175).powi(2)).max(0.0).sqrt() - r;
-            let drip = rod(q, v(0.0, 0.0002, 0.0), v(0.0, 0.006, 0.0), mouth, 2.0 * mouth);
+            let drip = rod(
+                q,
+                v(0.0, 0.0002, 0.0),
+                v(0.0, 0.006, 0.0),
+                mouth,
+                2.0 * mouth,
+            );
             blend(mantle, drip, 0.004).min(q.y - 1e-4)
         },
     );
@@ -845,7 +918,12 @@ fn honey(cx: &Cx) -> Result<Parts, String> {
         let groove = if (i / 4) % 2 == 0 { 1.0 } else { 0.66 };
         wood_.push(((hull * groove).max(0.0035), y));
     }
-    wood_.extend([(0.0035, 0.034), (0.0040, 0.10), (0.0048, 0.15), (0.0, 0.151)]);
+    wood_.extend([
+        (0.0035, 0.034),
+        (0.0040, 0.10),
+        (0.0048, 0.15),
+        (0.0, 0.151),
+    ]);
     let mut stick = Surf::lathe(&wood_, 48);
     stick.map(|p| p + end);
     let plate = Surf::lathe(
@@ -899,12 +977,14 @@ pub(super) const MERGE: Phenomenon = Phenomenon {
     group: Group::Water,
     terms: &["PH-05-042", "PH-04-022"],
     about: "触れた二滴のくびれが表面張力と慣性の法則で太り、一つになって震える。途中の外形は体積を保つ決まった形（だ円の反転）で補う。まわりの滴の位置は乱数",
-    inputs: &[
-        input("drop", "滴の直径", "mm", 3.4, 0.5, 5.0),
-        SEED,
-    ],
+    inputs: &[input("drop", "滴の直径", "mm", 3.4, 0.5, 5.0), SEED],
     duration: Some(0.05),
-    view: View::new([0.004, 0.036, 0.031], [0.0, 0.0135, 0.0], 24.0, Light::Day(48.0, 215.0)),
+    view: View::new(
+        [0.004, 0.036, 0.031],
+        [0.0, 0.0135, 0.0],
+        24.0,
+        Light::Day(48.0, 215.0),
+    ),
     build: merge,
 };
 
@@ -921,7 +1001,12 @@ pub(super) const LEIDENFROST: Phenomenon = Phenomenon {
         SEED,
     ],
     duration: Some(30.0),
-    view: View::new([0.0, 0.13, 0.2], [0.0, 0.006, 0.01], 28.0, Light::Overcast),
+    view: View::new(
+        [0.0, 0.11, 0.19],
+        [-0.022, 0.006, 0.016],
+        21.0,
+        Light::Overcast,
+    ),
     build: leidenfrost,
 };
 
@@ -966,7 +1051,11 @@ mod tests {
         assert!(rim.y > c.drop && rim.y < 5.0 * c.drop, "{}", rim.y);
         assert!(rim.r > 1.5 * c.drop && rim.r < 5.0 * c.drop, "{}", rim.r);
         // The rim is thicker than the sheet and far thinner than the drop.
-        assert!(rim.radius > 1e-4 && rim.radius < 0.25 * c.drop, "{}", rim.radius);
+        assert!(
+            rim.radius > 1e-4 && rim.radius < 0.25 * c.drop,
+            "{}",
+            rim.radius
+        );
         // Four times the time: twice the radius of the foot.
         assert!((c.foot(8e-3) / c.foot(2e-3) - 2.0).abs() < 1e-9);
     }
@@ -985,8 +1074,12 @@ mod tests {
             })
             .sum();
         let r = c.foot(t);
-        let there = PI * r * r * c.film + PI / 6.0 * c.drop.powi(3) * (1.0 + 2.0 * (r / c.foot(s0)).ln());
-        assert!(out > 0.5 * PI * r * r * c.film && out < 1.05 * there, "{out} {there}");
+        let there =
+            PI * r * r * c.film + PI / 6.0 * c.drop.powi(3) * (1.0 + 2.0 * (r / c.foot(s0)).ln());
+        assert!(
+            out > 0.5 * PI * r * r * c.film && out < 1.05 * there,
+            "{out} {there}"
+        );
     }
 
     #[test]
@@ -1042,6 +1135,9 @@ mod tests {
         let u = q / (PI * end * end);
         let r = coil_radius(30.0 / 1420.0, 9.8, end, u);
         let turns = u / r / (2.0 * PI);
-        assert!(r >= end && r < 6.0 * end && turns > 2.0 && turns < 60.0, "{r} {turns}");
+        assert!(
+            r >= end && r < 6.0 * end && turns > 2.0 && turns < 60.0,
+            "{r} {turns}"
+        );
     }
 }

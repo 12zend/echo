@@ -46,8 +46,6 @@ pub(crate) const SETTINGS: &[(&str, Setting)] = &[
     ("wine_tears", Setting::Place("room")),
     ("coffee_ring", Setting::Place("room")),
     ("boiling_pot", Setting::Place("room")),
-    ("sink_vortex", Setting::Place("room")),
     ("jet_transition", Setting::Place("room")),
     ("cornstarch", Setting::Place("room")),
-    ("fountain", Setting::Ground("turf")),
 ];

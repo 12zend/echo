@@ -50,8 +50,8 @@ impl Mixing {
         fastest: f64,
         marks: &mut [V],
     ) -> Result<Vec<f64>, String> {
-        let grid = Grid::new(self.n, [Length::new(self.cell); 3], [true, false, true])
-            .map_err(text)?;
+        let grid =
+            Grid::new(self.n, [Length::new(self.cell); 3], [true, false, true]).map_err(text)?;
         let nu = KinematicViscosity::new(WATER_NU);
         // Dye spreads a thousand times slower than motion; the grid decides here.
         let mut flow =
@@ -79,7 +79,9 @@ impl Mixing {
             let along: Vec<f64> = if self.tilt == 0.0 {
                 zero.clone()
             } else {
-                s.iter().map(|c| pull * self.tilt.sin() * (c - 0.5)).collect()
+                s.iter()
+                    .map(|c| pull * self.tilt.sin() * (c - 0.5))
+                    .collect()
             };
             let down = (0..all)
                 .map(|i| {
@@ -121,7 +123,11 @@ impl Mixing {
                         let up = k >> a & 1;
                         w *= if up == 1 { part[a] } else { 1.0 - part[a] };
                         i[a] = base[a] + up;
-                        i[a] = if a == 1 { i[a].min(n[1] - 1) } else { i[a] % n[a] };
+                        i[a] = if a == 1 {
+                            i[a].min(n[1] - 1)
+                        } else {
+                            i[a] % n[a]
+                        };
                     }
                     sum += w * u[c][(i[2] * n[1] + i[1]) * n[0] + i[0]];
                 }
@@ -200,7 +206,10 @@ fn heavy(cx: &Cx) -> Result<Parts, String> {
         &mut [],
     )?;
     // The solver smears the edge over a few cells; salt itself spreads by less than 0.1 mm in this time.
-    let c: Vec<f64> = c.iter().map(|c| ((c - 0.5) * 1.7 + 0.5).clamp(0.0, 1.0)).collect();
+    let c: Vec<f64> = c
+        .iter()
+        .map(|c| ((c - 0.5) * 1.7 + 0.5).clamp(0.0, 1.0))
+        .collect();
     let wall = 0.005;
     let lo = v(-0.5 * size.x, wall, -0.5 * size.z);
     let hi = lo + size;
@@ -284,8 +293,8 @@ fn billows(cx: &Cx) -> Result<Parts, String> {
 }
 
 fn ink(cx: &Cx) -> Result<Parts, String> {
-    let n = [54usize, 90, 54];
-    let cell = 1.1e-3;
+    let n = [40usize, 66, 40];
+    let cell = 1.45e-3;
     let m = Mixing {
         n,
         cell,
@@ -327,7 +336,7 @@ fn ink(cx: &Cx) -> Result<Parts, String> {
     };
     // The dye itself follows as points, so that its threads can be finer than the cells of the flow.
     let mut marks = Vec::new();
-    let each = 700_000 / drops.len() as u32;
+    let each = 420_000 / drops.len() as u32;
     for (k, (c, r)) in drops.iter().enumerate() {
         let mut found = 0;
         for i in 0..4 * each {
@@ -372,7 +381,7 @@ fn ink(cx: &Cx) -> Result<Parts, String> {
     let mut parts = tank(lo, hi + v(0.0, 0.014, 0.0), wall, hi.y)?;
     parts.push(card(0.085, 0.17, -0.065)?);
     // Blue-black writing ink.
-    let dye = rgb::sampled(tint([0.035, 0.06, 0.24], 0.0022));
+    let dye = rgb::sampled(tint([0.035, 0.06, 0.24], 0.006));
     let volume = stretched(
         (lo, hi),
         k,
@@ -401,10 +410,7 @@ pub(super) const HEAVY: Phenomenon = Phenomenon {
     group: Group::Water,
     terms: &["PH-05-056", "PH-05-026"],
     about: "真水の上に置いた重い色水が指になって沈む。三次元の流れを解く。仕切りを抜いたときの小さな乱れは乱数。横は繰り返しの箱で、ガラスの壁との摩擦は扱わない",
-    inputs: &[
-        input("salt", "塩水の重さの差", "%", 2.0, 0.1, 10.0),
-        SEED,
-    ],
+    inputs: &[input("salt", "塩水の重さの差", "%", 2.0, 0.1, 10.0), SEED],
     duration: Some(5.0),
     view: View::new([0.03, 0.115, 0.46], [0.0, 0.09, 0.0], 26.0, Light::Studio),
     build: heavy,
@@ -417,13 +423,13 @@ pub(super) const BILLOWS: Phenomenon = Phenomenon {
     terms: &["PH-05-057", "PH-05-026"],
     about: "重い青い水と真水を入れた細長い水槽を傾ける（Thorpe の実験）。層が逆向きに滑り、境目が巻く。奥行きの方向には一様とした二次元の計算",
     inputs: &[
-        input("tilt", "傾き", "°", 7.0, 1.0, 20.0),
+        input("tilt", "傾き", "°", 11.0, 1.0, 20.0),
         input("salt", "重さの差", "%", 1.5, 0.1, 10.0),
-        input("blur", "境目の厚さ", "mm", 6.0, 1.0, 20.0),
+        input("blur", "境目の厚さ", "mm", 4.0, 1.0, 20.0),
         SEED,
     ],
-    duration: Some(12.0),
-    view: View::new([0.0, 0.11, 0.62], [0.0, 0.065, 0.0], 24.0, Light::Studio),
+    duration: Some(13.0),
+    view: View::new([0.0, 0.105, 0.42], [0.0, 0.082, 0.0], 23.0, Light::Studio),
     build: billows,
 };
 
@@ -439,8 +445,13 @@ pub(super) const INK: Phenomenon = Phenomenon {
         input("count", "滴の数", "1", 2.0, 1.0, 5.0),
         SEED,
     ],
-    duration: Some(3.0),
-    view: View::new([0.02, 0.085, 0.31], [0.0, 0.056, 0.0], 24.0, Light::Studio),
+    duration: Some(2.0),
+    view: View::new(
+        [0.02, 0.085, 0.31],
+        [-0.004, 0.056, 0.0],
+        14.0,
+        Light::Studio,
+    ),
     build: ink,
 };
 
@@ -486,8 +497,14 @@ mod tests {
         let m = small(0.1);
         let mut marks = vec![v(0.01, 0.012, 0.004), v(0.01, 0.052, 0.004)];
         let t = 1.0;
-        m.run(t, |p| f64::from(u8::from(p.y < 0.032)), |_| 0.0, 0.01, &mut marks)
-            .unwrap();
+        m.run(
+            t,
+            |p| f64::from(u8::from(p.y < 0.032)),
+            |_| 0.0,
+            0.01,
+            &mut marks,
+        )
+        .unwrap();
         let apart = marks[0].x - marks[1].x;
         let want = 0.5 * 9.8 * 0.02 * 0.1f64.sin() * t * t;
         assert!((apart / want - 1.0).abs() < 0.15, "{apart} {want}");

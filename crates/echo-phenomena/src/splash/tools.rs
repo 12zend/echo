@@ -85,7 +85,12 @@ pub(super) fn iso(lo: V, hi: V, h: f64, f: impl Fn(V) -> f64 + Sync) -> Surf {
             if p == q {
                 continue;
             }
-            let ring = [cell, cell - step[b], cell - step[b] - step[d], cell - step[d]];
+            let ring = [
+                cell,
+                cell - step[b],
+                cell - step[b] - step[d],
+                cell - step[d],
+            ];
             let Some(r) = ring
                 .iter()
                 .map(|c| index.get(c).copied())
@@ -183,10 +188,7 @@ pub(super) fn tank(lo: V, hi: V, wall: f64, level: f64) -> Result<Vec<Primitive>
     ] {
         glass.add(Surf::block(p, q, cut));
     }
-    let water = Surf::cuboid(
-        lo + v(gap, gap, gap),
-        v(hi.x - gap, level, hi.z - gap),
-    );
+    let water = Surf::cuboid(lo + v(gap, gap, gap), v(hi.x - gap, level, hi.z - gap));
     Ok(vec![
         glass.with(plain_glass()?)?,
         water.with(plain_water()?)?,
@@ -209,7 +211,9 @@ mod tests {
     #[test]
     fn implicit_ball_is_closed_and_has_its_volume() {
         let r = 1.0;
-        let s = iso(v(-1.2, -1.2, -1.2), v(1.2, 1.2, 1.2), 0.05, |p| r - p.norm());
+        let s = iso(v(-1.2, -1.2, -1.2), v(1.2, 1.2, 1.2), 0.05, |p| {
+            r - p.norm()
+        });
         let m = TriangleMesh::new(s.v, s.t).unwrap();
         assert!(m.is_closed());
         assert!((m.signed_volume() / (4.0 / 3.0 * PI) - 1.0).abs() < 0.01);

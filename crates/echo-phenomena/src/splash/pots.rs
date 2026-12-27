@@ -3,11 +3,8 @@
 use std::f64::consts::PI;
 
 use echo_core::rng::Rng;
-use echo_core::units::{
-    Acceleration, Density, Length, Pressure, Quantity, Temperature,
-};
+use echo_core::units::{Density, Pressure, Quantity, Temperature};
 use echo_fluid::dispersed::cavitation_inception;
-use echo_fluid::dispersed::terminal_velocity::{BubbleInterface, bubble_terminal_velocity};
 use echo_fluid::flow_structures::free_surface_drop;
 use echo_fluid::phase_change::boiling::saturation_pressure;
 use echo_light::geometry::HerdCopy;
@@ -15,7 +12,7 @@ use echo_light::integrator::{Material, Scattering, SpectralSurface};
 use echo_optmat::dispersion::Glass;
 use rayon::prelude::*;
 
-use super::tools::{blend, iso, painted, plain_glass, plain_water, text};
+use super::tools::{blend, iso, light_pad, painted, plain_glass, plain_water, text};
 use crate::gallery::{Light, View};
 use crate::places::{herd, shared, upright};
 use crate::shapes::{Surf, V, noise, v};
@@ -46,19 +43,27 @@ fn oblate(e: f64, rows: usize, segments: usize) -> Surf {
     )
 }
 
-/// Water and steam at 100 °C (IAPWS, rounded): densities, surface tension, heat of vaporisation, viscosity.
-const HOT: (f64, f64, f64, f64, f64) = (958.0, 0.598, 0.0589, 2.257e6, 2.82e-4);
+/// Water and steam at 100 °C (IAPWS, rounded): densities, surface tension, heat of vaporisation.
+const HOT: (f64, f64, f64, f64) = (958.0, 0.598, 0.0589, 2.257e6);
 
 /// Diameter of a bubble when it leaves a hot wall: Fritz (1935), `0.0208 θ √(σ / g Δρ)` with the contact
 /// angle in degrees.
 fn leaving(g: f64, angle: f64) -> f64 {
-    let (rho, steam, tension, _, _) = HOT;
+    let (rho, steam, tension, _) = HOT;
     0.0208 * angle * (tension / (g * (rho - steam))).sqrt()
+}
+
+/// Speed of a steam bubble of the radius `a` (of the ball of its volume) that is too large to stay round:
+/// `√(σ / ρ a + g a)`, Mendelson (1967), *AIChE J.* 13, 250 (cited from memory, unverified); for wide caps it goes over into the law of Davies
+/// & Taylor (1950), `0.707 √(g d)`. It holds above a diameter of about 1.3 mm; boiling bubbles are larger.
+fn rising(g: f64, a: f64) -> f64 {
+    let (rho, _, tension, _) = HOT;
+    (tension / (rho * a) + g * a).sqrt()
 }
 
 fn boiling(cx: &Cx) -> Result<Parts, String> {
     let g = cx.si("env.planet.surface_gravity")?;
-    let (rho, steam, tension, latent, viscosity) = HOT;
+    let (rho, steam, tension, latent) = HOT;
     let power = cx.get("power");
     let seed = cx.count("seed") as u64;
     let rng = Rng::new(seed, 0xB011);
@@ -71,19 +76,6 @@ fn boiling(cx: &Cx) -> Result<Parts, String> {
     // Rate of one place after Zuber (1963): `f D = 0.59 (σ g Δρ / ρ²)^(1/4)`.
     let beat = 0.59 * (tension * g * (rho - steam) / (rho * rho)).powf(0.25) / small;
     let sites = supply / (beat * PI / 6.0 * small.powi(3));
-    let rise = |a: f64| {
-        bubble_terminal_velocity(
-            Length::new(a),
-            Density::new(rho),
-            Density::new(steam),
-            Acceleration::new(g),
-            Quantity::new(viscosity),
-            Quantity::new(1.23e-5),
-            BubbleInterface::Contaminated,
-        )
-        .map(|u| u.value())
-        .map_err(text)
-    };
     let mut copies = Vec::new();
     let shapes = [1.0, 0.8, 0.6, 0.45];
     let meshes = shapes
@@ -115,7 +107,10 @@ fn boiling(cx: &Cx) -> Result<Parts, String> {
         let part = (cx.time * beat * (0.7 + 0.6 * u(3)) + u(2)).fract();
         let a = 0.5 * small * part.sqrt().max(0.12) * (0.7 + 0.5 * u(4));
         let (x, z) = (q * c, q * s);
-        if taken.iter().any(|t| (t.0 - x).hypot(t.1 - z) < 1.05 * (t.2 + a)) {
+        if taken
+            .iter()
+            .any(|t| (t.0 - x).hypot(t.1 - z) < 1.05 * (t.2 + a))
+        {
             continue;
         }
         taken.push((x, z, a));
@@ -130,7 +125,8 @@ fn boiling(cx: &Cx) -> Result<Parts, String> {
     for i in 0..5000u32 {
         let u = |k| rng.uniform_f64(i, 1, k);
         let a = 0.5 * small * (4.2f64).powf(u(0).powf(1.4)) * 1.1;
-        let speed = rise(a)? + 0.08;
+        // The water between them is drawn along at some 0.08 m/s.
+        let speed = rising(g, a) + 0.08;
         let goal = supply * depth / 0.32;
         if gas > goal {
             break;
@@ -234,6 +230,7 @@ fn boiling(cx: &Cx) -> Result<Parts, String> {
         herd(meshes, copies, hollow()),
         hob.with(stuff::glaze([0.012, 0.012, 0.013], 0.04, 881)?)?,
         ring.with(matte([0.45, 0.45, 0.45]))?,
+        light_pad(v(-0.30, 0.0, -0.25), v(0.26, 0.34, -0.242))?,
     ]);
     // Steam: the room takes it up; drops form where it cools.
     let rim = [0.0, tall + base + 0.004, 0.0];
@@ -248,7 +245,7 @@ fn boiling(cx: &Cx) -> Result<Parts, String> {
         let setup = crate::air::Setup {
             lo: [-0.2, 0.0, -0.2],
             hi: [0.2, 0.56, 0.2],
-            cells: 56,
+            cells: 40,
             celsius: 21.0,
             humidity: 0.45,
             nuclei: 5e10,
@@ -262,6 +259,9 @@ fn boiling(cx: &Cx) -> Result<Parts, String> {
     }
     Ok(parts)
 }
+
+/// Dark blue-green glaze of the basin: the shine of the water stands out on it.
+const BASIN: [f64; 3] = [0.035, 0.085, 0.10];
 
 fn vortex(cx: &Cx) -> Result<Parts, String> {
     let g = cx.si("env.planet.surface_gravity")?;
@@ -278,7 +278,11 @@ fn vortex(cx: &Cx) -> Result<Parts, String> {
         let (mut lo, mut hi) = (1e-5, rim);
         for _ in 0..60 {
             let mid = 0.5 * (lo + hi);
-            if fall(mid)? > level + 0.03 { lo = mid } else { hi = mid }
+            if fall(mid)? > level + 0.03 {
+                lo = mid
+            } else {
+                hi = mid
+            }
         }
         hi
     };
@@ -292,7 +296,11 @@ fn vortex(cx: &Cx) -> Result<Parts, String> {
     let (mut lo, mut hi) = (0.05, rim + 0.02);
     for _ in 0..60 {
         let mid = 0.5 * (lo + hi);
-        if bowl(mid) < floor + level { lo = mid } else { hi = mid }
+        if bowl(mid) < floor + level {
+            lo = mid
+        } else {
+            hi = mid
+        }
     }
     let shore = lo;
     let turn = |q: f64| circulation / (2.0 * PI * q * q);
@@ -301,7 +309,9 @@ fn vortex(cx: &Cx) -> Result<Parts, String> {
         // Small waves that the turning water winds up into spirals.
         let a = z.atan2(x) + 0.028 / (q + 0.012) - turn(q.max(0.02)) * cx.time * 0.2;
         let u = v(q * 42.0, 1.8 * a.cos(), 1.8 * a.sin());
-        0.00075 * noise(seed, u, 3) * ((q - open) / 0.02).clamp(0.0, 1.0)
+        0.00075
+            * noise(seed, u, 3)
+            * ((q - open) / 0.02).clamp(0.0, 1.0)
             * ((shore - q) / 0.02).clamp(0.0, 1.0)
     };
     let (na, nr) = (480usize, 300usize);
@@ -318,7 +328,11 @@ fn vortex(cx: &Cx) -> Result<Parts, String> {
         let (x, z) = (q * c, -q * s);
         v(x, floor + level - down + ripple(x, z), z)
     });
-    let mut basin = vec![(hole + 0.003, floor - 0.05), (hole + 0.02, floor - 0.012), (0.11, floor - 0.012)];
+    let mut basin = vec![
+        (hole + 0.003, floor - 0.05),
+        (hole + 0.02, floor - 0.012),
+        (0.11, floor - 0.012),
+    ];
     for i in 0..=20 {
         let q = 0.115 + (rim + 0.012 - 0.115) * f64::from(i) / 20.0;
         basin.push((q + 0.009, bowl(q) - 0.006));
@@ -343,7 +357,7 @@ fn vortex(cx: &Cx) -> Result<Parts, String> {
         ],
         120,
     );
-    // Tea leaves: they float round with the water, and show which way it goes.
+    // Shavings of wood: they float round with the water, and show which way it goes.
     let leaf = shared(
         Surf::block(v(-1.0, -0.09, -0.30), v(1.0, 0.09, 0.30), 0.05),
         false,
@@ -370,12 +384,18 @@ fn vortex(cx: &Cx) -> Result<Parts, String> {
             position: v(x, floor + level - fall(q)? + ripple(x, z) + 2.2e-4, z),
         });
     }
-    // The basin stands on the table: the drain goes down inside of a foot.
+    // The basin hangs in a worktop of stone.
     let up = v(0.0, 0.05, 0.0);
-    let foot = Surf::lathe(
-        &[(0.0, 0.0), (0.085, 0.0), (0.088, 0.004), (0.07, 0.058), (0.0, 0.058)],
-        160,
-    );
+    let brink = er + 0.011;
+    let top = Surf::grid(160, 1, true, |a, b| {
+        let (s, c) = (2.0 * PI * a).sin_cos();
+        let q = if b < 0.5 {
+            0.62 / s.abs().max(c.abs())
+        } else {
+            brink
+        };
+        v(q * c, up.y + ey + 0.0035, -q * s)
+    });
     let mut parts = Vec::new();
     // The water is drawn as a clear layer on what is seen through it from straight above: basin, steel ring,
     // open pipe. The bending of the view at a slant is left out; paths would find the bottom too rarely.
@@ -390,9 +410,9 @@ fn vortex(cx: &Cx) -> Result<Parts, String> {
     let shades = [
         [0.004, 0.005, 0.005],
         [0.16, 0.17, 0.17],
-        [0.42, 0.43, 0.43],
-        [0.70, 0.745, 0.735],
-        [0.76, 0.78, 0.765],
+        [0.13, 0.135, 0.135],
+        BASIN.map(|c| 0.88 * c),
+        BASIN,
     ];
     water.map(|p| p + up);
     painted(
@@ -401,13 +421,17 @@ fn vortex(cx: &Cx) -> Result<Parts, String> {
         shades.len(),
         |p| {
             let q = p.x.hypot(p.z);
-            let at = if q < 1.3 * open.max(0.004) { 0.5 * q } else { slope_shift(q) };
+            let at = if q < 1.3 * open.max(0.004) {
+                0.5 * q
+            } else {
+                slope_shift(q)
+            };
             let deep = p.y - up.y - bowl(q);
             let k = if at < hole {
                 0
-            } else if at < hole + 0.002 || (at - hole - 0.0112).abs() < 0.0010 {
+            } else if at < hole + 0.002 || (at - hole - 0.0062).abs() < 0.0006 {
                 1
-            } else if at < hole + 0.012 {
+            } else if at < hole + 0.007 {
                 2
             } else if deep > 0.018 {
                 3
@@ -422,16 +446,16 @@ fn vortex(cx: &Cx) -> Result<Parts, String> {
         },
     )?;
     for (mut s, m) in [
-        (basin, stuff::glaze([0.80, 0.80, 0.78], 0.05, 882)?),
+        (basin, stuff::glaze(BASIN, 0.05, 882)?),
         (drain, metal("Cr", 0.09)?),
     ] {
         s.map(|p| p + up);
         parts.push(s.round(m)?);
     }
-    parts.push(foot.round(stuff::glaze([0.80, 0.80, 0.78], 0.05, 883)?)?);
+    parts.push(top.with(stuff::stone("rock_limestone", 883)?)?);
     leaves.iter_mut().for_each(|c| c.position = c.position + up);
     if !leaves.is_empty() {
-        parts.push(herd(vec![leaf], leaves, matte([0.035, 0.022, 0.012])));
+        parts.push(herd(vec![leaf], leaves, matte([0.62, 0.50, 0.33])));
     }
     Ok(parts.into())
 }
@@ -472,13 +496,13 @@ fn taps(cx: &Cx) -> Result<Parts, String> {
     let g = cx.si("env.planet.surface_gravity")?;
     let seed = cx.count("seed") as u64;
     let floor = 0.007;
-    let fall = 0.15;
+    let fall = 0.075;
     let mut water = Surf::default();
     let mut pools = Surf::default();
     let mut dishes = Surf::default();
     let mut spouts = Surf::default();
-    let rim = 0.088;
-    for (n, (x0, key)) in [(-0.098, "slow"), (0.098, "fast")].into_iter().enumerate() {
+    let rim = 0.041;
+    for (n, (x0, key)) in [(-0.049, "slow"), (0.049, "fast")].into_iter().enumerate() {
         let p = Pour {
             mouth: 0.5e-3 * cx.get("mouth"),
             flow: 1e-6 * cx.get(key),
@@ -498,20 +522,28 @@ fn taps(cx: &Cx) -> Result<Parts, String> {
             let run = r_end * r_end / (2.0 * q) + 0.9 * NU * q * q / (p.flow / (2.0 * PI));
             let step = 1.0 / (1.0 + (-(q - jump) / 0.0011).exp());
             let before = run.max(thin);
-            before + (deep - before).max(0.0) * step
+            before
+                + (deep - before).max(0.0) * step
                 + 0.0006 * (-((q - jump - 0.004) / 0.0025).powi(2)).exp()
         };
-        let mut outline = vec![(0.0, floor + 2e-5), (rim - 3e-5, floor + 2e-5)];
         let edge = rim - 3e-5;
-        for i in 0..=150 {
-            let q = edge + (1.5 * r_end - edge) * f64::from(i) / 150.0;
-            outline.push((q, floor + film(q)));
-        }
+        let foot = 1.5 * r_end;
+        let sheet: Vec<(f64, f64)> = (0..=150)
+            .map(|i| {
+                let q = edge + (foot - edge) * f64::from(i) / 150.0;
+                (q, floor + film(q))
+            })
+            .collect();
         // The stream meets the dish with a small fillet.
+        let mut outline = vec![
+            (0.0, floor + 2e-5),
+            (foot, floor + 2e-5),
+            (foot, floor + film(foot)),
+        ];
         for i in 1..=8 {
             let a = 0.5 * PI * f64::from(i) / 8.0;
-            let q = 1.5 * r_end - 0.5 * r_end * a.sin();
-            outline.push((q, floor + film(1.5 * r_end) + 0.5 * r_end * (1.0 - a.cos())));
+            let q = foot - 0.5 * r_end * a.sin();
+            outline.push((q, floor + film(foot) + 0.5 * r_end * (1.0 - a.cos())));
         }
         let start = floor + film(1.5 * r_end) + 0.5 * r_end;
         let rows = 420;
@@ -522,7 +554,7 @@ fn taps(cx: &Cx) -> Result<Parts, String> {
         outline.push((0.0, top));
         let mut s = Surf::lathe(&outline, 150);
         let u0 = p.speed(0.0);
-        s.v.par_iter_mut().for_each(|w| {
+        let stir = |w: &mut V| {
             let q = w.x.hypot(w.z);
             let a = w.z.atan2(w.x);
             if w.y > start - 1e-6 && w.y < top - 1e-6 {
@@ -533,7 +565,9 @@ fn taps(cx: &Cx) -> Result<Parts, String> {
                 let clock = (p.speed(down) - u0) / g;
                 let ride = (cx.time - clock) * u0 / p.mouth;
                 let grow = (down / (6.0 * p.mouth)).min(1.0);
-                let e = 0.17 * rough * grow
+                let e = 0.17
+                    * rough
+                    * grow
                     * noise(
                         seed + n as u64,
                         v(1.5 * a.cos(), 1.05 * ride, 1.5 * a.sin()),
@@ -548,30 +582,19 @@ fn taps(cx: &Cx) -> Result<Parts, String> {
                 w.y += (0.00005 + 0.0009 * rough) * far * noise(seed + 5, k, 3)
                     + 0.00022 * rough * (1.0 - far) * noise(seed + 6, turn, 3).max(-0.6);
             }
-        });
-        s.map(|w| w + v(x0, 0.0, 0.0));
-        // The film on the dish is drawn as a clear layer on its glaze, the stream as clear water.
-        let mut film_ = Surf {
-            v: s.v.clone(),
-            t: Vec::new(),
         };
-        s.t.retain(|t| {
-            let flat = t.iter().all(|&i| {
-                let w = s.v[i as usize];
-                (w.x - x0).hypot(w.z) > 1.5 * r_end - 1e-6
-            });
-            let top = t.iter().any(|&i| s.v[i as usize].y > floor + 5e-5);
-            if flat && top {
-                film_.t.push(*t);
-            }
-            !flat
-        });
+        s.v.par_iter_mut().for_each(stir);
+        // The film on the dish is drawn as a clear layer on its glaze, the stream as clear water.
+        let mut film_ = Surf::lathe(&sheet, 300);
+        film_.v.par_iter_mut().for_each(stir);
+        film_.map(|w| w + v(x0, 0.0, 0.0));
+        s.map(|w| w + v(x0, 0.0, 0.0));
         pools.add(film_);
         water.add(s);
         let mut dish = Surf::lathe(
             &[
                 (0.0, 0.0),
-                (0.06, 0.0),
+                (0.7 * rim, 0.0),
                 (rim + 0.004, 0.004),
                 (rim + 0.007, 0.0135),
                 (rim + 0.0055, 0.015),
@@ -612,6 +635,11 @@ fn taps(cx: &Cx) -> Result<Parts, String> {
         )?)?,
         dishes.round(stuff::glaze([0.10, 0.17, 0.24], 0.05, 884)?)?,
         spouts.round(metal("Cr", 0.06)?)?,
+        // Dark board behind, light from both sides: the edges and the waves of clear water stand out.
+        Surf::block(v(-0.16, 0.0, -0.13), v(0.16, 0.26, -0.127), 0.0005)
+            .with(stuff::plaster([0.012, 0.013, 0.015], 888)?)?,
+        light_pad(v(-0.168, 0.0, -0.12), v(-0.160, 0.22, 0.06))?,
+        light_pad(v(0.160, 0.0, -0.12), v(0.168, 0.22, 0.06))?,
     ]
     .into())
 }
@@ -630,8 +658,8 @@ fn cornstarch(cx: &Cx) -> Result<Parts, String> {
     let shear = speed / deep;
     let stiff = 2.0 * (shear / 5.0).max(1.0).powf(n - 1.0);
     // Fingers keep standing if the paste sinks by less than itself in the time of some swings.
-    let tall = (speed * speed / (2.0 * g) + 1.2e-6 * stiff * push * push / (g * deep) * 100.0)
-        .min(0.045);
+    let tall =
+        (speed * speed / (2.0 * g) + 1.2e-6 * stiff * push * push / (g * deep) * 100.0).min(0.045);
     // The layer breaks up above some ten times gravity (Merkt et al. 2004, PRL 92, 184501).
     let alive = ((push - 6.0) / 6.0).clamp(0.0, 1.0);
     let r = 0.075;
@@ -683,8 +711,7 @@ fn cornstarch(cx: &Cx) -> Result<Parts, String> {
         .collect();
     let body = |p: V| {
         let q = p.x.hypot(p.z);
-        let wave = alive * 0.0034
-            * noise(seed + 7, v(p.x * 75.0, 1.6 * clock, p.z * 75.0), 3);
+        let wave = alive * 0.0034 * noise(seed + 7, v(p.x * 75.0, 1.6 * clock, p.z * 75.0), 3);
         let mut top = floor + deep + wave;
         for (x, z, w) in &holes {
             let d = (p.x - x).hypot(p.z - z);
@@ -842,11 +869,9 @@ fn propeller(cx: &Cx) -> Result<Parts, String> {
     hub.map(|p| v(-p.y, p.x, p.z));
     bronze.add(hub);
     bronze.map(turned);
-    let shaft = Surf::tube(
-        &[v(-0.60, axis, 0.0), v(-0.0282, axis, 0.0)],
-        48,
-        |_| 0.0125,
-    );
+    let shaft = Surf::tube(&[v(-0.60, axis, 0.0), v(-0.0282, axis, 0.0)], 48, |_| {
+        0.0125
+    });
     // Tip vortices: helices that leave each tip and go back with the water.
     let mut hollows = Surf::default();
     let mut bubbles = Vec::new();
@@ -868,7 +893,9 @@ fn propeller(cx: &Cx) -> Result<Parts, String> {
                 (rad + sway * noise(seed + 2, w, 2)) * s,
             )
         };
-        let path: Vec<V> = (0..=steps).map(|i| turned(at(f64::from(i) / f64::from(steps)))).collect();
+        let path: Vec<V> = (0..=steps)
+            .map(|i| turned(at(f64::from(i) / f64::from(steps))))
+            .collect();
         if core > 5e-5 {
             let fat = |i: usize| {
                 let q = i as f64 / f64::from(steps);
@@ -897,7 +924,8 @@ fn propeller(cx: &Cx) -> Result<Parts, String> {
                 let turn = -0.42 + 2.1 * late;
                 let rad = r * (0.985 - 0.30 * u(1).powf(1.6) * (1.0 - 0.6 * late));
                 let (s, c) = (phase - turn).sin_cos();
-                let x = 0.05 * r + 0.75 * 2.0 * r * turn / (2.0 * PI)
+                let x = 0.05 * r
+                    + 0.75 * 2.0 * r * turn / (2.0 * PI)
                     + 0.010 * (u(2) - 0.35) * (1.0 + 2.0 * late);
                 let size = 0.0012 * (0.12f64).powf(u(3)) * (1.0 - 0.55 * late);
                 bubbles.push(HerdCopy {
@@ -926,7 +954,11 @@ fn propeller(cx: &Cx) -> Result<Parts, String> {
         parts.push(hollows.round(hollow())?);
     }
     if !bubbles.is_empty() {
-        parts.push(herd(vec![shared(oblate(1.0, 8, 12), true)?], bubbles, hollow()));
+        parts.push(herd(
+            vec![shared(oblate(1.0, 8, 12), true)?],
+            bubbles,
+            hollow(),
+        ));
     }
     Ok(parts.into())
 }
@@ -940,12 +972,12 @@ pub(super) const BOILING: Phenomenon = Phenomenon {
     terms: &["PH-05-018", "PH-06-025", "PH-05-082", "PH-05-046"],
     about: "火の強さから蒸気の量を出し、底の泡の離れる大きさと数、昇る速さ、つぶれ方を式で決める。上では泡が合わさって大きい。泡の位置、大きさの散らばり、水面の波は乱数",
     inputs: &[
-        input("power", "水に入る熱", "W", 1100.0, 50.0, 3000.0),
+        input("power", "水に入る熱", "W", 300.0, 50.0, 3000.0),
         input("steam", "湯気（1 で計算する）", "1", 1.0, 0.0, 1.0),
         SEED,
     ],
     duration: Some(1.0),
-    view: View::new([0.10, 0.175, 0.42], [0.0, 0.085, 0.0], 30.0, Light::Studio),
+    view: View::new([0.05, 0.155, 0.34], [0.0, 0.072, 0.0], 30.0, Light::Studio),
     build: boiling,
 };
 
@@ -954,15 +986,22 @@ pub(super) const VORTEX: Phenomenon = Phenomenon {
     label: "排水口の渦",
     group: Group::Water,
     terms: &["PH-05-070", "PH-05-005"],
-    about: "回る勢いを保ったまま集まる水は中心ほど速く、水面が漏斗の形に下がる（自由渦の式）。漏斗が口に届くと空気の芯ができる。水面の細かい波と茶葉の位置は乱数",
+    about: "回る勢いを保ったまま集まる水は中心ほど速く、水面が漏斗の形に下がる（自由渦の式）。漏斗が口に届くと空気の芯ができる。水面の細かい波と木くずの位置は乱数。水の下の洗面器は、真上から見た位置に描く近似",
     inputs: &[
-        input("circulation", "渦の強さ（循環）", "cm²/s", 190.0, 10.0, 600.0),
+        input(
+            "circulation",
+            "渦の強さ（循環）",
+            "cm²/s",
+            380.0,
+            10.0,
+            600.0,
+        ),
         input("depth", "水の深さ", "cm", 5.0, 2.0, 7.0),
-        input("leaves", "茶葉の数", "1", 90.0, 0.0, 400.0),
+        input("leaves", "木くずの数", "1", 90.0, 0.0, 400.0),
         SEED,
     ],
     duration: Some(2.0),
-    view: View::new([0.0, 0.33, 0.27], [0.0, 0.085, 0.012], 34.0, Light::Studio),
+    view: View::new([0.0, 0.27, 0.20], [0.0, 0.10, 0.004], 26.0, Light::Studio),
     build: vortex,
 };
 
@@ -973,13 +1012,13 @@ pub(super) const TAPS: Phenomenon = Phenomenon {
     terms: &["PH-05-002", "PH-05-004", "PH-05-067"],
     about: "同じ太さの口から、左はゆっくり、右は速く出す。レイノルズ数が約 2300 を超えると表面が乱れる。皿の上の段差（跳水）の半径は Bohr の式。乱れの形は乱数、高さは決めた値",
     inputs: &[
-        input("mouth", "口の直径", "mm", 9.0, 4.0, 16.0),
-        input("slow", "左の流量", "mL/s", 11.0, 2.0, 200.0),
-        input("fast", "右の流量", "mL/s", 60.0, 2.0, 200.0),
+        input("mouth", "口の直径", "mm", 12.0, 4.0, 16.0),
+        input("slow", "左の流量", "mL/s", 18.0, 2.0, 200.0),
+        input("fast", "右の流量", "mL/s", 90.0, 2.0, 200.0),
         SEED,
     ],
     duration: Some(1.0),
-    view: View::new([0.0, 0.16, 0.44], [0.0, 0.075, 0.0], 28.0, Light::Studio),
+    view: View::new([0.0, 0.085, 0.24], [0.0, 0.043, 0.0], 28.0, Light::Studio),
     build: taps,
 };
 
@@ -1028,6 +1067,19 @@ mod tests {
         assert!(d > 1.8e-3 && d < 3.2e-3, "{d}");
     }
 
+    /// Bubbles of some millimetres rise at 0.2 to 0.3 m/s in water whatever their size (Clift, Grace & Weber
+    /// 1978), slowest where the pull of the skin and the weight are alike; wide caps follow Davies & Taylor.
+    #[test]
+    fn steam_bubbles_rise_as_measured() {
+        for d in [2e-3, 4e-3, 8e-3, 12e-3] {
+            let u = rising(9.81, 0.5 * d);
+            assert!(u > 0.18 && u < 0.32, "{d} {u}");
+        }
+        let d = 0.05;
+        let cap = 0.707 * (9.81f64 * d).sqrt();
+        assert!((rising(9.81, 0.5 * d) / cap - 1.0).abs() < 0.01);
+    }
+
     /// The surface of a free vortex at the edge of its hollow core lies lower by v²/2g.
     #[test]
     fn the_funnel_follows_bernoulli() {
@@ -1040,16 +1092,16 @@ mod tests {
     #[test]
     fn the_slow_tap_is_smooth_and_the_fast_one_is_not() {
         let tap = |ml: f64| Pour {
-            mouth: 4.5e-3,
+            mouth: 6e-3,
             flow: ml * 1e-6,
-            fall: 0.15,
+            fall: 0.075,
             gravity: 9.8,
         };
-        assert!(tap(11.0).reynolds() < 2300.0 && tap(60.0).reynolds() > 4000.0);
+        assert!(tap(18.0).reynolds() < 2300.0 && tap(90.0).reynolds() > 4000.0);
         // Volume that passes is the same at every height.
-        let t = tap(11.0);
-        let q = PI * t.radius(0.1).powi(2) * t.speed(0.1);
-        assert!((q / 11e-6 - 1.0).abs() < 1e-12);
+        let t = tap(18.0);
+        let q = PI * t.radius(0.07).powi(2) * t.speed(0.07);
+        assert!((q / 18e-6 - 1.0).abs() < 1e-12);
         // Kitchen sinks: a jump some centimetres from the stream.
         assert!(t.jump() > 0.015 && t.jump() < 0.06, "{}", t.jump());
     }

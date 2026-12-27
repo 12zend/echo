@@ -35,14 +35,17 @@ impl Plates {
         let n = self.n;
         let at = |i: usize, j: usize| j * n + i;
         let middle = 0.5 * n as f64;
-        let far = |i: usize, j: usize| {
-            (i as f64 + 0.5 - middle).hypot(j as f64 + 0.5 - middle)
-        };
+        let far = |i: usize, j: usize| (i as f64 + 0.5 - middle).hypot(j as f64 + 0.5 - middle);
         let rim = middle - 2.0;
         let rng = Rng::new(seed, 0x5AFF);
         // The edge of the first bubble is slightly uneven.
         let uneven: Vec<(f64, f64)> = (2..14u32)
-            .map(|k| (0.35 * (rng.uniform_f64(k, 0, 0) - 0.5), 2.0 * PI * rng.uniform_f64(k, 0, 1)))
+            .map(|k| {
+                (
+                    0.35 * (rng.uniform_f64(k, 0, 0) - 0.5),
+                    2.0 * PI * rng.uniform_f64(k, 0, 1),
+                )
+            })
             .collect();
         let mut air: Vec<f64> = (0..n * n)
             .map(|q| {
@@ -176,7 +179,14 @@ fn fingers(cx: &Cx) -> Result<Parts, String> {
     let y = foot + thick;
     let disc = |r: f64, a: f64, b: f64, hole: f64| {
         let e = 0.0006;
-        let mut p = vec![(hole, a), (r - e, a), (r, a + e), (r, b - e), (r - e, b), (hole, b)];
+        let mut p = vec![
+            (hole, a),
+            (r - e, a),
+            (r, a + e),
+            (r, b - e),
+            (r - e, b),
+            (hole, b),
+        ];
         if hole > 0.0 {
             p.push((hole, a));
         }
@@ -240,17 +250,25 @@ fn fingers(cx: &Cx) -> Result<Parts, String> {
     let mut feet = Surf::default();
     for i in 0..4 {
         let (s, c) = (PI * (0.25 + 0.5 * f64::from(i))).sin_cos();
-        let mut f = Surf::lathe(&[(0.0, 0.0002), (0.007, 0.0002), (0.006, foot - 2e-5), (0.0, foot - 2e-5)], 32);
+        let mut f = Surf::lathe(
+            &[
+                (0.0, 0.0002),
+                (0.007, 0.0002),
+                (0.006, foot - 2e-5),
+                (0.0, foot - 2e-5),
+            ],
+            32,
+        );
         f.map(|p| p + v(half * c, 0.0, half * s));
         feet.add(f);
     }
     let rise = 0.008;
     let mut primitives = vec![light_pad(v(-0.155, 0.0, -0.125), v(0.155, rise, 0.125))?];
     let mut rest = vec![
-            glass.with(plain_glass()?)?,
-            nozzle.with(metal("Cr", 0.15)?)?,
-            hose.round(stuff::glaze([0.05, 0.05, 0.05], 0.25, 851)?)?,
-            feet.with(stuff::glaze([0.03, 0.03, 0.03], 0.4, 852)?)?,
+        glass.with(plain_glass()?)?,
+        nozzle.with(metal("Cr", 0.15)?)?,
+        hose.round(stuff::glaze([0.05, 0.05, 0.05], 0.25, 851)?)?,
+        feet.with(stuff::glaze([0.03, 0.03, 0.03], 0.4, 852)?)?,
     ];
     let lifted = Parts {
         primitives: std::mem::take(&mut rest),
@@ -309,7 +327,8 @@ fn fourier(a: &mut Vec<Complex64>, n: usize, back: bool) {
     }
     if back {
         let k = 1.0 / (n * n) as f64;
-        a.iter_mut().for_each(|x| *x = Complex64::new(x.re * k, x.im * k));
+        a.iter_mut()
+            .for_each(|x| *x = Complex64::new(x.re * k, x.im * k));
     }
 }
 
@@ -338,7 +357,11 @@ fn cells_pattern(n: usize, across: f64, drive: f64, time: f64, seed: u64) -> Vec
     let decay: Vec<f64> = (0..n * n)
         .map(|q| {
             let k = |i: usize| {
-                let i = if i > n / 2 { i as f64 - n as f64 } else { i as f64 };
+                let i = if i > n / 2 {
+                    i as f64 - n as f64
+                } else {
+                    i as f64
+                };
                 i / across
             };
             let k2 = k(q % n).powi(2) + k(q / n).powi(2);
@@ -355,7 +378,9 @@ fn cells_pattern(n: usize, across: f64, drive: f64, time: f64, seed: u64) -> Vec
             })
             .collect();
         fourier(&mut a, n, false);
-        a.par_iter_mut().zip(&decay).for_each(|(a, d)| *a = Complex64::new(a.re * d, a.im * d));
+        a.par_iter_mut()
+            .zip(&decay)
+            .for_each(|(a, d)| *a = Complex64::new(a.re * d, a.im * d));
         fourier(&mut a, n, true);
         psi = a.iter().map(|a| a.re).collect();
     }
@@ -370,7 +395,13 @@ fn cells(cx: &Cx) -> Result<Parts, String> {
     let n = 256usize;
     let wide = 2.0 * r / 0.92;
     let across = wide / wave;
-    let psi = cells_pattern(n, across, 0.06, 160.0 + 2.0 * cx.time, cx.count("seed") as u64);
+    let psi = cells_pattern(
+        n,
+        across,
+        0.06,
+        160.0 + 2.0 * cx.time,
+        cx.count("seed") as u64,
+    );
     let sample = |x: f64, z: f64| {
         let q = |x: f64| ((x / wide + 0.5) * n as f64).clamp(0.0, n as f64 - 1.001);
         let (a, b) = (q(x), q(z));
@@ -455,7 +486,10 @@ fn tears(cx: &Cx) -> Result<Parts, String> {
     ];
     for i in 8..=100 {
         let y = high * f64::from(i) / 100.0;
-        outline.push((bowl(y) + wall, stem + y - wall * (1.0 - f64::from(i) / 100.0)));
+        outline.push((
+            bowl(y) + wall,
+            stem + y - wall * (1.0 - f64::from(i) / 100.0),
+        ));
     }
     outline.push((bowl(high) + 0.5 * wall, stem + high + 0.45 * wall));
     for i in (0..=100).rev() {
@@ -492,9 +526,8 @@ fn tears(cx: &Cx) -> Result<Parts, String> {
             }
         })
         .collect();
-    let ridge = |a: f64| {
-        fill + climb * (1.0 + 0.05 * noise(seed, v(3.0 * a.cos(), 3.0 * a.sin(), 0.0), 3))
-    };
+    let ridge =
+        |a: f64| fill + climb * (1.0 + 0.05 * noise(seed, v(3.0 * a.cos(), 3.0 * a.sin(), 0.0), 3));
     // Thickness of the liquid on the wall at the angle `a` and the height `y`.
     let thick = |a: f64, y: f64| {
         let r = bowl(y);
@@ -564,6 +597,7 @@ fn tears(cx: &Cx) -> Result<Parts, String> {
         glass.round(plain_glass()?)?,
         wine.round(super::tools::liquid(1.345, red)?)?,
         film.round(super::tools::liquid(1.345, |_| 0.0)?)?,
+        super::tools::light_pad(v(-0.11, 0.0, -0.17), v(0.09, 0.26, -0.162))?,
     ]
     .into())
 }
@@ -677,9 +711,8 @@ fn stain(cx: &Cx) -> Result<Parts, String> {
                 None => across(r / (size * uneven(a))),
                 Some(w) => {
                     // The ring is broken where the cup did not touch.
-                    let there = (0.9
-                        + 1.5 * noise(k + 5, v(1.1 * a.cos(), 1.1 * a.sin(), 0.0), 3))
-                    .clamp(0.0, 1.0);
+                    let there = (0.9 + 1.5 * noise(k + 5, v(1.1 * a.cos(), 1.1 * a.sin(), 0.0), 3))
+                        .clamp(0.0, 1.0);
                     across((r - size * uneven(a)).abs() / w) * there
                 }
             };
@@ -700,7 +733,11 @@ fn stain(cx: &Cx) -> Result<Parts, String> {
         let free = placed.iter().all(|p| {
             let d = (p.0 - x).hypot(p.1 - z);
             // Drops may lie inside of the ring of the cup.
-            if p.2 > 0.04 { (d - 0.036).abs() > 1.3 * size + 0.003 } else { d > 1.2 * (size + p.2) }
+            if p.2 > 0.04 {
+                (d - 0.036).abs() > 1.3 * size + 0.003
+            } else {
+                d > 1.2 * (size + p.2)
+            }
         });
         if free {
             placed.push((x, z, size));
@@ -711,7 +748,13 @@ fn stain(cx: &Cx) -> Result<Parts, String> {
     let all: Vec<f64> = tones.into_iter().flat_map(|t| t.1).collect();
     let levels = 22usize;
     let most = 2.4f64;
-    let mut split = vec![Surf { v: sheets.v.clone(), t: Vec::new() }; levels];
+    let mut split = vec![
+        Surf {
+            v: sheets.v.clone(),
+            t: Vec::new()
+        };
+        levels
+    ];
     for t in &sheets.t {
         let d = t.iter().map(|&i| all[i as usize]).sum::<f64>() / 3.0;
         let k = ((d / most).sqrt() * levels as f64) as usize;
@@ -761,12 +804,14 @@ pub(super) const CELLS: Phenomenon = Phenomenon {
     group: Group::Pattern,
     terms: &["PH-05-061", "PH-05-058"],
     about: "下から温めた薄い油の対流。幅は表面張力で起こる対流の式（Pearson）、並びは Swift・Hohenberg の式で育てる。アルミの粉が流れの向きに寝て明暗になる。明暗の濃さは決めた値",
-    inputs: &[
-        input("depth", "油の深さ", "mm", 2.4, 1.2, 6.0),
-        SEED,
-    ],
+    inputs: &[input("depth", "油の深さ", "mm", 2.4, 1.2, 6.0), SEED],
     duration: Some(20.0),
-    view: View::new([0.0, 0.125, 0.095], [0.0, 0.005, 0.004], 34.0, Light::Studio),
+    view: View::new(
+        [0.0, 0.125, 0.095],
+        [0.0, 0.005, 0.004],
+        34.0,
+        Light::Studio,
+    ),
     build: cells,
 };
 
@@ -776,12 +821,9 @@ pub(super) const TEARS: Phenomenon = Phenomenon {
     group: Group::Water,
     terms: &["PH-05-063", "PH-05-061"],
     about: "酒の飛んだ膜が表面張力の差で壁を上り、へりの重さで滴になって流れ落ちる。滴の間隔は重さと表面張力の波長、上る高さと滴の形・落ちる速さは決めた値",
-    inputs: &[
-        input("climb", "膜が上る高さ", "mm", 24.0, 5.0, 40.0),
-        SEED,
-    ],
+    inputs: &[input("climb", "膜が上る高さ", "mm", 24.0, 5.0, 40.0), SEED],
     duration: Some(9.0),
-    view: View::new([0.03, 0.155, 0.20], [0.0, 0.136, 0.0], 26.0, Light::Studio),
+    view: View::new([0.03, 0.155, 0.20], [0.0, 0.136, 0.0], 17.0, Light::Studio),
     build: tears,
 };
 
@@ -837,7 +879,11 @@ mod tests {
         let mut a = start.clone();
         fourier(&mut a, n, false);
         fourier(&mut a, n, true);
-        assert!(a.iter().zip(&start).all(|(a, b)| (a.re - b.re).abs() < 1e-12));
+        assert!(
+            a.iter()
+                .zip(&start)
+                .all(|(a, b)| (a.re - b.re).abs() < 1e-12)
+        );
     }
 
     /// The pattern takes the critical wave length: the mean of |∇ψ|² over that of ψ² is k² = 1.
@@ -862,7 +908,11 @@ mod tests {
             a += gx * gx + gy * gy;
             b += (psi[q] - mean).powi(2);
         }
-        assert!((a / b).sqrt() > 0.85 && (a / b).sqrt() < 1.2, "{}", (a / b).sqrt());
+        assert!(
+            (a / b).sqrt() > 0.85 && (a / b).sqrt() < 1.2,
+            "{}",
+            (a / b).sqrt()
+        );
     }
 
     /// All grains are still there when the drop is dry, nearly all of them in the ring (Deegan et al. 1997).

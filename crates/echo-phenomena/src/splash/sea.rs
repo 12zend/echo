@@ -7,6 +7,7 @@ use echo_core::math::complex::Complex64;
 use echo_core::rng::Rng;
 use echo_fluid::drops_and_spray::schiller_naumann_cd;
 use echo_light::geometry::HerdCopy;
+use echo_light::integrator::Material;
 use rayon::prelude::*;
 
 use super::tools::{iso, painted, plain_water, text};
@@ -39,10 +40,15 @@ fn along(f: &[f64]) -> Vec<f64> {
     let n = f.len();
     (0..n)
         .map(|i| {
-            [(1, 4.0 / 5.0), (2, -1.0 / 5.0), (3, 4.0 / 105.0), (4, -1.0 / 280.0)]
-                .iter()
-                .map(|&(d, w)| w * (f[(i + d) % n] - f[(i + n - d) % n]))
-                .sum()
+            [
+                (1, 4.0 / 5.0),
+                (2, -1.0 / 5.0),
+                (3, 4.0 / 105.0),
+                (4, -1.0 / 280.0),
+            ]
+            .iter()
+            .map(|&(d, w)| w * (f[(i + d) % n] - f[(i + n - d) % n]))
+            .sum()
         })
         .collect()
 }
@@ -89,7 +95,10 @@ impl Surface {
                 let (p, q) = (w[j] + w[i], w[j] - w[i]);
                 let l = 0.5 / (q.re * q.re + q.im * q.im);
                 // i (p / q) / 2
-                let (cr, ci) = (-(p.im * q.re - p.re * q.im) * l, (p.re * q.re + p.im * q.im) * l);
+                let (cr, ci) = (
+                    -(p.im * q.re - p.re * q.im) * l,
+                    (p.re * q.re + p.im * q.im) * l,
+                );
                 // z' · cot
                 let (pr, pi) = (dx[i] * cr - dy[i] * ci, dx[i] * ci + dy[i] * cr);
                 rows.push([-pi * 2.0 / PI, pr * 2.0 / PI]);
@@ -104,9 +113,7 @@ impl Surface {
         };
         let right: Vec<f64> = (0..n).map(|i| -sum(i, &da, 1)).collect();
         // (1 − M) b = right by stabilised bi-conjugate gradients, from the last solution.
-        let apply = |f: &[f64]| -> Vec<f64> {
-            (0..n).map(|i| f[i] - sum(i, f, 0)).collect()
-        };
+        let apply = |f: &[f64]| -> Vec<f64> { (0..n).map(|i| f[i] - sum(i, f, 0)).collect() };
         let dot = |a: &[f64], b: &[f64]| -> f64 { a.iter().zip(b).map(|(a, b)| a * b).sum() };
         let mut b = self.across.clone();
         let start = apply(&b);
@@ -174,8 +181,7 @@ impl Surface {
             let y = [self.y[i], s2.y[i], s3.y[i], s4.y[i]];
             self.x[i] += dt * mean(&|k| u[k].0);
             self.y[i] += dt * mean(&|k| u[k].1);
-            self.phi[i] +=
-                dt * mean(&|k| 0.5 * (u[k].0.powi(2) + u[k].1.powi(2)) - y[k]);
+            self.phi[i] += dt * mean(&|k| 0.5 * (u[k].0.powi(2) + u[k].1.powi(2)) - y[k]);
         }
     }
 
@@ -272,7 +278,9 @@ fn history() -> &'static (Vec<Surface>, usize) {
         for k in 1..4 {
             let t = KEPT * f64::from(k);
             let at = |m: &[[f64; 3]]| -> Vec<f64> {
-                m.iter().map(|m| m[0] + t * (m[1] + 0.5 * t * m[2])).collect()
+                m.iter()
+                    .map(|m| m[0] + t * (m[1] + 0.5 * t * m[2]))
+                    .collect()
             };
             let mut next = all[solved - 1].clone();
             (next.x, next.y) = (at(&x), at(&y));
@@ -303,6 +311,11 @@ fn landed(s: &Surface) -> bool {
         .is_some_and(|i| y(tip) - y(i) < 0.05)
 }
 
+/// Fresh foam of sea water sends 55 % of the visible light back (Whitlock et al. 1982, unverified).
+fn foam_white() -> Material {
+    matte([0.55, 0.555, 0.56])
+}
+
 fn breaking(cx: &Cx) -> Result<Parts, String> {
     let g = cx.si("env.planet.surface_gravity")?;
     let (all, solved) = history();
@@ -324,7 +337,9 @@ fn breaking(cx: &Cx) -> Result<Parts, String> {
     };
     let front = {
         // Place of the crest in the frame that moves along.
-        let i = (0..POINTS).max_by(|&a, &b| ready.y[a].total_cmp(&ready.y[b])).unwrap_or(0);
+        let i = (0..POINTS)
+            .max_by(|&a, &b| ready.y[a].total_cmp(&ready.y[b]))
+            .unwrap_or(0);
         i as f64
     };
     // Position of the point `s` (in points, whole waves on both sides) at the section `z`.
@@ -357,8 +372,8 @@ fn breaking(cx: &Cx) -> Result<Parts, String> {
     };
     // Sections past the end of the calculation have closed: white water rolls on where the jet went in.
     let since = |z: f64| ((age(z) - last) * KEPT * unit).max(0.0);
-    let (z0, z1) = (-5.0 * tall, 17.0 * tall);
-    let (ns, nz) = (640usize, 820usize);
+    let (z0, z1) = (-15.0 * tall, 9.0 * tall);
+    let (ns, nz) = (600usize, 760usize);
     let index = |u: f64| {
         // More points around the crest.
         let q = 2.0 * u - 1.0;
@@ -366,6 +381,8 @@ fn breaking(cx: &Cx) -> Result<Parts, String> {
     };
     let mut sheet = Surf::grid(ns, nz, false, |u, w| v(u, 0.0, w));
     let level = -scale * ready.y.iter().copied().fold(f64::MAX, f64::min);
+    // Mean level of the sea around, a little below the water that the wave has piled up.
+    let beyond = level - 0.22 * tall;
     sheet.v.par_iter_mut().for_each(|p| {
         let z = z1 + (z0 - z1) * p.z;
         let (x, y) = point(index(p.x), z);
@@ -375,7 +392,11 @@ fn breaking(cx: &Cx) -> Result<Parts, String> {
         // Where the jet has gone in, the crest falls after it and spreads.
         let old = since(z);
         let sunk = 1.0 - 0.72 * (old / (1.1 * (tall / g).sqrt())).min(1.0);
-        *p = v(x + streak, (y + level) * sunk + small, z);
+        // Towards the end of the sheet the wave goes over into the level sea beyond.
+        let end = ((z - z0) / (5.0 * tall)).min(1.0);
+        let end = end * end * (3.0 - 2.0 * end);
+        let y = beyond + ((y + level) * sunk - beyond) * end;
+        *p = v(x + streak, y + small, z);
     });
     // Light that has gone through the crest: the water in it is thin. Way through along the level line.
     let thin: Vec<f64> = {
@@ -394,15 +415,21 @@ fn breaking(cx: &Cx) -> Result<Parts, String> {
                         best = best.min((x - p.x).abs());
                     }
                 }
-                best
+                // Below the crest the water goes on to the bottom: ripples there hide no thin sheet.
+                best + 2.0 * tall * (1.0 - (p.y - level) / (0.35 * tall)).clamp(0.0, 1.0)
             })
             .collect()
     };
-    let tone_at =
-        |t: &[u32; 3]| t.iter().map(|&i| thin[i as usize].min(50.0)).sum::<f64>() / 3.0;
+    let tone_at = |t: &[u32; 3]| t.iter().map(|&i| thin[i as usize].min(50.0)).sum::<f64>() / 3.0;
     // Sorted by the way of the light; foam where the jet has churned the water.
     let levels = 14usize;
-    let mut split = vec![Surf { v: sheet.v.clone(), t: Vec::new() }; levels + 1];
+    let mut split = vec![
+        Surf {
+            v: sheet.v.clone(),
+            t: Vec::new()
+        };
+        levels + 1
+    ];
     let kind = |t: &[u32; 3]| {
         let c = t
             .iter()
@@ -410,15 +437,19 @@ fn breaking(cx: &Cx) -> Result<Parts, String> {
             * (1.0 / 3.0);
         let old = since(c.z);
         // Foam streaks behind the crest and lace on the face that has been drawn up from older waves.
-        let lace = noise(seed + 5, v(c.x * 0.9, c.y * 0.5, c.z * 1.6) * (2.0 / tall), 5);
-        let web = noise(seed + 6, v(c.x, c.y, 0.6 * c.z) * (6.0 / tall), 4).abs();
+        let lace = noise(
+            seed + 5,
+            v(c.x * 0.9, c.y * 0.5, c.z * 1.6) * (2.0 / tall),
+            5,
+        );
+        let web = noise(seed + 6, v(c.x, c.y, 0.6 * c.z) * (6.0 / tall), 5).abs();
         let back = c.x < -0.4 * tall && c.x > -5.0 * tall;
-        // The churned part has a ragged edge and thins out behind the crest.
-        let churned = 1.2 * lace + 1.1 * (old / 0.16).min(1.0)
-            - if c.x < -0.7 * tall { 0.9 } else { 0.45 };
-        let white = old > 0.0 && c.x > -2.8 * tall && c.x < 2.4 * tall && churned > 0.0
-            || back && lace > 0.05 && web < 0.05
-            || lace > 0.34 && web < 0.03;
+        // The jet leaves the water churned from behind the crest to some way in front; the foam breaks up
+        // into a net at its edges and with age.
+        let reach = (1.0 - ((c.x + 0.3 * tall) / (2.6 * tall)).powi(2)).max(0.0);
+        let churned = (old / 0.16).min(1.0) * reach * (-0.35 * old).exp();
+        let cover = 0.30 * churned.powf(1.5) * (1.0 + 1.2 * lace);
+        let white = old > 0.0 && web < cover || back && lace > 0.05 && web < 0.05;
         if white {
             levels
         } else {
@@ -436,15 +467,11 @@ fn breaking(cx: &Cx) -> Result<Parts, String> {
             continue;
         }
         parts.push(if k == levels {
-            s.round(matte([0.80, 0.82, 0.83]))?
+            s.round(foam_white())?
         } else {
             let t = (k as f64 + 0.5) / levels as f64;
             // Coastal water: dark blue-green from above, light green where the Sun shines through.
-            let c = [
-                0.010 + 0.10 * t * t,
-                0.040 + 0.36 * t,
-                0.052 + 0.27 * t,
-            ];
+            let c = [0.010 + 0.10 * t * t, 0.040 + 0.36 * t, 0.052 + 0.27 * t];
             s.round(coat(rgb::reflectance(c), "water", Vec::new(), 0.015)?)?
         });
     }
@@ -506,14 +533,14 @@ fn breaking(cx: &Cx) -> Result<Parts, String> {
             position: p,
         });
     }
-    parts.push(herd(vec![ball], drops, matte([0.85, 0.87, 0.88])));
+    parts.push(herd(vec![ball], drops, foam_white()));
     // Roller of foam where the sections have closed.
     let first = (0..200)
         .map(|i| z0 + (z1 - z0) * f64::from(i) / 200.0)
         .take_while(|&z| since(z) > 0.0)
         .last();
     if let Some(end) = first {
-        let h = tall / 34.0;
+        let h = tall / 26.0;
         let lo = v(-1.6 * tall, 0.0, z0);
         let hi = v(2.6 * tall, 1.25 * tall, end + 0.1 * tall);
         let roll = iso(lo, hi, h, |p| {
@@ -524,17 +551,19 @@ fn breaking(cx: &Cx) -> Result<Parts, String> {
             let (x, _) = tip(p.z);
             let grow = (old / (0.35 * (tall / g).sqrt())).min(1.0);
             let q = v(p.x, p.y, p.z);
-            let puff = 0.16 * noise(seed + 7, q * (2.6 / tall), 5)
-                + 0.05 * noise(seed + 8, q * (13.0 / tall), 3);
+            // Heads of foam: round above, creased between.
+            let puff = 0.24 * noise(seed + 7, q * (2.6 / tall), 3)
+                + 0.17 * (1.0 - 3.5 * noise(seed + 8, q * (4.0 / tall), 4).abs());
             let high = tall * (0.16 + 0.42 * grow) * (-old * 0.30).exp();
             let wide = tall * (0.35 + 0.55 * grow);
             let c = (p.x - x + 0.10 * tall) / wide;
             // Steep front, long back.
             let c = if c > 0.0 { 1.5 * c } else { 0.75 * c };
-            high * (1.0 - c * c) + tall * puff * grow - p.y
+            let end = ((p.z - z0) / (6.0 * tall)).min(1.0);
+            high * end * (1.0 - c * c) + tall * puff * grow * end - p.y
         });
         if !roll.t.is_empty() {
-            parts.push(roll.round(matte([0.82, 0.84, 0.85]))?);
+            parts.push(roll.round(foam_white())?);
         }
     }
     // The sea beyond.
@@ -544,7 +573,7 @@ fn breaking(cx: &Cx) -> Result<Parts, String> {
         sheet.v.iter().map(|p| p.x).fold(f64::MIN, f64::max),
     );
     let mut rest = Surf::default();
-    let y = level - 0.25 * tall;
+    let y = beyond;
     for (a, b, c, d) in [
         (-far, xa + 0.6 * tall, -far, far),
         (xb - 0.6 * tall, far, -far, far),
@@ -552,10 +581,23 @@ fn breaking(cx: &Cx) -> Result<Parts, String> {
         (xa, xb, z1 - 0.1, far),
     ] {
         rest.add(Surf::grid(1, 1, false, |u, w| {
-            v(a + (b - a) * u, y - 0.1 * tall, d + (c - d) * w)
+            v(a + (b - a) * u, y - 0.01 * tall, d + (c - d) * w)
         }));
     }
-    parts.push(rest.with(coat(rgb::reflectance([0.012, 0.042, 0.055]), "water", Vec::new(), 0.17)?)?);
+    parts.push(rest.with(coat(
+        rgb::reflectance([0.012, 0.042, 0.055]),
+        "water",
+        Vec::new(),
+        0.17,
+    )?)?);
+    // Wooded hills behind the bay.
+    let hills = Surf::grid(260, 40, false, |u, w| {
+        let (x, z) = (-1300.0 + 2200.0 * u, -750.0 - 500.0 * (1.0 - w));
+        let up = (std::f64::consts::PI * w).sin().powf(0.6);
+        let h = 48.0 + 60.0 * noise(seed + 9, v(x / 420.0, 0.0, z / 420.0), 6);
+        v(x, h.max(4.0) * up - 1.0, z)
+    });
+    parts.push(hills.round(stuff::hillside(872)?)?);
     Ok(parts.into())
 }
 
@@ -587,10 +629,12 @@ fn flight(g: f64, r: f64, (mut vx, mut vy): (f64, f64)) -> Result<Vec<[f64; 3]>,
             0.44
         };
         let k = 3.0 / 8.0 * cd * 1.2 / 998.0 * u / r;
-        vx -= k * vx * dt;
-        vy -= (g + k * vy) * dt;
-        x += vx * dt;
-        y += vy * dt;
+        // Position with the mean of the speeds before and after: exact under a steady pull.
+        let (ax, ay) = (-k * vx, -(g + k * vy));
+        x += (vx + 0.5 * ax * dt) * dt;
+        y += (vy + 0.5 * ay * dt) * dt;
+        vx += ax * dt;
+        vy += ay * dt;
         t += dt;
         path.push([t, x, y]);
     }
@@ -613,7 +657,6 @@ fn fountain(cx: &Cx) -> Result<Parts, String> {
         lean: f64,
         turn: f64,
         mouth: f64,
-        drops: u32,
     }
     let mut jets = vec![Jet {
         at: v(0.0, level + 0.12, 0.0),
@@ -621,7 +664,6 @@ fn fountain(cx: &Cx) -> Result<Parts, String> {
         lean: 0.0,
         turn: 0.0,
         mouth,
-        drops: 22_000,
     }];
     let ring = cx.count("arcs") as u32;
     for i in 0..ring {
@@ -633,7 +675,6 @@ fn fountain(cx: &Cx) -> Result<Parts, String> {
             lean: 17f64.to_radians(),
             turn: a + PI,
             mouth: 0.005,
-            drops: 2600,
         });
     }
     let mut water = Surf::default();
@@ -665,21 +706,29 @@ fn fountain(cx: &Cx) -> Result<Parts, String> {
         body.map(|p| {
             let up = (p - j.at).dot(dir);
             let axis = j.at + dir * up;
-            let rough = 0.42 * (up / whole).clamp(0.0, 1.0)
+            let rough = 0.42
+                * (up / whole).clamp(0.0, 1.0)
                 * noise(seed + n as u64, (p - dir * clock) * (0.55 / j.mouth), 3);
             p + (p - axis) * rough
         });
         water.add(body);
-        for i in 0..j.drops {
+        // As many drops as carry the water that is on its way.
+        let life = paths[3][paths[3].len() - 1][0];
+        let carried = PI * j.mouth * j.mouth * j.speed * life;
+        let mut volume = 0.0;
+        for i in 0..400_000u32 {
+            if volume > carried {
+                break;
+            }
             let u = |k| rng.uniform_f64(i, 1 + n as u32, k);
             // Sizes after Rosin and Rammler around 3 mm; number of drops, so the large ones carry the water.
             let size = 0.0016 * (-(1.0 - 0.999 * u(0)).ln()).powf(1.0 / spread_q.max(1.2));
+            let size = size.clamp(0.0004, 0.006);
+            volume += 4.0 / 3.0 * PI * size.powi(3);
             let k = sizes
                 .iter()
                 .enumerate()
-                .min_by(|a, b| {
-                    (a.1 / size).ln().abs().total_cmp(&(b.1 / size).ln().abs())
-                })
+                .min_by(|a, b| (a.1 / size).ln().abs().total_cmp(&(b.1 / size).ln().abs()))
                 .map_or(0, |x| x.0);
             let path = &paths[k];
             let life = path[path.len() - 1][0];
@@ -705,12 +754,16 @@ fn fountain(cx: &Cx) -> Result<Parts, String> {
             copies.push(HerdCopy {
                 mesh: 0,
                 rotation: upright(v(0.0, 1.0, 0.0), 0.0),
-                scale: size.clamp(0.0004, 0.006),
+                scale: size,
                 position: p,
             });
         }
     }
     // Pool, rough from the falling drops.
+    let swell = |q: V, hit: f64| {
+        0.011 * hit * noise(seed + 50, q * 5.0, 3) + 0.006 * hit * noise(seed + 51, q * 21.0, 3)
+    };
+    let struck = |r: f64| 0.35 + 1.1 * (-((r - 0.7) / 0.7).powi(2)).exp();
     let pool = {
         let mut s = Surf::grid(420, 260, true, |a, b| {
             let r = basin * (1.0 - b);
@@ -719,11 +772,9 @@ fn fountain(cx: &Cx) -> Result<Parts, String> {
         });
         s.v.par_iter_mut().for_each(|p| {
             let r = p.x.hypot(p.z);
-            let hit = 0.35 + 1.1 * (-((r - 0.7) / 0.7).powi(2)).exp();
+            let hit = struck(r);
             let q = v(p.x, 1.3 * cx.time, p.z);
-            p.y = level
-                + 0.011 * hit * noise(seed + 50, q * 5.0, 3)
-                + 0.006 * hit * noise(seed + 51, q * 21.0, 3);
+            p.y = level + swell(q, hit);
         });
         s
     };
@@ -735,15 +786,14 @@ fn fountain(cx: &Cx) -> Result<Parts, String> {
     ];
     // Foam around the places where the water comes down.
     let mut foam = Vec::new();
-    let disc = Surf::grid(260, 120, true, |a, b| {
-        let r = 1.6 * (1.0 - b);
+    let mut disc = Surf::grid(900, 420, true, |a, b| {
+        let r = 1.5 * (1.0 - b);
         let (s, c) = (2.0 * PI * a).sin_cos();
         v(r * c, 0.0, -r * s)
     });
-    let mut disc = disc;
     disc.v.par_iter_mut().for_each(|p| {
         let q = v(p.x, 1.3 * cx.time, p.z);
-        p.y = level + 0.012 + 0.018 * noise(seed + 52, q * 9.0, 4);
+        p.y = level + 0.0025 + swell(q, struck(p.x.hypot(p.z)));
     });
     painted(
         &mut foam,
@@ -751,10 +801,16 @@ fn fountain(cx: &Cx) -> Result<Parts, String> {
         2,
         |p| {
             let r = p.x.hypot(p.z);
-            let f = noise(seed + 53, v(p.x, 0.6 * cx.time, p.z) * 7.0, 5) + 0.42 - 0.62 * r;
-            if f > 0.0 { 0.9 } else { 0.1 }
+            let q = v(p.x, 0.6 * cx.time, p.z);
+            // A net of bubbles, dense where most of the water comes down.
+            let cover = 0.24 * (-(r / 0.55).powi(2)).exp() + 0.05 * noise(seed + 53, q * 3.0, 3);
+            if noise(seed + 54, q * 16.0, 4).abs() < cover {
+                0.9
+            } else {
+                0.1
+            }
         },
-        |_| Ok(matte([0.80, 0.83, 0.84])),
+        |_| Ok(foam_white()),
     )?;
     if foam.len() == 2 {
         parts.push(foam.remove(1));
@@ -788,7 +844,102 @@ fn fountain(cx: &Cx) -> Result<Parts, String> {
         ));
     }
     parts.push(pipes.round(crate::surfaces::metal("Cu", 0.35)?)?);
-    Ok(parts.into())
+    // Court of gravel in front of a clipped hedge.
+    parts.push(
+        Surf::grid(1, 1, false, |u, w| {
+            v(60.0 * (2.0 * u - 1.0), 0.0, 60.0 * (2.0 * w - 1.0))
+        })
+        .with(stuff::gravel_bed(0.014, 873)?)?,
+    );
+    let (near, high, half) = (-5.6, 4.6, 14.0);
+    parts.push(
+        Surf::cuboid(v(-half, 0.0, near - 1.6), v(half, high - 0.12, near - 0.14))
+            .with(matte([0.008, 0.012, 0.005]))?,
+    );
+    let leaf = shared(
+        Surf {
+            v: vec![
+                v(-1.0, 0.0, 0.0),
+                v(0.1, 0.12, -0.42),
+                v(1.0, 0.0, 0.0),
+                v(0.1, 0.12, 0.42),
+            ],
+            t: vec![[0, 1, 2], [0, 2, 3]],
+        },
+        false,
+    )?;
+    let hedge = (0..210_000u32)
+        .map(|i| {
+            let u = |k| rng.uniform_f64(i, 900, k);
+            let deep = 0.16 * u(2);
+            let x = half * (2.0 * u(0) - 1.0);
+            let top = u(1) > 0.8;
+            let sway = 0.10 * noise(seed + 60, v(x * 0.9, 4.0 * u(1), 0.0), 3);
+            let (p, out) = if top {
+                (
+                    v(x, high - deep + sway, near - 1.6 * u(3)),
+                    v(0.0, 1.0, 0.0),
+                )
+            } else {
+                (
+                    v(x, 1.25 * high * u(1), near - deep + sway),
+                    v(0.0, 0.35, 1.0),
+                )
+            };
+            let up = out + v(u(4) - 0.5, u(5) - 0.5, u(6) - 0.5) * 1.6;
+            HerdCopy {
+                mesh: 0,
+                rotation: upright(up, 2.0 * PI * u(7)),
+                scale: 0.024 + 0.012 * u(8),
+                position: p,
+            }
+        })
+        .collect();
+    parts.push(herd(vec![leaf], hedge, stuff::foliage(874)?));
+    // Fine spray: a small share of the water of the tall jet leaves it as droplets that hardly fall and go
+    // with the wind.
+    let share = 0.01 * cx.get("mist");
+    let mut volumes = Vec::new();
+    if share > 0.0 {
+        let radius = 40e-6;
+        let flow = PI * mouth * mouth * jets[0].speed;
+        // Stokes, with the viscosity of air.
+        let sink = 2.0 / 9.0 * 998.0 * g * radius * radius / 1.81e-5;
+        let wind = 0.5;
+        let (lo, hi) = (v(-1.5, level, -1.5), v(2.7, level + 1.45 * tall, 1.5));
+        // Column of droplets given off evenly along the upper half of the jet; it widens as it drifts.
+        let f = |p: V| {
+            let gone = p.x.max(0.0) / wind;
+            // Against the wind the plume ends with the width of the jet.
+            let ahead = (-0.5 * (p.x.min(0.0) / 0.22).powi(2)).exp();
+            let wide = 0.16 + 0.16 * gone;
+            let middle = level + 0.80 * tall - sink * gone;
+            let tallness = 0.30 * tall + 0.10 * gone;
+            let puff = 1.0
+                + 1.3
+                    * noise(
+                        seed + 61,
+                        (p - v(wind * cx.time, 0.0, 0.0)) * (1.6 / wide.min(0.7)),
+                        4,
+                    );
+            let edge = ((p.x + 1.4) / 0.4).clamp(0.0, 1.0) * ((hi.x - p.x) / 0.8).clamp(0.0, 1.0);
+            // Water per volume: flow over wind and cross-section of the plume (Gauss).
+            let area = 2.0 * PI * wide * tallness;
+            let part = -0.5 * ((p.z / wide).powi(2) + ((p.y - middle) / tallness).powi(2));
+            share * flow / (wind * area) * part.exp() * ahead * puff.max(0.0) * edge
+        };
+        // Drops far larger than the wavelength take twice their cross-section from the light.
+        let scatter = 1.5 / radius;
+        volumes.push(crate::fields::cloud(
+            crate::fields::tabulate(lo, hi, 70, f)?,
+            crate::flat(0.0),
+            crate::flat(scatter),
+            crate::phases::drops(radius, 0.3)?,
+        )?);
+    }
+    let mut parts = Parts::from(parts);
+    parts.volumes = volumes;
+    Ok(parts)
 }
 
 const SEED: crate::Input = input("seed", "乱れの種", "1", 1.0, 0.0, 999.0);
@@ -805,7 +956,12 @@ pub(super) const BREAKING: Phenomenon = Phenomenon {
         SEED,
     ],
     duration: Some(1.6),
-    view: View::new([3.3, 1.05, 16.6], [0.7, 1.0, 10.0], 40.0, Light::Sky(30.0, 35.0)),
+    view: View::new(
+        [3.3, 1.05, 16.6],
+        [0.7, 1.0, 10.0],
+        40.0,
+        Light::Sky(28.0, 340.0),
+    ),
     build: breaking,
 };
 
@@ -814,14 +970,20 @@ pub(super) const FOUNTAIN: Phenomenon = Phenomenon {
     label: "庭の噴水",
     group: Group::Water,
     terms: &["PH-05-053", "PH-05-043", "PH-05-041"],
-    about: "口から出た太い水が揺れてちぎれ、滴になって落ちる。滴は大きさごとに空気の抵抗を受けて飛ぶ。大きさの分布は Rosin・Rammler の式。散らばりと水面の波は乱数",
+    about: "口から出た太い水が揺れてちぎれ、滴になって落ちる。滴は大きさごとに空気の抵抗を受けて飛ぶ。大きさの分布は Rosin・Rammler の式。細かい霧は風下へ流れる煙の式。霧になる水の割合は決めた値、散らばりと水面の波は乱数",
     inputs: &[
         input("height", "真ん中の高さ", "m", 2.6, 0.5, 10.0),
         input("arcs", "まわりの噴き口の数", "1", 12.0, 0.0, 24.0),
+        input("mist", "霧になる水の割合", "%", 0.1, 0.0, 3.0),
         SEED,
     ],
     duration: Some(2.0),
-    view: View::new([1.5, 1.75, 7.6], [0.0, 1.45, 0.0], 34.0, Light::Day(38.0, 250.0)),
+    view: View::new(
+        [1.5, 1.75, 7.6],
+        [0.0, 1.45, 0.0],
+        34.0,
+        Light::Bare(38.0, 235.0),
+    ),
     build: fountain,
 };
 
@@ -837,7 +999,9 @@ mod tests {
             s.step(0.05);
         }
         // After the time 2 the crest is at x = 2.
-        let i = (0..POINTS).max_by(|&a, &b| s.y[a].total_cmp(&s.y[b])).unwrap();
+        let i = (0..POINTS)
+            .max_by(|&a, &b| s.y[a].total_cmp(&s.y[b]))
+            .unwrap();
         assert!((s.x[i] - 2.0).abs() < 0.06, "{}", s.x[i]);
         assert!((s.y[i] - 0.02).abs() < 4e-4, "{}", s.y[i]);
     }
@@ -854,5 +1018,20 @@ mod tests {
         assert!((late / first - 1.0).abs() < 0.03, "{first} {late}");
         let over = (0..POINTS - 1).any(|i| last.x[i + 1] < last.x[i] - 1e-3);
         assert!(over && all.len() > 20 && all.len() < 400, "{}", all.len());
+    }
+
+    /// A drop of 2 mm falls at 6.5 m/s in the end (Gunn & Kinzer 1949); a large slow one hardly feels the air.
+    #[test]
+    fn drops_of_the_fountain_fall_as_measured() {
+        let path = flight(9.81, 1e-3, (0.0, 25.0)).unwrap();
+        let n = path.len();
+        let down = (path[n - 2][2] - path[n - 1][2]) / (path[n - 1][0] - path[n - 2][0]);
+        assert!(down > 5.5 && down < 7.0, "{down}");
+        let high = |r: f64, u: f64| {
+            let path = flight(9.81, r, (0.0, u)).unwrap();
+            path.iter().map(|p| p[2]).fold(0.0, f64::max)
+        };
+        assert!((high(6e-3, 2.0) / (4.0 / (2.0 * 9.81)) - 1.0).abs() < 0.03);
+        assert!(high(5e-4, 7.0) < 0.75 * high(6e-3, 7.0));
     }
 }
