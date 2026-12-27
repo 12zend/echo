@@ -8,6 +8,7 @@ use crate::{Group, Phenomenon, input};
 mod ball;
 mod candle;
 mod churn;
+mod field;
 mod flame;
 mod flicker;
 mod log;
@@ -155,6 +156,28 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         duration: Some(8.0),
         view: View::new([0.04, 0.25, 1.06], [-0.018, 0.208, 0.0], 9.4, Light::Void),
         build: candle::build,
+    },
+    Phenomenon {
+        id: "wildfire",
+        label: "枯れ草を燃え進む火の線",
+        group: Group::Fire,
+        terms: &["PH-12-023"],
+        about: "林のふちの枯れ草を、火の線が林へ向かって燃え進む。火の線の強さから炎の長さ（バイラムの式）と進む速さが決まり、線の後ろには黒い灰と、時間とともに冷えていく赤い燃え残りが続く。炎の光はすすの熱放射、気体の上がる速さは測定の式。炎と煙の細かい形は、大きさごとの強さだけを乱流に合わせた乱数で、流れの計算ではない。火の線の曲がり、草の生え方も乱数",
+        inputs: &[
+            input("intensity", "火の線の強さ", "kW/m", 900.0, 100.0, 4000.0),
+            input("wind", "風", "m/s", 1.5, 0.0, 6.0),
+            input("temperature", "炎の温度", "K", 1600.0, 1100.0, 1800.0),
+            input("soot", "すすの量", "ppm", 0.5, 0.0, 3.0),
+            input("seed", "形の種", "1", 1.0, 0.0, 999.0),
+        ],
+        duration: Some(3.0),
+        view: View::new(
+            [1.0, 1.55, 12.5],
+            [0.0, 1.75, 0.0],
+            32.0,
+            Light::Bare(4.0, 250.0),
+        ),
+        build: field::build,
     },
 ];
 
