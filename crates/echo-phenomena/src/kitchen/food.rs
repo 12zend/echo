@@ -188,10 +188,8 @@ fn fried_egg(cx: &Cx) -> Result<Parts, String> {
         let sd = a / (1.0 - a).max(1e-3);
         std::array::from_fn(|k| {
             // Short waves are scattered more. Raw white is a little yellow.
-            let layer = over(
-                [0.022, 0.020, 0.018][k],
-                sd * (550.0 / RGB[k]).powf(1.2),
-            ) * [0.93, 0.915, 0.86][k];
+            let layer = over([0.022, 0.020, 0.018][k], sd * (550.0 / RGB[k]).powf(1.2))
+                * [0.93, 0.915, 0.86][k];
             layer * (-1.5 * b * (0.25 + ((560.0 - RGB[k]) / 90.0).exp())).exp()
         })
     };
@@ -216,9 +214,7 @@ fn fried_egg(cx: &Cx) -> Result<Parts, String> {
     let film = WHITE * set(4e-4) / 4e-4 * 6.0e-5 * smooth(60.0, 200.0, time);
     let gold = Kit {
         tones: [[0.62, 0.24, 0.006], [0.86, 0.42, 0.018]]
-            .map(|c| {
-                rgb::reflectance(std::array::from_fn(|k| over(c[k], film)))
-            })
+            .map(|c| rgb::reflectance(std::array::from_fn(|k| over(c[k], film))))
             .to_vec(),
         tone: grain(0.6, (0.0, 1.0), vec![fractal([0.012; 3], 4, 0.5, 411)]),
         index: 1.37,
@@ -294,11 +290,16 @@ fn cook_sugar(goal: f64, seconds: f64) -> Result<(f64, f64), String> {
     // 250 kJ/mol. Colour: half after 10 minutes at 170 °C, 150 kJ/mol (both unverified).
     let melt = FirstOrderReaction::new(law(0.67, 186.0, 2.5e5)?, None);
     let tan = FirstOrderReaction::new(law(10.0, 170.0, 1.5e5)?, None);
-    let warm = move |t: Time| Temperature::new(293.15 + (goal - 20.0) * (1.0 - (-t.value() / 90.0).exp()));
+    let warm =
+        move |t: Time| Temperature::new(293.15 + (goal - 20.0) * (1.0 - (-t.value() / 90.0).exp()));
     let end = Time::new(seconds.max(1e-3));
     Ok((
-        melt.integrate(Quantity::new(0.0), end, 200, warm).map_err(text)?.value(),
-        tan.integrate(Quantity::new(0.0), end, 200, warm).map_err(text)?.value(),
+        melt.integrate(Quantity::new(0.0), end, 200, warm)
+            .map_err(text)?
+            .value(),
+        tan.integrate(Quantity::new(0.0), end, 200, warm)
+            .map_err(text)?
+            .value(),
     ))
 }
 
@@ -334,11 +335,15 @@ fn caramel(cx: &Cx) -> Result<Parts, String> {
         })
         .collect();
     let cell = 0.006;
-    let mut near: std::collections::HashMap<(i32, i32), Vec<usize>> = std::collections::HashMap::new();
+    let mut near: std::collections::HashMap<(i32, i32), Vec<usize>> =
+        std::collections::HashMap::new();
     for (i, f) in foam.iter().enumerate() {
         for a in -1..=1 {
             for b in -1..=1 {
-                let key = ((f.0 / cell).floor() as i32 + a, (f.1 / cell).floor() as i32 + b);
+                let key = (
+                    (f.0 / cell).floor() as i32 + a,
+                    (f.1 / cell).floor() as i32 + b,
+                );
                 near.entry(key).or_default().push(i);
             }
         }
@@ -350,7 +355,8 @@ fn caramel(cx: &Cx) -> Result<Parts, String> {
         let p = v(x, 0.0, z);
         let (melted, brown) = state(x, z);
         let solid = 1.0 - smooth(0.35, 0.9, melted);
-        let heap = 0.004 + 0.0075 * (-(r / 0.045).powi(2)).exp() + 0.0022 * noise(seed + 3, p * 55.0, 3);
+        let heap =
+            0.004 + 0.0075 * (-(r / 0.045).powi(2)).exp() + 0.0022 * noise(seed + 3, p * 55.0, 3);
         let mut h = deep + solid * (heap + 0.0009 * noise(seed + 4, p * 1300.0, 2));
         // Steam and gases of the reaction leave as bubbles.
         let busy = smooth(0.005, 0.08, brown) * (1.0 - solid);
@@ -529,7 +535,8 @@ fn cut_apple(cx: &Cx) -> Result<Parts, String> {
                 let w = (i / n) as f64 / 170.0;
                 let q = v(p.x, p.y, k);
                 // More enzyme lies in the bundles around the core and under the skin.
-                let line = (-((w - 0.50 - 0.05 * noise(seed + 5, q * 90.0, 2)) / 0.022).powi(2)).exp();
+                let line =
+                    (-((w - 0.50 - 0.05 * noise(seed + 5, q * 90.0, 2)) / 0.022).powi(2)).exp();
                 let core = smooth(1.9, 1.0, chamber(p.x, p.y));
                 let a = 0.85 + 0.55 * noise(seed + 6, q * 130.0, 4) + 0.7 * line + 0.5 * core;
                 let t = (a / 0.2).clamp(0.0, 9.999);
@@ -552,7 +559,13 @@ fn cut_apple(cx: &Cx) -> Result<Parts, String> {
             vec![fractal([0.0011; 3], 3, 6.0e-5, 443)],
             441,
         );
-        parts.extend(charted(place(face), &values, chart, |_| 0, vec![wet.made()?])?);
+        parts.extend(charted(
+            place(face),
+            &values,
+            chart,
+            |_| 0,
+            vec![wet.made()?],
+        )?);
         // Skin of the back half.
         let back = Surf::grid(150, 200, false, |u, w| {
             let (r, y) = outline[(w * 200.0).round() as usize];
@@ -585,8 +598,10 @@ fn cut_apple(cx: &Cx) -> Result<Parts, String> {
             .collect();
         if k == 0.0 {
             parts.push(
-                place(Surf::tube(&stem, 12, |i| 0.0011 + 0.0007 * smooth(8.0, 12.0, i as f64)))
-                    .round(stuff::bark(446)?)?,
+                place(Surf::tube(&stem, 12, |i| {
+                    0.0011 + 0.0007 * smooth(8.0, 12.0, i as f64)
+                }))
+                .round(stuff::bark(446)?)?,
             );
         }
     }
@@ -645,7 +660,14 @@ pub(super) const CUT_APPLE: Phenomenon = Phenomenon {
     terms: &["PH-27-006"],
     about: "切り口から酸素がしみ込み、酵素がポリフェノールを褐色に変える（拡散と反応の式）。左はそのまま、右はレモン汁で酵素を遅くした半分。切り口の形は決まった形、酵素の濃淡は乱数",
     inputs: &[
-        input("lemon", "レモン汁を付けた側の酵素の速さ", "倍", 0.08, 0.0, 1.0),
+        input(
+            "lemon",
+            "レモン汁を付けた側の酵素の速さ",
+            "倍",
+            0.08,
+            0.0,
+            1.0,
+        ),
         SEED,
     ],
     duration: Some(5400.0),
@@ -792,3 +814,62 @@ pub(super) const CHOCOLATE_BLOOM: Phenomenon = Phenomenon {
     view: View::new([0.02, 0.21, 0.19], [0.0, 0.0, 0.004], 36.0, ROOM),
     build: chocolate_bloom,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Half of the white is set after ten minutes at 65 °C, nearly nothing at 55 °C (Arrhenius by hand), and
+    /// a thin layer sets before a thick one.
+    #[test]
+    fn egg_white_sets_near_65_degrees() {
+        let k = law(10.0, 65.0, 4.0e5).unwrap();
+        let done = |c: f64| 1.0 - (-k.rate(Temperature::new(c + 273.15)).value() * 600.0).exp();
+        assert!((done(65.0) - 0.5).abs() < 1e-6);
+        let slower = (4.0e5f64 / 8.314_462_618 * (1.0 / 328.15 - 1.0 / 338.15)).exp();
+        assert!((done(55.0) - (1.0 - 0.5f64.powf(1.0 / slower))).abs() < 1e-6);
+        let share = |deep: f64| set_white(deep, 15.0, 155.0).unwrap() / deep;
+        assert!(
+            share(1e-3) > 0.9 && share(6e-3) < 0.6,
+            "{} {}",
+            share(1e-3),
+            share(6e-3)
+        );
+        assert_eq!(set_white(2e-3, 200.0, 40.0).unwrap().max(1e-6), 1e-6);
+    }
+
+    /// The surface is hotter than the melting of sugar at 186 °C long before it is at 150 °C.
+    #[test]
+    fn sugar_melts_before_it_burns() {
+        let (melted, brown) = cook_sugar(186.0, 600.0).unwrap();
+        assert!(melted > 0.95 && brown > 0.3, "{melted} {brown}");
+        let (cool, pale) = cook_sugar(140.0, 600.0).unwrap();
+        assert!(cool < 0.05 && pale < 0.1, "{cool} {pale}");
+    }
+
+    /// Without the limit of oxygen the substrate dies away at `E f(O₂)`; the model must stay below that.
+    #[test]
+    fn a_cut_apple_browns_no_faster_than_its_enzyme() {
+        let (t, rate) = (1800.0, 5.0e-3 * 0.26 / 0.31);
+        let most = 1.0 - (-rate * (1.0 - (-1.0e-4f64 * t).exp()) / 1.0e-4).exp();
+        let b = browned(t, 1.0).unwrap();
+        assert!(b > 0.05 && b <= most + 1e-6, "{b} {most}");
+        let slow = browned(t, 0.08).unwrap();
+        assert!(slow < 0.6 * b, "{slow} {b}");
+    }
+
+    /// Three weeks at 30 °C turn half of form V into form VI; in the cool nearly nothing happens.
+    #[test]
+    fn warm_chocolate_blooms() {
+        let good = ChocolateState {
+            liquid: 0.0,
+            forms: [0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        };
+        let weeks = 3.0 * 7.0 * 86_400.0;
+        let warm = chocolate(good, &[(weeks, 30.0)]).unwrap();
+        assert!((warm.forms[5] - 0.5).abs() < 0.01, "{:?}", warm.forms);
+        let cool = chocolate(good, &[(weeks, 16.0)]).unwrap();
+        assert!(cool.forms[5] < 0.02);
+        assert!((warm.total() - 1.0).abs() < 1e-9);
+    }
+}

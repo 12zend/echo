@@ -49,12 +49,19 @@ impl Holes {
 
     /// Depth of the deepest ball cut open at a point.
     fn depth(&self, x: f64, y: f64) -> f64 {
-        let key = ((x / self.cell).floor() as i32, (y / self.cell).floor() as i32);
-        self.near.get(&key).into_iter().flatten().fold(0.0, |d, &i| {
-            let [a, b, r] = self.all[i as usize];
-            let q = r * r - (x - a).powi(2) - (y - b).powi(2);
-            if q > 0.0 { d.max(q.sqrt()) } else { d }
-        })
+        let key = (
+            (x / self.cell).floor() as i32,
+            (y / self.cell).floor() as i32,
+        );
+        self.near
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .fold(0.0, |d, &i| {
+                let [a, b, r] = self.all[i as usize];
+                let q = r * r - (x - a).powi(2) - (y - b).powi(2);
+                if q > 0.0 { d.max(q.sqrt()) } else { d }
+            })
     }
 }
 
@@ -96,9 +103,8 @@ fn slice(
     let holes = cut_bubbles(rng, (0.056, 0.050), mean, open, 0.55);
     let (n, rings, wall) = (1000, 300, 10);
     let mut at = Vec::new();
-    let edge = |a: f64| {
-        loaf(a) * (1.0 + 0.012 * noise(seed + 40, v(a.cos(), a.sin(), 0.0) * 3.0, 3))
-    };
+    let edge =
+        |a: f64| loaf(a) * (1.0 + 0.012 * noise(seed + 40, v(a.cos(), a.sin(), 0.0) * 3.0, 3));
     let face = Surf::grid(n, rings + wall, true, |u, w| {
         let j = w * (rings + wall) as f64;
         let a = -2.0 * PI * u;
@@ -115,7 +121,11 @@ fn slice(
         let q = ((i / n) as f64 / rings as f64).min(1.0);
         let crust = smooth(0.945, 0.985, q);
         let (a, b) = paint(p.x, p.z);
-        at.push(if crust > 0.0 { [a.max(crust), b] } else { [a, b] });
+        at.push(if crust > 0.0 {
+            [a.max(crust), b]
+        } else {
+            [a, b]
+        });
     }
     let m = ground(
         0.10,
@@ -172,7 +182,12 @@ fn bread_dough(cx: &Cx) -> Result<Parts, String> {
     // Bubbles that touch the glass, on the unrolled wall.
     let holes = {
         let h = cut_bubbles(&rng, (PI * r, 0.5 * top), 1.5 * bubble, 0.5 * share, 0.6);
-        Holes::new(h.all.into_iter().map(|b| [b[0], b[1] + 0.5 * top, b[2]]).collect())
+        Holes::new(
+            h.all
+                .into_iter()
+                .map(|b| [b[0], b[1] + 0.5 * top, b[2]])
+                .collect(),
+        )
     };
     let inner = r - 2e-4;
     let dough = Surf::grid(760, 420, true, |u, w| {
@@ -188,7 +203,8 @@ fn bread_dough(cx: &Cx) -> Result<Parts, String> {
         let f = (1.0 - (w - 0.66) / 0.34).max(0.0);
         let q = inner * f;
         let p = v(q * c, 0.0, -q * s);
-        let y = top - 0.010 + 0.014 * (1.0 - f.powi(4)).sqrt() + 0.0011 * noise(seed + 50, p * 70.0, 3);
+        let y =
+            top - 0.010 + 0.014 * (1.0 - f.powi(4)).sqrt() + 0.0011 * noise(seed + 50, p * 70.0, 3);
         let y = y + 0.0010 * share * noise(seed + 51, p * 260.0, 2).max(0.0);
         v(p.x, y, p.z)
     });
@@ -231,7 +247,11 @@ fn bread_dough(cx: &Cx) -> Result<Parts, String> {
     let mut band = Surf::grid(160, 10, true, |a, b| {
         let ((s, c), (t, d)) = ((2.0 * PI * a).sin_cos(), (-2.0 * PI * b).sin_cos());
         let q = r + wall + 0.0007 + 0.0006 * d;
-        v(q * c, level(start) + 0.0021 * t + 0.0008 * (2.0 * PI * a).sin(), -q * s)
+        v(
+            q * c,
+            level(start) + 0.0021 * t + 0.0008 * (2.0 * PI * a).sin(),
+            -q * s,
+        )
     });
     band.map(|p| p + at);
     parts.push(band.round(stuff::glaze([0.52, 0.055, 0.035], 0.45, 484)?)?);
@@ -239,7 +259,14 @@ fn bread_dough(cx: &Cx) -> Result<Parts, String> {
     let baked = 1.5 * share / (1.0 - share);
     let open = (baked / (1.0 + baked)).min(0.66);
     let mean = 1.2 * bubble * 1.5f64.cbrt();
-    let loaf = slice(&rng, seed, (mean, open), 0.014, |_, _| (0.0, 0.0), |a, _| crumb(a))?;
+    let loaf = slice(
+        &rng,
+        seed,
+        (mean, open),
+        0.014,
+        |_, _| (0.0, 0.0),
+        |a, _| crumb(a),
+    )?;
     let place = crate::Placement {
         position: v(-0.058, 0.018, 0.016),
         rotation: upright(v(0.0, 1.0, 0.0), 0.25),
@@ -293,7 +320,11 @@ fn deep_fry(cx: &Cx) -> Result<Parts, String> {
     let (_, steam) = crust(oil, cx.time)?;
     // The dry crust takes the temperature of the oil and browns.
     let tan = 1.0
-        - (-law(9.0, 150.0, 1.2e5)?.rate(Temperature::new(oil + 273.15)).value() * cx.time).exp();
+        - (-law(9.0, 150.0, 1.2e5)?
+            .rate(Temperature::new(oil + 273.15))
+            .value()
+            * cx.time)
+            .exp();
     let (r, level) = (0.088, 0.046);
     let count = cx.count("chips") as u32;
     let mut chips = Surf::default();
@@ -339,13 +370,16 @@ fn deep_fry(cx: &Cx) -> Result<Parts, String> {
                 + side * (half * m * cs * end)
                 + up * (half * m * sn * end + bend * (1.0 - q * q));
             let rough = 1.0 + 0.4 * tan;
-            out + (side * cs + up * sn) * (2.6e-4 * rough * noise(seed + 60 + k, out * 700.0, 3) * end)
+            out + (side * cs + up * sn)
+                * (2.6e-4 * rough * noise(seed + 60 + k, out * 700.0, 3) * end)
         });
         for (i, p) in s.v.iter().enumerate() {
             let a = 2.0 * PI * (i % n) as f64 / n as f64;
             let corner = (2.0 * a).sin().abs().powi(3);
             let q = ((i / n) as f64 / 90.0 * 2.0 - 1.0).abs();
-            let more = 0.75 + 0.45 * corner + 0.5 * smooth(0.9, 1.0, q)
+            let more = 0.75
+                + 0.45 * corner
+                + 0.5 * smooth(0.9, 1.0, q)
                 + 0.45 * noise(seed + 70, *p * 160.0, 3);
             at.push([1.0 - (1.0 - tan).powf(more.max(0.1)), 0.0]);
         }
@@ -371,12 +405,20 @@ fn deep_fry(cx: &Cx) -> Result<Parts, String> {
         let q = (r + 0.001) * (1.0 - w);
         let p = v(q * a.cos(), 0.0, -q * a.sin());
         // Rising steam stirs the surface.
-        v(p.x, level + 0.0007 * noise(seed + 80, p * 90.0 + v(0.0, cx.time * 3.0, 0.0), 2), p.z)
+        v(
+            p.x,
+            level + 0.0007 * noise(seed + 80, p * 90.0 + v(0.0, cx.time * 3.0, 0.0), 2),
+            p.z,
+        )
     });
     parts.push(bath.round(super::liquid(
         super::plain("oil", 1.465),
         None,
-        Some(super::medium(|l| 0.9 * ((560.0 - l) / 60.0).exp(), |_| 0.0, 0.0)?),
+        Some(super::medium(
+            |l| 0.9 * ((560.0 - l) / 60.0).exp(),
+            |_| 0.0,
+            0.0,
+        )?),
     ))?);
     parts.push(pan(r).round(metal("Cr", 0.16)?)?);
     // Steam leaves in bubbles; at the surface each lives for a moment (0.35 s, unverified).
@@ -393,7 +435,8 @@ fn deep_fry(cx: &Cx) -> Result<Parts, String> {
         for j in 0..n {
             let u = |k| rng.uniform_f64(j, 1000 + i as u32, k + 16 * (step as u32 % 4096));
             let size = mean * (0.45 + 1.3 * u(0) * u(0) + 0.35 * u(5));
-            let off = if u(1) > 0.5 { 1.0 } else { -1.0 } * (0.0046 + size * 0.6 + 0.0075 * u(2) * u(2));
+            let off =
+                if u(1) > 0.5 { 1.0 } else { -1.0 } * (0.0046 + size * 0.6 + 0.0075 * u(2) * u(2));
             let p = *c + *d * (long * 1.08 * (u(3) - 0.5)) + side * off;
             if p.x.hypot(p.z) > r - size {
                 continue;
@@ -427,10 +470,14 @@ fn deep_fry(cx: &Cx) -> Result<Parts, String> {
     }
     if !under.is_empty() {
         let b = shared(ball(v(0.0, 0.0, 0.0), v(1.0, 0.85, 1.0), 12), true)?;
-        let m = super::liquid(super::plain("steam", 1.000_25), Some(super::plain("oil", 1.465)), None);
+        let m = super::liquid(
+            super::plain("steam", 1.000_25),
+            Some(super::plain("oil", 1.465)),
+            None,
+        );
         parts.push(herd(vec![b], under, m));
     }
-    Ok(parts.into())
+    super::nook(cx, parts.into())
 }
 
 fn pan(r: f64) -> Surf {
@@ -447,9 +494,15 @@ pub(super) const DEEP_FRY: Phenomenon = Phenomenon {
         input("oil", "油の温度", "°C", 172.0, 110.0, 200.0),
         input("chips", "ポテトの数", "1", 13.0, 1.0, 24.0),
         SEED,
+        super::BACKDROP,
     ],
     duration: Some(300.0),
-    view: View::new([0.0, 0.19, 0.135], [0.0, 0.040, 0.006], 38.0, ROOM),
+    view: View::new(
+        [0.000, 0.220, 0.135],
+        [0.000, 0.070, 0.006],
+        38.0,
+        super::CLOUDY,
+    ),
     build: deep_fry,
 };
 
@@ -488,7 +541,8 @@ fn moldy_bread(cx: &Cx) -> Result<Parts, String> {
     // Time since the rim passed a point.
     let age = |x: f64, z: f64| {
         let q = v(x, 0.0, z);
-        let bump = 1.0 + 0.30 * noise(seed + 90, q * 260.0, 3) + 0.22 * noise(seed + 91, q * 1100.0, 2);
+        let bump =
+            1.0 + 0.30 * noise(seed + 90, q * 260.0, 3) + 0.22 * noise(seed + 91, q * 1100.0, 2);
         spots
             .iter()
             .map(|(a, b, t)| cx.time - t - (x - a).hypot(z - b) * bump / speed.max(1e-12))
@@ -536,7 +590,8 @@ fn moldy_bread(cx: &Cx) -> Result<Parts, String> {
         if t < 0.05 {
             continue;
         }
-        let tall = 0.0010 * smooth(0.0, 1.0, t) * (0.5 + 0.8 * u(2)) * (1.0 - 0.35 * smooth(1.5, 4.0, t));
+        let tall =
+            0.0010 * smooth(0.0, 1.0, t) * (0.5 + 0.8 * u(2)) * (1.0 - 0.35 * smooth(1.5, 4.0, t));
         let foot = v(x, holes_top(x, z) - 1e-4, z);
         let lean = v(u(3) - 0.5, 0.8, u(4) - 0.5);
         if u(5) > 0.45 * smooth(1.0, 2.0, t) {
@@ -627,3 +682,56 @@ pub(super) const MOLDY_BREAD: Phenomenon = Phenomenon {
     view: View::new([0.02, 0.17, 0.15], [0.0, 0.014, 0.004], 38.0, ROOM),
     build: moldy_bread,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The dough gains the volume of the free gas: 88 % of what the yeast makes (ideal gas by hand).
+    #[test]
+    fn dough_grows_by_its_gas() {
+        let (start, ..) = proof(0.0, 30.0, 1.0).unwrap();
+        let (whole, share, bubble) = proof(3600.0, 30.0, 1.0).unwrap();
+        // 1.2 ml per g and hour, 370 g. Tension squeezes the small bubbles by well below 1 %.
+        let more = 0.88 * 1.2e-6 * 370.0;
+        assert!(
+            ((whole - start) / more - 1.0).abs() < 0.02,
+            "{}",
+            (whole - start) / more
+        );
+        assert!((0.4..0.8).contains(&share) && (1e-4..2e-3).contains(&bubble));
+        assert!(proof(3600.0, 50.0, 1.0).unwrap().0 < 1.01 * start);
+    }
+
+    /// The crust grows with the root of the time, so that steam falls to a half in four times the time.
+    #[test]
+    fn frying_slows_down() {
+        let (a, b) = (crust(175.0, 60.0).unwrap(), crust(175.0, 240.0).unwrap());
+        assert!((b.0 / a.0 - 2.0).abs() < 0.01 && (a.1 / b.1 - 2.0).abs() < 0.01);
+        // s² = 2 k ΔT t / (φ L).
+        let s = (2.0f64 * 0.12 * 75.0 * 60.0 / (750.0 * 2.26e6)).sqrt();
+        assert!((a.0 / s - 1.0).abs() < 0.03, "{} {s}", a.0);
+    }
+
+    /// Bubbles thrown at random leave the share `1 − open` untouched.
+    #[test]
+    fn a_cut_shows_the_share_of_the_gas() {
+        let h = cut_bubbles(&Rng::new(1, 1), (0.05, 0.05), 6e-4, 0.6, 0.5);
+        let n = 300;
+        let hit = (0..n * n)
+            .filter(|i| {
+                let q = |i: usize| (i as f64 + 0.5) / n as f64 * 0.09 - 0.045;
+                h.depth(q(i % n), q(i / n)) > 0.0
+            })
+            .count();
+        let share = hit as f64 / (n * n) as f64;
+        assert!((share - 0.6).abs() < 0.03, "{share}");
+    }
+
+    #[test]
+    fn mould_rests_in_the_cold() {
+        assert_eq!(creep(4.0), 0.0);
+        assert!((creep(28.0) * 86_400.0 - 2.16e-3).abs() < 1e-9);
+        assert!(creep(15.0) < 0.5 * creep(25.0));
+    }
+}

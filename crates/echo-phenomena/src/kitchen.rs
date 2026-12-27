@@ -7,28 +7,34 @@
 //! Terms: PH-27-001, PH-27-021, PH-11-016
 
 mod bread;
+mod cold;
 mod food;
+mod mixing;
 mod stains;
+mod vessels;
 
 use std::f64::consts::PI;
 use std::sync::Arc;
 
 use echo_core::spectral::Spectrum;
+use echo_core::units::Length;
+use echo_light::integrator::extended::ScalarField;
 use echo_light::integrator::extended::grain::{Grain, Term};
 use echo_light::integrator::texture::{Image, Placement, SpectralMap, Wrap};
-use echo_light::integrator::extended::ScalarField;
 use echo_light::integrator::{Material, Primitive, Scattering, SpectralSurface};
 use echo_light::volume::MediumSpec;
 use echo_optmat::dispersion::Glass;
 
-use crate::gallery::Setting;
+use crate::gallery::{Light, Setting};
 use crate::shapes::{Surf, V, v};
-use crate::stuff::{Kit, fractal, grain};
+use crate::stuff::{self, Kit, fractal, grain};
 use crate::surfaces::{bare, layer};
-use crate::{Phenomenon, library, rgb, surfaces};
+use crate::{Cx, Parts, Phenomenon, library, rgb};
 
 /// Entries of the catalogue.
 pub(crate) const ENTRIES: &[Phenomenon] = &[
+    cold::FROST_WINDOW,
+    cold::COLD_GLASS,
     food::FRIED_EGG,
     food::CARAMEL,
     food::CUT_APPLE,
@@ -42,6 +48,14 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
     stains::WICKING,
     stains::DUSTY_SHELF,
     stains::SOAP_CLEAN,
+    vessels::SALT_CRYSTALS,
+    vessels::COPPER_PLATING,
+    vessels::PRECIPITATE,
+    vessels::INDICATOR,
+    mixing::DISSOLVING_SUGAR,
+    mixing::FIZZING_ACID,
+    mixing::THERMOCHROMIC,
+    mixing::OIL_WATER,
 ];
 
 /// Surroundings of the entries in their sample pictures.
@@ -51,14 +65,14 @@ pub(crate) const SETTINGS: &[(&str, Setting)] = &[
     ("cut_apple", Setting::Place("room")),
     ("chocolate_bloom", Setting::Place("room")),
     ("bread_dough", Setting::Place("room")),
-    ("deep_fry", Setting::Place("room")),
     ("moldy_bread", Setting::Place("room")),
     ("curled_paper", Setting::Place("room")),
     ("wet_cloth", Setting::Place("room")),
     ("ink_stain", Setting::Place("room")),
-    ("wicking", Setting::Place("room")),
     ("dusty_shelf", Setting::Place("room")),
     ("soap_clean", Setting::Place("room")),
+    ("salt_crystals", Setting::Place("room")),
+    ("thermochromic", Setting::Place("room")),
 ];
 
 fn text(e: impl std::fmt::Debug) -> String {
@@ -190,6 +204,73 @@ fn pane(thick: f64) -> Result<Material, String> {
     )]))
 }
 
+/// Height of the worktop of [`nook`].
+const TOP: f64 = 0.03;
+
+/// Light of a cloudy day for the entries that stand in a [`nook`].
+const CLOUDY: Light = Light::Overcast;
+
+/// Choice of the surroundings.
+const BACKDROP: crate::Input = crate::input("backdrop", "台所の背景（0 か 1）", "1", 1.0, 0.0, 1.0);
+
+/// Puts the parts on a worktop in front of tiles, by a large window at the left and behind the camera. Light
+/// that has to find its way through glass and water comes from the whole window here, not from the small disc
+/// of the Sun, which the tracer finds only by chance behind a refracting face.
+fn nook(cx: &Cx, parts: Parts) -> Result<Parts, String> {
+    if cx.get("backdrop") < 0.5 {
+        return Ok(parts);
+    }
+    let mut parts = parts.placed(&crate::Placement {
+        position: v(0.0, TOP, 0.0),
+        ..crate::Placement::default()
+    })?;
+    let rng = echo_core::rng::Rng::new(7, 0x400C);
+    let (meshes, copies) = crate::places::boards(
+        &rng,
+        3,
+        ([-0.9, -0.262], [0.75, 0.42]),
+        TOP,
+        (0.12, 9.0, 0.028),
+    )?;
+    let wood = crate::places::herd(meshes, copies, stuff::oak(0.5, 701)?);
+    let side = 0.1;
+    let mut tiles = Surf::default();
+    for i in -10..8 {
+        for j in 0..8 {
+            let u = |k| rng.uniform_f64((i + 50) as u32, j as u32, k);
+            let (x, y) = (f64::from(i) * side, TOP + f64::from(j) * side);
+            let mut t = Surf::block(
+                v(0.0012, 0.0012, -0.008),
+                v(side - 0.0012, side - 0.0012, 0.0),
+                0.0012,
+            );
+            // No tile sits quite flat.
+            let (a, b) = (0.006 * (u(0) - 0.5), 0.006 * (u(1) - 0.5));
+            t.map(|p| v(p.x + x, p.y + y, p.z + a * p.x + b * p.y - 0.262));
+            tiles.add(t);
+        }
+    }
+    let grout = Surf::cuboid(v(-1.1, 0.0, -0.30), v(0.8, 0.85, -0.2645));
+    let mut walls = Surf::cuboid(v(0.75, -0.5, -0.30), v(0.85, 1.3, 1.6));
+    walls.add(Surf::cuboid(v(-0.55, 0.85, -0.30), v(0.85, 0.95, 0.75)));
+    parts.primitives.extend([
+        wood,
+        tiles.with(stuff::glaze([0.70, 0.71, 0.68], 0.10, 702)?)?,
+        grout.with(stuff::plaster([0.42, 0.41, 0.38], 703)?)?,
+        walls.with(stuff::plaster([0.44, 0.41, 0.36], 704)?)?,
+    ]);
+    Ok(parts)
+}
+
+/// Glass, water and ice with the index at 550 nm for all colours: a tumbler shows no visible dispersion, and
+/// the tracer can then follow several wavelengths along one path.
+fn still(id: &str) -> Result<Glass, String> {
+    let n = library::clear(id)?
+        .refractive_index(Length::new(550e-9))
+        .map_err(text)?;
+    Ok(plain(id, n))
+}
+
 /// Clear body of the same index at all wavelengths.
 fn plain(name: &str, n: f64) -> Glass {
     Glass::from_function(name, [0.3, 0.9], move |_| n)
@@ -211,11 +292,7 @@ fn liquid(inside: Glass, outside: Option<Glass>, medium: Option<MediumSpec>) -> 
 }
 
 /// Absorption and scattering coefficients (1/m) against the wavelength in nm.
-fn medium(
-    a: impl Fn(f64) -> f64,
-    s: impl Fn(f64) -> f64,
-    g: f64,
-) -> Result<MediumSpec, String> {
+fn medium(a: impl Fn(f64) -> f64, s: impl Fn(f64) -> f64, g: f64) -> Result<MediumSpec, String> {
     let of = |f: &dyn Fn(f64) -> f64| rgb::sampled(|l| f(l.value() * 1e9));
     MediumSpec::new(of(&a), of(&s), g).map_err(text)
 }
@@ -247,23 +324,24 @@ fn tumbler(
     } else {
         dry.clone_from(&inner);
     }
-    let mut shell = vec![(0.0, 0.0), (r + wall - 0.0015, 0.0), (r + wall, 0.0015), (r + wall, high)];
+    let mut shell = vec![
+        (0.0, 0.0),
+        (r + wall - 0.0015, 0.0),
+        (r + wall, 0.0015),
+        (r + wall, high),
+    ];
     shell.extend((1..8).map(|i| {
         let (s, c) = (PI * f64::from(i) / 8.0).sin_cos();
         (r + 0.5 * wall + 0.5 * wall * c, high + 0.5 * wall * s)
     }));
     shell.push((r, high));
     shell.extend(dry.iter().rev().copied());
-    let mut parts = vec![Surf::lathe(&shell, 160).round(surfaces::clear("N-BK7")?)?];
+    let mut parts = vec![Surf::lathe(&shell, 160).round(liquid(still("N-BK7")?, None, None))?];
     if wet {
-        let water = library::clear("water")?;
+        let water = still("water")?;
         // The liquid seen from the glass: its outside is on the side of the glass.
         let side = Surf::lathe(&inner, 160);
-        parts.push(side.round(liquid(
-            water.clone(),
-            Some(library::clear("N-BK7")?),
-            medium.clone(),
-        ))?);
+        parts.push(side.round(liquid(water.clone(), Some(still("N-BK7")?), medium.clone()))?);
         let top: Vec<(f64, f64)> = (0..=40)
             .map(|i| {
                 let q = r * (1.0 - (f64::from(i) / 40.0).powi(2));

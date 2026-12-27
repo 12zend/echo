@@ -16,7 +16,7 @@ use crate::gallery::{Light, View};
 use crate::places::{herd, shared, upright};
 use crate::shapes::{Surf, V, noise, v};
 use crate::stuff::{self, Kit, fractal, grain, term};
-use crate::surfaces::{bare, clear, layer};
+use crate::surfaces::{bare, layer};
 use crate::{Cx, Group, Parts, Phenomenon, input, library, rgb};
 
 const SEED: crate::Input = input("seed", "乱れの種", "1", 1.0, 0.0, 999.0);
@@ -65,7 +65,9 @@ fn curled_paper(cx: &Cx) -> Result<Parts, String> {
     // Damp dishcloth under the first sheet: the source of the moisture.
     let cloth_high = |x: f64, z: f64| {
         let p = v(x, 0.0, z);
-        0.0018 + 0.0012 * noise(seed + 5, p * 24.0, 3) + 0.0011 * smooth(0.10, 0.13, x.abs().max(1.15 * z.abs()))
+        0.0018
+            + 0.0012 * noise(seed + 5, p * 24.0, 3)
+            + 0.0011 * smooth(0.10, 0.13, x.abs().max(1.15 * z.abs()))
     };
     let mut cloth = Surf::heights((0.135, 0.115), (240, 200), |x, z| {
         cloth_high(x, z).max(2e-4)
@@ -75,8 +77,18 @@ fn curled_paper(cx: &Cx) -> Result<Parts, String> {
         v(p.x * e, p.y, p.z * e)
     });
     let at = v(-0.045, 0.0, 0.0);
-    let page = put(sheet(k, (0.0525, 0.074), 10), 0.30, 0.0, at + v(0.0, 0.0034, 0.0));
-    let dry = put(sheet(0.35, (0.0525, 0.074), 20), -0.18, 0.0, v(0.165, 0.0006, 0.018));
+    let page = put(
+        sheet(k, (0.0525, 0.074), 10),
+        0.30,
+        0.0,
+        at + v(0.0, 0.0034, 0.0),
+    );
+    let dry = put(
+        sheet(0.35, (0.0525, 0.074), 20),
+        -0.18,
+        0.0,
+        v(0.165, 0.0006, 0.018),
+    );
     Ok(vec![
         put(cloth, 0.12, 0.0, at).round(stuff::linen([0.20, 0.31, 0.36], 1.3e-3, 511)?)?,
         page.round(stuff::leaf_of_paper([0.86, 0.86, 0.84], 512)?)?,
@@ -92,7 +104,14 @@ pub(super) const CURLED_PAPER: Phenomenon = Phenomenon {
     terms: &["PH-27-013"],
     about: "湿った布に置いた紙は、下の面から水気がしみ込んで伸び、乾いた側へ巻く。水気が全体に回ると平らに戻る。右は乾いたままの紙。伸びと水気の進む速さは代表値",
     inputs: &[
-        input("damp", "紙の湿り（乾きから飽和まで）", "%", 40.0, 0.0, 100.0),
+        input(
+            "damp",
+            "紙の湿り（乾きから飽和まで）",
+            "%",
+            40.0,
+            0.0,
+            100.0,
+        ),
         SEED,
     ],
     duration: Some(400.0),
@@ -249,10 +268,14 @@ fn wet_cloth(cx: &Cx) -> Result<Parts, String> {
     parts.push(dish.round(stuff::glaze([0.72, 0.71, 0.67], 0.07, 529)?)?);
     let mut pool = Surf::grid(120, 1, true, |u, w| {
         let a = 2.0 * PI * u;
-        v(0.0875 * (1.0 - w) * a.cos(), bowl, -0.0875 * (1.0 - w) * a.sin())
+        v(
+            0.0875 * (1.0 - w) * a.cos(),
+            bowl,
+            -0.0875 * (1.0 - w) * a.sin(),
+        )
     });
     pool.map(|p| p + bowl_c);
-    parts.push(pool.with(clear("water")?)?);
+    parts.push(pool.with(shallow(0.02)?)?);
     Ok(parts.into())
 }
 
@@ -302,7 +325,8 @@ fn stain(seconds: f64, volume: f64, foot: f64, a: f64) -> (f64, f64) {
 fn ink_stain(cx: &Cx) -> Result<Parts, String> {
     let seed = cx.count("seed") as u64;
     let rng = Rng::new(seed, 0x1A4);
-    let one = washburn_distance(0.055, 1.2e-3, cx.get("pore") * 1e-6, PI / 3.0, 1.0, 1.0).map_err(text)?;
+    let one = washburn_distance(0.055, 1.2e-3, cx.get("pore") * 1e-6, PI / 3.0, 1.0, 1.0)
+        .map_err(text)?;
     let a = 0.5 * one * one;
     // Drops from a pipette or a pen: volume in µl and the moment they fell.
     let drops: Vec<(f64, f64, f64, f64)> = [
@@ -316,7 +340,12 @@ fn ink_stain(cx: &Cx) -> Result<Parts, String> {
         let u = |k| rng.uniform_f64(i, 0, k);
         let q = 0.030 + 0.045 * u(0);
         let b = 2.0 * PI * u(1);
-        (-0.022 + q * b.cos(), 0.006 + 0.8 * q * b.sin(), 0.15 + 1.6 * u(2).powi(3), 0.0)
+        (
+            -0.022 + q * b.cos(),
+            0.006 + 0.8 * q * b.sin(),
+            0.15 + 1.6 * u(2).powi(3),
+            0.0,
+        )
     }))
     .collect();
     let discs: Vec<(f64, f64, f64, f64, f64)> = drops
@@ -333,7 +362,9 @@ fn ink_stain(cx: &Cx) -> Result<Parts, String> {
     let half = (0.105, 0.085);
     let hem = |x: f64, z: f64| {
         let p = v(x, 0.0, z);
-        0.0016 + 0.0011 * noise(seed + 1, p * 17.0, 3) + 0.0035 * (noise(seed + 2, p * 6.0, 2)).max(0.0)
+        0.0016
+            + 0.0011 * noise(seed + 1, p * 17.0, 3)
+            + 0.0035 * (noise(seed + 2, p * 6.0, 2)).max(0.0)
     };
     let cloth = Surf::heights((2.0 * half.0, 1.6 * half.1), (760, 560), hem);
     let at: Vec<[f64; 2]> = cloth
@@ -411,15 +442,19 @@ fn ink_stain(cx: &Cx) -> Result<Parts, String> {
     // Pen that dropped them.
     let d = v(0.83, 0.0, -0.55).normalized();
     let nib = v(0.052, 0.0092, 0.052);
-    let body: Vec<V> = (0..=40).map(|i| nib + d * (0.0032 * f64::from(i))).collect();
+    let body: Vec<V> = (0..=40)
+        .map(|i| nib + d * (0.0032 * f64::from(i)))
+        .collect();
     let pen = Surf::tube(&body, 28, |i| {
         let s = 0.0032 * i as f64;
         0.0012 + 0.0046 * smooth(0.004, 0.030, s) - 0.0012 * smooth(0.112, 0.128, s)
     });
     parts.push(pen.round(stuff::glaze([0.018, 0.020, 0.024], 0.06, 535)?)?);
-    let tip = Surf::tube(&[nib - d * 0.013, nib - d * 0.004, nib + d * 0.006], 16, |i| {
-        [0.0003, 0.0012, 0.0019][i]
-    });
+    let tip = Surf::tube(
+        &[nib - d * 0.013, nib - d * 0.004, nib + d * 0.006],
+        16,
+        |i| [0.0003, 0.0012, 0.0019][i],
+    );
     parts.push(tip.round(crate::surfaces::metal("Au", 0.12)?)?);
     Ok(parts.into())
 }
@@ -471,19 +506,29 @@ fn dusty_shelf(cx: &Cx) -> Result<Parts, String> {
     let cover = |x: f64, z: f64| {
         let p = v(x, 0.0, z);
         let patchy = 1.0 + 0.45 * noise(seed, p * 26.0, 4) + 0.35 * noise(seed + 1, p * 420.0, 3);
-        let foot = smooth(vase_r + 0.0007, vase_r - 0.0007, (x - stood.x).hypot(z - stood.z));
+        let foot = smooth(
+            vase_r + 0.0007,
+            vase_r - 0.0007,
+            (x - stood.x).hypot(z - stood.z),
+        );
         let c = (all + (fresh - all) * foot) * patchy;
         let swept = finger(x, z);
         // The finger pushes the dust to the rims of its track.
         let rim = smooth(0.0, 0.5, swept) * smooth(1.0, 0.5, swept);
         (c * (1.0 - 0.93 * swept) + 0.8 * all * rim).clamp(0.0, 0.97)
     };
-    let sheet = Surf::heights((half.0 - 0.003, half.1 - 0.003), (900, 420), |_, _| top + 1.5e-4);
+    let sheet = Surf::heights((half.0 - 0.003, half.1 - 0.003), (900, 420), |_, _| {
+        top + 1.5e-4
+    });
     // Shares in steps: the sheet is open between the flakes.
     const STEPS: usize = 28;
     let mut bins: Vec<Surf> = vec![Surf::default(); STEPS];
     for t in &sheet.t {
-        let c = (t.iter().map(|&i| sheet.v[i as usize]).fold(v(0.0, 0.0, 0.0), |a, b| a + b)) * (1.0 / 3.0);
+        let c = (t
+            .iter()
+            .map(|&i| sheet.v[i as usize])
+            .fold(v(0.0, 0.0, 0.0), |a, b| a + b))
+            * (1.0 / 3.0);
         let k = ((cover(c.x, c.z) * STEPS as f64) as usize).min(STEPS - 1);
         let b = &mut bins[k];
         let s = b.v.len() as u32;
@@ -521,7 +566,10 @@ fn dusty_shelf(cx: &Cx) -> Result<Parts, String> {
             let path: Vec<V> = (0..=18)
                 .map(|i| {
                     let q = f64::from(i) / 18.0;
-                    let w = |s: u64| noise(800 + 3 * k + s, v(2.2 * q, 0.0, 0.0), 2) - noise(800 + 3 * k + s, v(0.0, 0.0, 0.0), 2);
+                    let w = |s: u64| {
+                        noise(800 + 3 * k + s, v(2.2 * q, 0.0, 0.0), 2)
+                            - noise(800 + 3 * k + s, v(0.0, 0.0, 0.0), 2)
+                    };
                     v(q - 0.5 + 0.2 * w(0), 0.018 + 0.05 * w(1).abs(), 0.55 * w(2))
                 })
                 .collect();
@@ -533,7 +581,10 @@ fn dusty_shelf(cx: &Cx) -> Result<Parts, String> {
     let mut crumbs: Vec<HerdCopy> = Vec::new();
     for i in 0..count * 8 {
         let u = |k| rng.uniform_f64(i, 5, k);
-        let (x, z) = ((half.0 - 0.004) * (2.0 * u(0) - 1.0), (half.1 - 0.004) * (2.0 * u(1) - 1.0));
+        let (x, z) = (
+            (half.0 - 0.004) * (2.0 * u(0) - 1.0),
+            (half.1 - 0.004) * (2.0 * u(1) - 1.0),
+        );
         let on = cover(x, z) / all.max(1e-9);
         if u(2) > on {
             continue;
@@ -555,25 +606,40 @@ fn dusty_shelf(cx: &Cx) -> Result<Parts, String> {
         }
     }
     if !lint.is_empty() {
-        parts.push(herd(hairs, lint, stuff::leaf(&[[0.30, 0.31, 0.34], [0.66, 0.65, 0.62]], 543)?));
+        parts.push(herd(
+            hairs,
+            lint,
+            stuff::leaf(&[[0.30, 0.31, 0.34], [0.66, 0.65, 0.62]], 543)?,
+        ));
     }
     if !crumbs.is_empty() {
         let mut one = ball(v(0.0, 0.0, 0.0), v(1.0, 0.7, 0.9), 6);
         one.map(|p| p * (1.0 + 0.4 * noise(9, p * 1.6, 2)));
-        parts.push(herd(vec![shared(one, true)?], crumbs, stuff::leaf(&[[0.42, 0.39, 0.34], [0.6, 0.58, 0.54]], 544)?));
+        parts.push(herd(
+            vec![shared(one, true)?],
+            crumbs,
+            stuff::leaf(&[[0.42, 0.39, 0.34], [0.6, 0.58, 0.54]], 544)?,
+        ));
     }
     // The vase beside its old place.
     let outline: Vec<(f64, f64)> = (0..=60)
         .map(|i| {
             let q = f64::from(i) / 60.0;
-            let r = 0.036 + 0.021 * (PI * (q * 1.05).min(1.0)).sin().powf(1.3) - 0.017 * smooth(0.55, 0.92, q)
+            let r = 0.036 + 0.021 * (PI * (q * 1.05).min(1.0)).sin().powf(1.3)
+                - 0.017 * smooth(0.55, 0.92, q)
                 + 0.006 * smooth(0.93, 1.0, q);
             (r, 0.165 * q)
         })
         .collect();
     let mut profile = vec![(0.0, 0.0)];
     profile.extend(outline.iter().copied());
-    profile.extend(outline.iter().rev().take(24).map(|p| (p.0 - 0.0035, p.1 + 0.0002)));
+    profile.extend(
+        outline
+            .iter()
+            .rev()
+            .take(24)
+            .map(|p| (p.0 - 0.0035, p.1 + 0.0002)),
+    );
     profile.push((0.0, 0.11));
     let vase = put(Surf::lathe(&profile, 160), 0.0, 0.0, v(0.055, top, -0.050));
     parts.push(vase.round(stuff::glaze([0.10, 0.20, 0.24], 0.06, 545)?)?);
@@ -587,7 +653,7 @@ pub(super) const DUSTY_SHELF: Phenomenon = Phenomenon {
     terms: &["PH-27-019"],
     about: "空中の粒が沈んで棚を覆う割合を、粒の重さと沈む速さから計算する。花瓶を一週間前にどけた跡と、指でなぞった跡は埃が少ない。まだらと繊維くずの場所は乱数",
     inputs: &[
-        input("dust", "空気中の粗い埃", "µg/m³", 4.0, 0.0, 200.0),
+        input("dust", "空気中の粗い埃", "µg/m³", 7.0, 0.0, 200.0),
         SEED,
     ],
     duration: Some(300.0 * 86_400.0),
@@ -596,6 +662,16 @@ pub(super) const DUSTY_SHELF: Phenomenon = Phenomenon {
 };
 
 // ---------------------------------------------------------------- washing
+
+/// Shallow water seen from above: its face mirrors, and light goes on without a change of direction. That
+/// things under water seem lifted by a quarter of the depth is left out.
+fn shallow(deep: f64) -> Result<echo_light::integrator::Material, String> {
+    let w = library::clear("water")?;
+    Ok(bare(vec![layer(
+        move |l| w.refractive_index(l).unwrap_or(f64::NAN),
+        ScalarField::Uniform(deep),
+    )]))
+}
 
 /// Tensions and shape of a drop of oil on a dish under water with `soap` mol/m³ of detergent: tension between
 /// oil and water (N/m), contact angle in the oil (rad), and the share that comes off per second.
@@ -661,7 +737,10 @@ fn soap_clean(cx: &Cx) -> Result<Parts, String> {
             let grow = 1.0 + 0.35 * (angle < 1.2) as u8 as f64;
             s.map(|p| {
                 let y = p.y.max(0.0);
-                let w = 1.0 + 0.16 * noise(seed + u64::from(i), v(p.x, 0.0, p.z) * (0.8 / r), 2) * (1.0 - y / (r + up).max(1e-9));
+                let w = 1.0
+                    + 0.16
+                        * noise(seed + u64::from(i), v(p.x, 0.0, p.z) * (0.8 / r), 2)
+                        * (1.0 - y / (r + up).max(1e-9));
                 v(p.x * w * grow, y / (grow * grow) + 1e-5, p.z * w * grow)
             });
             s.map(|p| p + c);
@@ -686,7 +765,9 @@ fn soap_clean(cx: &Cx) -> Result<Parts, String> {
     }
     parts.push(dishes.round(stuff::glaze([0.82, 0.82, 0.80], 0.05, 551)?)?);
     let mut fat = stuff::Kit {
-        tones: [[0.52, 0.13, 0.008], [0.74, 0.28, 0.02]].map(rgb::reflectance).to_vec(),
+        tones: [[0.52, 0.13, 0.008], [0.74, 0.28, 0.02]]
+            .map(rgb::reflectance)
+            .to_vec(),
         tone: grain(0.5, (0.0, 1.0), vec![fractal([0.004; 3], 3, 0.5, 552)]),
         index: 1.12,
         alpha: Grain::even(0.05),
@@ -696,7 +777,7 @@ fn soap_clean(cx: &Cx) -> Result<Parts, String> {
     };
     fat.through = 0.2;
     parts.push(oil.round(fat.made()?)?);
-    parts.push(pools.with(clear("water")?)?);
+    parts.push(pools.with(shallow(level - 0.005)?)?);
     if !suds.is_empty() {
         let dome = Surf::lathe(
             &(0..=14)
@@ -722,11 +803,8 @@ pub(super) const SOAP_CLEAN: Phenomenon = Phenomenon {
     label: "洗剤で丸まって離れる油汚れ",
     group: Group::Water,
     terms: &["PH-27-015", "PH-23-005"],
-    about: "水を張った二枚の皿。左は水だけ、右は洗剤入り。洗剤が水と油の間の張力を下げ、張力の釣り合いで油が皿から丸まり、浮いて離れる。油の量と場所は同じ乱数、張力の値は未照合",
-    inputs: &[
-        input("soap", "洗剤", "mol/m³", 8.0, 0.0, 30.0),
-        SEED,
-    ],
+    about: "水を張った二枚の皿。左は水だけ、右は洗剤入り。洗剤が水と油の間の張力を下げ、張力の釣り合いで油が皿から丸まり、浮いて離れる。水の底が浮き上がって見える効果は省く。油の量と場所は同じ乱数、張力の値は未照合",
+    inputs: &[input("soap", "洗剤", "mol/m³", 8.0, 0.0, 30.0), SEED],
     duration: Some(900.0),
     view: View::new([0.0, 0.25, 0.20], [0.0, 0.006, 0.004], 44.0, ROOM),
     build: soap_clean,
@@ -763,8 +841,10 @@ fn wicking(cx: &Cx) -> Result<Parts, String> {
     let front = (cx.time / soak).sqrt().min(1.0);
     let (full, middle) = levels(first, (cx.time - soak).max(0.0), 2.0, PI * r * r, flow);
     let mut parts: Vec<Primitive> = Vec::new();
-    let red = |l: f64| 95.0 / (1.0 + ((l - 585.0) / 9.0).exp()) + 1.0;
-    let blue = |l: f64| 95.0 * (-((l - 628.0) / 52.0).powi(2)).exp() + 6.0 * (-((l - 410.0) / 40.0).powi(2)).exp();
+    let red = |l: f64| 50.0 / (1.0 + ((l - 585.0) / 9.0).exp()) + 1.0;
+    let blue = |l: f64| {
+        50.0 * (-((l - 628.0) / 52.0).powi(2)).exp() + 6.0 * (-((l - 410.0) / 40.0).powi(2)).exp()
+    };
     for (k, level) in [(0u32, full), (1, middle), (2, full)] {
         let at = v(0.088 * (f64::from(k) - 1.0), 0.0, 0.0);
         let dye = |l: f64| match k {
@@ -772,11 +852,21 @@ fn wicking(cx: &Cx) -> Result<Parts, String> {
             1 => 0.5 * (red(l) + blue(l)),
             _ => blue(l),
         };
-        let g = super::tumbler(r, high, 0.0018, level, Some(super::medium(dye, |_| 0.0, 0.0)?))?;
-        parts.extend(Parts::from(g).placed(&crate::Placement {
-            position: at,
-            ..crate::Placement::default()
-        })?.primitives);
+        let g = super::tumbler(
+            r,
+            high,
+            0.0018,
+            level,
+            Some(super::medium(dye, |_| 0.0, 0.0)?),
+        )?;
+        parts.extend(
+            Parts::from(g)
+                .placed(&crate::Placement {
+                    position: at,
+                    ..crate::Placement::default()
+                })?
+                .primitives,
+        );
     }
     for (k, from, to) in [(0u64, -0.088, 0.0), (1, 0.088, 0.0)] {
         let s: f64 = if to > from { 1.0 } else { -1.0 };
@@ -786,7 +876,11 @@ fn wicking(cx: &Cx) -> Result<Parts, String> {
         let mut path: Vec<V> = Vec::new();
         for i in 0..=30 {
             let q = f64::from(i) / 30.0;
-            path.push(v(a - s * 0.004 * (1.0 - q), foot + (high + 0.004 - foot) * q, 0.0));
+            path.push(v(
+                a - s * 0.004 * (1.0 - q),
+                foot + (high + 0.004 - foot) * q,
+                0.0,
+            ));
         }
         for i in 1..30 {
             let (sn, c) = (PI * f64::from(i) / 30.0).sin_cos();
@@ -798,7 +892,11 @@ fn wicking(cx: &Cx) -> Result<Parts, String> {
         }
         for i in 0..=30 {
             let q = f64::from(i) / 30.0;
-            path.push(v(b + s * 0.004 * q, high + 0.004 - (high + 0.004 - foot) * q, 0.0));
+            path.push(v(
+                b + s * 0.004 * q,
+                high + 0.004 - (high + 0.004 - foot) * q,
+                0.0,
+            ));
         }
         let mut along = vec![0.0];
         for w in path.windows(2) {
@@ -830,11 +928,19 @@ fn wicking(cx: &Cx) -> Result<Parts, String> {
                 let i = i.min(n);
                 let q = along[i] / total;
                 let rim = front * (1.0 + 0.05 * noise(seed + 33 + k, v(p.z * 220.0, 0.0, 0.0), 3));
-                let wet = if front >= 1.0 { 1.0 } else { smooth(rim + 0.02, rim - 0.01, q) };
+                let wet = if front >= 1.0 {
+                    1.0
+                } else {
+                    smooth(rim + 0.02, rim - 0.01, q)
+                };
                 [wet, q]
             })
             .collect();
-        let tint: [f64; 3] = if k == 0 { [0.10, 2.0, 2.2] } else { [2.2, 1.0, 0.22] };
+        let tint: [f64; 3] = if k == 0 {
+            [0.10, 2.0, 2.2]
+        } else {
+            [2.2, 1.0, 0.22]
+        };
         let chart = move |wet: f64, q: f64| {
             std::array::from_fn(|c| {
                 let bare = [0.84, 0.84, 0.82][c];
@@ -847,12 +953,15 @@ fn wicking(cx: &Cx) -> Result<Parts, String> {
             0.006,
             1.0,
             Grain::even(0.8),
-            vec![term(Pattern::Grains, 0.0022, 2.6e-4, 562), fractal([0.003; 3], 3, 1.4e-4, 563)],
+            vec![
+                term(Pattern::Grains, 0.0022, 2.6e-4, 562),
+                fractal([0.003; 3], 3, 1.4e-4, 563),
+            ],
             561,
         );
         parts.extend(charted(paper, &at, chart, |_| 0, vec![m.made()?])?);
     }
-    Ok(parts.into())
+    super::nook(cx, parts.into())
 }
 
 pub(super) const WICKING: Phenomenon = Phenomenon {
@@ -864,8 +973,96 @@ pub(super) const WICKING: Phenomenon = Phenomenon {
     inputs: &[
         input("permeability", "紙の通しやすさ", "10⁻¹¹ m²", 4.0, 0.1, 50.0),
         SEED,
+        super::BACKDROP,
     ],
     duration: Some(6.0 * 3600.0),
-    view: View::new([0.03, 0.17, 0.40], [0.0, 0.052, 0.0], 32.0, ROOM),
+    view: View::new(
+        [0.030, 0.200, 0.400],
+        [0.000, 0.082, 0.000],
+        32.0,
+        super::CLOUDY,
+    ),
     build: wicking,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bend starts as `6 ε δ (1 − δ)` for a thin damp layer, passes a largest value and ends flat.
+    #[test]
+    fn paper_curls_and_flattens() {
+        let k = |tau: f64| curl(0.004, 1e-4, tau);
+        // The moment of the diffusion layer at an early time: ∫m = 2√(τ/π), centred near the face.
+        let early = 12.0 * 0.004 / 1e-4 * (2.0 * (1e-3f64 / PI).sqrt() * 0.5 - 1e-3);
+        assert!((k(1e-3) / early - 1.0).abs() < 0.02, "{} {early}", k(1e-3));
+        let most = (1..200)
+            .map(|i| k(0.005 * f64::from(i)))
+            .fold(0.0, f64::max);
+        // Two halves of a sheet, one damp, bend by 1.5 ε/h (Timoshenko 1925); a smooth front bends less.
+        assert!(
+            most < 1.5 * 0.004 / 1e-4 && most > 0.6 * 1.5 * 0.004 / 1e-4,
+            "{most}"
+        );
+        assert!(k(5.0) < 1e-3 * most);
+    }
+
+    /// Washburn's root law at first; drying sets the end `√(a/b)`.
+    #[test]
+    fn water_climbs_a_cloth() {
+        let a = 0.0728 * 1.6e-6 * 0.5 / 4e-3;
+        let one = climb(10.0, 1.6e-6, 1e-4).unwrap();
+        assert!(
+            (one / (2.0 * a * 10.0f64).sqrt() - 1.0).abs() < 1e-3,
+            "{one}"
+        );
+        let end = climb(1e6, 1.6e-6, 1e-4).unwrap();
+        assert!((end / (a / 1e-4).sqrt() - 1.0).abs() < 1e-6);
+    }
+
+    /// The stain ends where its cloth holds the whole drop.
+    #[test]
+    fn a_stain_holds_its_drop() {
+        let (r, last) = stain(1e5, 60e-9, 2e-3, 3e-6);
+        assert!((r - last).abs() < 1e-12);
+        assert!((PI * r * r * 3.2e-4 * 0.65 / 60e-9 - 1.0).abs() < 1e-9);
+        // On the way: t = [R²(2 ln(R/r) − 1) + r²]/(4a), the integral of Darcy's radial flow.
+        let (r, _) = stain(3.0, 60e-9, 2e-3, 3e-6);
+        let f = 2e-3f64;
+        let t = (r * r * (2.0 * (r / f).ln() - 1.0) + f * f) / (4.0 * 3e-6);
+        assert!((t / 3.0 - 1.0).abs() < 0.05, "{t}");
+    }
+
+    #[test]
+    fn dust_covers_at_random() {
+        // 10 µg/m³ of 10 µm grains: 1.3 ng each, settling at 7.5 mm/s.
+        let flux = 10e-9 / 1.309e-12 * 7.53e-3;
+        let c = dusted(30.0 * 86_400.0, 10e-9);
+        assert!(
+            (c - (1.0 - (-flux * PI * 1e-10 * 30.0 * 86_400.0f64).exp())).abs() < 1e-3,
+            "{c}"
+        );
+    }
+
+    /// Without soap the oil lies flat; with it, it stands on the dish like a ball. The cap keeps its volume.
+    #[test]
+    fn soap_rolls_up_the_oil() {
+        let (water, soap) = (grease(0.0), grease(8.0));
+        assert!((water.1.to_degrees() - 53.13).abs() < 0.1);
+        assert!(soap.1.to_degrees() > 100.0 && soap.0 < 0.4 * water.0 && soap.2 > 10.0 * water.2);
+        let (r, up) = cap(1e-9, soap.1);
+        let h = r + up;
+        assert!((PI * h * h * (3.0 * r - h) / 3.0 / 1e-9 - 1.0).abs() < 1e-9);
+    }
+
+    /// The three glasses keep their water and end level.
+    #[test]
+    fn walking_water_ends_level() {
+        for t in [0.0, 3000.0, 1e7] {
+            let (full, middle) = levels(0.07, t, 2.0, 3e-3, 1e-7);
+            assert!((2.0 * full + middle - 0.14).abs() < 1e-12);
+        }
+        let (full, middle) = levels(0.07, 1e7, 2.0, 3e-3, 1e-7);
+        assert!((full - middle).abs() < 1e-9);
+    }
+}
