@@ -6,12 +6,17 @@ use std::f64::consts::PI;
 
 use echo_atmos::air::{Obstacle, Place, Source};
 use echo_chem::fire_dynamics::char_depth;
+use echo_core::math::Mat3;
 use echo_core::rng::Rng;
 use echo_core::units::{Quantity, Time, Velocity};
+use echo_light::geometry::HerdCopy;
+use echo_light::integrator::extended::grain::Grain;
+use echo_light::integrator::{Material, Primitive};
 use rayon::prelude::*;
 
+use crate::places::{herd, shared, upright};
 use crate::shapes::{Surf, V, noise, v};
-use crate::stuff::{bark, oak};
+use crate::stuff::{self, Kit, fractal, grain, oak};
 use crate::surfaces::matte;
 use crate::{Cx, Parts, rgb};
 
@@ -86,6 +91,197 @@ fn quad(s: &mut Surf, q: [V; 4]) {
     s.push(n, n + 2, n + 3);
 }
 
+/// Depth (m) of the furrows between the plates of the bark at a place on the round face: long cracks that
+/// wander and part, and shorter ones across. A few millimetres on a stem of this size (unverified).
+fn furrow(seed: u64, p: V) -> f64 {
+    let gap = |n: f64, w: f64| (-(n / w).powi(2)).exp();
+    let bend = v(0.0, 1.0, 1.0) * (0.3 * noise(seed, p * 30.0, 2));
+    let long = noise(seed + 1, v(p.x * 7.0, p.y * 95.0, p.z * 95.0) + bend, 3);
+    let cross = noise(seed + 2, v(p.x * 42.0, p.y * 60.0, p.z * 60.0), 3);
+    let scales = noise(seed + 3, v(p.x * 160.0, p.y * 330.0, p.z * 330.0), 3);
+    4.4e-3 * gap(long, 0.13) + 0.8e-3 * gap(cross, 0.06) + 0.9e-3 * scales
+}
+
+/// Dry bark, grey outside and brown in the furrows, on the round face of a log along `x`.
+fn bark(seed: u32) -> Result<Material, String> {
+    Kit {
+        tones: [
+            [0.035, 0.024, 0.016],
+            [0.1, 0.073, 0.052],
+            [0.19, 0.155, 0.12],
+        ]
+        .map(rgb::reflectance)
+        .to_vec(),
+        tone: grain(
+            0.5,
+            (0.0, 1.0),
+            vec![
+                fractal([0.05, 0.012, 0.012], 5, 0.7, seed),
+                fractal([0.09; 3], 3, 0.25, seed + 1),
+            ],
+        ),
+        index: 1.4,
+        alpha: Grain::even(0.8),
+        relief: Some(grain(
+            0.0,
+            (-1.0, 1.0),
+            vec![fractal([0.006, 0.002, 0.002], 3, 5.0e-4, seed + 2)],
+        )),
+        through: 0.0,
+        lying: false,
+    }
+    .made()
+}
+
+/// Matter with the mean colour `c`, blotched in the size `size`.
+fn blotched(
+    c: [f64; 3],
+    spread: f64,
+    size: f64,
+    relief: f64,
+    seed: u32,
+) -> Result<Material, String> {
+    Kit {
+        tones: [1.0 - spread, 1.0, 1.0 + spread]
+            .map(|k| rgb::reflectance(c.map(|x| k * x)))
+            .to_vec(),
+        tone: grain(
+            0.5,
+            (0.0, 1.0),
+            vec![
+                fractal([size; 3], 6, 0.5, seed),
+                fractal([0.12 * size; 3], 3, 0.2, seed + 1),
+            ],
+        ),
+        index: 1.35,
+        alpha: Grain::even(0.8),
+        relief: Some(grain(
+            0.0,
+            (-1.0, 1.0),
+            vec![fractal([0.1 * size; 3], 4, relief, seed + 2)],
+        )),
+        through: 0.0,
+        lying: false,
+    }
+    .made()
+}
+
+/// Height of the fireplace: a bed of ash with lumps that ends in the soil.
+fn bed(seed: u64, x: f64, z: f64) -> f64 {
+    let p = v(x, 0.0, z);
+    let r = (x * 0.85).hypot(z + 0.1) + 0.05 * noise(seed, p * 9.0, 3);
+    let t = ((0.42 - r) / 0.16).clamp(0.0, 1.0);
+    let ash = t * t * (3.0 - 2.0 * t);
+    ash * (0.018 + 0.016 * noise(seed + 1, p * 17.0, 4) + 0.006 * noise(seed + 2, p * 90.0, 4))
+        + (1.0 - ash) * 0.02 * noise(seed + 3, p * 3.0, 5)
+}
+
+/// Fireplace around the log: ash, crumbs of charcoal, a ring of sooty stones and the soil.
+fn fireplace(rng: &Rng, seed: u64) -> Result<Vec<Primitive>, String> {
+    let ground = |x: f64, z: f64| bed(seed + 20, x, z);
+    let mut whole = Surf::heights((3.0, 3.0), (900, 900), |_, _| 0.0);
+    // Fine near the middle, coarse outside.
+    whole.map(|p| {
+        let q = |a: f64| 0.55 * a / 3.0 + 2.45 * (a / 3.0).powi(3);
+        let (x, z) = (q(p.x), q(p.z));
+        v(x, ground(x, z), z)
+    });
+    let is_ash = |p: V| {
+        let r = (p.x * 0.85).hypot(p.z + 0.1) + 0.05 * noise(seed + 20, v(p.x, 0.0, p.z) * 9.0, 3);
+        r + 0.05 * noise(seed + 30, v(p.x, 0.0, p.z) * 45.0, 4) < 0.36
+    };
+    let (ash, soil): (Vec<_>, Vec<_>) =
+        whole.t.iter().partition(|t| is_ash(whole.v[t[0] as usize]));
+    let of = |t: Vec<[u32; 3]>| Surf {
+        v: whole.v.clone(),
+        t,
+    };
+    let mut out = vec![
+        // Wood ash: pale grey with bits of char (representative, unverified).
+        of(ash).round(blotched([0.27, 0.25, 0.225], 0.8, 0.07, 2.0e-3, 640)?)?,
+        of(soil).round(stuff::soil(0.35, 641)?)?,
+    ];
+    // Angular crumbs of char and rounded stones.
+    let lump = |k: u32, rough: f64, square: f64| -> Result<_, String> {
+        let u = |j| rng.uniform_f64(k, 300, j);
+        let ball = echo_light::geometry::icosphere(1.0, 4).map_err(|e| format!("{e:?}"))?;
+        let shape = v(1.0, 0.55 + 0.3 * u(0), 0.6 + 0.35 * u(1));
+        let mut s = Surf {
+            v: ball.vertices,
+            t: ball.triangles,
+        };
+        s.map(|p| {
+            let cube = p.x.abs().max(p.y.abs()).max(p.z.abs());
+            let round = 1.0 - square + square / cube.max(0.6);
+            let q = p
+                * (round
+                    + rough * noise(400 + u64::from(k), p * 1.3, 2)
+                    + 0.3 * rough * noise(500 + u64::from(k), p * 5.0, 3));
+            v(q.x * shape.x, q.y * shape.y, q.z * shape.z)
+        });
+        shared(s, true)
+    };
+    let crumbs = (0..8)
+        .map(|k| lump(k, 0.75, 0.75))
+        .collect::<Result<Vec<_>, _>>()?;
+    let stones = (20..26)
+        .map(|k| lump(k, 0.24, 0.35))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut bits: [Vec<HerdCopy>; 2] = Default::default();
+    for i in 0..9000u32 {
+        let u = |j| rng.uniform_f64(i, 301, j);
+        let a = 2.0 * PI * u(0);
+        let (x, z) = (
+            0.62 * u(1).powf(0.6) * a.cos(),
+            0.56 * u(1).powf(0.6) * a.sin() - 0.1,
+        );
+        // Many small ones, few large ones.
+        let size = 0.0007 / (1.0 - 0.965 * u(2)).powf(0.85);
+        bits[usize::from(u(6) < 0.35)].push(HerdCopy {
+            mesh: (8.0 * u(3)) as u32,
+            rotation: upright(v(u(4) - 0.5, 0.6, u(5) - 0.5), 2.0 * PI * u(7)),
+            scale: size,
+            position: v(x, ground(x, z) + 0.25 * size, z),
+        });
+    }
+    let [black, grey] = bits;
+    out.push(herd(
+        crumbs.clone(),
+        black,
+        blotched([0.03, 0.028, 0.027], 0.5, 0.8, 0.02, 650)?,
+    ));
+    out.push(herd(
+        crumbs,
+        grey,
+        blotched([0.25, 0.24, 0.23], 0.7, 0.8, 0.02, 655)?,
+    ));
+    let ring = (0..13u32)
+        .map(|i| {
+            let u = |j| rng.uniform_f64(i, 302, j);
+            let a = 2.0 * PI * (f64::from(i) + 0.4 * u(0)) / 13.0;
+            let size = 0.062 + 0.04 * u(1);
+            let (x, z) = (0.62 * a.cos(), 0.58 * a.sin() - 0.1);
+            HerdCopy {
+                mesh: (6.0 * u(3)) as u32,
+                rotation: upright(
+                    v(0.4 * (u(4) - 0.5), 1.0, 0.4 * (u(5) - 0.5)),
+                    2.0 * PI * u(6),
+                ),
+                scale: size,
+                position: v(x, ground(x, z) + 0.35 * size, z),
+            }
+        })
+        // None between the camera and the log.
+        .filter(|c| c.position.z < 0.12)
+        .collect();
+    out.push(herd(
+        stones,
+        ring,
+        blotched([0.1, 0.092, 0.082], 0.9, 0.9, 0.04, 660)?,
+    ));
+    Ok(out)
+}
+
 pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
     let minutes = cx.get("minutes");
     let rate = cx.get("rate") * 1e-3 / 60.0;
@@ -112,6 +308,8 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
         let around = at(RADIUS);
         let rough = noise(seed + 2, around * 60.0, 4);
         let wood = RADIUS * (1.0 + 0.035 * noise(seed + 3, around * 14.0, 3)) + 0.0012 * rough;
+        // Furrows of the bark run along the log and are lost where it burns away.
+        let wood = wood - furrow(seed + 9, around) * (1.0 - char / 5e-3).clamp(0.0, 1.0);
         if char < 2e-4 {
             return (at(wood), 293.0, 0.0, char);
         }
@@ -190,7 +388,8 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
             }
         }
     }
-    let y = RADIUS * 0.93;
+    // It has sunk a little into the ash.
+    let y = RADIUS + 0.006;
     let raise = |s: &mut Surf| s.map(|p| v(p.x, p.y + y, p.z));
     let mut primitives = Vec::new();
     for (mut s, m) in [(skin, bark(61)?), (brown, matte([0.055, 0.032, 0.02]))] {
@@ -235,6 +434,27 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
         raise(&mut s);
         primitives.push(s.with(m)?);
     }
+    // Two more from the same fire lie behind.
+    let others = |m: Mat3<f64>, position: V| HerdCopy {
+        mesh: 0,
+        rotation: m,
+        scale: 1.0,
+        position,
+    };
+    let more: Vec<HerdCopy> = [
+        (v(-0.16, 1.0, 0.03), 2.75, v(-0.1, 0.0, -0.21)),
+        (v(0.05, 1.0, 0.33), 0.75, v(0.17, 0.028, -0.2)),
+    ]
+    .map(|(up, spin, at)| others(upright(up, spin), at))
+    .to_vec();
+    let mut copies = Vec::new();
+    for p in &primitives {
+        if let echo_light::integrator::PrimitiveShape::Mesh(m) = &p.shape {
+            copies.push(herd(vec![m.clone()], more.clone(), p.material.clone()));
+        }
+    }
+    primitives.extend(copies);
+    primitives.extend(fireplace(&rng, seed)?);
     let body = Obstacle::Box(
         [-0.5 * LONG, 0.0, -RADIUS],
         [0.5 * LONG, y + RADIUS, RADIUS],

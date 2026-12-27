@@ -86,7 +86,7 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         label: "炭になってひび割れた薪",
         group: Group::Fire,
         terms: &["PH-12-024"],
-        about: "火に当たった側から決まった速さで炭になり、縮んで四角いひびが入った薪。ひびの間隔は炭の深さに合わせる。表面の温度は炭の燃える熱と外へ逃げる熱のつり合いで、深いひびほど熱が逃げず明るく光る。ひびの並び、空気の当たり方、灰の付き方は乱数",
+        about: "火に当たった側から決まった速さで炭になり、縮んで四角いひびが入った薪。ひびの間隔は炭の深さに合わせる。表面の温度は炭の燃える熱と外へ逃げる熱のつり合いで、深いひびほど熱が逃げず明るく光る。ひびの並び、空気の当たり方、灰の付き方、樹皮の溝、灰の床・炭のかけら・石の並びは乱数で、奥の二本は手前の薪の写し",
         inputs: &[
             input("minutes", "火に当たった時間", "分", 20.0, 3.0, 60.0),
             input("rate", "炭になる速さ", "mm/分", 0.65, 0.3, 1.5),
@@ -95,10 +95,10 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         ],
         duration: Some(300.0),
         view: View::new(
-            [0.10, 0.25, 0.42],
-            [0.03, 0.045, 0.0],
-            32.0,
-            Light::Overcast,
+            [0.12, 0.24, 0.42],
+            [0.03, 0.06, 0.0],
+            33.0,
+            Light::Bare(24.0, 140.0),
         ),
         build: log::build,
     },
@@ -145,7 +145,6 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
 pub(crate) const SETTINGS: &[(&str, Setting)] = &[
     ("flicker", Setting::Place("room")),
     ("smoulder", Setting::Place("room")),
-    ("log_char", Setting::Ground("soil")),
     ("steel_wool", Setting::Place("room")),
     ("gas_stove_yellow", Setting::Place("room")),
 ];
