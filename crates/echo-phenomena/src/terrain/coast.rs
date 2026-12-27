@@ -119,7 +119,11 @@ pub(crate) fn bay(cx: &Cx) -> Result<Bay, String> {
         .collect();
     let mut config = ShallowWaterConfig::new(Acceleration::new(g));
     config.manning = Some(ManningRoughness::new(0.028));
-    config.boundaries.south = BoundaryCondition::Transmissive;
+    // Off shore the long swell goes on; what runs back from the coast passes out into it.
+    config.boundaries.south = BoundaryCondition::Sea {
+        surface: Length::new(high),
+        inflow: Velocity::new(high * (g / (edge + high)).sqrt()),
+    };
     config.dry_threshold = Length::new(0.02);
     let mut flow = ShallowWater2D::new(grid, &bed, config).map_err(text)?;
     // At the start the front stands 330 m off shore, a long swell behind it.

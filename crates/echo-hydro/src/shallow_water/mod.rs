@@ -25,7 +25,7 @@ pub mod riemann;
 pub mod solver;
 pub mod tsunami;
 
-use echo_core::units::{Acceleration, Dim, Frequency, Length, Quantity};
+use echo_core::units::{Acceleration, Dim, Frequency, Length, Quantity, Velocity};
 use typenum::{N1, P2, Z0};
 
 /// Discharge per unit width `q = h u`, units m^2 s^-1.
@@ -191,12 +191,20 @@ pub enum SpatialOrder {
 /// Boundary condition on one side of the grid.
 ///
 /// Terms: PH-05-039
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BoundaryCondition {
     /// Solid wall (zero normal velocity; reflected normal momentum).
     Closed,
-    /// Zero-gradient outflow (ghost state copies the interior).
+    /// Zero-gradient outflow (ghost state copies the interior). Only for water that leaves: what flows in is
+    /// extrapolated from inside, and with a returning flow the volume can grow without bound. See [`Self::Sea`].
     Transmissive,
+    /// Water outside with a known state. Waves from inside pass out into it, and it drives what comes in.
+    Sea {
+        /// Height of the surface outside, on the scale of the bed.
+        surface: Length<f64>,
+        /// Speed of the water outside towards the grid.
+        inflow: Velocity<f64>,
+    },
     /// Periodic wrap.
     Periodic,
 }
@@ -204,7 +212,7 @@ pub enum BoundaryCondition {
 /// Boundary conditions on the four sides of the grid.
 ///
 /// Terms: PH-05-039
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Boundaries {
     /// West (x-min) side.
     pub west: BoundaryCondition,
