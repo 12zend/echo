@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
-use echo_core::rng::Rng;
 use echo_core::math::Mat3;
+use echo_core::rng::Rng;
 use echo_light::geometry::HerdCopy;
 use echo_light::integrator::extended::grain::Pattern;
 use echo_light::integrator::extended::surface::SheetKind;
@@ -79,7 +79,9 @@ impl Jar {
         let mut order: Vec<usize> = (0..n).collect();
         for sweep in 0..sweeps {
             if sweep % 6 == 0 {
-                order.sort_by(|&a, &b| (self.p[a].y - self.r[a]).total_cmp(&(self.p[b].y - self.r[b])));
+                order.sort_by(|&a, &b| {
+                    (self.p[a].y - self.r[a]).total_cmp(&(self.p[b].y - self.r[b]))
+                });
             }
             let size = self.cell * if sweep * 3 < sweeps * 2 { 0.35 } else { 0.1 };
             for &i in &order {
@@ -131,7 +133,11 @@ pub(super) fn shaken(
         // One in the middle and the others around it, on the floor; what does not fit goes on top.
         let ring = (wide - large) * 0.985;
         let around = ((PI / (large / ring).min(1.0).asin()) as usize).clamp(1, 6);
-        let (layer, k) = if i == 0 { (0, 0) } else { ((i - 1) / around, (i - 1) % around) };
+        let (layer, k) = if i == 0 {
+            (0, 0)
+        } else {
+            ((i - 1) / around, (i - 1) % around)
+        };
         let a = 2.0 * PI * k as f64 / around as f64 + 0.6 * layer as f64;
         let middle = i == 0 && ring > 2.0 * large;
         let q = if middle { 0.0 } else { ring };
@@ -141,7 +147,8 @@ pub(super) fn shaken(
             large * (1.0 + 2.02 * layer as f64) + extra,
             q * a.sin(),
         ));
-        jar.r.push(large * (0.94 + 0.06 * rng.uniform_f64(i as u32, 1, 0)));
+        jar.r
+            .push(large * (0.94 + 0.06 * rng.uniform_f64(i as u32, 1, 0)));
     }
     // Beans rain in layer by layer from above.
     let gap = 2.0 * small * 1.12;
@@ -235,13 +242,14 @@ pub(super) fn brazil_nut(cx: &Cx) -> Result<Parts, String> {
         }
         s
     };
-    let beans = vec![shared(bean(1), true)?, shared(bean(2), true)?, shared(bean(3), true)?];
+    let beans = vec![
+        shared(bean(1), true)?,
+        shared(bean(2), true)?,
+        shared(bean(3), true)?,
+    ];
     let turn = |i: usize| -> Mat3<f64> {
         let u = |k| rng.uniform_f64(i as u32, 5, k);
-        upright(
-            v(u(0) - 0.5, u(1) - 0.35, u(2) - 0.5),
-            2.0 * PI * u(3),
-        )
+        upright(v(u(0) - 0.5, u(1) - 0.35, u(2) - 0.5), 2.0 * PI * u(3))
     };
     let copy = |i: usize, mesh: u32| HerdCopy {
         mesh,
@@ -249,7 +257,9 @@ pub(super) fn brazil_nut(cx: &Cx) -> Result<Parts, String> {
         scale: jar.r[i],
         position: jar.p[i] + v(0.0, base, 0.0),
     };
-    let small_ones: Vec<HerdCopy> = (LARGE..jar.p.len()).map(|i| copy(i, i as u32 % 3)).collect();
+    let small_ones: Vec<HerdCopy> = (LARGE..jar.p.len())
+        .map(|i| copy(i, i as u32 % 3))
+        .collect();
     let nuts: Vec<HerdCopy> = (0..LARGE).map(|i| copy(i, 0)).collect();
     let skin = |tones: &[[f64; 3]], size: [f64; 3], alpha: f64, s: u32| {
         Kit {
@@ -321,7 +331,12 @@ pub(super) fn brazil_nut(cx: &Cx) -> Result<Parts, String> {
         herd(
             vec![shared(nut(true), true)?],
             nuts,
-            skin(&[[0.42, 0.29, 0.17], [0.58, 0.43, 0.28]], [0.15; 3], 0.6, 961)?,
+            skin(
+                &[[0.42, 0.29, 0.17], [0.58, 0.43, 0.28]],
+                [0.15; 3],
+                0.6,
+                961,
+            )?,
         ),
         wall.with(clear)?,
         ends.with(medium(glass::pane(), None))?,
@@ -380,7 +395,15 @@ impl Flat {
     }
 
     /// Force of a contact along `n` (from the other body to this one) and the kept slip.
-    fn push(&self, dent: f64, n: [f64; 2], u: [f64; 2], roll: f64, m: f64, slip: f64) -> ([f64; 2], f64, f64) {
+    fn push(
+        &self,
+        dent: f64,
+        n: [f64; 2],
+        u: [f64; 2],
+        roll: f64,
+        m: f64,
+        slip: f64,
+    ) -> ([f64; 2], f64, f64) {
         let t = [-n[1], n[0]];
         let un = u[0] * n[0] + u[1] * n[1];
         let ut = u[0] * t[0] + u[1] * t[1] + roll;
@@ -405,7 +428,8 @@ impl Flat {
         let mut f: Vec<[f64; 2]> = self.m.iter().map(|m| [0.0, -m * self.g]).collect();
         let mut torque = vec![0.0; n];
         let mut slips: Vec<Vec<(u32, f64)>> = vec![Vec::new(); n];
-        let kept = |list: &[(u32, f64)], k: u32| list.iter().find(|s| s.0 == k).map_or(0.0, |s| s.1);
+        let kept =
+            |list: &[(u32, f64)], k: u32| list.iter().find(|s| s.0 == k).map_or(0.0, |s| s.1);
         for i in 0..n {
             for &j in &self.near[i] {
                 let k = j as usize;
@@ -488,7 +512,15 @@ const TOP: f64 = 0.38;
 
 /// Hopper with a mouth of the width `gap` (m) after `time` seconds. The mouth opens at time 0, when the balls
 /// have come to rest.
-pub(super) fn hopper(gap: f64, d: f64, count: usize, mu: f64, g: f64, time: f64, seed: u64) -> Flat {
+pub(super) fn hopper(
+    gap: f64,
+    d: f64,
+    count: usize,
+    mu: f64,
+    g: f64,
+    time: f64,
+    seed: u64,
+) -> Flat {
     let rng = Rng::new(seed, 0x40FF);
     let half = 0.5 * gap;
     let rise = MOUTH + (SHAFT - half) * 1.1;
@@ -532,7 +564,11 @@ pub(super) fn hopper(gap: f64, d: f64, count: usize, mu: f64, g: f64, time: f64,
                 break;
             }
             let k = s.p.len() as u32;
-            let x = if n == 0 { 0.0 } else { -room + 2.0 * room * i as f64 / n as f64 };
+            let x = if n == 0 {
+                0.0
+            } else {
+                -room + 2.0 * room * i as f64 / n as f64
+            };
             let r = 0.5 * d * (0.93 + 0.1 * rng.uniform_f64(k, 0, 0));
             s.p.push([x + 0.02 * d * (rng.uniform_f64(k, 0, 1) - 0.5), y]);
             s.r.push(r);
@@ -584,7 +620,11 @@ pub(super) fn hopper_arch(cx: &Cx) -> Result<Parts, String> {
     let rng = Rng::new(9, 0xC010);
     for (i, (p, r)) in s.p.iter().zip(&s.r).enumerate() {
         let u = rng.uniform_f64(i as u32, 0, 0);
-        let k = if u < 0.4 { 0 } else { 1 + ((u - 0.4) / 0.2) as usize };
+        let k = if u < 0.4 {
+            0
+        } else {
+            1 + ((u - 0.4) / 0.2) as usize
+        };
         lists[k.min(3)].push(HerdCopy {
             mesh: 0,
             rotation: upright(v(s.turn[i].sin(), s.turn[i].cos(), 0.3), 0.0),
@@ -598,12 +638,7 @@ pub(super) fn hopper_arch(cx: &Cx) -> Result<Parts, String> {
         let e = [b[0] - a[0], b[1] - a[1]];
         let l = e[0].hypot(e[1]);
         let n = [e[1] / l * out, -e[0] / l * out];
-        let mut p = vec![
-            a,
-            [a[0] + n[0], a[1] + n[1]],
-            [b[0] + n[0], b[1] + n[1]],
-            b,
-        ];
+        let mut p = vec![a, [a[0] + n[0], a[1] + n[1]], [b[0] + n[0], b[1] + n[1]], b];
         let area: f64 = (0..4)
             .map(|i| p[i][0] * p[(i + 1) % 4][1] - p[(i + 1) % 4][0] * p[i][1])
             .sum();

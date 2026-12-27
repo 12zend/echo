@@ -70,8 +70,7 @@ fn cold_water_pulls_at_hot_glass() {
     // The whole plate has lost the heat that went through the face, a small share.
     let lost = sum(0.0, t, 2000, |s| {
         let x = 2000.0 * (4.8e-7 * s).sqrt();
-        let e = 1.0
-            - 2.0 / std::f64::consts::PI.sqrt() * sum(0.0, x, 200, |u| (-u * u).exp());
+        let e = 1.0 - 2.0 / std::f64::consts::PI.sqrt() * sum(0.0, x, 200, |u| (-u * u).exp());
         2000.0 * (x * x).exp() * e * 4.8e-7 / 0.02
     });
     let expected = 70.0e9 * 9.0e-6 * 175.0 * (face - lost) / (1.0 - 0.23);
@@ -123,7 +122,9 @@ fn a_neck_keeps_the_volume() {
 fn a_spoon_yields_at_its_neck() {
     let (w, t, k, n, e) = (0.0064, 0.0024, 1275e6, 0.45, 193e9);
     let (stays, loaded) = metal::set_bend(2.5, w, t, k, n, e);
-    let moment = sum(0.0, 0.5 * t, 20_000, |y| 2.0 * w * k * (loaded * y).powf(n) * y);
+    let moment = sum(0.0, 0.5 * t, 20_000, |y| {
+        2.0 * w * k * (loaded * y).powf(n) * y
+    });
     near(moment, 2.5, 1e-3);
     near(loaded - stays, 2.5 * 12.0 / (e * w * t.powi(3)), 1e-9);
     let c = cx("bent_spoon", &[], 0.0);
@@ -199,7 +200,9 @@ fn rust_follows_the_oxygen() {
     let most = 2.0 * oxygen * 0.055_845 / 7874.0;
     assert!(rate < most && rate > 0.8 * most, "{rate} {most}");
     // In sea water the attack reaches centimetres, in fresh water millimetres.
-    let fresh = metal::galvanic(&cx("corroded_pipe", &[("salt", 50.0)], 0.0)).unwrap().1;
+    let fresh = metal::galvanic(&cx("corroded_pipe", &[("salt", 50.0)], 0.0))
+        .unwrap()
+        .1;
     near(reach / fresh, 10.0, 1e-9);
     assert!((0.005..0.05).contains(&reach));
 }
@@ -342,11 +345,7 @@ fn gel_drinks_to_its_limit() {
     let phi = (1.8e-5 * 1.3 / 0.05f64).powf(0.6);
     near(ratio, 1.0 / phi, 0.15);
     assert!(soft::swollen(0.0) < 0.01);
-    near(
-        1.0 - soft::swollen(4.0),
-        0.607_927 * (-4.0f64).exp(),
-        1e-3,
-    );
+    near(1.0 - soft::swollen(4.0), 0.607_927 * (-4.0f64).exp(), 1e-3);
 }
 
 /// Shaken, the large balls come from the bottom to the top.

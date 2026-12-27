@@ -37,7 +37,11 @@ fn soft(c: [f64; 3], alpha: f64, seed: u32) -> Result<Material, String> {
         tones: vec![rgb::reflectance(c.map(|x| 0.88 * x)), rgb::reflectance(c)],
         tone: grain(0.5, (0.0, 1.0), vec![fractal([0.01; 3], 5, 0.5, seed)]),
         index: 1.45,
-        alpha: grain(alpha, (0.08, 0.8), vec![fractal([0.006; 3], 4, 0.08, seed + 1)]),
+        alpha: grain(
+            alpha,
+            (0.08, 0.8),
+            vec![fractal([0.006; 3], 4, 0.08, seed + 1)],
+        ),
         relief: Some(grain(
             0.0,
             (-1.0, 1.0),
@@ -51,9 +55,7 @@ fn soft(c: [f64; 3], alpha: f64, seed: u32) -> Result<Material, String> {
 
 pub(super) fn rubber_band(cx: &Cx) -> Result<Parts, String> {
     let g = cx.si("env.planet.surface_gravity")?;
-    let shear = 1e6
-        * cx.get("modulus")
-        * cx.si("continuum.rubber.network_density.scale")?;
+    let shear = 1e6 * cx.get("modulus") * cx.si("continuum.rubber.network_density.scale")?;
     let (w0, t0) = (1e-3 * cx.get("width"), 1e-3 * cx.get("thickness"));
     let flat = 1e-2 * cx.get("loop");
     let whole = 1e-3 * cx.get("mass");
@@ -78,7 +80,11 @@ pub(super) fn rubber_band(cx: &Cx) -> Result<Parts, String> {
             let q = 0.5 * PI * top;
             let e = 0.5 * PI * pin;
             let half = 0.5 * around;
-            let (s, side) = if s <= half { (s, 1.0) } else { (around - s, -1.0) };
+            let (s, side) = if s <= half {
+                (s, 1.0)
+            } else {
+                (around - s, -1.0)
+            };
             let (z, y) = if s < q {
                 let a = s / top;
                 (top * a.sin(), c1 + top * a.cos())
@@ -225,7 +231,9 @@ pub(super) fn silly_putty(cx: &Cx) -> Result<Parts, String> {
     let hang = 1e-3 * cx.get("hang");
     let (a, board, t) = (0.014, 0.175, 0.012);
     // The thread thins without end at t* = 3η/(ρ g Z); it is drawn up to a stretch of 60.
-    let time = cx.time.min(3.0 * eta / (weight * hang) * (1.0 - 1.0 / 60.0));
+    let time = cx
+        .time
+        .min(3.0 * eta / (weight * hang) * (1.0 - 1.0 / 60.0));
     // The strand is a rod with a round lower end.
     let first = |z: f64| {
         let q = (1.0 - z / a).clamp(0.0, 1.0);
@@ -312,7 +320,11 @@ pub(super) fn silly_putty(cx: &Cx) -> Result<Parts, String> {
     for (e0, y0, e1, y1) in faces {
         wood.add(Surf::grid(sides, 1, true, |u, w| {
             let k = (u * sides as f64).round() as usize;
-            if w < 0.5 { ring(k, y0, e0) } else { ring(k, y1, e1) }
+            if w < 0.5 {
+                ring(k, y0, e0)
+            } else {
+                ring(k, y1, e1)
+            }
         }));
     }
     for x in [-0.115, 0.115] {
@@ -375,7 +387,9 @@ pub(super) fn swollen_gel(cx: &Cx) -> Result<Parts, String> {
             rgb::sampled(|l| {
                 let x = l.value() * 1e9;
                 let band = |c: f64, w: f64| (-0.5 * ((x - c) / w).powi(2)).exp();
-                10.0 * (dye[0] * band(630.0, 45.0) + dye[1] * band(540.0, 35.0) + dye[2] * band(450.0, 35.0))
+                10.0 * (dye[0] * band(630.0, 45.0)
+                    + dye[1] * band(540.0, 35.0)
+                    + dye[2] * band(450.0, 35.0))
                     / thin
             }),
             rgb::sampled(|_| 0.0),
@@ -393,7 +407,10 @@ pub(super) fn swollen_gel(cx: &Cx) -> Result<Parts, String> {
             &(0..=n)
                 .map(|i| {
                     let a = PI * i as f64 / n as f64;
-                    (if i == 0 || i == n { 0.0 } else { r * a.sin() }, -r * a.cos())
+                    (
+                        if i == 0 || i == n { 0.0 } else { r * a.sin() },
+                        -r * a.cos(),
+                    )
                 })
                 .collect::<Vec<_>>(),
             2 * n,
@@ -447,7 +464,8 @@ pub(super) fn swollen_gel(cx: &Cx) -> Result<Parts, String> {
     );
     let mut dish = dish;
     dish.map(|p| p - v(0.0, 0.0, 0.012));
-    let mut parts: Vec<Primitive> = vec![dish.round(stuff::glaze([0.78, 0.77, 0.74], 0.08, 931)?)?];
+    let mut parts: Vec<Primitive> =
+        vec![dish.round(stuff::glaze([0.78, 0.77, 0.74], 0.08, 931)?)?];
     for (list, thin) in [(wet, thinner), (dry, 1.0)] {
         for (s, dye) in list.into_iter().zip(dyes) {
             if !s.t.is_empty() {

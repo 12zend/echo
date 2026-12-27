@@ -329,6 +329,9 @@ pub(super) fn shock(cx: &Cx, thick: f64, hot: f64, cold: f64) -> Result<Vec<(f64
     );
     let film = cx.si("continuum.fracture_modes.thermal_heat_transfer")?;
     let cells = 40;
+    // Half of the first cell lies between its middle and the face: both resistances in a row.
+    let half = 0.5 * thick / (cells as f64 * k);
+    let film = film / (1.0 + film * half);
     let q = quench_1d(
         cells,
         Length::new(thick),
@@ -347,10 +350,10 @@ pub(super) fn shock(cx: &Cx, thick: f64, hot: f64, cold: f64) -> Result<Vec<(f64
         .zip(&q.snapshots)
         .map(|(t, cells)| {
             let mean = cells.iter().map(|c| c.value()).sum::<f64>() / cells.len() as f64;
-            // The face is colder than the middle of the first cell by the flux through half of it.
+            // The face is colder than the middle of the first cell by the flux times the resistance between.
             let first = cells[0].value();
             let flux = film * (first - 273.15 - cold);
-            let gap = mean - first + flux * 0.5 * thick / (cells.len() as f64 * k);
+            let gap = mean - first + flux * half;
             let s = constrained_thermal_stress(
                 Pressure::new(E),
                 Dimensionless::new(NU),
