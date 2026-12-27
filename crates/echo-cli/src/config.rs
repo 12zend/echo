@@ -71,6 +71,9 @@ pub struct SceneFile {
     /// What a person at the place of the camera sees (`eye.png`). Absent means none.
     #[serde(default)]
     pub eye: Option<EyeSection>,
+    /// What a person at the place of the camera hears (`sound.wav`). Absent means none.
+    #[serde(default)]
+    pub ears: Option<EarsSection>,
     /// Movement while the shutter is open. Absent means that everything stands still.
     #[serde(default)]
     pub motion: Option<MotionSection>,
@@ -144,6 +147,43 @@ impl Default for EyeSection {
             pigment: 0.5,
             before_cd_m2: None,
             seconds: 0.0,
+        }
+    }
+}
+
+/// Ears of a person at the place of the camera, who looks where the camera looks.
+///
+/// Terms: PH-17-001, PH-16-046
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EarsSection {
+    /// Length of the sound (s), from the time of the phenomena on.
+    pub seconds: f64,
+    /// Temperature of the air (°C).
+    pub temperature_c: f64,
+    /// Relative humidity (%).
+    pub humidity_percent: f64,
+    /// Share of the pressure that the ground sends back in the open: 1 for water and concrete, less for
+    /// grass.
+    pub ground_echo: f64,
+    /// Lower corner of a box-shaped room (m). Absent: the walls of the phenomenon `room`, or none.
+    pub room_min: Option<[f64; 3]>,
+    /// Upper corner.
+    pub room_max: Option<[f64; 3]>,
+    /// Share of the sound energy that walls, floor and ceiling take in. 0.2 for a furnished room.
+    pub wall_absorption: f64,
+}
+
+impl Default for EarsSection {
+    fn default() -> Self {
+        Self {
+            seconds: 5.0,
+            temperature_c: 20.0,
+            humidity_percent: 50.0,
+            ground_echo: 0.7,
+            room_min: None,
+            room_max: None,
+            wall_absorption: 0.2,
         }
     }
 }

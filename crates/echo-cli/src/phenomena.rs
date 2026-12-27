@@ -234,7 +234,7 @@ pub(crate) fn add(
 }
 
 /// Rotation about x, then y, then z.
-fn rotation(deg: [f64; 3]) -> Mat3<f64> {
+pub(crate) fn rotation(deg: [f64; 3]) -> Mat3<f64> {
     let [(sx, cx), (sy, cy), (sz, cz)] = deg.map(|d| d.to_radians().sin_cos());
     let x = Mat3::from_rows([[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]]);
     let y = Mat3::from_rows([[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]]);

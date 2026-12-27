@@ -86,7 +86,7 @@ pub fn recovered(before: f64, seconds: f64) -> Result<(f64, f64), CliError> {
 }
 
 /// Discrete Fourier transform in place; the length is a power of two.
-fn fourier(a: &mut [(f64, f64)], back: bool) {
+pub(crate) fn fourier(a: &mut [(f64, f64)], back: bool) {
     let n = a.len();
     let mut j = 0;
     for i in 1..n {

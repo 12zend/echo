@@ -77,6 +77,10 @@ fn run_render(args: &[String], world: &World) -> Result<(), CliError> {
     if let (Some(photo), Some(section)) = (&taken.photo, &file.photo) {
         film::write_photo(&a.out, photo, section.jpeg_quality)?;
     }
+    if let Some(ears) = &file.ears {
+        let heard = echo_cli::ears::hear(&file, &taken.params, ears)?;
+        echo_cli::ears::write_sound(&a.out, &heard)?;
+    }
     if let Some(eye) = &taken.eye {
         film::write_eye(&a.out, (setup.width, setup.height), eye)?;
     }

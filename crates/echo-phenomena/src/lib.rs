@@ -22,6 +22,7 @@ pub mod air;
 pub mod gallery;
 pub mod library;
 pub mod rgb;
+pub mod sounds;
 pub mod surfaces;
 
 mod bench;
