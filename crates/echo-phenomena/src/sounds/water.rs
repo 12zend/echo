@@ -17,7 +17,7 @@ use crate::shapes::v;
 
 /// Sound from below does not get far through water full of bubbles, which is soft and swallows it: heard are
 /// those within about 1 cm of the surface of a cloud `deep` metres deep (order of magnitude, unverified).
-fn heard(deep: f64) -> f64 {
+pub(super) fn heard(deep: f64) -> f64 {
     (0.01 / deep).min(1.0)
 }
 

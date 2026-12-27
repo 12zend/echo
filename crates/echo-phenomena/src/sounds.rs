@@ -10,6 +10,7 @@ use crate::{Cx, Phenomenon};
 use echo_params::ParamSet;
 
 mod air;
+mod ground;
 mod impacts;
 mod kit;
 mod tones;
@@ -291,6 +292,36 @@ pub const SOUNDS: &[Sound] = &[
         about: "高い空を行く旅客機のエンジンの噴流の音。エンジンの値は代表値",
         make: air::contrail,
     },
+    Sound {
+        id: "tidal_bore",
+        terms: &["PH-17-022", "PH-17-002"],
+        about: "段の先の白い渦が巻き込む泡の音と、泡の層がまとめて揺れる低い唸り。段の高さと流れは絵と同じ式。空気の量は跳水の式。泡の層の厚さと混ざり方、唸りの大きさは桁の見積もり",
+        make: ground::tidal_bore,
+    },
+    Sound {
+        id: "debris_flow",
+        terms: &["PH-17-043", "PH-17-002"],
+        about: "速い表面が石を先頭へ運び、石が縁から落ちて濡れた地面を打つ鈍い音。流れの速さと先頭の場所は絵と同じ式。石の数は絵に近い値、落ちる時刻は乱数。大きさは桁の見積もり。石どうしの当たる音と、耳に聞こえない低い波は入れていない",
+        make: ground::debris_flow,
+    },
+    Sound {
+        id: "sandstorm",
+        terms: &["PH-17-041"],
+        about: "近づく風が地面の石や草に当たる唸り。壁の場所と速さは絵と同じ。強さは風の六乗で決まり、大きさは桁の見積もり。遠くで出た音が遅れて届く。砂粒の音は入れていない",
+        make: air::sandstorm,
+    },
+    Sound {
+        id: "gust_front",
+        terms: &["PH-17-041"],
+        about: "冷たい空気の先端の後ろで、風が草や木に当たる音。先端の場所と速さは絵と同じ式。強さは風の六乗で決まり、大きさは桁の見積もり。雷と雨の音は入れていない",
+        make: air::gust_front,
+    },
+    Sound {
+        id: "fireball",
+        terms: &["PH-17-002"],
+        about: "燃えた気体が膨らんで空気を押す低い一発の音。絵は燃え終わった所から始まるので、音はその前に出ていて、離れた所にだけ遅れて届く。燃える時間は燃料の量の式。炎のごうごうという音は入れていない",
+        make: air::fireball,
+    },
 ];
 
 /// Sound of the entry `id`.
@@ -484,7 +515,7 @@ mod tests {
             let mut top = 0.0f32;
             for w in &voices {
                 // Sound from far away that is still on its way began earlier.
-                let far = s.id == "contrail";
+                let far = EARLIER.contains(&s.id);
                 assert!(!w.path.is_empty() && (w.start >= 0.0 || far), "{}", s.id);
                 assert!(w.pressure.iter().all(|p| p.is_finite()), "{}", s.id);
                 top = w.pressure.iter().fold(top, |a, b| a.max(b.abs()));
@@ -493,13 +524,21 @@ mod tests {
         }
     }
 
+    /// These begin before the scene, for the way of the sound; `carried` tests them.
+    const EARLIER: &[&str] = &[
+        "lightning",
+        "contrail",
+        "sandstorm",
+        "gust_front",
+        "fireball",
+    ];
+
     /// What is heard from 0.7 s on is the rest of what is heard from the start.
     #[test]
     fn every_sound_goes_on() {
         let mut bad = Vec::new();
         for s in SOUNDS {
-            // These begin before the scene, for the way of the sound; `carried` tests them.
-            if ["lightning", "contrail"].contains(&s.id) {
+            if EARLIER.contains(&s.id) {
                 continue;
             }
             let whole = check::heard_from(s.id, &[], 0.0, 1.5);
@@ -538,6 +577,10 @@ mod tests {
         ("rain_shower", [0.0, 1.6, 2.0], 45.0, 70.0),
         ("tornado", [500.0, 2.0, 0.0], 75.0, 105.0),
         ("dust_devil", [10.0, 1.7, 0.0], 30.0, 60.0),
+        ("tidal_bore", [30.0, 2.0, 0.0], 55.0, 85.0),
+        ("debris_flow", [0.0, 2.0, 15.0], 50.0, 90.0),
+        ("sandstorm", [0.0, 2.0, 0.0], 35.0, 75.0),
+        ("gust_front", [0.0, 2.0, 0.0], 30.0, 70.0),
     ];
 
     const LEVELS: &[(&str, f64, f64)] = &[

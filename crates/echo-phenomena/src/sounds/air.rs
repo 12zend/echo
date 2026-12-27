@@ -473,6 +473,122 @@ pub(super) fn dust_devil(cx: &Cx, seconds: f64) -> Result<Vec<Voice>, String> {
     )
 }
 
+/// Wind behind a front that comes near: the same law as for [`whirl`] on a strip of land `wide` across and `deep`
+/// behind the front, whose place is `front(t)` on the z axis. The sound that arrives now was made some
+/// seconds ago, so every place begins that much earlier.
+fn gale(
+    cx: &Cx,
+    seconds: f64,
+    speed: f64,
+    front: impl Fn(f64) -> f64,
+    (wide, deep, size): (f64, f64, f64),
+    stream: u32,
+) -> Vec<Voice> {
+    let (columns, rows) = (9u32, 3u32);
+    let watts = 1e-5 * AIR.0 * speed.powi(3) * (speed / AIR.1).powi(3) * wide * deep;
+    let share = watts / f64::from(columns * rows);
+    let rng = Rng::new(cx.count("seed") as u64, stream);
+    (0..columns * rows)
+        .map(|k| {
+            let u = |j| rng.uniform_f64(k, 0, j);
+            let (i, j) = (k % columns, k / columns);
+            let x = wide * ((f64::from(i) + 0.5) / f64::from(columns) - 0.5);
+            let back = deep * (f64::from(j) + 0.5) / f64::from(rows);
+            let place = |t: f64| v(x, 1.0, front(t) - back);
+            let lead = place(cx.time).norm() / (AIR.1 - speed) + 0.5;
+            let from = ((cx.time - lead) * RATE).floor() / RATE;
+            let mut track = Track {
+                from,
+                p: vec![0.0; ((cx.time + seconds - from) * RATE).ceil() as usize],
+            };
+            let tone = 0.2 * speed / size * (0.5 + 1.2 * u(0));
+            let rush = hump(mean_square(share), tone, 0.8, 1.7);
+            let (a, b) = (2.0 * PI * u(1), 0.1 + 0.3 * u(2));
+            track.rush(&rng.with_stream(stream + 1 + k), |t, f| {
+                rush(f) * (1.0 + 0.7 * (2.0 * PI * b * t + a).sin())
+            });
+            let end = cx.time + seconds;
+            Voice {
+                path: vec![(from - cx.time, place(from)), (seconds, place(end))],
+                start: from - cx.time,
+                pressure: track.p.into_iter().map(|p| p as f32).collect(),
+            }
+        })
+        .collect()
+}
+
+/// The wall of dust comes on with the wind.
+pub(super) fn sandstorm(cx: &Cx, seconds: f64) -> Result<Vec<Voice>, String> {
+    let wind = cx.get("wind");
+    let far = cx.get("distance");
+    // Stones and bushes of a decimetre.
+    let front = |t: f64| -far + wind * (t - 30.0);
+    Ok(gale(
+        cx,
+        seconds,
+        wind,
+        front,
+        (3.0 * far, far, 0.1),
+        0x5A9D,
+    ))
+}
+
+/// Cold air that runs out under the storm, as fast as in the picture.
+pub(super) fn gust_front(cx: &Cx, seconds: f64) -> Result<Vec<Voice>, String> {
+    use echo_atmos::storms as model;
+    use echo_core::units::{Acceleration, Dimensionless, Temperature};
+    let warm = cx.si("atmos.storms.theta_bar")? + 20.0;
+    let pull = model::reduced_gravity(
+        Acceleration::new(cx.si("env.planet.surface_gravity")?),
+        Temperature::new(warm),
+        Temperature::new(warm - cx.get("cooling")),
+        Temperature::new(warm),
+    )
+    .map_err(text)?;
+    let speed = model::gust_front_speed(
+        Dimensionless::new(cx.si("atmos.storms.gust_froude")?),
+        pull,
+        Length::new(cx.get("depth")),
+    )
+    .map_err(text)?
+    .value();
+    let far = 1e3 * cx.get("distance");
+    let front = |t: f64| -far + speed * (t - 60.0);
+    // Crops and hedges: things of 5 cm.
+    Ok(gale(
+        cx,
+        seconds,
+        speed,
+        front,
+        (3.0 * far, far, 0.05),
+        0x6057,
+    ))
+}
+
+/// Fuel (kg) that burns to a ball of the radius `r`, and the time (s) that it takes: `D = 5.8 M^(1/3)` (cited from
+/// memory, unverified) and `t = 0.45 M^(1/3)` (CCPS 2010).
+fn burnt(r: f64) -> (f64, f64) {
+    let root = 2.0 * r / 5.8;
+    (root.powi(3), 0.45 * root)
+}
+
+/// The picture starts when the ball has burnt. The deep thump was made before: the gas swells from the air that it was
+/// to the ball. Who stands some way off hears it after the start.
+pub(super) fn fireball(cx: &Cx, _: f64) -> Result<Vec<Voice>, String> {
+    let r = cx.get("radius");
+    let grown = 4.0 / 3.0 * PI * r.powi(3) * (1.0 - 293.15 / cx.get("temperature"));
+    let (_, last) = burnt(r);
+    let mut track = Track {
+        from: -last,
+        p: vec![0.0; (last * RATE).ceil() as usize + 2],
+    };
+    track.puff(-last, grown, last);
+    let mut voice = track.voice(v(0.0, 1.2 * r, 0.0));
+    voice.path = vec![(0.0, voice.path[0].1)];
+    voice.start = -last - cx.time;
+    Ok(vec![voice])
+}
+
 /// State of the bottle: time, height, water left (m³), pressure inside (Pa), speed of what comes out (m/s), and
 /// the flow of its mass once only air is left (kg/s).
 #[derive(Clone, Copy)]
@@ -685,6 +801,43 @@ mod tests {
         let p = heard_from("water_rocket", &[], 0.0, 1.0);
         let at = |t: f64| (t * RATE) as usize;
         assert!(level(&p[at(0.6)..]) < level(&p[..at(0.2)]) - 25.0);
+    }
+
+    /// Twice the wind is 2⁶ times the power, 18 dB; the sound comes from as far as the front stands.
+    #[test]
+    fn wind_grows_louder_with_its_sixth_power() {
+        let make = |wind: f64| {
+            let e = crate::find("sandstorm").unwrap();
+            let given = [("wind".to_string(), wind)];
+            e.listen(crate::library::params(), &given, 30.0, 1.0)
+                .unwrap()
+        };
+        let l = |wind: f64| level(&carried(&make(wind), v(0.0, 2.0, 0.0), 1.0)[4800..]);
+        assert!(
+            (l(20.0) - l(10.0) - 18.06).abs() < 2.5,
+            "{} {}",
+            l(20.0),
+            l(10.0)
+        );
+    }
+
+    /// The flow that a source has sent out is `4πr/ρ ∫∫ p`: it must be the volume that the gas has gained.
+    #[test]
+    fn the_thump_carries_its_volume() {
+        let list = fireball(&cx_of("fireball"), 3.0).unwrap();
+        let (mut flow, mut volume) = (0.0, 0.0);
+        for p in &list[0].pressure {
+            flow += 4.0 * PI / 1.204 * f64::from(*p) / RATE;
+            volume += flow / RATE;
+        }
+        let expected = 4.0 / 3.0 * PI * (1.0 - 293.15 / 2000.0);
+        assert!((volume / expected - 1.0).abs() < 0.02, "{volume}");
+        // 1 kg burns in 0.45 s.
+        assert!((burnt(2.9).1 - 0.45).abs() < 1e-9);
+        // At 100 m it arrives 0.29 s after the ball is seen, less the time that it burnt.
+        let heard = carried(&list, v(100.0, 1.2, 0.0), 1.0);
+        let first = heard.iter().position(|p| p.abs() > 1e-3).unwrap() as f64 / RATE;
+        assert!((first - (100.0 / 343.2 - 0.155)).abs() < 0.01, "{first}");
     }
 
     /// The fire pops now and then and goes on where a later start finds it.

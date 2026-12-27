@@ -28,7 +28,7 @@ fn m(x: f64) -> Length {
 }
 
 /// How long two bodies touch (Hertz): masses, radius of the contact, moduli over (1 − ν²).
-fn touch(ma: f64, mb: f64, r: f64, ea: f64, eb: f64, u: f64) -> Result<f64, String> {
+pub(super) fn touch(ma: f64, mb: f64, r: f64, ea: f64, eb: f64, u: f64) -> Result<f64, String> {
     hertz_contact_time(
         Mass::new(ma * mb / (ma + mb)),
         m(r),
