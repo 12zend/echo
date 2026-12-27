@@ -5,6 +5,7 @@
 
 mod coils;
 mod magnets;
+mod sparks;
 
 use crate::gallery::{Light, Setting, View};
 use crate::{Group, Phenomenon, input};
@@ -107,7 +108,70 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         ),
         build: magnets::floating_graphite,
     },
+    Phenomenon {
+        id: "tesla_coil",
+        label: "テスラコイル",
+        group: Group::Electric,
+        terms: &["PH-07-049", "PH-07-051", "PH-07-015"],
+        about: "下の渦巻きのコイルに放電した電気が上のコイルを揺さぶり、頂の輪の電圧が上がって空気へ放電が伸びる。電圧は二つの回路の計算、届く長さは 5 kV/cm で割った値、枝は電位の高い所ほど伸びやすい規則と乱数で決める。写真 1 枚に数回分の放電が写る",
+        inputs: &[
+            input("voltage", "はじめのコンデンサの電圧", "kV", 9.0, 2.0, 25.0),
+            input("rate", "放電の回数", "回/s", 100.0, 1.0, 400.0),
+            input("shots", "写真に写る回数", "回", 9.0, 1.0, 40.0),
+            input(
+                "glow",
+                "描く太さ（明るさの合計は変えない）",
+                "mm",
+                2.2,
+                0.1,
+                10.0,
+            ),
+            SEED,
+        ],
+        duration: Some(1.0),
+        view: View::new([0.30, 0.60, 1.45], [0.0, 0.45, 0.0], 38.0, Light::Dark),
+        build: sparks::tesla_coil,
+    },
+    Phenomenon {
+        id: "spark_gap",
+        label: "金属の球の間の火花",
+        group: Group::Electric,
+        terms: &["PH-07-051", "PH-07-005"],
+        about: "二つのライデン瓶にたまった電気が、空気の絶縁が破れる電圧で一気に流れる。破れる電圧は球の間隔から求め（パッシェンの法則）、与えた電圧が足りなければ火花は飛ばない。道の折れ方は乱数、光になる割合は 2 % とする。真ちゅうの色は金で代える",
+        inputs: &[
+            input("gap", "球の間隔", "mm", 18.0, 1.0, 60.0),
+            input("voltage", "起電機の出せる電圧", "kV", 80.0, 1.0, 200.0),
+            input("capacitance", "瓶の電気容量", "pF", 200.0, 10.0, 2000.0),
+            input("shots", "写真に写る回数", "回", 3.0, 1.0, 20.0),
+            SEED,
+        ],
+        duration: None,
+        view: View::new([0.06, 0.215, 0.36], [0.0, 0.118, 0.0], 31.0, Light::Dark),
+        build: sparks::spark_gap,
+    },
+    Phenomenon {
+        id: "st_elmo",
+        label: "セントエルモの火",
+        group: Group::Electric,
+        terms: &["PH-07-049"],
+        about: "雷雲の下で帆船のマストの先に電場が集まり、空気が青紫に光る。先の電場は細長い回転楕円体の解、光り始める電場はピークの式、光る長さは電場が 5 kV/cm に下がる所まで。線の散り方と雲の模様は乱数、光になる割合は 0.3 % とする。雲は決まった明るさで光る遠い層で代える",
+        inputs: &[
+            input("field", "雷雲の下の電場", "kV/m", 20.0, 0.5, 40.0),
+            input("dusk", "空の明るさ", "cd/m²", 0.12, 0.0, 10.0),
+            SEED,
+        ],
+        duration: None,
+        view: View::new(
+            [2.15, 16.25, 0.75],
+            [1.13, 16.63, -0.135],
+            42.0,
+            Light::Void,
+        ),
+        build: sparks::st_elmo,
+    },
 ];
+
+const SEED: crate::Input = input("seed", "乱れの種", "1", 1.0, 0.0, 999.0);
 
 /// Surroundings of the entries in their sample pictures.
 pub(crate) const SETTINGS: &[(&str, Setting)] = &[
@@ -115,4 +179,6 @@ pub(crate) const SETTINGS: &[(&str, Setting)] = &[
     ("eddy_brake", Setting::Place("room")),
     ("paramagnetic_oxygen", Setting::Place("room")),
     ("floating_graphite", Setting::Place("room")),
+    ("tesla_coil", Setting::Place("room")),
+    ("spark_gap", Setting::Place("room")),
 ];
