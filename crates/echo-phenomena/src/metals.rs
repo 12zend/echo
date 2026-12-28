@@ -1,5 +1,14 @@
 //! Metals under heat and load, powders, and surfaces in contact.
 
+#[cfg(test)]
+mod checks;
+mod contact;
+mod cracks;
+mod heat;
+mod kit;
+mod micro;
+mod powder;
+
 use std::f64::consts::PI;
 
 use echo_atmos::air::{Obstacle, Place, Source};
@@ -832,43 +841,69 @@ fn quench_bucket(cx: &Cx) -> Result<Parts, String> {
 
 const SEED: crate::Input = input("seed", "乱れの種", "1", 1.0, 0.0, 999.0);
 
-pub(crate) static ENTRIES: &[Phenomenon] = &[Phenomenon {
-    id: "quench_bucket",
-    label: "焼入れ（水に入れた赤い鋼）",
-    group: Group::Fire,
-    terms: &["PH-04-036"],
-    about: "赤熱した鋼の棒をバケツの水に入れる。約 600 °C より熱い間は水が蒸気の膜でへだてられてゆっくり、それより下では水が直接触れて速く冷える（どちらも熱伝達係数、膜の値と境の温度は unverified）。外では放射と対流で冷え、棒に沿って熱が流れる。水面近くの熱が水を沸かして湯気になる（湯気になる割合は代表値）。棒の熱で空気も温まるので、白く見えるのは寒く湿った朝だけで、乾いた暖かい部屋ではすぐ消える。蒸気膜そのものの形は入れない。はがれかけた酸化皮膜は 140 K 低いとした（unverified）。波は短い水面波の速さで広がるが、高さは決めた値。水の濁り、バケツのへこみ、鍛冶場の床・壁・道具・光は決まった形と乱数",
-    inputs: &[
-        input("hot", "焼入れ温度", "°C", 900.0, 600.0, 1100.0),
-        input(
-            "h_water",
-            "水の熱伝達係数",
-            "W/(m² K)",
-            3500.0,
-            300.0,
-            20000.0,
-        ),
-        input(
-            "h_film",
-            "蒸気膜ごしの熱伝達係数",
-            "W/(m² K)",
-            350.0,
-            50.0,
-            2000.0,
-        ),
-        input("dip", "水に入れた深さ", "cm", 13.0, 1.0, 22.0),
-        input("seconds", "水に入れてからの時間", "s", 0.0, 0.0, 120.0),
-        input("room", "気温", "°C", 4.0, -10.0, 35.0),
-        input("humidity", "湿度", "%", 80.0, 5.0, 100.0),
-        SEED,
-    ],
-    duration: Some(6.0),
-    view: View::new([0.26, 0.84, 0.68], [0.01, 0.30, 0.0], 29.0, Light::Void),
-    build: quench_bucket,
-}];
+pub(crate) static ENTRIES: &[Phenomenon] = &[
+    Phenomenon {
+        id: "quench_bucket",
+        label: "焼入れ（水に入れた赤い鋼）",
+        group: Group::Fire,
+        terms: &["PH-04-036"],
+        about: "赤熱した鋼の棒をバケツの水に入れる。約 600 °C より熱い間は水が蒸気の膜でへだてられてゆっくり、それより下では水が直接触れて速く冷える（どちらも熱伝達係数、膜の値と境の温度は unverified）。外では放射と対流で冷え、棒に沿って熱が流れる。水面近くの熱が水を沸かして湯気になる（湯気になる割合は代表値）。棒の熱で空気も温まるので、白く見えるのは寒く湿った朝だけで、乾いた暖かい部屋ではすぐ消える。蒸気膜そのものの形は入れない。はがれかけた酸化皮膜は 140 K 低いとした（unverified）。波は短い水面波の速さで広がるが、高さは決めた値。水の濁り、バケツのへこみ、鍛冶場の床・壁・道具・光は決まった形と乱数",
+        inputs: &[
+            input("hot", "焼入れ温度", "°C", 900.0, 600.0, 1100.0),
+            input(
+                "h_water",
+                "水の熱伝達係数",
+                "W/(m² K)",
+                3500.0,
+                300.0,
+                20000.0,
+            ),
+            input(
+                "h_film",
+                "蒸気膜ごしの熱伝達係数",
+                "W/(m² K)",
+                350.0,
+                50.0,
+                2000.0,
+            ),
+            input("dip", "水に入れた深さ", "cm", 13.0, 1.0, 22.0),
+            input("seconds", "水に入れてからの時間", "s", 0.0, 0.0, 120.0),
+            input("room", "気温", "°C", 4.0, -10.0, 35.0),
+            input("humidity", "湿度", "%", 80.0, 5.0, 100.0),
+            SEED,
+        ],
+        duration: Some(6.0),
+        view: View::new([0.26, 0.84, 0.68], [0.01, 0.30, 0.0], 29.0, Light::Void),
+        build: quench_bucket,
+    },
+    micro::MARTENSITE,
+    micro::AGED_MARKS,
+    micro::SHEAR_BAND,
+    micro::ETCH_PITS,
+    heat::COPPER_COILS,
+    heat::GLASSY_RIBBON,
+    cracks::RUPERT_DROP,
+    cracks::HYDROGEN_BOLT,
+    cracks::DYE_CRACKS,
+    cracks::HEAT_CHECKS,
+    powder::SINTERED,
+    powder::CRUSHED_ROCK,
+    powder::RISEN_WELL,
+    powder::CAKED_SALT,
+    powder::HARDENING,
+    contact::OIL_RINGS,
+    contact::OIL_TUBES,
+    contact::FINGER_GLASS,
+    contact::WEAR_TRACK,
+    contact::FRETTING,
+];
 
 /// Surroundings of the entries in their sample pictures.
-pub(crate) const SETTINGS: &[(&str, Setting)] = &[];
+pub(crate) const SETTINGS: &[(&str, Setting)] = &[
+    ("crushed_rock", Setting::Ground("concrete")),
+    ("hardening_concrete", Setting::Ground("concrete")),
+    ("finger_glass", Setting::Place("room")),
+];
 
 #[cfg(test)]
 mod tests {
