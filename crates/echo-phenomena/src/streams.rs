@@ -1,6 +1,7 @@
 //! Flows in pipes and bowls, winds, rain and running water.
 //!
-//! Terms: PH-04-022, PH-05-042, PH-05-071, PH-05-076, PH-05-085, PH-08-023, PH-09-022, PH-09-023
+//! Terms: PH-04-022, PH-05-042, PH-05-057, PH-05-071, PH-05-076, PH-05-084,
+//! PH-05-085, PH-08-023, PH-09-022, PH-09-023
 
 use crate::gallery::{Light, Setting, View};
 use crate::{Group, Phenomenon, input};
@@ -8,6 +9,7 @@ use crate::{Group, Phenomenon, input};
 mod ketchup;
 mod pane;
 mod ridges;
+mod rivers;
 mod street;
 mod tea;
 
@@ -104,6 +106,29 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
             Light::Studio,
         ),
         build: ketchup::ketchup,
+    },
+    Phenomenon {
+        id: "muddy_plume",
+        label: "濁った川と澄んだ川の合流",
+        group: Group::Earth,
+        terms: &["PH-05-057", "PH-05-084"],
+        about: "細かい泥を抱えた川（懸濁）と澄んだ川が一つになっても、水はすぐには混ざらない。速さの違う二つの流れの境目は波打って渦に巻き上がり（ケルビン・ヘルムホルツ不安定性）、下流ほど太い混ざり目になる。境目は、岬の先から流れ出る渦の列として平面の中で計算し（ビオ・サバールの式、丸い芯）、今そこにある水がどちらの川から来たかを、流れを逆にたどって決める。水の色は、水と泥の吸収と後方散乱から（Morel と Prieur の式、泥の係数は unverified）、浅い所は川底の色も透ける。川底から起こる小さい乱れの強さは代表値（unverified）で、形は乱数。両岸の摩擦、深さ方向の流れ、泥の沈降は入れない。境目が岬を離れるときの揺れ、泥のむら、川の形、岸、林は決まった形と乱数",
+        inputs: &[
+            input("silt", "濁った川の泥", "g/m³", 130.0, 0.0, 5000.0),
+            input("clear_silt", "澄んだ川の泥", "g/m³", 2.0, 0.1, 5000.0),
+            input("muddy_speed", "濁った川の速さ", "m/s", 1.7, 0.3, 4.0),
+            input("clear_speed", "澄んだ川の速さ", "m/s", 0.7, 0.3, 4.0),
+            input("deep", "川の深さ", "m", 3.0, 0.3, 20.0),
+            input("seed", "並び", "1", 1.0, 0.0, 99.0),
+        ],
+        duration: Some(20.0),
+        view: View::new(
+            [22.0, 66.0, 66.0],
+            [-1.0, 0.0, -56.0],
+            38.0,
+            Light::Bare(48.0, 205.0),
+        ),
+        build: rivers::muddy_plume,
     },
 ];
 

@@ -73,8 +73,9 @@ pub(super) fn fog(water: f64, radius: f64) -> Result<f64, String> {
     .map_err(|e| format!("{e:?}"))
 }
 
-/// Crown of a broad-leaved tree of the height 1: tufts of leaves on a lumpy dome.
-fn crown(rng: &Rng, set: u32) -> Surf {
+/// Crown of a broad-leaved tree of the height 1: `tufts` of leaves on a lumpy dome.
+pub(super) fn crown(rng: &Rng, set: u32, tufts: u32) -> Surf {
+    let small = (620.0 / f64::from(tufts)).sqrt();
     let u = |i: u32, k: u32| rng.uniform_f64(i, set, k);
     let mut s = Surf::default();
     let lobes: Vec<(V, f64)> = (0..9)
@@ -85,7 +86,7 @@ fn crown(rng: &Rng, set: u32) -> Surf {
             (v(r * a.cos(), y, r * a.sin()), 0.13 + 0.09 * u(i, 3))
         })
         .collect();
-    for i in 0..620u32 {
+    for i in 0..tufts {
         let (c, r) = lobes[i as usize % lobes.len()];
         let w = |k| u(100 + i, k);
         let y = 1.0 - 1.75 * w(0);
@@ -95,7 +96,7 @@ fn crown(rng: &Rng, set: u32) -> Surf {
         let p = c + n * (r * (0.8 + 0.3 * w(2)));
         let side = v(-a.sin(), 0.3 * (w(3) - 0.5), a.cos());
         let up = n.cross(side) * 0.6 + n * (0.8 * (w(4) - 0.5));
-        let size = 0.030 + 0.030 * w(5);
+        let size = small * (0.030 + 0.030 * w(5));
         let k = s.v.len() as u32;
         s.v.extend([
             p - side * size,
@@ -110,7 +111,7 @@ fn crown(rng: &Rng, set: u32) -> Surf {
 }
 
 /// Fir of the height 1: whorls of drooping boughs.
-fn fir(rng: &Rng, set: u32) -> Surf {
+pub(super) fn fir(rng: &Rng, set: u32) -> Surf {
     let mut s = Surf::default();
     let mut n = 0;
     let slim = 0.13 + 0.05 * rng.uniform_f64(9999, set, 0);
@@ -231,7 +232,7 @@ pub(super) fn misty_ranges(cx: &Cx) -> Result<Parts, String> {
         )?,
     ));
     out.push(herd(
-        kinds(&|k| crown(&rng, 80 + k))?,
+        kinds(&|k| crown(&rng, 80 + k, 620))?,
         pick(false),
         stuff::leaf(
             &[

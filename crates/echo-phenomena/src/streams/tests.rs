@@ -1,6 +1,7 @@
 use super::ketchup::Heap;
 use super::pane::{Drop, Shower, Wetting, film};
 use super::ridges::{fog, swelling};
+use super::rivers::{Border, upwelling};
 use super::tea::{carried, slowing, spin};
 
 fn glass() -> Wetting {
@@ -130,4 +131,32 @@ fn a_paste_rests_on_its_yield_stress() {
         (top / (2.0 * c * radius).sqrt() - 1.0).abs() < 0.12,
         "{top}"
     );
+}
+
+/// The vortices between the rivers hold the difference of their speeds, and muddy water
+/// is brighter in the red than in the blue, clear water the other way round.
+#[test]
+fn rivers_keep_their_speeds_and_colours() {
+    let b = Border::new(1.7, 0.7, 0.0, 1);
+    // Stokes: round a box of the length `y₂ − y₁` about the border the circulation is that of the vortices in
+    // it, `(U₁ − U₂)(y₂ − y₁)`, however they have rolled up. Over many steps, since eddies come and go.
+    let (half, y1, y2, steps) = (28.0, 10.0, 90.0, 120);
+    let mut round = 0.0;
+    for k in 0..steps {
+        let step = b.steps() - 1 - k;
+        for i in 0..160 {
+            let y = y1 + (y2 - y1) * (f64::from(i) + 0.5) / 160.0;
+            round += (b.speed(step, -half, y)[1] - b.speed(step, half, y)[1]) * (y2 - y1) / 160.0;
+            let x = half * ((f64::from(i) + 0.5) / 80.0 - 1.0);
+            round += (b.speed(step, x, y2)[0] - b.speed(step, x, y1)[0]) * half / 80.0;
+        }
+    }
+    let round = round / steps as f64;
+    assert!((round / (1.0 * (y2 - y1)) - 1.0).abs() < 0.06, "{round}");
+    let at = |c: f64, nm: f64| upwelling(c, 3.0).eval(echo_core::units::Length::new(nm * 1e-9));
+    assert!(at(130.0, 650.0) > 2.0 * at(130.0, 450.0));
+    assert!(at(2.0, 490.0) > 1.5 * at(2.0, 650.0));
+    // Very muddy water: 0.33 b / (a + b) with the coefficients of the silt alone.
+    let a = 0.045 * (-0.009f64 * 210.0).exp();
+    assert!((at(1e6, 650.0) / (0.33 * 0.011 / (a + 0.011)) - 1.0).abs() < 0.01);
 }
