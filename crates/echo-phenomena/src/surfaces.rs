@@ -1261,6 +1261,13 @@ pub static FINISHES: &[Finish] = &[
         |cx, _| stuff::pine(cx.get("varnish"), seed(cx)),
     ),
     natural(
+        "bark",
+        "樹皮",
+        "縦の割れ目と地衣のむら。割れ目は y の向き",
+        &[GRAIN],
+        |cx, _| stuff::bark(seed(cx)),
+    ),
+    natural(
         "concrete",
         "コンクリート",
         "むら、気泡、細かいひび",
