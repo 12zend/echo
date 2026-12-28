@@ -164,10 +164,10 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
         ]
     };
     let w = 2.9 * size;
-    // At the moment of the strike there is neither flame nor smoke yet.
-    let lit = size > 0.0;
-    let mut volumes = if lit {
-        show(
+    let mut volumes = Vec::new();
+    // At the instant of the strike there is neither flame nor smoke.
+    if t > 0.0 {
+        volumes = show(
             cx,
             (
                 HEAD - v(0.75 * w, 0.62 * w, 0.75 * w),
@@ -176,26 +176,22 @@ pub(super) fn build(cx: &Cx) -> Result<Parts, String> {
             230,
             (6.0, 0.4),
             gas,
-        )?
-    } else {
-        Vec::new()
-    };
-    // White smoke of potassium chloride and sulphur dioxide droplets: a third of the head of 6 mg becomes
-    // smoke (unverified), first thrown out all around and then carried up.
-    let (burnt, grams) = ((t / 0.45).min(1.0), 6e-3 * 0.33);
-    let puff = |p: V| {
-        let d = p - HEAD - v(0.004, 0.018 + 0.05 * t, -0.002);
-        let r = v(d.x, 0.62 * d.y, d.z).norm();
-        let reach = 0.017 + 0.05 * t;
-        let warp = churn.push(p * 60.0 - v(0.0, 9.0 * t, 0.0), 3) * 0.35;
-        let q = p * 95.0 + warp * 2.2 - v(0.0, 16.0 * t, 0.0);
-        // Rolled-up sheets: thin where the fresh air has got in.
-        let folds = 1.0 - (3.0 * churn.at(q, 4)).abs();
-        let clear = ((p - HEAD).norm() / size - 0.75).clamp(0.0, 1.0);
-        (-(r / reach).powi(4)).exp() * folds.max(0.0) * clear
-    };
-    let (lo, hi) = (HEAD - v(0.045, 0.012, 0.030), HEAD + v(0.050, 0.075, 0.030));
-    if lit {
+        )?;
+        // White smoke of potassium chloride and sulphur dioxide droplets: a third of the head of 6 mg becomes
+        // smoke (unverified), first thrown out all around and then carried up.
+        let (burnt, grams) = ((t / 0.45).min(1.0), 6e-3 * 0.33);
+        let puff = |p: V| {
+            let d = p - HEAD - v(0.004, 0.018 + 0.05 * t, -0.002);
+            let r = v(d.x, 0.62 * d.y, d.z).norm();
+            let reach = 0.017 + 0.05 * t;
+            let warp = churn.push(p * 60.0 - v(0.0, 9.0 * t, 0.0), 3) * 0.35;
+            let q = p * 95.0 + warp * 2.2 - v(0.0, 16.0 * t, 0.0);
+            // Rolled-up sheets: thin where the fresh air has got in.
+            let folds = 1.0 - (3.0 * churn.at(q, 4)).abs();
+            let clear = ((p - HEAD).norm() / size - 0.75).clamp(0.0, 1.0);
+            (-(r / reach).powi(4)).exp() * folds.max(0.0) * clear
+        };
+        let (lo, hi) = (HEAD - v(0.045, 0.012, 0.030), HEAD + v(0.050, 0.075, 0.030));
         let shape = tabulate(lo, hi, 150, puff)?;
         let sum: f64 = shape.nodes().map(|(_, s)| s).sum::<f64>() * shape.spacing().powi(3);
         let shade = grams * burnt * crate::air::PALE.0 / sum.max(1e-12);

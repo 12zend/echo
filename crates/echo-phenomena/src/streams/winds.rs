@@ -35,7 +35,6 @@ use crate::{Cx, Group, Parts, Phenomenon, flat, input, phases, rgb, stuff};
 /// Radius of the drops of a cloud, m (representative).
 const DROP: f64 = 10e-6;
 
-const HAZE: ([f64; 3], [f64; 3]) = ([0.0, 1560.0, 0.0], [0.0, 1500.0, -1000.0]);
 const BREEZE: ([f64; 3], [f64; 3]) = ([-1500.0, 2300.0, 9500.0], [2600.0, 900.0, 0.0]);
 const VALLEY: ([f64; 3], [f64; 3]) = ([0.0, 420.0, 0.0], [0.0, 640.0, -1000.0]);
 const WALL: ([f64; 3], [f64; 3]) = ([0.0, 130.0, 0.0], [60.0, 330.0, -1000.0]);
@@ -186,77 +185,6 @@ fn ridged(seed: u64, x: f64, z: f64, size: f64) -> f64 {
         f *= 2.05;
     }
     sum
-}
-
-/// Extinction of haze at the relative humidity `rh`: grains swell as they take up water.
-///
-/// Terms: PH-09-023
-fn swollen(dry: f64, gamma: f64, rh: f64) -> f64 {
-    dry * (1.0 - rh).powf(-gamma)
-}
-
-fn haze(cx: &Cx) -> Result<Parts, String> {
-    let seed = cx.count("seed") as u64;
-    let beta = swollen(
-        cx.si("atmos.s09b.haze_beta_dry")?,
-        cx.si("atmos.s09b.haze_gamma")?,
-        0.01 * cx.get("humidity"),
-    );
-    let height = |x: f64, z: f64| {
-        let near = step(300.0, 1500.0, x.hypot(z));
-        let far = step(2e3, 3e4, -z);
-        let low = 350.0 + 250.0 * noise(seed + 9, v(x, 0.0, z) * (1.0 / 5e3), 3);
-        low * (0.4 + 0.6 * near)
-            + (600.0 + 1500.0 * far) * ridged(seed, x, z, 7200.0) * near
-            + (1.0 - near) * (1330.0 - 0.75 * x.hypot(z)).max(0.0)
-    };
-    let ground = vista(HAZE, (4.0, 9e4), (900, 620), height);
-    let rng = Rng::new(seed, 0x4A2E);
-    let trees: Vec<(V, f64)> = (0..5200u32)
-        .filter_map(|i| {
-            let u = |k| rng.uniform_f64(i, 0, k);
-            let r = 60.0 + 1900.0 * u(0).powf(1.3);
-            let a = 1.5 * (u(1) - 0.5);
-            let (x, z) = (r * a.sin(), -r * a.cos());
-            (noise(seed + 5, v(x, 0.0, z) * (1.0 / 130.0), 3) > -0.15)
-                .then(|| (v(x, height(x, z) - 0.4, z), 9.0 + 13.0 * u(2)))
-        })
-        .collect();
-    let mut primitives = painted(
-        &ground,
-        |p, n| usize::from(n.y < 0.72 && p.y > 1300.0),
-        vec![
-            stuff::hillside(5401)?,
-            stuff::cliff("rock_limestone", 5403)?,
-        ],
-    )?;
-    primitives.extend(conifers(&rng, 40, &trees, |_| v(0.0, 0.0, 0.0))?);
-    // The haze thins upwards; wavelength exponent 1.3 (Ångström 1929) with its value at 550 nm.
-    let deep = 1e3 * cx.get("scale");
-    let grey = rgb::sampled(move |l| beta * (l.value() / 550e-9).powf(-1.3));
-    let bounds = (v(-7e4, 0.0, -9.5e4), v(7e4, 9000.0, 9e3));
-    let air = stretched(
-        bounds,
-        [2, 60, 2],
-        |p| (-p.y / deep).exp(),
-        flat(0.0),
-        grey,
-        phases::hg(0.65)?,
-    )?;
-    // The air itself: optical depth 0.0088 λ^−4.05 (µm) over 8 km (Hansen & Travis 1974, rounded).
-    let blue = stretched(
-        bounds,
-        [2, 30, 2],
-        |p| (-p.y / 8e3).exp(),
-        flat(0.0),
-        rgb::sampled(|l| 0.0088 * (l.value() * 1e6).powf(-4.05) / 8e3),
-        echo_light::integrator::extended::Phase::Rayleigh,
-    )?;
-    Ok(Parts {
-        primitives,
-        volumes: vec![air, blue],
-        ..Parts::default()
-    })
 }
 
 /// How far the front of the sea breeze has come inland and how fast the wind blows, `hour` hours after sunrise.
@@ -1031,22 +959,6 @@ const fn wide(view: ([f64; 3], [f64; 3]), fov: f64, light: Light) -> View {
     View::new(view.0, view.1, fov, light)
 }
 
-pub(super) const RIDGES: Phenomenon = Phenomenon {
-    id: "hazy_ridges",
-    label: "もやにかすむ山並み",
-    group: Group::Air,
-    terms: &["PH-09-023", "PH-08-023"],
-    about: "遠い尾根ほど、間の空気が散らした光が重なって淡く青白く見える。空気の分子の散乱と、湿度でふくらむ細かい粒（もや）の散乱を、山までの道のりにそって計算する。もやの濃さは湿度の式で、吸湿の指数と波長の指数は代表値。山の形は乱数",
-    inputs: &[
-        input("humidity", "湿度", "%", 40.0, 0.0, 98.0),
-        input("scale", "もやの厚さ", "km", 1.2, 0.2, 5.0),
-        SEED,
-    ],
-    duration: None,
-    view: wide(HAZE, 42.0, Light::Sky(20.0, 200.0)),
-    build: haze,
-};
-
 pub(super) const BREEZE_FRONT: Phenomenon = Phenomenon {
     id: "sea_breeze_front",
     label: "海風の先に並ぶ雲",
@@ -1209,12 +1121,6 @@ mod tests {
         let clean = grown(load, 16e-6, 1500.0).unwrap().0;
         let dirty = grown(load, 7e-6, 1500.0).unwrap().0;
         assert!(clean > dirty, "{clean} {dirty}");
-    }
-
-    /// Koschmieder: haze of 0.1 /km at 0 % and the exponent 1/2 doubles at 75 %.
-    #[test]
-    fn haze_swells() {
-        assert!((swollen(1e-4, 0.5, 0.75) / 2e-4 - 1.0).abs() < 1e-12);
     }
 
     /// The breeze comes in by day, some tens of kilometres at most (Simpson 1994).

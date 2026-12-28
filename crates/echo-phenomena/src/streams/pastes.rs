@@ -8,7 +8,7 @@ use echo_fluid::dispersed::schiller_naumann_terminal_velocity;
 use echo_fluid::rheology::ThixotropyModel;
 use echo_light::geometry::HerdCopy;
 
-use super::kit::{Jar, WATER, about_y, face, filled_tube, side_light, slab, soft_box};
+use super::kit::{Jar, WATER, about_y, filled_tube, side_light, slab};
 use super::tools::{light_pad, text, tint};
 use crate::fields::{cloud, stretched, tabulate};
 use crate::gallery::{Light, View};
@@ -16,175 +16,6 @@ use crate::places::{herd, shared, upright};
 use crate::shapes::{Surf, V, noise, v};
 use crate::surfaces::coat;
 use crate::{Cx, Group, Parts, Phenomenon, flat, input, phases, rgb, stuff};
-
-const WATER_NU: f64 = 1.004e-6;
-
-/// Mean speed towards the axis, over `Ω r`, of water below the height `z` (in units of the layer `√(ν/Ω)`) at the
-/// floor of a cup in which the water turns: the layer of Ekman, `−e^(−ζ) sin ζ`.
-///
-/// Terms: PH-05-071
-fn inward(z: f64) -> f64 {
-    0.5 * (1.0 - (-z).exp() * (z.sin() + z.cos())) / z
-}
-
-/// Turning rate of the tea and the angle it has turned, `time` after the spoon has gone: the layer at the floor
-/// slows all of it within `H / √(ν Ω)`.
-fn slowing(omega: f64, deep: f64, time: f64) -> (f64, f64) {
-    let last = deep / (WATER_NU * omega).sqrt();
-    // d Ω / dt = −Ω^(3/2) √ν / H.
-    let k = 1.0 + 0.5 * time / last;
-    (omega / (k * k), omega * 2.0 * last * (1.0 - 1.0 / k))
-}
-
-fn tea(cx: &Cx) -> Result<Parts, String> {
-    let g = cx.si("env.planet.surface_gravity")?;
-    let omega = 2.0 * PI * cx.get("stirred");
-    let (deep, floor, base) = (0.048, 0.030, 0.011);
-    let rim = 0.043;
-    let seed = cx.count("seed") as u64;
-    let rng = Rng::new(seed, 0x7EA1);
-    let (now, turned) = slowing(omega, deep, cx.time);
-    // Radius of the inside of the cup at the height `y` above its floor.
-    let wide = |y: f64| floor + (rim - floor) * (y / 0.060).clamp(0.0, 1.0).powf(0.55);
-    let cup_height = 0.064;
-    let mut profile = vec![
-        (0.0, 0.004),
-        (0.022, 0.004),
-        (0.023, 0.0),
-        (0.026, 0.0),
-        (0.027, 0.006),
-    ];
-    for i in 0..=24 {
-        let y = cup_height * f64::from(i) / 24.0;
-        profile.push((wide(y) + 0.0032, base - 0.003 + y));
-    }
-    profile.push((wide(cup_height) + 0.0022, base + cup_height - 0.0012));
-    for i in (0..=24).rev() {
-        profile.push((
-            wide(cup_height * f64::from(i) / 24.0),
-            base + cup_height * f64::from(i) / 24.0 - 0.002 * f64::from(u8::from(i == 24)),
-        ));
-    }
-    profile.push((0.0, base));
-    let mut cup = Surf::lathe(&profile, 160);
-    let handle: Vec<V> = (0..=40)
-        .map(|i| {
-            let a = PI * (f64::from(i) / 40.0) - 0.5 * PI;
-            v(
-                wide(0.035) + 0.0015 + 0.021 * a.cos(),
-                base + 0.034 + 0.017 * a.sin(),
-                0.0,
-            )
-        })
-        .collect();
-    let mut loop_ = Surf::tube(&handle, 20, |i| {
-        0.0034 + 0.0008 * ((i as f64 - 20.0) / 20.0).powi(2)
-    });
-    let to = about_y(-0.6);
-    loop_.map(|p| to.mul_vec(p));
-    cup.add(loop_);
-    let saucer = Surf::lathe(
-        &[
-            (0.0, 0.0),
-            (0.032, 0.0),
-            (0.036, 0.002),
-            (0.074, 0.011),
-            (0.0745, 0.0125),
-            (0.072, 0.0128),
-            (0.036, 0.0045),
-            (0.028, 0.0040),
-            (0.0, 0.0040),
-        ],
-        160,
-    );
-    let mut cup_up = cup;
-    cup_up.map(|p| p + v(0.0, 0.0042, 0.0));
-    let lift = 0.0042;
-    // Turning tea stands higher at the wall.
-    let top = wide(deep);
-    let surface = |r: f64| base + lift + deep + now * now / (2.0 * g) * (r * r - 0.5 * top * top);
-    let mut liquid = vec![(0.0, base + lift + 1e-5)];
-    for i in 0..=24 {
-        let y = (surface(top) - base - lift) * f64::from(i) / 24.0;
-        liquid.push((wide(y) - 1e-5, base + lift + y + 1e-5));
-    }
-    for i in (0..24).rev() {
-        let r = top * f64::from(i) / 24.0;
-        liquid.push((r, surface(r)));
-    }
-    let brew = tint([0.80, 0.76, 0.36], 0.048);
-    // Leaves roll in along the floor until they touch the heap in the middle.
-    let count = cx.count("leaves") as u32;
-    let size = 2.6e-3;
-    let layer = (WATER_NU / omega).sqrt();
-    let pull = inward(0.5 * size / layer);
-    let shrink = (-pull * turned).exp();
-    let heap = size * 0.42 * f64::from(count).sqrt() * 0.62;
-    let kinds: Vec<_> = (0..8u32)
-        .map(|k| {
-            let u = |n| rng.uniform_f64(k, 9, n);
-            let n = 14;
-            let (roll, bend) = (2.0 + 2.5 * u(0), 1.4 * (u(1) - 0.5));
-            let front = Surf::grid(n, 6, false, |a, b| {
-                let t = 2.0 * a - 1.0;
-                let w = 0.34 * (1.0 - t.abs().powf(2.2)).max(0.03);
-                let c = roll * (b - 0.5);
-                v(
-                    t,
-                    0.25 * bend * t * t
-                        + w / roll * 2.0 * (1.0 - c.cos())
-                        + 0.05 * noise(seed + u64::from(k), v(t * 3.0, b * 2.0, 0.0), 2),
-                    w / roll * 2.0 * c.sin(),
-                )
-            });
-            shared(front, true)
-        })
-        .collect::<Result<_, _>>()?;
-    let leaves: Vec<HerdCopy> = (0..count)
-        .map(|i| {
-            let u = |n| rng.uniform_f64(i, 1, n);
-            let start = 0.95 * floor * ((f64::from(i) + 0.5) / f64::from(count)).sqrt();
-            let packed =
-                heap * ((f64::from(i) + 0.5) / f64::from(count)).sqrt() * (0.75 + 0.5 * u(0));
-            // Heavier leaves lag behind.
-            let r = (start * shrink.powf(0.35 + 0.8 * u(1))).max(packed);
-            let on_heap = (1.0 - r / heap).max(0.0);
-            let angle = 2.0 * PI * u(2) + 0.45 * turned * (r / floor).min(1.0);
-            let (s, c) = angle.sin_cos();
-            let y = base + lift + 0.0006 + 0.0042 * on_heap * u(3) + 0.0006 * u(4);
-            HerdCopy {
-                mesh: (u(5) * 8.0) as u32 % 8,
-                rotation: upright(
-                    v(0.5 * (u(6) - 0.5), 1.0, 0.5 * (u(7) - 0.5)),
-                    -angle + 1.2 * (u(8) - 0.5) + 0.5 * PI,
-                ),
-                scale: 0.5 * size * (0.55 + 0.9 * u(9)),
-                position: v(r * c, y, -r * s),
-            }
-        })
-        .collect();
-    let ware = || stuff::glaze([0.80, 0.79, 0.755], 0.04, 5301);
-    Ok(vec![
-        // Over the cup, out of the picture and of its mirror.
-        soft_box([-0.25, 0.60, 0.0], [0.25, 0.61, 0.45])?,
-        cup_up.round(ware()?)?,
-        saucer.round(ware()?)?,
-        Surf::lathe(&liquid, 160).with(face(WATER, None, brew)?)?,
-        herd(
-            kinds,
-            leaves,
-            stuff::leaf(
-                &[
-                    [0.018, 0.011, 0.006],
-                    [0.045, 0.026, 0.012],
-                    [0.085, 0.05, 0.022],
-                ],
-                5302,
-            )?,
-        ),
-    ]
-    .into())
-}
 
 /// Radius (m) and middle height of a round heap of a paste that has stopped flowing: at each place its slope just
 /// holds the yield stress, `ρ g h h′ = −τ`.
@@ -816,32 +647,11 @@ fn wet_grains(
 
 const SEED: crate::Input = input("seed", "配置の種", "1", 1.0, 0.0, 999.0);
 
-pub(super) const TEA: Phenomenon = Phenomenon {
-    id: "tea_leaves",
-    label: "茶わんの底の真ん中に集まる茶葉",
-    group: Group::Water,
-    terms: &["PH-05-071"],
-    about: "かき回した茶の中では、底の近くだけ水が遅く、中心へ向かう弱い流れができる。茶葉は外へ飛ばされず、この流れに運ばれて真ん中に集まる。底の流れと回転が弱まる速さはエクマン層の式で、水面のへこみも回る速さから求める。茶葉どうしのぶつかりは解かず、山の形は詰まり方の代表値、葉の位置と形は乱数",
-    inputs: &[
-        input("stirred", "かき回した速さ", "回/s", 1.6, 0.2, 3.0),
-        input("leaves", "茶葉の数", "枚", 260.0, 10.0, 900.0),
-        SEED,
-    ],
-    duration: Some(6.0),
-    view: View::new(
-        [0.03, 0.245, 0.165],
-        [0.004, 0.030, 0.006],
-        34.0,
-        Light::Studio,
-    ),
-    build: tea,
-};
-
 pub(super) const KETCHUP: Phenomenon = Phenomenon {
     id: "ketchup_heaps",
     label: "振った直後と置いた後のケチャップ",
     group: Group::Matter,
-    terms: &["PH-05-075", "PH-05-076"],
+    terms: &["PH-05-075"],
     about: "同じ量のケチャップ。左は振った直後に出したもので、つながりが壊れていて平たく広がる。右はしばらく置いて固まりが戻ってから出したもので、高く盛り上がる。戻り方は構造の割合の式、山の形は流れ出す力の境目（降伏応力）と重さの釣り合いから求める。降伏応力が構造の割合に比例するとした。表面のひだと縁のむらは決めた形と乱数",
     inputs: &[
         input(
@@ -920,29 +730,6 @@ mod tests {
     use echo_fluid::rheology::{Consistency, PowerLaw, pipe_flow_power_law};
 
     use super::*;
-
-    /// The layer at the floor takes in `½ Ω r δ`, which is what stops the tea in `H / √(ν Ω)` (Greenspan 1968).
-    #[test]
-    fn the_floor_draws_in_the_flow_that_slows_the_tea() {
-        // Over the whole layer the mean times the height is one half.
-        assert!((inward(30.0) * 30.0 - 0.5).abs() < 1e-9);
-        // Largest speed e^(−π/4)/√2 at ζ = π/4.
-        let e = 1e-4;
-        let z = 0.25 * PI;
-        let u = ((z + e) * inward(z + e) - (z - e) * inward(z - e)) / (2.0 * e);
-        assert!((u - (-z).exp() / 2f64.sqrt()).abs() < 1e-6, "{u}");
-        let (omega, deep) = (10.0, 0.048);
-        let last = deep / (WATER_NU * omega).sqrt();
-        let (now, _) = slowing(omega, deep, 0.01 * last);
-        assert!((now / omega - 0.99).abs() < 1e-3);
-        // The angle is the sum of the rates.
-        let n = 2000;
-        let sum: f64 = (0..n)
-            .map(|i| slowing(omega, deep, 6.0 * (f64::from(i) + 0.5) / f64::from(n)).0)
-            .sum();
-        let (_, turned) = slowing(omega, deep, 6.0);
-        assert!((sum * 6.0 / f64::from(n) / turned - 1.0).abs() < 1e-5);
-    }
 
     /// The heap holds its volume, and its foot bears the yield stress.
     #[test]
