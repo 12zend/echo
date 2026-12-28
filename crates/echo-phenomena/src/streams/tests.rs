@@ -1,4 +1,5 @@
 use super::pane::{Drop, Shower, Wetting, film};
+use super::ridges::{fog, swelling};
 
 fn glass() -> Wetting {
     Wetting {
@@ -72,4 +73,15 @@ fn the_pane_keeps_its_water() {
         .map(|d| shower.wet.foot(d.volume))
         .fold(0.0, f64::max);
     assert!(largest <= shower.wet.largest() * 1.001);
+}
+
+/// `β = 3 w / (2 ρ r)` for drops much larger than the waves of light; fog of 0.12 g/m³ hides things after
+/// `3.912 / β` = 130 m. Haze of 93 % humidity scatters about three times as much as dry air.
+#[test]
+fn fog_hides_and_humid_air_dims() {
+    let beta = fog(1.2e-4, 6e-6).unwrap();
+    assert!((beta / (1.5 * 1.2e-4 / (1000.0 * 6e-6)) - 1.0).abs() < 1e-9);
+    assert!((3.912 / beta - 130.4).abs() < 0.1);
+    assert!((swelling(0.40) - 1.0).abs() < 1e-12);
+    assert!((swelling(0.93) - 2.928).abs() < 1e-3);
 }
