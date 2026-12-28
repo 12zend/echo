@@ -8,6 +8,7 @@
 //!
 //! - [`blocks`]: the table of all blocks. [`menus`]: what their menus offer.
 //! - [`program`]: the project and the `.echo` file.
+//! - [`formula`]: numbers that differ from place to place. [`data`]: measured values for them.
 //! - [`compile`]: blocks to instructions. [`vm`]: runs them. [`calc`]: numbers, text, lists.
 //! - [`stage`]: the scene. [`physics`]: rigid bodies. [`shapes`]: meshes.
 //! - [`player`]: runs a program beside the window and feeds the renderer.
@@ -16,7 +17,9 @@
 pub mod blocks;
 pub mod calc;
 pub mod compile;
+pub mod data;
 pub mod examples;
+pub mod formula;
 pub mod gui;
 pub mod menus;
 pub mod physics;

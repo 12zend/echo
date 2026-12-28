@@ -6,11 +6,15 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
+use echo_core::formula::{Edge, Table};
 use echo_core::rng::Rng;
+use echo_params::ParamSet;
 use echo_studio::doc::Document;
 
 use crate::calc::{self, Args};
 use crate::compile::{Code, Ins, Problem, Repeat, Start, compile};
+use crate::data;
+use crate::formula::{self, Node, Routine, World};
 use crate::program::Project;
 use crate::stage::Stage;
 use crate::value::Value;
@@ -502,6 +506,11 @@ impl Machine {
                 let v = t.frame().params.get(*i).cloned().unwrap_or_default();
                 t.stack.push(v);
             }
+            Ins::Field(n) => {
+                let params = t.frame().params.clone();
+                let v = formula::weave(self, &params, n)?;
+                t.stack.push(v);
+            }
             Ins::Jump(to) => t.pc = *to,
             Ins::Unless(to) => {
                 if !t.pop().truth() {
@@ -621,6 +630,13 @@ impl Machine {
     }
 
     fn ask(&mut self, op: &str, a: Args) -> Result<Value, String> {
+        // Reckoning with values that differ from place to place makes another one.
+        if formula::LIFTED.contains(&op) && a.0.iter().any(|v| matches!(v, Value::Field(_))) {
+            let args: Vec<Node> = a.0.iter().cloned().map(Node::Value).collect();
+            if let Some(n) = formula::block(op, &args)? {
+                return formula::weave(self, &[], &n);
+            }
+        }
         if let Some(v) = calc::ask(op, a) {
             return v;
         }
@@ -653,6 +669,28 @@ impl Machine {
                     "z" => g[1],
                     "u" => p.at[0],
                     _ => p.at[1],
+                }
+                .into()
+            }
+            "bake" => {
+                let edge = match a.text(7).as_str() {
+                    "zero" => Edge::Zero,
+                    "wrap" => Edge::Wrap,
+                    _ => Edge::Hold,
+                };
+                let (size, cells) = (a.vec(1)?.to_array(), a.vec(4)?.to_array());
+                let g = data::sampled(&*a.place(0)?, size, cells, edge)?;
+                Value::Field(Arc::new(data::over_place(g)?))
+            }
+            "fold" => {
+                let (size, cells) = (a.vec(2)?.to_array(), a.vec(5)?.to_array());
+                let v = data::sampled(&*a.place(0)?, size, cells, Edge::Hold)?.values;
+                let sum = v.iter().sum::<f64>();
+                match a.text(1).as_str() {
+                    "sum" => sum,
+                    "mean" => sum / v.len() as f64,
+                    "max" => v.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+                    _ => v.iter().copied().fold(f64::INFINITY, f64::min),
                 }
                 .into()
             }
@@ -746,9 +784,43 @@ impl Machine {
                 self.stage.glide_camera(a.vec(1)?, s);
                 t.wait = Wait::Until(self.time() + s);
             }
+            "put_hull" | "put_faces" => {
+                // The stage gets the contents of the lists.
+                let mut args = a.0.to_vec();
+                for v in &mut args[..if op == "put_hull" { 1 } else { 2 }] {
+                    *v = Value::List(self.lists[v.num()? as usize].1.clone());
+                }
+                self.stage.act(op, Args(&args))?;
+            }
             _ => self.stage.act(op, a)?,
         }
         Ok(())
+    }
+}
+
+impl World for Machine {
+    fn var(&self, i: usize) -> Value {
+        self.vars.get(i).map(|v| v.1.clone()).unwrap_or_default()
+    }
+
+    fn list(&self, i: usize) -> Arc<Vec<Value>> {
+        self.lists.get(i).map(|l| l.1.clone()).unwrap_or_default()
+    }
+
+    fn routine(&self, i: usize) -> Routine {
+        self.code.routines[i].clone()
+    }
+
+    fn ask(&mut self, op: &'static str, args: &[Value]) -> Result<Value, String> {
+        Self::ask(self, op, Args(args))
+    }
+
+    fn laws(&self) -> Result<Arc<ParamSet>, String> {
+        self.stage.laws()
+    }
+
+    fn picture(&mut self, name: &str) -> Result<Arc<Table>, String> {
+        self.stage.picture(name)
     }
 }
 
@@ -1026,70 +1098,67 @@ mod tests {
     /// names on the stage, each runs with its default values.
     #[test]
     fn every_block_runs() {
+        use rayon::prelude::*;
+
         use crate::blocks::{self, Kind, Take, Ty};
         use crate::program::{Asset, AssetKind};
         // Before the block: what it needs.
         fn needs(op: &str) -> &'static [&'static str] {
             match op {
-                "mat_tint" | "mat_cloudy" => &["mat_clear"],
-                "mat_input" => &["mat_finish"],
+                "mat_inside" => &["mat_glass"],
+                "mat_grooves" => &["mat_conductor"],
+                "sky_disk" => &["sky_own"],
                 "air_wind" | "air_haze" | "air_time" | "air_box" | "air_open" | "air_layers" => {
                     &["air_on"]
                 }
-                "push" | "force" | "velocity" | "spin" | "drag" => &["phys_on"],
+                "push" | "force" | "velocity" | "spin" | "drag_set" => &["phys_on"],
                 "spring" | "rope" | "unlink" => &["phys_on", "phys_fixed"],
                 "list_get" | "list_set" | "list_remove" | "list_sum" => &["list_add"],
                 _ => &[],
             }
         }
-        for spec in blocks::all() {
+        let png = {
+            let mut out = std::io::Cursor::new(Vec::new());
+            image::RgbImage::from_pixel(2, 2, image::Rgb([200, 90, 40]))
+                .write_to(&mut out, image::ImageFormat::Png)
+                .unwrap();
+            out.into_inner()
+        };
+        blocks::all().par_iter().for_each(|spec| {
             let mut p = project();
+            p.lists.extend(["点".into(), "面".into()]);
             p.assets.push(Asset {
                 name: "絵".into(),
                 kind: AssetKind::Image,
-                data: Arc::new(vec![0]),
+                data: Arc::new(png.clone()),
             });
             let mut blocks = vec![b(&p, "on_run", &[])];
-            for (op, name) in [("box", "箱"), ("ball", "玉")] {
-                blocks.push(b(
-                    &p,
-                    "put_shape",
-                    &[s(op), s(name), n(f64::from(name == "玉"))],
-                ));
+            for (name, x) in [("物", 0.0), ("玉", 1.0)] {
+                blocks.push(b(&p, "put_solid", &[n(1.0), s(name), n(x)]));
             }
-            blocks.push(b(&p, "put_phenomenon", &[]));
-            blocks.push(b(&p, "put_phenomenon", &[s("campfire"), s("火")]));
-            blocks.push(b(&p, "put_lamp", &[]));
+            blocks.push(b(&p, "put_gas", &[]));
+            // A plate with a corner on each side, and its two triangles.
+            for (name, text) in [("点", "0,0,0,1,0,0,1,1,1,0,1,0"), ("面", "1,2,3,1,3,4")] {
+                blocks.push(b(&p, "list_split", &[s(name), s(text)]));
+            }
             let make = |op: &str| {
                 let mut x = b(&p, op, &[]);
                 for (key, take, _) in blocks::find(op).unwrap().slots() {
                     let slot = x.slots.get_mut(key).unwrap();
                     match (op, take) {
-                        // These need an entry that changes with time.
-                        ("ph_time" | "ph_play", Take::Thing) => slot.lit = s("変"),
-                        (_, Take::Pick("input")) => slot.lit = s("soot"),
                         (_, Take::Pick("image")) => slot.lit = s("絵"),
-                        (_, Take::Pick("finish_input")) => {
-                            let f = echo_phenomena::surfaces::find("oak").unwrap();
-                            slot.lit = s(f.inputs[0].key);
-                        }
+                        ("put_faces", Take::List) if key == "faces" => slot.lit = s("面"),
+                        ("put_hull" | "put_faces", Take::List) => slot.lit = s("点"),
                         _ => {}
                     }
                 }
                 x
             };
-            if matches!(spec.id, "ph_time" | "ph_play") {
-                let e = echo_phenomena::entries()
-                    .find(|e| e.duration.is_some())
-                    .unwrap();
-                blocks.push(b(&p, "put_phenomenon", &[s(e.id), s("変")]));
-            }
             blocks.extend(needs(spec.id).iter().map(|op| make(op)));
             // The model of the menu does not exist here, and these stand elsewhere.
             if matches!(spec.id, "put_model" | "return" | "break" | "continue") {
-                continue;
+                return;
             }
-            // Boxes of phenomena are computed for real, which takes long for some; the defaults are small.
             let x = make(spec.id);
             let head = matches!(spec.kind, Kind::Head);
             match spec.kind {
@@ -1109,7 +1178,7 @@ mod tests {
                 m.shots.clear();
             }
             assert_eq!(m.problems, [], "{}", spec.id);
-        }
+        });
     }
 
     #[test]
@@ -1119,9 +1188,9 @@ mod tests {
             b(&p, "on_run", &[]),
             b(
                 &p,
-                "put_shape",
+                "put_solid",
                 &[
-                    s("ball"),
+                    s("0.1-length(x,y,z)"),
                     s("玉"),
                     n(0.0),
                     n(1.0),
@@ -1141,5 +1210,87 @@ mod tests {
         stack(&mut p, blocks);
         let m = run(&p, 16);
         assert_eq!(log(&m), ["音"]);
+    }
+
+    /// Steps of a grid: diffusion keeps the sum and makes the peak lower.
+    #[test]
+    fn grids_go_on_from_grids() {
+        let mut p = project();
+        let bake = |f: &str| {
+            let one = n(1.0);
+            let v = [
+                s(f),
+                one.clone(),
+                one.clone(),
+                one,
+                n(16.0),
+                n(16.0),
+                n(1.0),
+                s("wrap"),
+            ];
+            b(&p, "bake", &v)
+        };
+        let set = |f: &str| on(b(&p, "var_set", &[s("和")]), "value", bake(f));
+        let fold = |what: &str| {
+            let one = n(1.0);
+            let v = [
+                s("和"),
+                s(what),
+                one.clone(),
+                one.clone(),
+                one,
+                n(16.0),
+                n(16.0),
+                n(1.0),
+            ];
+            on(b(&p, "say", &[]), "text", b(&p, "fold", &v))
+        };
+        let next =
+            "和+0.2*(at(和,x+1/16,y,z)+at(和,x-1/16,y,z)+at(和,x,y+1/16,z)+at(和,x,y-1/16,z)-4*和)";
+        let blocks = vec![
+            b(&p, "on_run", &[]),
+            set("length(x-0.03125,y-0.03125)<0.01"),
+            fold("sum"),
+            fold("max"),
+            with(b(&p, "repeat", &[n(20.0)]), "body", vec![set(next)]),
+            fold("sum"),
+            fold("max"),
+        ];
+        stack(&mut p, blocks);
+        let m = run(&p, 1);
+        assert_eq!(m.problems, []);
+        let v: Vec<f64> = log(&m).iter().map(|t| t.parse().unwrap()).collect();
+        assert_eq!(v[..2], [1.0, 1.0]);
+        assert!(
+            (v[2] - 1.0).abs() < 1e-9 && v[3] < 0.1 && v[3] > 0.01,
+            "{v:?}"
+        );
+    }
+
+    #[test]
+    fn blocks_and_words_make_the_same_formula() {
+        let mut p = project();
+        // i = x, then i · 2 + 1 with blocks of numbers.
+        let set = on(
+            b(&p, "var_set", &[s("i")]),
+            "value",
+            b(&p, "field", &[s("x")]),
+        );
+        let twice = on(
+            b(&p, "arith", &[n(0.0), s("mul"), n(2.0)]),
+            "a",
+            b(&p, "var", &[s("i")]),
+        );
+        let more = on(b(&p, "arith", &[n(0.0), s("add"), n(1.0)]), "a", twice);
+        let read = on(b(&p, "at_place", &[n(0.0), n(3.0)]), "f", more);
+        let blocks = vec![
+            b(&p, "on_run", &[]),
+            set,
+            on(b(&p, "say", &[]), "text", read),
+            b(&p, "say", &[s("終")]),
+        ];
+        stack(&mut p, blocks);
+        let m = run(&p, 1);
+        assert_eq!((log(&m), m.problems.len()), (vec!["7", "終"], 0));
     }
 }

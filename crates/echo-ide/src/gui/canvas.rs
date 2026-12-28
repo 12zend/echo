@@ -9,8 +9,9 @@ use eframe::egui::{
 
 use super::app::{App, Dialog};
 use super::layout::{self, BETWEEN, FONT, Hole, Laid};
-use super::style::{self, ACCENT, CANVAS, Marks, Zoom};
+use super::style::{self, ACCENT, BAD, CANVAS, Marks, Zoom};
 use crate::blocks::{self, CALL, DEFINE, Kind, PARAM, Take};
+use crate::formula::{self, Scope};
 use crate::menus::{self, Choice};
 use crate::program::{Block, Lit, Place, Project};
 
@@ -400,7 +401,7 @@ impl App {
             .map(|s| s.lit.text())
             .unwrap_or_default();
         self.canvas.edit = Some(Edit {
-            choices: menus::choices(&self.project, h.take, b),
+            choices: menus::choices(&self.project, h.take),
             block: h.block,
             key: h.key.clone(),
             take: h.take,
@@ -425,9 +426,11 @@ impl App {
             return;
         }
         let lit = match e.take {
-            Take::Num => match number(&e.text) {
+            // What cannot be read stays as it was typed, and shows up under the problems.
+            Take::Num | Take::Field => match number(&e.text) {
                 Some(x) => Lit::Num(x),
-                None => return self.error(format!("「{}」は数ではありません", e.text)),
+                None if e.text.trim().is_empty() => return,
+                None => Lit::Text(e.text),
             },
             Take::Any => number(&e.text).map_or(Lit::Text(e.text), Lit::Num),
             Take::Text | Take::Thing | Take::Signal => Lit::Text(e.text),
@@ -460,7 +463,7 @@ impl App {
         let r = z.rect(e.rect);
         let typed = matches!(
             e.take,
-            Take::Num | Take::Any | Take::Text | Take::Thing | Take::Signal
+            Take::Num | Take::Field | Take::Any | Take::Text | Take::Thing | Take::Signal
         );
         let at = if typed {
             r.min
@@ -480,7 +483,10 @@ impl App {
                         set = color_picker(ui, &mut e.text);
                         return;
                     }
-                    let wide = if typed {
+                    let formula = matches!(e.take, Take::Num | Take::Field);
+                    let wide = if e.take == Take::Field {
+                        (r.width() + 30.0).max(460.0)
+                    } else if typed {
                         (r.width() + 30.0).max(140.0)
                     } else {
                         340.0
@@ -507,7 +513,10 @@ impl App {
                     if escape {
                         (done, keep) = (true, false);
                     }
-                    if matches!(e.take, Take::Num | Take::Any | Take::Text) {
+                    if formula {
+                        self.help(ui, &mut e, wide);
+                    }
+                    if formula || matches!(e.take, Take::Any | Take::Text) {
                         done |= enter;
                         return;
                     }
@@ -545,7 +554,6 @@ impl App {
         let picked = set.is_some();
         if let Some(id) = set {
             self.set_slot(e.block, &e.key, Lit::Text(id.clone()));
-            self.after_pick(&e, &id);
             keep = false;
         }
         // A click beside it ends it; those on the canvas are seen there.
@@ -561,23 +569,59 @@ impl App {
         }
     }
 
-    /// A new phenomenon gets the name of its entry, unless the user gave one.
-    fn after_pick(&mut self, e: &Edit, id: &str) {
-        if e.key != "id" && e.key != "place" {
-            return;
-        }
-        let label = |id: &str| echo_phenomena::find(id).map(|p| p.label.to_string());
-        let Some(new) = label(id) else { return };
-        let known: Vec<String> = echo_phenomena::entries().map(|p| p.label.into()).collect();
-        let Some(b) = self.project.block_mut(e.block) else {
-            return;
+    /// Under a formula: what is wrong with it, and words that begin like the last one.
+    fn help(&self, ui: &mut Ui, e: &mut Edit, wide: f32) {
+        ui.set_max_width(wide);
+        let scope = Scope {
+            project: &self.project,
+            inside: self.function_of(e.block),
         };
-        if let Some(s) = b.slots.get_mut("name")
-            && let Lit::Text(t) = &mut s.lit
-            && (t == "ろうそく" || known.contains(t))
-        {
-            *t = new.split(['（', '(']).next().unwrap_or(&new).to_string();
+        if number(&e.text).is_some() || e.text.trim().is_empty() {
+            return;
         }
+        if let Err(why) = scope.parse(&e.text) {
+            ui.label(egui::RichText::new(why).small().color(BAD));
+        }
+        let word: String = e
+            .text
+            .chars()
+            .rev()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        let word: String = word.chars().rev().collect();
+        if word.is_empty() || word.starts_with(|c: char| c.is_ascii_digit()) {
+            return;
+        }
+        let mut hit = formula::known_words(&scope);
+        hit.retain(|(w, _)| w.starts_with(&word) && *w != word);
+        for (w, about) in hit.iter().take(6) {
+            let text = format!("{w}　{about}");
+            if ui
+                .selectable_label(false, egui::RichText::new(text).small())
+                .clicked()
+            {
+                let name = w.split('(').next().unwrap_or(w);
+                e.text.truncate(e.text.len() - word.len());
+                e.text += name;
+                if w.contains('(') {
+                    e.text.push('(');
+                }
+                e.fresh = true;
+            }
+        }
+    }
+
+    /// Function whose steps hold a block.
+    fn function_of(&self, id: u64) -> Option<usize> {
+        let stack = self.project.stacks().find(|s| {
+            let mut here = false;
+            s.blocks
+                .iter()
+                .for_each(|b| b.visit(&mut |b| here |= b.id == id));
+            here
+        })?;
+        let f = stack.blocks.first()?.op.strip_prefix(DEFINE)?;
+        self.project.functions.iter().position(|g| g.id == f)
     }
 
     // Menu and keys.

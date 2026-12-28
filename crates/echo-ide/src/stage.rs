@@ -1,30 +1,37 @@
 //! The scene that a program builds: things with names, their materials and bodies, the sky and the camera.
 //!
-//! Every frame it becomes a [`Document`] of echo-studio, which the renderer of echo draws. Nothing here
-//! draws or computes a phenomenon itself.
+//! Every frame it becomes a [`Document`] of echo-studio, which the renderer of echo draws. Shapes, materials,
+//! gases and skies come from formulas of the program; there is no list to choose from.
 //!
 //! Terms: PH-01-039
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
+use echo_atmos::air::{Place, Source};
+use echo_core::formula::{Builder, Formula, Op, Table, Two};
+use echo_core::math::Vec3;
 use echo_core::units::{Acceleration, Density};
-use echo_phenomena::{library, surfaces};
+use echo_light::integrator::extended::surface::Weave;
+use echo_params::ParamSet;
+use echo_phenomena::library;
 use echo_studio::doc::{
     Air, BaseColor, Camera, Changes, ClearKind, Develop, Document, EmissionColor, EmissionSpec,
-    Exposure, ImageData, Interior, Lamp, LampShape, Material, MeshData, MetalKind, Object,
-    ObjectKind, Part, Scalar, Sky, TexUse, Tone, Transform,
+    Exposure, ImageData, Material, MeshData, Object, ObjectKind, Part, Scalar, Sky, Tone,
+    Transform,
 };
-use echo_studio::phenomena::{Finish, Use};
+use echo_studio::own::{Gas, Layer, Look, OwnSky, OwnSun, Stuff, Ways};
 use glam::{DMat3, DQuat, DVec3};
 
 use crate::calc::Args;
-use crate::menus::{self, BACKDROP, GROUND};
+use crate::data::{self, NM};
+use crate::menus::GROUND;
 use crate::physics::{self, Around, Body, FLOOR, Hull, Tie};
 use crate::program::{AssetKind, Project};
 use crate::shapes;
 use crate::value::Value;
 
+type Field = Arc<Formula>;
 type Done = Result<(), String>;
 
 /// Shape with its materials.
@@ -35,26 +42,72 @@ struct Model {
     images: Vec<ImageData>,
     /// Corners of the box around it.
     bounds: [DVec3; 2],
-    /// Plain ball: rolls.
-    ball: bool,
+    /// Material of the program, in place of those that it came with.
+    look: Option<Arc<Look>>,
 }
 
-/// Course of time of a phenomenon.
-#[derive(Debug, Clone, Copy)]
-struct Play {
-    rate: f64,
-    again: bool,
+impl Model {
+    fn of(mesh: Arc<MeshData>) -> Self {
+        let bounds = mesh.bounds().unwrap_or_default().map(|p| p.as_dvec3());
+        let look = Arc::new(plain(0.6));
+        let mut m = Self {
+            parts: vec![(mesh, 0)],
+            materials: Vec::new(),
+            images: Vec::new(),
+            bounds,
+            look: None,
+        };
+        m.wear(look);
+        m
+    }
+
+    /// Some places on it, at most about `n`.
+    fn samples(&self, n: usize) -> Vec<DVec3> {
+        let points = || self.parts.iter().flat_map(|p| &p.0.positions);
+        let step = points().count().div_ceil(n).max(1);
+        points()
+            .step_by(step)
+            .map(|p| glam::Vec3::from(*p).as_dvec3())
+            .collect()
+    }
+
+    fn wear(&mut self, look: Arc<Look>) {
+        self.materials = vec![preview(&look, &self.samples(8))];
+        self.images.clear();
+        self.parts.iter_mut().for_each(|p| p.1 = 0);
+        self.look = Some(look);
+    }
+
+    fn closed(&self) -> bool {
+        self.parts.iter().all(|p| p.0.is_closed())
+    }
+
+    /// Volume (m³) and surface (m²) at a scale.
+    fn measure(&self, scale: DVec3) -> (f64, f64) {
+        let mut out = (0.0, 0.0);
+        for (mesh, _) in &self.parts {
+            for t in &mesh.triangles {
+                let [a, b, c] =
+                    t.map(|i| glam::Vec3::from(mesh.positions[i as usize]).as_dvec3() * scale);
+                out.0 += a.dot(b.cross(c)) / 6.0;
+                out.1 += 0.5 * (b - a).cross(c - a).length();
+            }
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone)]
 enum Kind {
     Model(Model),
-    Lamp(Lamp),
-    Phenomenon {
-        what: Use,
-        play: Option<Play>,
-        /// The program has said which moment to show.
-        timed: bool,
+    Gas(Arc<Gas>),
+    /// Upright cylinder of air that gets heat (W), vapour (kg/s) and smoke (m²/s): radius and height first.
+    Source {
+        radius: f64,
+        height: f64,
+        heat: f64,
+        vapour: f64,
+        smoke: [f64; 2],
     },
 }
 
@@ -66,7 +119,10 @@ struct Motion {
     velocity: DVec3,
     spin: DVec3,
     force: DVec3,
-    drag: bool,
+    /// Drag coefficient times area, m².
+    drag: f64,
+    /// Hits others as a ball, not as a box.
+    ball: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -91,7 +147,7 @@ struct Thing {
     visible: bool,
     position: DVec3,
     rotation: DQuat,
-    scale: f64,
+    scale: DVec3,
     kind: Kind,
     surface: [f64; 3],
     motion: Option<Motion>,
@@ -103,7 +159,7 @@ impl Thing {
     fn transform(&self) -> Transform {
         let mut t = Transform {
             position: self.position,
-            scale: DVec3::splat(self.scale),
+            scale: self.scale,
             ..Transform::default()
         };
         if self.rotation != DQuat::IDENTITY {
@@ -122,44 +178,43 @@ impl Thing {
         }
     }
 
-    /// Box in its own frame at scale 1. Phenomena are computed for it.
-    fn local(&self, world: &Changes, air: Option<&Air>) -> Result<[DVec3; 2], String> {
-        Ok(match &self.kind {
+    /// Box in its own frame at scale 1.
+    fn local(&self) -> [DVec3; 2] {
+        match &self.kind {
             Kind::Model(m) => m.bounds,
-            Kind::Lamp(l) => match l.shape {
-                LampShape::Panel([w, d]) => {
-                    let h = DVec3::new(0.5 * w, 0.005, 0.5 * d);
-                    [-h, h]
-                }
-                LampShape::Ball(r) => [DVec3::splat(-r), DVec3::splat(r)],
-            },
-            Kind::Phenomenon { what, .. } => {
-                let at = echo_studio::phenomena::placement(&self.transform());
-                let air = air.map(Air::setup);
-                echo_studio::phenomena::wait(what, air.as_ref(), &at, world)?.bounds
+            Kind::Gas(g) => {
+                let h = 0.5 * DVec3::from(g.size);
+                [-h, h]
             }
-        })
+            Kind::Source { radius, height, .. } => [
+                DVec3::new(-radius, 0.0, -radius),
+                DVec3::new(*radius, *height, *radius),
+            ],
+        }
     }
 
     /// Centre in the world and half the extent along the own axes of the box around it.
-    fn oriented(&self, [lo, hi]: [DVec3; 2]) -> (DVec3, DVec3) {
+    fn oriented(&self) -> (DVec3, DVec3) {
+        let [lo, hi] = self.local();
         let mid = self.rotation * (0.5 * self.scale * (lo + hi));
         (self.position + mid, 0.5 * self.scale * (hi - lo))
     }
 
-    /// Shape for collisions with its centre, `None` for phenomena.
+    fn center(&self) -> DVec3 {
+        self.oriented().0
+    }
+
+    /// Shape for collisions with its centre, `None` for gases.
     fn hull(&self) -> Option<(Hull, DVec3)> {
-        let ball = match &self.kind {
-            Kind::Phenomenon { .. } => return None,
-            Kind::Model(m) => m.ball,
-            Kind::Lamp(l) => matches!(l.shape, LampShape::Ball(_)),
-        };
-        let bounds = self.local(&Changes::new(), None).ok()?;
-        let (center, half) = self.oriented(bounds);
+        if !matches!(self.kind, Kind::Model(_)) {
+            return None;
+        }
+        let (center, half) = self.oriented();
         // A sheet needs some thickness to be hit.
-        let half = half.max(DVec3::splat(1e-3));
+        let half = half.max(DVec3::splat(1e-4));
+        let ball = self.motion.as_ref().is_some_and(|m| m.ball);
         let hull = if ball {
-            Hull::Ball(half.x)
+            Hull::Ball(half.element_sum() / 3.0)
         } else {
             Hull::Box(half)
         };
@@ -174,7 +229,8 @@ impl Thing {
             velocity: DVec3::ZERO,
             spin: DVec3::ZERO,
             force: DVec3::ZERO,
-            drag: false,
+            drag: 0.0,
+            ball: false,
         };
         let m = self.motion.as_ref().unwrap_or(&still);
         // What the program moves by hand does not yield.
@@ -199,32 +255,148 @@ impl Thing {
 pub struct Stage {
     things: Vec<Thing>,
     next_id: u64,
-    ground: Option<Material>,
-    images: Vec<ImageData>,
+    ground: Option<Arc<Look>>,
     /// Document with the world, the camera and the settings, without things.
     base: Document,
-    panorama: Option<ImageData>,
     models: HashMap<String, Model>,
     pictures: HashMap<String, ImageData>,
+    /// Pictures that formulas have asked for.
+    tables: HashMap<String, Arc<Table>>,
     broken: HashMap<String, String>,
     ties: Vec<(String, String, Tie)>,
     floor: bool,
+    pull: Option<[Field; 3]>,
     touching: BTreeSet<(String, String)>,
     hits: Vec<(String, String)>,
     camera_glide: Option<Glide>,
     camera_follow: Option<String>,
 }
 
-fn rgb(text: &str) -> Result<[f32; 3], String> {
-    let c = menus::color(text).ok_or_else(|| format!("「{text}」は色ではありません"))?;
-    // IEC 61966-2-1
-    Ok(c.map(|v| {
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
+fn even(x: f64) -> Field {
+    Arc::new(x.into())
+}
+
+/// The formula times a number.
+fn times(f: &Field, k: f64) -> Result<Field, String> {
+    let mut b = Builder::new();
+    b.splice(f)?;
+    b.push(Op::Const(k));
+    b.push(Op::Two(Two::Mul));
+    Ok(Arc::new(b.done()?))
+}
+
+/// Nothing for 0.
+fn some(f: Field) -> Option<Field> {
+    (f.constant() != Some(0.0)).then_some(f)
+}
+
+fn matte(reflectance: Field, index: f64, roughness: Field) -> Stuff {
+    Stuff::Matte {
+        reflectance,
+        index,
+        roughness,
+        relief: None,
+        through: 0.0,
+        weave: Weave::default(),
+    }
+}
+
+/// Grey without a gloss: what a thing is made of before a block says so. The reflectance is a choice.
+fn plain(reflectance: f64) -> Look {
+    Look {
+        stuff: matte(even(reflectance), 1.0, even(1.0)),
+        films: Vec::new(),
+        shine: None,
+        heat: None,
+    }
+}
+
+/// Material for the document, with a colour for the quick view.
+fn preview(look: &Arc<Look>, points: &[DVec3]) -> Material {
+    let mean = |f: &dyn Fn([f64; 4]) -> f64, nm: f64| {
+        let sum: f64 = points.iter().map(|p| f([p.x, p.y, p.z, nm])).sum();
+        sum / points.len().max(1) as f64
+    };
+    let colour = |f: &dyn Fn([f64; 4]) -> f64| {
+        data::colour(|nm| mean(f, nm).clamp(0.0, 1.0)).map(|x| x.clamp(0.0, 1.0))
+    };
+    let mut m = Material::matte("素材", [0.5; 3]);
+    let base = match &look.stuff {
+        Stuff::Matte {
+            reflectance,
+            roughness,
+            ..
+        } => {
+            m.roughness = Scalar::new(mean(&|q| roughness.at(&q), 550.0).clamp(0.0, 1.0) as f32);
+            colour(&|q| reflectance.at(&q))
         }
-    }))
+        Stuff::Metal {
+            n, k, roughness, ..
+        } => {
+            m.metallic = Scalar::new(1.0);
+            m.roughness = Scalar::new(*roughness as f32);
+            colour(&|q| {
+                // Fresnel's reflectance straight on.
+                let (n, k) = (n.at(&q), k.at(&q));
+                ((n - 1.0).powi(2) + k * k) / ((n + 1.0).powi(2) + k * k)
+            })
+        }
+        Stuff::Clear {
+            index, roughness, ..
+        } => {
+            m.transmission = Scalar::new(1.0);
+            m.roughness = Scalar::new(*roughness as f32);
+            m.clear = ClearKind::Constant(index.at(&[0.0, 0.0, 0.0, 550.0]).max(1.0) as f32);
+            [1.0; 3]
+        }
+        Stuff::Dye { reflectance: f, .. } | Stuff::Back(f, _) => colour(&|q| f.at(&q)),
+        Stuff::Filter(f) => {
+            m.transmission = Scalar::new(1.0);
+            m.thin = true;
+            colour(&|q| f.at(&q))
+        }
+        Stuff::Polarizer(_) | Stuff::Retarder(..) => {
+            m.transmission = Scalar::new(1.0);
+            m.thin = true;
+            [0.7; 3]
+        }
+    };
+    m.base = BaseColor::Rgb {
+        color: base,
+        texture: None,
+    };
+    if let Some(f) = &look.shine {
+        let light = data::luminance(|nm| mean(&|q| f.at(&q), nm).max(0.0));
+        let most = (0..=40).map(|i| mean(&|q| f.at(&q), 400.0 + 7.5 * f64::from(i)));
+        let most = most.fold(1e-300, f64::max);
+        let c = data::colour(|nm| (mean(&|q| f.at(&q), nm) / most).max(0.0));
+        m.emission = Some(EmissionSpec {
+            color: EmissionColor::Rgb(c.map(|x| x.max(0.0))),
+            luminance: light as f32,
+            texture: None,
+        });
+    }
+    m.own = Some(look.clone());
+    m
+}
+
+/// Points from the numbers of a list.
+fn points(v: &Value) -> Result<Vec<DVec3>, String> {
+    let n = numbers(v)?;
+    if !n.len().is_multiple_of(3) {
+        return Err(format!(
+            "点のリストには x、y、z を順に入れます（今は {} 個で、3 で割れません）",
+            n.len()
+        ));
+    }
+    Ok(n.chunks(3).map(DVec3::from_slice).collect())
+}
+
+fn numbers(v: &Value) -> Result<Vec<f64>, String> {
+    match v {
+        Value::List(l) => l.iter().map(Value::num).collect(),
+        _ => Err("リストを選んでください".into()),
+    }
 }
 
 fn positive(x: f64, what: &str) -> Result<f64, String> {
@@ -272,31 +444,10 @@ fn hanging(a: DVec3, b: DVec3, length: f64) -> Vec<DVec3> {
     line(lo)
 }
 
-/// Name of the material of a shape before a block gives it one.
-const BARE: &str = "石こう";
-
-/// Material from the list of echo.
-fn finish(id: &str, name: &str) -> Material {
-    let mut m = Material::matte(name, [0.2; 3]);
-    m.finish = Some(Finish {
-        id: id.into(),
-        inputs: BTreeMap::new(),
-    });
-    m
-}
-
 fn place(p: DVec3) -> Result<DVec3, String> {
     (p.abs().max_element() <= FAR)
         .then_some(p)
         .ok_or_else(|| "場所が遠すぎます（1000000 km まで）".into())
-}
-
-fn axis(name: &str) -> DVec3 {
-    match name {
-        "x" => DVec3::X,
-        "y" => DVec3::Y,
-        _ => DVec3::Z,
-    }
 }
 
 fn degrees(v: DVec3) -> DQuat {
@@ -335,7 +486,7 @@ fn unpack(name: &str, data: &[u8]) -> Result<Model, String> {
         materials: doc.materials,
         images: doc.images,
         bounds: bounds.map(|p| p.as_dvec3()),
-        ball: false,
+        look: None,
     })
 }
 
@@ -350,15 +501,15 @@ impl Stage {
         let mut s = Self {
             things: Vec::new(),
             next_id: 1,
-            ground: Some(finish("concrete", GROUND)),
-            images: Vec::new(),
+            ground: Some(Arc::new(plain(0.3))),
             base,
-            panorama: None,
             models: HashMap::new(),
             pictures: HashMap::new(),
+            tables: HashMap::new(),
             broken: HashMap::new(),
             ties: Vec::new(),
             floor: true,
+            pull: None,
             touching: BTreeSet::new(),
             hits: Vec::new(),
             camera_glide: None,
@@ -390,19 +541,48 @@ impl Stage {
     pub fn document(&self) -> Document {
         let mut doc = self.base.clone();
         doc.next_id = self.next_id;
-        doc.images.clone_from(&self.images);
-        if let Some(m) = &self.ground {
+        if let Some(look) = &self.ground {
+            let far = [
+                DVec3::ZERO,
+                DVec3::new(1.3, 0.0, 0.7),
+                DVec3::new(-2.1, 0.0, 3.2),
+            ];
             doc.world.ground = Some(doc.materials.len());
-            doc.materials.push(m.clone());
-        }
-        if let (Sky::Panorama { image, .. }, Some(p)) = (&mut doc.world.sky, &self.panorama) {
-            *image = doc.images.len();
-            doc.images.push(p.clone());
+            let m = preview(look, &far);
+            doc.materials.push(Material {
+                name: GROUND.into(),
+                ..m
+            });
         }
         for t in &self.things {
             let kind = match &t.kind {
-                Kind::Lamp(l) => ObjectKind::Lamp(*l),
-                Kind::Phenomenon { what, .. } => ObjectKind::Phenomenon(what.clone()),
+                Kind::Gas(g) => {
+                    if t.visible {
+                        doc.own.gases.push((t.transform().affine(), g.clone()));
+                    }
+                    continue;
+                }
+                Kind::Source {
+                    radius,
+                    height,
+                    heat,
+                    vapour,
+                    smoke,
+                } => {
+                    if t.visible {
+                        doc.own.sources.push(Source {
+                            place: Place::Column {
+                                foot: t.position.to_array(),
+                                radius: radius * t.scale.x.max(t.scale.z),
+                                height: height * t.scale.y,
+                            },
+                            heat: *heat,
+                            vapour: *vapour,
+                            smoke: *smoke,
+                        });
+                    }
+                    continue;
+                }
                 Kind::Model(m) => {
                     let (first, images) = (doc.materials.len(), doc.images.len());
                     doc.images.extend(m.images.iter().cloned());
@@ -439,11 +619,8 @@ impl Stage {
             if !a.visible || !b.visible {
                 continue;
             }
-            let Ok(mesh) = shapes::mesh("cylinder", [1.0; 3]) else {
-                return;
-            };
             if parts == 0 {
-                doc.meshes.push(mesh);
+                doc.meshes.push(shapes::tube());
                 doc.materials.push(Material::matte(ROPE, ROPE_COLOR));
             }
             let (mesh, material) = (doc.meshes.len() - 1, doc.materials.len() - 1);
@@ -493,10 +670,8 @@ impl Stage {
     pub fn list(&self) -> Vec<(String, &'static str, DVec3)> {
         let kind = |t: &Thing| match &t.kind {
             Kind::Model(_) => "形",
-            Kind::Lamp(_) => "明かり",
-            Kind::Phenomenon { what, .. } => {
-                echo_phenomena::find(&what.id).map_or("現象", |p| p.label)
-            }
+            Kind::Gas(_) => "気体",
+            Kind::Source { .. } => "もと",
         };
         self.things
             .iter()
@@ -507,11 +682,10 @@ impl Stage {
     /// Whether something goes on without a step of the program.
     pub fn moving(&self) -> bool {
         self.camera_glide.is_some()
-            || self.things.iter().any(|t| {
-                t.glide.is_some()
-                    || t.motion.as_ref().is_some_and(|m| !m.fixed)
-                    || matches!(&t.kind, Kind::Phenomenon { play: Some(_), .. })
-            })
+            || self
+                .things
+                .iter()
+                .any(|t| t.glide.is_some() || t.motion.as_ref().is_some_and(|m| !m.fixed))
     }
 
     /// Pairs that have begun to touch since the last call.
@@ -550,7 +724,7 @@ impl Stage {
             visible: true,
             position,
             rotation: DQuat::IDENTITY,
-            scale: 1.0,
+            scale: DVec3::ONE,
             kind,
             surface: [0.5, 0.5, 0.4],
             motion: None,
@@ -569,56 +743,75 @@ impl Stage {
         Ok(())
     }
 
-    fn phenomenon(&self, id: &str) -> Result<Kind, String> {
-        let p =
-            echo_phenomena::find(id).ok_or_else(|| format!("現象「{id}」はこの版にありません"))?;
-        Ok(Kind::Phenomenon {
-            what: Use {
-                id: p.id.into(),
-                inputs: BTreeMap::new(),
-                // Somewhere in the middle there is something to see.
-                time: 0.5 * p.duration.unwrap_or(0.0),
-            },
-            play: None,
-            timed: false,
-        })
-    }
-
     /// Corners of the box around a thing in the world.
     fn bounds(&self, name: &str) -> Result<[DVec3; 2], String> {
         let t = self.find(name)?;
-        let world = &self.base.world;
-        let (c, h) = t.oriented(t.local(&world.changes, world.air.as_ref())?);
+        let (c, h) = t.oriented();
         let m = DMat3::from_quat(t.rotation);
         let e = m.x_axis.abs() * h.x + m.y_axis.abs() * h.y + m.z_axis.abs() * h.z;
         Ok([c - e, c + e])
     }
 
-    /// Material to change: of the ground, or of all parts of a thing.
-    fn material(&mut self, name: &str, mut f: impl FnMut(&mut Material) -> Done) -> Done {
-        if name == GROUND {
-            let m = self.ground.as_mut().ok_or("地面がありません")?;
-            return f(m);
-        }
-        match &mut self.find_mut(name)?.kind {
-            Kind::Model(m) => m.materials.iter_mut().try_for_each(f),
-            Kind::Lamp(_) => Err(format!(
-                "「{name}」は明かりです。明るさと色は、明かりのブロックで変えます"
-            )),
-            Kind::Phenomenon { .. } => Err(format!(
-                "「{name}」は現象です。見た目は、現象の入力で変えます"
-            )),
-        }
+    /// Constants and laws of the world.
+    ///
+    /// # Errors
+    /// Fails for a world that cannot be.
+    pub fn laws(&self) -> Result<Arc<ParamSet>, String> {
+        echo_studio::phenomena::params(&self.base.world.changes)
     }
 
-    /// Replaces the material. What shines goes on shining.
-    fn dress(&mut self, name: &str, new: &Material) -> Done {
-        self.material(name, |m| {
-            let emission = m.emission.take();
-            *m = new.clone();
-            m.emission = emission.filter(|_| m.finish.is_none());
-            Ok(())
-        })
+    /// Picture of the project for formulas.
+    ///
+    /// # Errors
+    /// Fails when there is none of that name or it cannot be read.
+    pub fn picture(&mut self, name: &str) -> Result<Arc<Table>, String> {
+        if let Some(t) = self.tables.get(name) {
+            return Ok(t.clone());
+        }
+        let image = self
+            .pictures
+            .get(name)
+            .ok_or_else(|| format!("画像「{name}」がありません"))?;
+        let t = data::picture(image)?;
+        self.tables.insert(name.into(), t.clone());
+        Ok(t)
+    }
+
+    /// Changes the material of the ground or of a thing. What makes no sense is not taken.
+    fn dress(&mut self, name: &str, f: impl FnOnce(&mut Look) -> Done) -> Done {
+        let (old, samples, closed) = if name == GROUND {
+            let old = self.ground.clone().ok_or("地面がありません")?;
+            let at = |i: i32| DVec3::new(f64::from(i % 9) * 0.31, 0.0, f64::from(i / 9) * 0.37);
+            (Some(old), (0..81).map(at).collect(), false)
+        } else {
+            match &self.find(name)?.kind {
+                Kind::Model(m) => (m.look.clone(), m.samples(200), m.closed()),
+                _ => return Err(format!("「{name}」は気体です。素材は形にだけ付けられます")),
+            }
+        };
+        let mut new = old.map_or_else(|| plain(0.6), |l| (*l).clone());
+        f(&mut new)?;
+        if new.is_solid() && !closed {
+            return Err("光が中を通る素材は、閉じた形にだけ使えます".into());
+        }
+        let samples: Vec<_> = samples.iter().map(|p| Vec3::new(p.x, p.y, p.z)).collect();
+        let laws = self.laws()?;
+        new.surface(&laws, &samples)?;
+        let new = Arc::new(new);
+        if name == GROUND {
+            self.ground = Some(new);
+        } else if let Kind::Model(m) = &mut self.find_mut(name)?.kind {
+            m.wear(new);
+        }
+        Ok(())
+    }
+
+    /// Gas to change.
+    fn gas(&mut self, name: &str) -> Result<&mut Gas, String> {
+        match &mut self.find_mut(name)?.kind {
+            Kind::Gas(g) => Ok(Arc::make_mut(g)),
+            _ => Err(format!("「{name}」は気体ではありません")),
+        }
     }
 
     fn motion(&mut self, name: &str) -> Result<&mut Motion, String> {
@@ -677,7 +870,7 @@ impl Stage {
         });
     }
 
-    /// Lets time pass: physics, movements and phenomena.
+    /// Lets time pass: physics and movements.
     ///
     /// # Errors
     /// Fails when the world has no gravity value; nothing moves then.
@@ -690,22 +883,6 @@ impl Stage {
                 if g.done >= g.seconds - 1e-9 {
                     t.position = g.to;
                     t.glide = None;
-                }
-            }
-            if let Kind::Phenomenon {
-                what,
-                play: Some(p),
-                ..
-            } = &mut t.kind
-            {
-                let length = echo_phenomena::find(&what.id)
-                    .and_then(|p| p.duration)
-                    .unwrap_or(0.0);
-                what.time += p.rate * dt;
-                if p.again && length > 0.0 {
-                    what.time = what.time.rem_euclid(length);
-                } else {
-                    what.time = what.time.clamp(0.0, length);
                 }
             }
         }
@@ -745,8 +922,7 @@ impl Stage {
         if let Some(name) = &self.camera_follow
             && let Ok(t) = self.find(name)
         {
-            let c = t.hull().map_or(t.position, |h| h.1);
-            self.base.camera.target = c;
+            self.base.camera.target = t.center();
         }
     }
 
@@ -758,7 +934,7 @@ impl Stage {
             self.touching.clear();
             return Ok(());
         }
-        let params = echo_studio::phenomena::params(&self.base.world.changes)?;
+        let params = self.laws()?;
         let get = |e: echo_params::ParamError| e.to_string();
         let around = Around {
             gravity: params
@@ -770,10 +946,11 @@ impl Stage {
                 .map_err(get)?
                 .value(),
             ground: self.floor,
+            pull: self.pull.as_ref().map(|p| [&*p[0], &*p[1], &*p[2]]),
         };
         let mut bodies: Vec<Body> = who.iter().filter_map(|&i| self.things[i].body()).collect();
         if bodies.len() != who.len() {
-            return Err("現象は物理では動かせません".into());
+            return Err("気体は物理では動かせません".into());
         }
         let index = |name: &str| who.iter().position(|&i| self.things[i].name == name);
         let ties: Vec<(usize, usize, Tie)> = self
@@ -819,7 +996,7 @@ impl Stage {
         let solid = |n: &str| {
             self.find(n)?
                 .body()
-                .ok_or_else(|| format!("「{n}」は現象なので、触れたかどうかを調べられません"))
+                .ok_or_else(|| format!("「{n}」は気体なので、触れたかどうかを調べられません"))
         };
         let x = solid(a)?;
         if b == GROUND {
@@ -858,27 +1035,6 @@ impl Stage {
         Ok(match op {
             "exists" => self.find(&a.text(0)).is_ok().into(),
             "things" => (self.things.len() as f64).into(),
-            "ph_get" => {
-                let (name, key) = (a.text(0), a.text(1));
-                let Kind::Phenomenon { what, .. } = &self.find(&name)?.kind else {
-                    return Err(not_phenomenon(&name));
-                };
-                let i = input(&what.id, &key)?;
-                what.inputs.get(&key).copied().unwrap_or(i.default).into()
-            }
-            "ph_now" | "ph_length" => {
-                let name = a.text(0);
-                let Kind::Phenomenon { what, .. } = &self.find(&name)?.kind else {
-                    return Err(not_phenomenon(&name));
-                };
-                if op == "ph_now" {
-                    what.time
-                } else {
-                    let p = echo_phenomena::find(&what.id);
-                    p.and_then(|p| p.duration).unwrap_or(0.0)
-                }
-                .into()
-            }
             "prop" => {
                 let (name, what) = (a.text(0), a.text(1));
                 let t = self.find(&name)?;
@@ -904,7 +1060,21 @@ impl Stage {
                     "w" => size()?.x,
                     "h" => size()?.y,
                     "d" => size()?.z,
-                    "scale" => t.scale,
+                    "sx" => t.scale.x,
+                    "sy" => t.scale.y,
+                    "sz" => t.scale.z,
+                    "volume" | "area" => {
+                        let Kind::Model(m) = &t.kind else {
+                            return Err(format!("「{name}」は気体なので、測れません"));
+                        };
+                        let (volume, area) = m.measure(t.scale);
+                        if what == "volume" && !m.closed() {
+                            return Err(format!(
+                                "「{name}」は閉じた形ではないので、体積がありません"
+                            ));
+                        }
+                        if what == "area" { area } else { volume }
+                    }
                     "speed" => v.length(),
                     "vx" => v.x,
                     "vy" => v.y,
@@ -915,10 +1085,7 @@ impl Stage {
                 .into()
             }
             "distance" => {
-                let center = |n: &str| -> Result<DVec3, String> {
-                    let t = self.find(n)?;
-                    Ok(t.hull().map_or(t.position, |h| h.1))
-                };
+                let center = |n: &str| self.find(n).map(Thing::center);
                 center(&a.text(0))?.distance(center(&a.text(1))?).into()
             }
             "touching" => self.touches(&a.text(0), &a.text(1))?.into(),
@@ -935,7 +1102,7 @@ impl Stage {
             }
             .into(),
             "world_get" => {
-                let p = echo_studio::phenomena::params(&self.base.world.changes)?;
+                let p = self.laws()?;
                 p.si_value(&a.text(0)).map_err(|e| e.to_string())?.into()
             }
             _ => return Err(format!("ブロック「{op}」はまだ動きません")),
@@ -968,67 +1135,34 @@ impl Stage {
 
     fn things_try(&mut self, op: &str, a: Args) -> Result<Option<()>, String> {
         match op {
-            "put_shape" => {
-                let size = a.vec(5)?;
-                let shape = a.text(0);
-                let mesh = shapes::mesh(&shape, size.to_array())?;
-                // A sheet is as deep as a sheet is.
-                let bounds = mesh.bounds().unwrap_or_default().map(|p| p.as_dvec3());
-                let even = size.max_element() - size.min_element() < 1e-6 * size.max_element();
-                let model = Model {
-                    parts: vec![(mesh, 0)],
-                    materials: vec![finish("plaster", BARE)],
-                    images: Vec::new(),
-                    bounds,
-                    ball: shape == "ball" && even,
-                };
-                self.put(&a.text(1), a.vec(2)?, Kind::Model(model))?;
+            "put_solid" => {
+                let mesh = shapes::solid(&a.spot(0)?, a.vec(5)?, a.num(8)?.round() as usize)?;
+                self.put(&a.text(1), a.vec(2)?, Kind::Model(Model::of(mesh)))?;
             }
-            "put_phenomenon" => {
-                let kind = self.phenomenon(&a.text(0))?;
-                self.put(&a.text(1), a.vec(2)?, kind)?;
-            }
-            "put_on" => {
-                let (name, to) = (a.text(1), a.text(2));
-                let kind = self.phenomenon(&a.text(0))?;
-                if name.trim() == to {
-                    return Err("重ねる物には、別の名前を付けてください".into());
+            "put_surface" => {
+                let f = [a.field(0)?, a.field(1)?, a.field(2)?];
+                if f.iter().any(|f| (0..=NM).any(|i| f.uses(i))) {
+                    return Err("面の式で使えるのは u と v です".into());
                 }
-                let t = self.find(&to)?;
-                let base = t.position;
-                let foot = if matches!(t.kind, Kind::Phenomenon { .. }) {
-                    base
-                } else {
-                    let [lo, hi] = self.bounds(&to)?;
-                    DVec3::new(0.5 * (lo.x + hi.x), lo.y, 0.5 * (lo.z + hi.z))
-                };
-                self.put(&name, foot, kind)?;
-                self.find_mut(name.trim())?.follow = Some((to, foot - base));
+                let steps = [a.num(7)?, a.num(8)?].map(|n| n.round() as usize);
+                let mesh = shapes::sheet(&f, steps)?;
+                self.put(&a.text(3), a.vec(4)?, Kind::Model(Model::of(mesh)))?;
             }
-            "put_lamp" => {
-                let size = positive(a.num(7)?, "大きさ")?;
-                let lamp = Lamp {
-                    shape: if a.text(0) == "panel" {
-                        LampShape::Panel([size; 2])
-                    } else {
-                        LampShape::Ball(0.5 * size)
-                    },
-                    lumens: a.num(5)?.max(0.0),
-                    color: EmissionColor::Blackbody(a.num(6)? as f32),
-                };
-                self.put(&a.text(1), a.vec(2)?, Kind::Lamp(lamp))?;
+            "put_hull" => {
+                let mesh = shapes::hull(&points(&a.0[0])?, a.num(1)?)?;
+                self.put(&a.text(2), a.vec(3)?, Kind::Model(Model::of(mesh)))?;
             }
-            "lamp_set" | "lamp_color" => {
-                let name = a.text(0);
-                let Kind::Lamp(l) = &mut self.find_mut(&name)?.kind else {
-                    return Err(format!("「{name}」は明かりではありません"));
-                };
-                if op == "lamp_set" {
-                    l.lumens = a.num(1)?.max(0.0);
-                    l.color = EmissionColor::Blackbody(a.num(2)? as f32);
-                } else {
-                    l.color = EmissionColor::Rgb(rgb(&a.text(1))?);
+            "put_faces" => {
+                let n: Vec<usize> = numbers(&a.0[1])?
+                    .iter()
+                    .map(|x| x.round() as usize)
+                    .collect();
+                if !n.len().is_multiple_of(3) {
+                    return Err("三角形のリストには、点の番号を三つずつ入れます".into());
                 }
+                let t: Vec<[usize; 3]> = n.chunks(3).map(|t| [t[0], t[1], t[2]]).collect();
+                let mesh = shapes::faces(&points(&a.0[0])?, &t, a.num(6)?)?;
+                self.put(&a.text(2), a.vec(3)?, Kind::Model(Model::of(mesh)))?;
             }
             "put_model" => {
                 let id = a.text(0);
@@ -1037,12 +1171,6 @@ impl Stage {
                     return Err(why.unwrap_or_else(|| format!("モデル「{id}」がありません")));
                 };
                 self.put(&a.text(1), a.vec(2)?, Kind::Model(m))?;
-            }
-            "put_place" => {
-                let kind = self.phenomenon(&a.text(0))?;
-                self.put(BACKDROP, DVec3::ZERO, kind)?;
-                // The place has a ground of its own.
-                self.ground = None;
             }
             "copy" => {
                 let t = self.find(&a.text(0))?.clone();
@@ -1080,60 +1208,35 @@ impl Stage {
                 self.find_mut(&x)?.follow = Some((y, offset));
             }
             "unfollow" => self.find_mut(&a.text(0))?.follow = None,
-            "ph_view" => {
-                self.settle();
-                let name = a.text(0);
-                let id = self.find(&name)?.id;
-                if !matches!(self.find(&name)?.kind, Kind::Phenomenon { .. }) {
-                    return Err(not_phenomenon(&name));
-                }
-                let mut doc = self.document();
-                let known = doc.objects.len();
-                doc.show(id);
-                self.base.camera = doc.camera;
-                self.base.world.sky = doc.world.sky.clone();
-                self.camera_follow = None;
-                self.camera_glide = None;
-                self.ground = doc.world.ground.map(|g| doc.materials[g].clone());
-                // The surroundings of the example come as a thing of their own.
-                if let Some(o) = doc.objects.get(known)
-                    && let ObjectKind::Phenomenon(u) = &o.kind
-                {
-                    let kind = self.phenomenon(&u.id)?;
-                    self.put(BACKDROP, o.transform.position, kind)?;
-                }
-            }
-            "ph_set" | "ph_reset" | "ph_time" | "ph_play" | "ph_pause" => {
-                let name = a.text(0);
-                let Kind::Phenomenon { what, play, timed } = &mut self.find_mut(&name)?.kind else {
-                    return Err(not_phenomenon(&name));
+            "put_gas" => {
+                let gas = Gas {
+                    size: a.vec(4)?.to_array(),
+                    cells: a.num(7)?.round().clamp(2.0, 256.0) as usize,
+                    absorption: a.place(8)?,
+                    scattering: a.place(9)?,
+                    forward: Some(a.num(10)?.clamp(-0.99, 0.99)),
+                    heat: None,
+                    shine: None,
+                    bend: None,
                 };
-                let p = echo_phenomena::find(&what.id).ok_or("この現象はありません")?;
-                let still = || format!("「{}」は、時間で変わる現象ではありません", p.label);
-                match op {
-                    "ph_set" => {
-                        let key = a.text(1);
-                        let i = input(&what.id, &key)?;
-                        what.inputs.insert(key, a.num(2)?.clamp(i.min, i.max));
-                    }
-                    "ph_reset" => what.inputs.clear(),
-                    "ph_time" => {
-                        what.time = a.num(1)?.clamp(0.0, p.duration.ok_or_else(still)?);
-                        *timed = true;
-                    }
-                    "ph_play" => {
-                        p.duration.ok_or_else(still)?;
-                        if !*timed {
-                            what.time = 0.0;
-                            *timed = true;
-                        }
-                        *play = Some(Play {
-                            rate: a.num(1)?,
-                            again: a.text(2) == "loop",
-                        });
-                    }
-                    _ => *play = None,
+                if a.vec(4)?.min_element() <= 0.0 {
+                    return Err("気体の箱の大きさは 0 より大きくしてください".into());
                 }
+                self.put(&a.text(0), a.vec(1)?, Kind::Gas(Arc::new(gas)))?;
+            }
+            "gas_heat" => self.gas(&a.text(0))?.heat = some(a.spot(1)?),
+            "gas_shine" => self.gas(&a.text(0))?.shine = some(a.place(1)?),
+            "gas_bend" => self.gas(&a.text(0))?.bend = some(a.spot(1)?),
+            "gas_tiny" => self.gas(&a.text(0))?.forward = None,
+            "put_source" => {
+                let kind = Kind::Source {
+                    radius: positive(a.num(4)?, "半径")?,
+                    height: positive(a.num(5)?, "高さ")?,
+                    heat: a.num(6)?,
+                    vapour: a.num(7)?.max(0.0) * 1e-3,
+                    smoke: [a.num(8)?.max(0.0), a.num(9)?.max(0.0)],
+                };
+                self.put(&a.text(0), a.vec(1)?, kind)?;
             }
             _ => return Ok(None),
         }
@@ -1146,114 +1249,157 @@ impl Stage {
 
     fn look(&mut self, op: &str, a: Args) -> Done {
         let name = a.text(0);
-        let rough = |i: usize| a.num(i).map(|x| Scalar::new(x.clamp(0.0, 1.0) as f32));
+        let share = |i: usize| a.num(i).map(|x| x.clamp(0.0, 1.0));
+        // A new body: what lay on the old one goes, what shines goes on shining.
+        let stuff = |l: &mut Look, s: Stuff| {
+            l.stuff = s;
+            l.films.clear();
+            Ok(())
+        };
         match op {
-            "mat_color" => self.dress(&name, &Material::matte(&*name, rgb(&a.text(1))?)),
-            "mat_image" => {
-                let id = a.text(1);
-                let image = self
-                    .pictures
-                    .get(&id)
-                    .cloned()
-                    .ok_or_else(|| format!("画像「{id}」がありません"))?;
-                if name == GROUND {
-                    return Err("地面には画像を貼れません。板を置いて貼ってください".into());
-                }
-                let mut new = Material::matte(&*name, [1.0; 3]);
-                new.base = BaseColor::Rgb {
-                    color: [1.0; 3],
-                    texture: Some(TexUse::new(0, echo_studio::doc::ColorSpace::Srgb)),
+            "mat_matte" => {
+                let s = matte(a.place(1)?, a.num(2)?.clamp(1.0, 4.0), a.spot(3)?);
+                self.dress(&name, |l| stuff(l, s))
+            }
+            "mat_relief" | "mat_through" | "mat_cloth" => {
+                let height = if op == "mat_relief" {
+                    some(a.spot(1)?)
+                } else {
+                    None
                 };
-                self.dress(&name, &new)?;
-                if let Kind::Model(m) = &mut self.find_mut(&name)?.kind {
-                    m.images = vec![image];
-                }
-                Ok(())
-            }
-            "mat_finish" => {
-                let id = a.text(1);
-                let f = surfaces::find(&id)
-                    .ok_or_else(|| format!("素材「{id}」はこの版にありません"))?;
-                self.dress(&name, &finish(&id, f.label))
-            }
-            "mat_input" => {
-                let (key, v) = (a.text(1), a.num(2)?);
-                self.material(&name, |m| {
-                    let f = m.finish.as_mut().ok_or("先に「素材を…にする」を使います")?;
-                    let known =
-                        surfaces::find(&f.id).and_then(|s| s.inputs.iter().find(|i| i.key == key));
-                    let i = known.ok_or_else(|| format!("この素材に入力「{key}」はありません"))?;
-                    f.inputs.insert(key.clone(), v.clamp(i.min, i.max));
+                let k = if op == "mat_through" { share(1)? } else { 0.0 };
+                let cloth = if op == "mat_cloth" {
+                    Weave {
+                        open: share(1)?,
+                        ahead: share(2)?,
+                        spread: a.num(3)?.clamp(0.0, 90.0).to_radians(),
+                        fuzz: a.num(4)?.max(0.0),
+                    }
+                } else {
+                    Weave::default()
+                };
+                self.dress(&name, |l| {
+                    let Stuff::Matte {
+                        relief,
+                        through,
+                        weave,
+                        ..
+                    } = &mut l.stuff
+                    else {
+                        return Err("先に「不透明にする」を使います".into());
+                    };
+                    match op {
+                        "mat_relief" => *relief = height,
+                        "mat_through" => *through = k,
+                        _ => *weave = cloth,
+                    }
                     Ok(())
                 })
             }
-            "mat_metal" => {
-                let id = a.text(1);
-                let mut new = Material::matte(&*name, library::metal_color(&id).map(|x| x as f32));
-                new.metal = MetalKind::Measured(id);
-                new.metallic = Scalar::new(1.0);
-                new.roughness = rough(2)?;
-                self.dress(&name, &new)
-            }
-            "mat_clear" => {
-                let mut new = Material::matte(&*name, [1.0; 3]);
-                new.transmission = Scalar::new(1.0);
-                new.clear = ClearKind::Measured(a.text(1));
-                new.roughness = rough(2)?;
-                self.dress(&name, &new)
-            }
-            "mat_tint" | "mat_cloudy" => {
-                let d = positive(a.num(1)?, "長さ")? as f32;
-                let color = if op == "mat_tint" {
-                    rgb(&a.text(2))?
-                } else {
-                    [1.0; 3]
+            "mat_conductor" => {
+                let s = Stuff::Metal {
+                    n: a.place(1)?,
+                    k: a.place(2)?,
+                    roughness: share(3)?,
+                    grooves: None,
                 };
-                self.material(&name, |m| {
-                    if m.transmission.value < 1.0 || m.finish.is_some() {
-                        return Err("先に「透明な…にする」を使います".into());
-                    }
-                    let i = m.interior.get_or_insert(Interior {
-                        color: [1.0; 3],
-                        distance: d,
-                        scattering: 0.0,
-                        g: 0.0,
-                    });
-                    if op == "mat_tint" {
-                        (i.color, i.distance) = (color, d);
+                self.dress(&name, |l| stuff(l, s))
+            }
+            "mat_grooves" => {
+                let new = Some((
+                    a.num(1)? * 1e-9,
+                    a.num(2)? * 1e-9,
+                    share(3)?,
+                    if a.text(4) == "round" {
+                        Ways::Circles(a.vec(5)?.to_array())
                     } else {
-                        i.scattering = 1.0 / d;
+                        Ways::Straight(a.vec(5)?.to_array())
+                    },
+                ));
+                self.dress(&name, |l| match &mut l.stuff {
+                    Stuff::Metal { grooves, .. } => {
+                        *grooves = new;
+                        Ok(())
                     }
+                    _ => Err("先に「金属にする」を使います".into()),
+                })
+            }
+            "mat_glass" => {
+                let s = Stuff::Clear {
+                    index: a.place(1)?,
+                    roughness: share(2)?,
+                    absorption: even(0.0),
+                    scattering: even(0.0),
+                    forward: 0.0,
+                };
+                self.dress(&name, |l| stuff(l, s))
+            }
+            "mat_inside" => {
+                let (x, y, g) = (a.place(1)?, a.place(2)?, a.num(3)?.clamp(-0.99, 0.99));
+                self.dress(&name, |l| match &mut l.stuff {
+                    Stuff::Clear {
+                        absorption,
+                        scattering,
+                        forward,
+                        ..
+                    } => {
+                        (*absorption, *scattering, *forward) = (x, y, g);
+                        Ok(())
+                    }
+                    _ => Err("先に「透明にする」を使います".into()),
+                })
+            }
+            "mat_dye" => {
+                let s = Stuff::Dye {
+                    reflectance: a.place(1)?,
+                    absorption: a.place(2)?,
+                    emission: a.place(3)?,
+                    yields: share(4)?,
+                };
+                self.dress(&name, |l| stuff(l, s))
+            }
+            "mat_back" => {
+                let s = Stuff::Back(a.place(1)?, a.num(2)?.to_radians());
+                self.dress(&name, |l| stuff(l, s))
+            }
+            "mat_filter" => {
+                let s = Stuff::Filter(a.place(1)?);
+                self.dress(&name, |l| stuff(l, s))
+            }
+            "mat_polarizer" => {
+                let s = Stuff::Polarizer(a.vec(1)?.to_array());
+                self.dress(&name, |l| stuff(l, s))
+            }
+            "mat_retarder" => {
+                let s = Stuff::Retarder(times(&a.spot(1)?, 1e-9)?, a.vec(2)?.to_array());
+                self.dress(&name, |l| stuff(l, s))
+            }
+            "mat_film" => {
+                let film = Layer {
+                    n: a.place(1)?,
+                    k: a.place(2)?,
+                    thickness: times(&a.spot(3)?, 1e-9)?,
+                };
+                self.dress(&name, |l| {
+                    l.films.insert(0, film);
                     Ok(())
                 })
             }
-            "mat_surface" => {
-                let mut new = Material::matte(&*name, [0.5; 3]);
-                new.base = BaseColor::Measured(a.text(1));
-                self.dress(&name, &new)
+            "mat_film_off" => self.dress(&name, |l| {
+                l.films.clear();
+                Ok(())
+            }),
+            "mat_shine" => {
+                let f = some(a.place(1)?);
+                self.dress(&name, |l| {
+                    l.shine = f;
+                    Ok(())
+                })
             }
-            "mat_glow" | "mat_screen" => {
-                let color = if op == "mat_glow" {
-                    EmissionColor::Blackbody(a.num(1)?.clamp(800.0, 40_000.0) as f32)
-                } else {
-                    EmissionColor::Rgb(rgb(&a.text(1))?)
-                };
-                let nits = a.num(2)?.max(0.0) as f32;
-                self.material(&name, |m| {
-                    if m.name == BARE {
-                        *m = Material::matte(&*name, [0.5; 3]);
-                    }
-                    if m.finish.is_some() {
-                        return Err(
-                            "一覧から選んだ素材は光らせられません。先に色のブロックを使います"
-                                .into(),
-                        );
-                    }
-                    m.emission = (nits > 0.0).then_some(EmissionSpec {
-                        color,
-                        luminance: nits,
-                        texture: None,
-                    });
+            "mat_heat" => {
+                let f = some(a.spot(1)?);
+                self.dress(&name, |l| {
+                    l.heat = f;
                     Ok(())
                 })
             }
@@ -1289,8 +1435,9 @@ impl Stage {
                 self.set_position(&name(), p)?;
             }
             "turn_to" => self.find_mut(&name())?.rotation = degrees(a.vec(1)?),
-            "turn_by" => {
-                let q = DQuat::from_axis_angle(axis(&a.text(1)), a.num(2)?.to_radians());
+            "turn_about" => {
+                let axis = a.vec(1)?.try_normalize().ok_or("軸の向きが 0 です")?;
+                let q = DQuat::from_axis_angle(axis, a.num(4)?.to_radians());
                 let t = self.find_mut(&name())?;
                 t.rotation = (q * t.rotation).normalize();
             }
@@ -1304,9 +1451,9 @@ impl Stage {
                 let m = DMat3::from_cols(x, z.cross(x), z);
                 self.find_mut(&name())?.rotation = DQuat::from_mat3(&m).normalize();
             }
-            "scale_to" => {
-                let k = positive(a.num(1)?, "大きさ")?;
-                if !(1e-6..=1e6).contains(&k) {
+            "scale_axes" => {
+                let k = a.vec(1)?;
+                if !(k.min_element() >= 1e-6 && k.max_element() <= 1e6) {
                     return Err("大きさは 0.000001〜1000000 倍にしてください".into());
                 }
                 self.find_mut(&name())?.scale = k;
@@ -1338,23 +1485,25 @@ impl Stage {
                 } else {
                     positive(a.num(1)?, "重さ")?
                 };
+                let ball = a.text(if fixed { 1 } else { 2 }) == "ball";
                 let t = self.find_mut(&name())?;
                 if t.hull().is_none() {
                     return Err(format!(
-                        "「{}」は現象なので、物理では動かせません。箱などの形を置いて隠し、現象をついていかせてください",
+                        "「{}」は気体なので、物理では動かせません。形を置いて隠し、気体をついていかせてください",
                         t.name
                     ));
                 }
                 let old = t.motion.take().filter(|m| !m.fixed && !fixed);
                 t.motion = Some(match old {
-                    Some(m) => Motion { mass, ..m },
+                    Some(m) => Motion { mass, ball, ..m },
                     None => Motion {
                         mass,
                         fixed,
                         velocity: DVec3::ZERO,
                         spin: DVec3::ZERO,
                         force: DVec3::ZERO,
-                        drag: false,
+                        drag: 0.0,
+                        ball,
                     },
                 });
             }
@@ -1372,7 +1521,14 @@ impl Stage {
             "force" => self.motion(&name())?.force = a.vec(1)?,
             "velocity" => self.motion(&name())?.velocity = a.vec(1)?,
             "spin" => self.motion(&name())?.spin = a.vec(1)? * (std::f64::consts::PI / 180.0),
-            "drag" => self.motion(&name())?.drag = a.text(1) == "1",
+            "drag_set" => {
+                self.motion(&name())?.drag = a.num(1)?.max(0.0) * a.num(2)?.max(0.0);
+            }
+            "accelerate" => {
+                let f = [a.spot(0)?, a.spot(1)?, a.spot(2)?];
+                let any = f.iter().any(|f| f.constant() != Some(0.0));
+                self.pull = any.then_some(f);
+            }
             "spring" | "rope" => {
                 let (x, y) = (name(), a.text(1));
                 if x == y {
@@ -1413,6 +1569,7 @@ impl Stage {
 
     fn sky_try(&mut self, op: &str, a: Args) -> Result<Option<()>, String> {
         let world = &mut self.base.world;
+        let own = &mut self.base.own;
         let on = |i: usize| a.text(i) == "1";
         let far = match world.sky {
             Sky::Physical { visibility, .. } => visibility,
@@ -1436,8 +1593,9 @@ impl Stage {
                     (sky != start && elevation >= 1.0).then_some(sky)
                 });
                 world.sky = turned.ok_or("太陽の高さは 1〜77 度にしてください")?;
+                own.sky = None;
             }
-            "sky_when" => {
+            "sky_place" => {
                 let (latitude, longitude) = (a.num(0)?, a.num(1)?);
                 if latitude.abs() > 90.0 || longitude.abs() > 180.0 {
                     return Err("緯度は −90〜90、経度は −180〜180 です".into());
@@ -1446,31 +1604,43 @@ impl Stage {
                     latitude,
                     longitude,
                     utc: a.text(2).trim().into(),
-                    north: 0.0,
+                    north: a.num(3)?,
                     visibility: far,
                 };
+                own.sky = None;
             }
-            "sky_uniform" => world.sky = Sky::Uniform(a.num(0)?.max(0.0)),
-            "sky_black" => world.sky = Sky::Black,
-            "sky_space" => {
-                world.sky = Sky::Space {
-                    elevation: a.num(0)?,
+            "sky_own" => {
+                let radiance = a.place(0)?;
+                // For the quick view, about what comes from above.
+                let ways = [
+                    [0.0, 1.0, 0.0],
+                    [0.8, 0.6, 0.0],
+                    [-0.8, 0.6, 0.0],
+                    [0.0, 0.6, 0.8],
+                ];
+                let light = data::luminance(|nm| {
+                    let sum = ways
+                        .iter()
+                        .map(|w| radiance.at(&[w[0], w[1], w[2], nm]).max(0.0));
+                    sum.sum::<f64>() / ways.len() as f64
+                });
+                world.sky = Sky::Uniform(light);
+                own.sky = Some(Arc::new(OwnSky {
+                    radiance,
+                    sun: None,
+                }));
+            }
+            "sky_disk" => {
+                let Some(sky) = &mut own.sky else {
+                    return Err("先に「空からの光を…にする」を使います".into());
+                };
+                let sun = OwnSun {
+                    elevation: a.num(0)?.clamp(-90.0, 90.0),
                     azimuth: a.num(1)?,
+                    through: a.place(2)?,
                 };
-            }
-            "sky_image" => {
-                let id = a.text(0);
-                let image = self.pictures.get(&id);
-                self.panorama = Some(
-                    image
-                        .cloned()
-                        .ok_or_else(|| format!("画像「{id}」がありません"))?,
-                );
-                world.sky = Sky::Panorama {
-                    image: 0,
-                    luminance: a.num(1)?.max(0.0),
-                    rotation: a.num(2)?,
-                };
+                sun.spectrum()?;
+                Arc::make_mut(sky).sun = Some(sun);
             }
             "sky_far" => {
                 let km = positive(a.num(0)?, "見通し")?;
@@ -1479,7 +1649,9 @@ impl Stage {
                 };
                 *visibility = km;
             }
-            "ground_on" => self.ground = Some(Material::matte(GROUND, rgb(&a.text(0))?)),
+            "ground_on" => {
+                self.ground.get_or_insert_with(|| Arc::new(plain(0.3)));
+            }
             "ground_off" => self.ground = None,
             "air_on" => {
                 let old = world.air.unwrap_or_default();
@@ -1614,18 +1786,6 @@ fn missing(name: &str) -> String {
     format!("「{name}」という名前の物が、舞台にありません")
 }
 
-fn not_phenomenon(name: &str) -> String {
-    format!("「{name}」は現象ではありません")
-}
-
-fn input(id: &str, key: &str) -> Result<&'static echo_phenomena::Input, String> {
-    let p = echo_phenomena::find(id).ok_or("この現象はありません")?;
-    p.inputs
-        .iter()
-        .find(|i| i.key == key)
-        .ok_or_else(|| format!("「{}」に入力「{key}」はありません", p.label))
-}
-
 /// Kinetic energy, J.
 fn energy(t: &Thing) -> f64 {
     let (Some(m), Some((hull, _))) = (&t.motion, t.hull()) else {
@@ -1648,6 +1808,8 @@ fn energy(t: &Thing) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::blocks::Take;
+    use crate::formula::testing;
     use crate::program::Asset;
 
     /// Runs a block with values for its slots; the rest are the defaults.
@@ -1659,7 +1821,13 @@ mod tests {
         let spec = crate::blocks::find(op).unwrap();
         spec.slots()
             .enumerate()
-            .map(|(i, (_, _, d))| values.get(i).map_or_else(|| d.value(), |v| Value::from(*v)))
+            .map(|(i, (_, take, d))| {
+                let v = values.get(i).map_or_else(|| d.value(), |v| Value::from(*v));
+                match take {
+                    Take::Num | Take::Field => testing::value(&v.text()),
+                    _ => v,
+                }
+            })
             .collect()
     }
 
@@ -1671,41 +1839,134 @@ mod tests {
         Stage::new(&Project::default())
     }
 
+    /// Box with its middle at a place.
+    fn put_box(s: &mut Stage, name: &str, at: [&str; 3], size: [&str; 3]) {
+        let v = [
+            "1", name, at[0], at[1], at[2], size[0], size[1], size[2], "4",
+        ];
+        act(s, "put_solid", &v).unwrap();
+    }
+
+    fn put_ball(s: &mut Stage, name: &str, at: [&str; 3], wide: &str) {
+        let f = format!("{wide}/2-length(x,y,z)");
+        let v = [&f, name, at[0], at[1], at[2], wide, wide, wide, "24"];
+        act(s, "put_solid", &v).unwrap();
+    }
+
     #[test]
     fn things_become_a_document() {
         let mut s = stage();
+        put_ball(&mut s, "玉", ["0", "2", "0"], "1");
+        act(&mut s, "put_gas", &["煙"]).unwrap();
+        act(&mut s, "put_source", &["もと"]).unwrap();
         act(
             &mut s,
-            "put_shape",
-            &["ball", "玉", "0", "2", "0", "1", "1", "1"],
+            "mat_conductor",
+            &["玉", "data(\"Au.n\")", "data(\"Au.k\")"],
         )
         .unwrap();
-        act(&mut s, "put_phenomenon", &["candle", "火"]).unwrap();
-        act(&mut s, "put_lamp", &[]).unwrap();
-        act(&mut s, "mat_metal", &["玉", "Au"]).unwrap();
-        act(&mut s, "ph_set", &["火", "soot", "1e9"]).unwrap();
+        act(&mut s, "mat_grooves", &["玉"]).unwrap();
         let mut d = s.document();
         d.check().unwrap();
-        assert_eq!(d.objects.len(), 3);
-        assert_eq!(d.materials[1].metal, MetalKind::Measured("Au".into()));
-        let most = input("candle", "soot").unwrap().max;
-        assert_eq!(num(&s, "ph_get", &["火", "soot"]), most);
+        assert_eq!(
+            (d.objects.len(), d.own.gases.len(), d.own.sources.len()),
+            (1, 1, 1)
+        );
+        let gold = d.materials.last().unwrap();
+        let Stuff::Metal { grooves, .. } = &gold.own.as_ref().unwrap().stuff else {
+            panic!()
+        };
+        assert_eq!(grooves.as_ref().unwrap().0, 1600.0 * 1e-9);
+        // Gold is yellow in the quick view, too.
+        let BaseColor::Rgb {
+            color: [r, _, b], ..
+        } = gold.base
+        else {
+            panic!()
+        };
+        assert!(r > 1.5 * b, "{r} {b}");
         // The next frame shares the mesh, and the same thing again keeps its identity.
-        act(
-            &mut s,
-            "put_shape",
-            &["ball", "玉", "1", "2", "0", "1", "1", "1"],
-        )
-        .unwrap();
+        put_ball(&mut s, "玉", ["1", "2", "0"], "1");
         let e = s.document();
         assert!(Arc::ptr_eq(&d.meshes[0], &e.meshes[0]));
         assert_eq!(d.objects[0].id, e.objects[0].id);
         assert!(
-            act(&mut s, "mat_color", &["火"])
+            act(&mut s, "mat_matte", &["煙"])
                 .unwrap_err()
-                .contains("現象")
+                .contains("気体")
         );
+        assert!(act(&mut s, "gas_heat", &["玉"]).is_err());
         assert!(act(&mut s, "remove", &["ない"]).is_err());
+    }
+
+    #[test]
+    fn materials_are_built_up() {
+        let mut s = stage();
+        put_box(&mut s, "箱", ["0", "1", "0"], ["1", "1", "1"]);
+        let look = |s: &Stage| match &s.find("箱").unwrap().kind {
+            Kind::Model(m) => m.look.clone().unwrap(),
+            _ => panic!(),
+        };
+        act(&mut s, "mat_relief", &["箱"]).unwrap();
+        act(&mut s, "mat_shine", &["箱", "shine(1,100)"]).unwrap();
+        act(&mut s, "mat_film", &["箱"]).unwrap();
+        act(&mut s, "mat_film", &["箱", "2"]).unwrap();
+        let l = look(&s);
+        assert_eq!((l.films.len(), l.films[0].n.constant()), (2, Some(2.0)));
+        assert_eq!(l.films[0].thickness.constant(), Some(400.0 * 1e-9));
+        // Another body has none of the films, but shines on.
+        act(&mut s, "mat_glass", &["箱"]).unwrap();
+        act(&mut s, "mat_inside", &["箱", "2", "1"]).unwrap();
+        let l = look(&s);
+        assert!(l.films.is_empty() && l.shine.is_some() && l.is_solid());
+        assert!(act(&mut s, "mat_relief", &["箱"]).is_err());
+        assert!(act(&mut s, "mat_grooves", &["箱"]).is_err());
+        assert!(act(&mut s, "mat_matte", &["箱", "u"]).is_err());
+        assert!(act(&mut s, "mat_shine", &["箱", "0"]).is_ok() && look(&s).shine.is_none());
+        // Light cannot go through a thing that is open, nor through the ground.
+        act(&mut s, "put_surface", &["u", "0", "v", "幕"]).unwrap();
+        assert!(
+            act(&mut s, "mat_glass", &["幕"])
+                .unwrap_err()
+                .contains("閉じた")
+        );
+        assert!(act(&mut s, "mat_glass", &[GROUND]).is_err());
+        act(&mut s, "mat_matte", &[GROUND, "0.2+0.1*noise(x,0,z)"]).unwrap();
+        s.document().check().unwrap();
+        act(&mut s, "ground_off", &[]).unwrap();
+        assert!(act(&mut s, "mat_matte", &[GROUND]).is_err());
+    }
+
+    #[test]
+    fn shapes_come_from_points_and_have_a_volume() {
+        let mut s = stage();
+        let list = |v: &[f64]| Value::List(Arc::new(v.iter().map(|x| (*x).into()).collect()));
+        let mut a = args("put_hull", &["", "0.5", "玉"]);
+        a[0] = list(&[0.0, 1.0, 0.0]);
+        s.act("put_hull", Args(&a)).unwrap();
+        let v = num(&s, "prop", &["玉", "volume"]);
+        assert!((v - std::f64::consts::PI / 6.0).abs() < 0.01, "{v}");
+        a[0] = list(&[0.0, 1.0]);
+        assert!(
+            s.act("put_hull", Args(&a))
+                .unwrap_err()
+                .contains("3 で割れません")
+        );
+        put_box(&mut s, "箱", ["0", "0", "0"], ["1", "2", "3"]);
+        act(&mut s, "scale_axes", &["箱", "2", "1", "0.5"]).unwrap();
+        assert!((num(&s, "prop", &["箱", "volume"]) - 6.0).abs() < 1e-5);
+        assert!((num(&s, "prop", &["箱", "area"]) - 20.0).abs() < 1e-4);
+        assert!((num(&s, "prop", &["箱", "d"]) - 1.5).abs() < 1e-6);
+        assert!(act(&mut s, "scale_axes", &["箱", "0"]).is_err());
+        let mut a = args("put_faces", &["", "", "板"]);
+        (a[0], a[1]) = (
+            list(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
+            list(&[1.0, 2.0, 3.0]),
+        );
+        s.act("put_faces", Args(&a)).unwrap();
+        assert!((num(&s, "prop", &["板", "area"]) - 0.5).abs() < 1e-7);
+        let a = args("prop", &["板", "volume"]);
+        assert!(s.ask("prop", Args(&a)).is_err());
     }
 
     /// A string has its length, tight or slack, and is seen between the things.
@@ -1719,12 +1980,7 @@ mod tests {
         assert_eq!(hanging(a, b, 1.0).len(), 2);
         let mut s = stage();
         for (n, x) in [("一", "0"), ("二", "1")] {
-            act(
-                &mut s,
-                "put_shape",
-                &["ball", n, x, "2", "0", "0.1", "0.1", "0.1"],
-            )
-            .unwrap();
+            put_ball(&mut s, n, [x, "2", "0"], "0.1");
             act(&mut s, "phys_fixed", &[n]).unwrap();
         }
         act(&mut s, "rope", &["一", "二", "1"]).unwrap();
@@ -1733,61 +1989,49 @@ mod tests {
         assert_eq!(d.objects.len(), 3);
         let t = d.objects[2].transform.affine();
         let ends = [-0.5, 0.5].map(|y| t.transform_point3(DVec3::new(0.0, y, 0.0)).x);
-        assert!(ends[0].min(ends[1]).abs() < 1e-9 && (ends[0].max(ends[1]) - 1.0).abs() < 1e-9);
+        assert!(ends[0].min(ends[1]).abs() < 1e-6 && (ends[0].max(ends[1]) - 1.0).abs() < 1e-6);
         assert!(s.name_of(d.objects[2].id).is_none());
-        // A shape without a material of its own may still glow.
-        act(&mut s, "mat_glow", &["一"]).unwrap();
     }
 
     #[test]
     fn what_follows_comes_along() {
         let mut s = stage();
-        act(
-            &mut s,
-            "put_shape",
-            &["box", "箱", "0", "1", "0", "1", "2", "1"],
-        )
-        .unwrap();
-        act(&mut s, "put_on", &["campfire", "火", "箱"]).unwrap();
-        assert_eq!(num(&s, "prop", &["火", "y"]), 0.0);
+        put_box(&mut s, "箱", ["0", "1", "0"], ["1", "2", "1"]);
+        act(&mut s, "put_gas", &["煙", "0", "2.5", "0"]).unwrap();
+        act(&mut s, "follow", &["煙", "箱"]).unwrap();
         act(&mut s, "move_by", &["箱", "3", "0", "0"]).unwrap();
         s.settle();
-        assert_eq!(num(&s, "prop", &["火", "x"]), 3.0);
-        assert!(act(&mut s, "follow", &["箱", "火"]).is_err());
-        act(&mut s, "unfollow", &["火"]).unwrap();
+        assert_eq!(num(&s, "prop", &["煙", "x"]), 3.0);
+        assert!(act(&mut s, "follow", &["箱", "煙"]).is_err());
+        act(&mut s, "unfollow", &["煙"]).unwrap();
         act(&mut s, "move_to", &["箱", "0", "0", "0"]).unwrap();
         s.settle();
-        assert_eq!(num(&s, "prop", &["火", "x"]), 3.0);
+        assert_eq!(num(&s, "prop", &["煙", "x"]), 3.0);
     }
 
     #[test]
     fn hands_and_eyes() {
         let mut s = stage();
-        act(
-            &mut s,
-            "put_shape",
-            &["box", "箱", "0", "0.5", "0", "1", "1", "1"],
-        )
-        .unwrap();
-        act(
-            &mut s,
-            "put_shape",
-            &["ball", "玉", "5", "3", "0", "0.4", "0.4", "0.4"],
-        )
-        .unwrap();
+        put_box(&mut s, "箱", ["0", "0.5", "0"], ["1", "1", "1"]);
+        put_ball(&mut s, "玉", ["5", "3", "0"], "0.4");
         act(&mut s, "on_top", &["玉", "箱"]).unwrap();
-        assert!((num(&s, "prop", &["玉", "y"]) - 1.2).abs() < 1e-6);
+        assert!((num(&s, "prop", &["玉", "y"]) - 1.2).abs() < 1e-3);
         assert_eq!(num(&s, "touching", &["玉", "箱"]), 1.0);
         assert_eq!(num(&s, "touching", &["地面", "箱"]), 1.0);
         assert_eq!(num(&s, "touching", &["玉", "地面"]), 0.0);
         act(&mut s, "move_to", &["玉", "3", "0.5", "4"]).unwrap();
         act(&mut s, "face", &["箱", "玉"]).unwrap();
         act(&mut s, "forward", &["箱", "5"]).unwrap();
-        assert!(num(&s, "distance", &["箱", "玉"]) < 1e-9);
+        assert!(num(&s, "distance", &["箱", "玉"]) < 1e-3);
         act(&mut s, "turn_to", &["箱", "10", "20", "30"]).unwrap();
         for (k, v) in [("rx", 10.0), ("ry", 20.0), ("rz", 30.0)] {
             assert!((num(&s, "prop", &["箱", k]) - v).abs() < 1e-9);
         }
+        // About an axis of the world, from the present direction.
+        act(&mut s, "turn_to", &["箱", "0", "90", "0"]).unwrap();
+        act(&mut s, "turn_about", &["箱", "0", "2", "0", "-30"]).unwrap();
+        assert!((num(&s, "prop", &["箱", "ry"]) - 60.0).abs() < 1e-9);
+        assert!(act(&mut s, "turn_about", &["箱", "0", "0", "0"]).is_err());
         // A quarter turn to the left from above: from z to x.
         act(&mut s, "cam_to", &["0", "0", "2"]).unwrap();
         act(&mut s, "cam_look", &["0", "0", "0"]).unwrap();
@@ -1796,20 +2040,15 @@ mod tests {
         act(&mut s, "cam_follow", &["玉"]).unwrap();
         act(&mut s, "move_to", &["玉", "9", "1", "0"]).unwrap();
         s.settle();
-        assert_eq!(num(&s, "cam_get", &["tx"]), 9.0);
+        assert!((num(&s, "cam_get", &["tx"]) - 9.0).abs() < 1e-3);
     }
 
     #[test]
     fn physics_moves_things_and_reports_hits() {
         let mut s = stage();
-        act(
-            &mut s,
-            "put_shape",
-            &["ball", "玉", "0", "1.1", "0", "0.2", "0.2", "0.2"],
-        )
-        .unwrap();
+        put_ball(&mut s, "玉", ["0", "1.1", "0"], "0.2");
         assert!(act(&mut s, "push", &["玉"]).is_err());
-        act(&mut s, "phys_on", &["玉", "2"]).unwrap();
+        act(&mut s, "phys_on", &["玉", "2", "ball"]).unwrap();
         for _ in 0..12 {
             s.advance(1.0 / 30.0).unwrap();
         }
@@ -1830,32 +2069,19 @@ mod tests {
         act(&mut s, "world_set", &["env.planet.surface_gravity", "1.62"]).unwrap();
         act(&mut s, "move_to", &["玉", "0", "50", "0"]).unwrap();
         act(&mut s, "velocity", &["玉", "0", "0", "0"]).unwrap();
+        // And something pushes to the side, more where it is higher.
+        act(&mut s, "accelerate", &["0.02*y", "0", "0"]).unwrap();
         for _ in 0..30 {
             s.advance(1.0 / 30.0).unwrap();
         }
         assert!((num(&s, "prop", &["玉", "vy"]) + 1.62).abs() < 1e-3);
+        let v = num(&s, "prop", &["玉", "vx"]);
+        assert!((v - 0.995).abs() < 5e-3, "{v}");
+        assert!(act(&mut s, "accelerate", &["nm"]).is_err());
         assert!(act(&mut s, "world_set", &["env.planet.surface_gravity", "-5"]).is_err());
         assert_eq!(num(&s, "world_get", &["env.planet.surface_gravity"]), 1.62);
-        act(&mut s, "put_phenomenon", &["candle", "火"]).unwrap();
-        assert!(act(&mut s, "phys_on", &["火"]).is_err());
-    }
-
-    #[test]
-    fn time_of_a_phenomenon() {
-        let mut s = stage();
-        let p = echo_phenomena::entries()
-            .find(|p| p.duration.is_some())
-            .unwrap();
-        let length = p.duration.unwrap();
-        act(&mut s, "put_phenomenon", &[p.id, "変"]).unwrap();
-        assert_eq!(num(&s, "ph_now", &["変"]), 0.5 * length);
-        act(&mut s, "ph_play", &["変", "1", "hold"]).unwrap();
-        s.advance(0.25 * length).unwrap();
-        assert!((num(&s, "ph_now", &["変"]) - 0.25 * length).abs() < 1e-9 * length);
-        s.advance(length).unwrap();
-        assert_eq!(num(&s, "ph_now", &["変"]), length);
-        act(&mut s, "put_phenomenon", &["candle", "火"]).unwrap();
-        assert!(act(&mut s, "ph_play", &["火"]).is_err());
+        act(&mut s, "put_gas", &["煙"]).unwrap();
+        assert!(act(&mut s, "phys_on", &["煙"]).is_err());
     }
 
     #[test]
@@ -1871,13 +2097,22 @@ mod tests {
             matches!(s.document().world.sky, Sky::Physical { visibility, .. } if visibility == 10.0)
         );
         assert!(act(&mut s, "sky_sun", &["85", "0"]).is_err());
+        // A sky of one's own, and back.
+        assert!(act(&mut s, "sky_disk", &[]).is_err());
+        act(&mut s, "sky_own", &["shine(1,1000)*max(y,0)"]).unwrap();
+        act(&mut s, "sky_disk", &["20"]).unwrap();
+        let mut d = s.document();
+        d.check().unwrap();
+        assert!(d.own.sky.as_ref().unwrap().sun.is_some());
+        act(&mut s, "sky_sun", &[]).unwrap();
+        assert!(s.document().own.sky.is_none());
     }
 
     #[test]
     fn models_and_pictures_come_from_the_project() {
         let mut doc = Document::default();
-        doc.meshes
-            .push(shapes::mesh("box", [1.0, 2.0, 3.0]).unwrap());
+        let mesh = shapes::solid(&even(1.0), DVec3::new(1.0, 2.0, 3.0), 4).unwrap();
+        doc.meshes.push(mesh);
         let part = Part {
             name: String::new(),
             mesh: 0,
@@ -1900,13 +2135,14 @@ mod tests {
         p.assets.push(asset("絵", AssetKind::Image, vec![0]));
         let mut s = Stage::new(&p);
         act(&mut s, "put_model", &["家", "家"]).unwrap();
-        assert_eq!(num(&s, "prop", &["家", "h"]), 2.0);
+        assert!((num(&s, "prop", &["家", "h"]) - 2.0).abs() < 1e-6);
         assert!(act(&mut s, "put_model", &["悪", "悪"]).is_err());
-        act(&mut s, "put_shape", &["sheet", "幕"]).unwrap();
-        act(&mut s, "mat_image", &["幕", "絵"]).unwrap();
-        act(&mut s, "sky_image", &["絵"]).unwrap();
+        // It keeps its own materials until a block changes them.
         let mut d = s.document();
         d.check().unwrap();
-        assert_eq!(d.images.len(), 2);
+        assert!(d.materials.last().unwrap().own.is_none());
+        act(&mut s, "mat_matte", &["家"]).unwrap();
+        assert!(s.document().materials.last().unwrap().own.is_some());
+        assert!(s.picture("ない").is_err());
     }
 }

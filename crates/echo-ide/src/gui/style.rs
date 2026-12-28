@@ -130,7 +130,7 @@ fn outline(p: &Painter, r: Rect, ty: Ty, fill: Color32, line: Stroke, k: f32) {
 
 fn type_of(t: Take) -> Ty {
     match t {
-        Take::Num => Ty::Num,
+        Take::Num | Take::Field => Ty::Num,
         Take::Truth => Ty::Truth,
         Take::Any => Ty::Any,
         _ => Ty::Text,
@@ -240,7 +240,7 @@ fn hole(p: &Painter, z: &Zoom, h: &Hole) {
         ));
         left += 13.0 * k;
     }
-    let (at, align) = if matches!(h.take, Take::Num | Take::Any) {
+    let (at, align) = if matches!(h.take, Take::Num | Take::Any | Take::Field) {
         (r.center(), Align2::CENTER_CENTER)
     } else {
         (pos2(left, r.center().y), Align2::LEFT_CENTER)

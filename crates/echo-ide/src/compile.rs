@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::blocks::{self, CALL, DEFINE, Form, Kind, PARAM, Piece, Take};
+use crate::formula::{self, Node, Routine, Scope};
 use crate::program::{Block, Lit, Project, Slot};
 use crate::value::Value;
 
@@ -24,6 +25,8 @@ pub struct Problem {
 pub enum Ins {
     /// Puts a constant on the stack.
     Push(Value),
+    /// Puts the value of a formula on the stack.
+    Field(Arc<Node>),
     /// Puts a parameter of the running function on the stack.
     Param(usize),
     /// Block of the table: takes `n` values, gives one if `value` is set.
@@ -120,6 +123,8 @@ pub struct Code {
     pub entries: Vec<Entry>,
     /// First instructions of the functions. `None`: there is no head for it.
     pub functions: Vec<Option<usize>>,
+    /// The same functions for formulas.
+    pub routines: Vec<Routine>,
     /// Problems found on the way.
     pub problems: Vec<Problem>,
 }
@@ -144,6 +149,13 @@ pub fn compile(project: &Project, only: Option<u64>) -> Code {
         loops: Vec::new(),
     };
     c.code.functions = vec![None; project.functions.len()];
+    c.code.routines = (0..project.functions.len())
+        .map(|i| {
+            Scope::routine(project, i)
+                .map(Arc::new)
+                .map_err(|p| format!("関数「{}」: {}", project.functions[i].name, p.text))
+        })
+        .collect();
     for stack in project.stacks() {
         let Some(head) = stack.blocks.first() else {
             continue;
@@ -272,23 +284,38 @@ impl Compiler<'_> {
 
     fn slot(&mut self, block: u64, take: Take, slot: &Slot) {
         if let (Some(b), false) = (&slot.block, take.is_picked()) {
+            if take == Take::Field {
+                return self.field(self.scope().value(b), b.id);
+            }
             self.value(b);
             return;
         }
         let text = slot.lit.text();
+        if matches!(take, Take::Num | Take::Field)
+            && matches!(&slot.lit, Lit::Text(_))
+            && slot.lit.value().num().is_err()
+        {
+            return self.field(self.scope().slot(block, take, slot), block);
+        }
         let index = |names: &[String]| names.iter().position(|n| *n == text);
         let v = match take {
             Take::Var => match index(&self.project.variables) {
                 Some(i) => Value::Num(i as f64),
-                None => return self.broken(block, "変数が選ばれていません。「データ」で作れます"),
+                None => {
+                    let what = "変数が選ばれていません。「変数とリスト」で作れます";
+                    return self.broken(block, what);
+                }
             },
             Take::List => match index(&self.project.lists) {
                 Some(i) => Value::Num(i as f64),
                 None => {
-                    return self.broken(block, "リストが選ばれていません。「データ」で作れます");
+                    return self.broken(
+                        block,
+                        "リストが選ばれていません。「変数とリスト」で作れます",
+                    );
                 }
             },
-            Take::Num => match slot.lit.value().num() {
+            Take::Num | Take::Field => match slot.lit.value().num() {
                 Ok(x) => Value::Num(x),
                 Err(e) => return self.broken(block, e),
             },
@@ -317,9 +344,48 @@ impl Compiler<'_> {
         self.emit(Ins::Push(v), block);
     }
 
+    fn scope(&self) -> Scope<'_> {
+        Scope {
+            project: self.project,
+            inside: self.inside,
+        }
+    }
+
+    /// Value of a formula. Numbers are known at once.
+    fn field(&mut self, n: Result<Node, Problem>, block: u64) {
+        match n {
+            Ok(Node::Value(v)) => {
+                self.emit(Ins::Push(v), block);
+            }
+            Ok(n) => {
+                self.check(&n, block);
+                self.emit(Ins::Field(Arc::new(n)), block);
+            }
+            Err(p) => self.broken(p.block, p.text),
+        }
+    }
+
+    /// Reports functions that a formula calls and that cannot be part of one.
+    fn check(&mut self, n: &Node, block: u64) {
+        let mut bad = None;
+        n.visit(&mut |n| {
+            if let Node::Call(f, _) = n
+                && let Err(e) = &self.code.routines[*f]
+            {
+                bad = Some(e.clone());
+            }
+        });
+        if let Some(e) = bad {
+            self.problem(block, e);
+        }
+    }
+
     fn value(&mut self, b: &Block) {
         if b.off {
             return self.broken(b.id, "使わない印のついたブロックが、値の所にあります");
+        }
+        if formula::is_field(b) {
+            return self.field(self.scope().value(b), b.id);
         }
         if let Some((function, key)) = b.op.strip_prefix(PARAM).and_then(|r| r.split_once(':')) {
             let inside = self.inside.map(|i| &self.project.functions[i]);

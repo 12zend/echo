@@ -3,6 +3,10 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
+use echo_core::formula::Formula;
+
+use crate::data::NM;
+use crate::formula::U;
 use crate::value::Value;
 
 /// Values of the slots of a block, in the order of its wording.
@@ -16,6 +20,43 @@ impl Args<'_> {
     /// Fails for other values.
     pub fn num(&self, i: usize) -> Result<f64, String> {
         self.0[i].num()
+    }
+
+    /// Number in slot `i` that may differ from place to place.
+    ///
+    /// # Errors
+    /// Fails for other values.
+    pub fn field(&self, i: usize) -> Result<Arc<Formula>, String> {
+        match &self.0[i] {
+            Value::Field(f) => Ok(f.clone()),
+            v => Ok(Arc::new(v.num()?.into())),
+        }
+    }
+
+    /// The same for the inside of a thing: a formula of `x`, `y`, `z` and the wavelength.
+    ///
+    /// # Errors
+    /// Fails for formulas of `u` and `v`.
+    pub fn place(&self, i: usize) -> Result<Arc<Formula>, String> {
+        let f = self.field(i)?;
+        if f.uses(U) || f.uses(U + 1) {
+            return Err(
+                "u・v は「面」を作る式でだけ使えます。ここでは x・y・z から計算してください".into(),
+            );
+        }
+        Ok(f)
+    }
+
+    /// The same without the wavelength.
+    ///
+    /// # Errors
+    /// Fails for formulas of `u`, `v` and the wavelength.
+    pub fn spot(&self, i: usize) -> Result<Arc<Formula>, String> {
+        let f = self.place(i)?;
+        if f.uses(NM) {
+            return Err("ここでは波長（nm）は使えません".into());
+        }
+        Ok(f)
     }
 
     /// Three numbers from slot `i` on.

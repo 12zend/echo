@@ -2,12 +2,13 @@
 //! [`echo_mech::rigid`]; this file adds forces, springs, ropes and the air, keeps bodies from sinking into
 //! each other, and says what touches what.
 //!
-//! Balls and boxes collide as they are, all other shapes as the box around them.
+//! Bodies collide as balls or as boxes.
 //!
 //! Terms: PH-03-020, PH-03-021, PH-03-025, PH-03-026
 
 use std::collections::BTreeSet;
 
+use echo_core::formula::Formula;
 use echo_core::units::{Acceleration, Length, Mass, Time, Velocity};
 use echo_mech::rigid::AngularVelocity;
 use echo_mech::rigid::body::{Material, RigidBody, Shape};
@@ -52,8 +53,8 @@ pub struct Body {
     pub surface: [f64; 3],
     /// Force that acts all the time, N.
     pub force: DVec3,
-    /// Slowed by the air.
-    pub drag: bool,
+    /// Drag coefficient times the area of the shadow, m²: the air slows the body down.
+    pub drag: f64,
 }
 
 /// Connection of two bodies, by index.
@@ -67,21 +68,19 @@ pub enum Tie {
 
 /// What surrounds the bodies.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Around {
+pub struct Around<'a> {
     /// Downward acceleration, m/s².
     pub gravity: f64,
     /// Density of the air, kg/m³.
     pub air: f64,
     /// Ground at height 0.
     pub ground: bool,
+    /// Further acceleration by place, m/s², along the three axes.
+    pub pull: Option<[&'a Formula; 3]>,
 }
 
 /// Index of the ground in pairs of touching bodies.
 pub const FLOOR: usize = usize::MAX;
-
-/// Drag coefficients of a sphere and of a cube face on, for Reynolds numbers of 10⁴ to 10⁵.
-/// Source: S. F. Hoerner, "Fluid-Dynamic Drag" (1965), chapter III (0.47 and 1.05).
-const DRAG: [f64; 2] = [0.47, 1.05];
 
 fn axes(b: &Body) -> DMat3 {
     DMat3::from_quat(b.rotation)
@@ -176,7 +175,7 @@ fn state(w: &mut World, i: usize, b: &Body, velocity: DVec3) {
 pub fn advance(
     bodies: &mut [Body],
     ties: &[(usize, usize, Tie)],
-    around: &Around,
+    around: &Around<'_>,
     dt: f64,
 ) -> BTreeSet<(usize, usize)> {
     let mut touching = BTreeSet::new();
@@ -234,19 +233,14 @@ pub fn advance(
     for _ in 0..steps as usize {
         for b in bodies.iter_mut().filter(|b| !b.fixed) {
             b.velocity += b.force / b.mass * h;
-            if b.drag {
-                let speed = b.velocity.length();
-                let (c, area) = match b.hull {
-                    Hull::Ball(r) => (DRAG[0], std::f64::consts::PI * r * r),
-                    // Shadow of the box along its path.
-                    Hull::Box(e) => {
-                        let n = (axes(b).transpose() * b.velocity.normalize_or(DVec3::Y)).abs();
-                        let faces = DVec3::new(e.y * e.z, e.z * e.x, e.x * e.y);
-                        (DRAG[1], 4.0 * n.dot(faces))
-                    }
-                };
+            if let Some(pull) = around.pull {
+                let p = b.center.to_array();
+                b.velocity += DVec3::from_array(pull.map(|f| f.at(&p))) * h;
+            }
+            if b.drag > 0.0 {
                 // Exact for a body that only the air slows down.
-                b.velocity /= 1.0 + 0.5 * around.air * c * area * speed / b.mass * h;
+                let speed = b.velocity.length();
+                b.velocity /= 1.0 + 0.5 * around.air * b.drag * speed / b.mass * h;
             }
         }
         for &(i, k, tie) in ties {
@@ -366,10 +360,11 @@ fn part(bodies: &mut [Body], ground: bool, touching: &mut BTreeSet<(usize, usize
 mod tests {
     use super::*;
 
-    const EARTH: Around = Around {
+    const EARTH: Around<'static> = Around {
         gravity: 9.8,
         air: 1.2,
         ground: true,
+        pull: None,
     };
 
     fn body(hull: Hull, at: [f64; 3]) -> Body {
@@ -383,11 +378,11 @@ mod tests {
             fixed: false,
             surface: [0.0, 0.5, 0.4],
             force: DVec3::ZERO,
-            drag: false,
+            drag: 0.0,
         }
     }
 
-    fn play(bodies: &mut [Body], ties: &[(usize, usize, Tie)], around: &Around, seconds: f64) {
+    fn play(bodies: &mut [Body], ties: &[(usize, usize, Tie)], around: &Around<'_>, seconds: f64) {
         for _ in 0..(seconds * 30.0).round() as usize {
             advance(bodies, ties, around, 1.0 / 30.0);
         }
@@ -534,11 +529,52 @@ mod tests {
             ..EARTH
         };
         let mut b = [body(Hull::Ball(0.1), [0.0; 3])];
-        (b[0].mass, b[0].drag) = (0.05, true);
-        play(&mut b, &[], &sky, 10.0);
         let area = std::f64::consts::PI * 0.01;
+        // Ball. Source: S. F. Hoerner, "Fluid-Dynamic Drag" (1965), chapter III.
+        (b[0].mass, b[0].drag) = (0.05, 0.47 * area);
+        play(&mut b, &[], &sky, 10.0);
         let want = (2.0 * 0.05 * 9.8 / (1.2 * 0.47 * area)).sqrt();
         assert!((-b[0].velocity.y / want - 1.0).abs() < 0.01);
+    }
+
+    /// Around a centre of attraction a body comes back after the time that Kepler says.
+    #[test]
+    fn a_pull_by_place_makes_an_orbit() {
+        use echo_core::formula::{Builder, Op, Two};
+        // −x / (x² + z²)^(3/2) and the same for z.
+        let pull = |i: u8| {
+            let mut b = Builder::new();
+            let two = |f| Op::Two(f);
+            for op in [
+                Op::Const(0.0),
+                Op::Input(i),
+                two(Two::Sub),
+                Op::Input(0),
+                Op::Const(2.0),
+                two(Two::Pow),
+                Op::Input(2),
+                Op::Const(2.0),
+                two(Two::Pow),
+                two(Two::Add),
+                Op::Const(1.5),
+                two(Two::Pow),
+                two(Two::Div),
+            ] {
+                b.push(op);
+            }
+            b.done().unwrap()
+        };
+        let (x, y, z) = (pull(0), Formula::from(0.0), pull(2));
+        let space = Around {
+            gravity: 0.0,
+            ground: false,
+            pull: Some([&x, &y, &z]),
+            ..EARTH
+        };
+        let mut b = [body(Hull::Ball(0.1), [1.0, 0.0, 0.0])];
+        b[0].velocity = DVec3::Z;
+        play(&mut b, &[], &space, std::f64::consts::PI);
+        assert!(b[0].center.distance(DVec3::NEG_X) < 0.03, "{}", b[0].center);
     }
 
     #[test]

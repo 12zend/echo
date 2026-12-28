@@ -1,9 +1,9 @@
 # echo-ide
 
 ブロックを組んで echo のレンダラーを動かす、ネイティブのデスクトップアプリ。エディタも実行系も Rust で書かれている。
-物を置く、火を重ねる、水やガラスにする、転がす、撮る、といった命令がブロックになっていて、実行すると echo がその場で描く。
+形、素材、気体、空を場所と波長の式で決め、動かし、撮るプログラムを組む。実行すると echo がその場で描く。できあいの物の一覧は無い。
 
-使い方は [`docs/guides/ide.md`](../../docs/guides/ide.md)、設計の理由は [`docs/adr/ADR-0009-ide.md`](../../docs/adr/ADR-0009-ide.md)。
+使い方は [`docs/guides/ide.md`](../../docs/guides/ide.md)、設計の理由は [`docs/adr/ADR-0009-ide.md`](../../docs/adr/ADR-0009-ide.md) と [`docs/adr/ADR-0010-ide-formulas.md`](../../docs/adr/ADR-0010-ide-formulas.md)。
 
 ```bash
 cargo run --release -p echo-ide
@@ -38,7 +38,9 @@ cargo run --release -p echo-ide
 |---|---|
 | `blocks.rs` | 全ブロックの表（文言・スロット・説明）。ブロックを足すときはここから |
 | `program.rs` | プログラムと `.echo` の読み書き |
-| `menus.rs` | 選択式スロットの中身。現象・素材・もしもの値は echo の表からそのまま出す |
+| `formula.rs` | 場所と波長の式。文字とブロックを木にし、変数の値を写し取って `echo_core::formula` にする |
+| `data.rs` | 測定値、色と反射率、格子への写し取り |
+| `menus.rs` | 選択式スロットの中身。もしもの値は echo の表からそのまま出す |
 | `compile.rs` | ブロックを命令の列へ。実行前に分かる問題もここで見つける |
 | `vm.rs` `calc.rs` | 命令の実行。同じプログラム・同じ入力なら同じ結果になる |
 | `stage.rs` `physics.rs` `shapes.rs` | 舞台の状態、剛体の物理、形 |

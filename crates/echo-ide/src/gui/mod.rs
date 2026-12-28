@@ -28,12 +28,17 @@ pub struct Options {
 /// # Errors
 /// Fails when there is no screen or no graphics.
 pub fn run(o: Options) -> Result<(), String> {
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("echo-ide")
+        .with_inner_size([1480.0, 920.0])
+        .with_min_inner_size([1040.0, 620.0])
+        .with_drag_and_drop(true);
+    if o.picture.is_some() {
+        // A window that others cover is not drawn on some systems, so there would be no picture.
+        viewport = viewport.with_always_on_top().with_active(false);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("echo-ide")
-            .with_inner_size([1480.0, 920.0])
-            .with_min_inner_size([1040.0, 620.0])
-            .with_drag_and_drop(true),
+        viewport,
         ..eframe::NativeOptions::default()
     };
     let probe = o.picture.map(|path| app::Probe {

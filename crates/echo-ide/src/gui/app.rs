@@ -131,10 +131,6 @@ impl App {
     pub fn new(cc: &eframe::CreationContext, file: Option<&Path>, probe: Option<Probe>) -> Self {
         style::apply(&cc.egui_ctx);
         let ctx = cc.egui_ctx.clone();
-        echo_studio::phenomena::on_change({
-            let ctx = ctx.clone();
-            move || ctx.request_repaint()
-        });
         let project = Project::default();
         let mut app = Self {
             player: Player::new(&project, move || ctx.request_repaint()),
@@ -1060,6 +1056,15 @@ impl App {
                 b.slots.retain(|k, _| keys.contains(k));
             }
         });
+        let old = self.project.function(&f.id).cloned();
+        if let Some(old) = old {
+            for p in &old.params {
+                if let Some(new) = f.params.iter().find(|q| q.key == p.key) {
+                    self.project.reword(&p.name, &new.name, Some(&f.id));
+                }
+            }
+            self.project.reword(&old.name, &f.name, None);
+        }
         if let Some(old) = self.project.functions.iter_mut().find(|o| o.id == f.id) {
             *old = f;
         }

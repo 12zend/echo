@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use echo_studio::doc::{Camera, Document, ObjectKind};
+use echo_studio::doc::{Camera, Document};
 use echo_studio::render::engine::{Engine, Job, Picture};
 use glam::DVec3;
 
@@ -200,30 +200,6 @@ impl Drop for Player {
             let _ = t.join();
         }
     }
-}
-
-/// Moments of a phenomenon that the live picture tells apart. The gases and liquids of each one are computed
-/// from the start, which takes up to seconds; a loop of these stays in memory. Photographs are exact.
-const MOMENTS: f64 = 24.0;
-
-/// The scene with its phenomena at the last of their [`MOMENTS`].
-fn coarse(doc: &Arc<Document>) -> Arc<Document> {
-    let snapped = |u: &echo_studio::phenomena::Use| {
-        let step = echo_phenomena::find(&u.id)?.duration? / MOMENTS;
-        let time = (u.time / step + 1e-6).floor() * step;
-        (time != u.time).then_some(time)
-    };
-    let mut out = None;
-    for (i, o) in doc.objects.iter().enumerate() {
-        if let ObjectKind::Phenomenon(u) = &o.kind
-            && let Some(time) = snapped(u)
-            && let ObjectKind::Phenomenon(u) =
-                &mut out.get_or_insert_with(|| (**doc).clone()).objects[i].kind
-        {
-            u.time = time;
-        }
-    }
-    out.map_or_else(|| doc.clone(), Arc::new)
 }
 
 /// Time without a change after which the stage rests.
@@ -467,11 +443,7 @@ impl<N: Fn() + Send + Sync + 'static> Worker<N> {
             }
             return true;
         }
-        let mut doc = lock(&self.common).status.doc.clone();
-        let running = self.machine.is_some() && !self.paused;
-        if running {
-            doc = coarse(&doc);
-        }
+        let doc = lock(&self.common).status.doc.clone();
         if self.machine.is_some() && self.filmed.as_ref().is_some_and(|f| **f == *doc) {
             return true;
         }
@@ -720,46 +692,13 @@ mod tests {
         p
     }
 
-    /// The live picture knows a few moments of a phenomenon; everything else stays.
-    #[test]
-    fn moments_repeat() {
-        let mut doc = Document::default();
-        let t = echo_studio::doc::Transform::default();
-        let u = |id: &str, time| echo_studio::phenomena::Use {
-            id: id.into(),
-            inputs: Default::default(),
-            time,
-        };
-        doc.add("木", t, ObjectKind::Phenomenon(u("tree", 0.0)));
-        let same = Arc::new(doc.clone());
-        assert!(Arc::ptr_eq(&coarse(&same), &same));
-        doc.add("火", t, ObjectKind::Phenomenon(u("campfire", 0.0)));
-        let time = |x: f64| {
-            let mut d = doc.clone();
-            d.objects[1].kind = ObjectKind::Phenomenon(u("campfire", x));
-            let d = coarse(&Arc::new(d));
-            assert_eq!(d.objects[0], doc.objects[0]);
-            let ObjectKind::Phenomenon(u) = &d.objects[1].kind else {
-                panic!()
-            };
-            u.time
-        };
-        let step = 2.0 / MOMENTS;
-        assert_eq!(time(0.0), 0.0);
-        assert_eq!(time(0.4 * step), 0.0);
-        assert!((time(5.5 * step) - 5.0 * step).abs() < 1e-12);
-        // A moment stays where it is.
-        assert_eq!(time(time(7.3 * step)), time(7.3 * step));
-        assert_eq!(time(2.0), 2.0);
-    }
-
     #[test]
     fn a_program_draws_and_takes_a_picture() {
         let light = |v: f64| Lit::Num(v);
         let p = project(&[
             ("on_run", &[]),
-            ("sky_uniform", &[("nits", light(1000.0))]),
-            ("put_shape", &[]),
+            ("sky_own", &[]),
+            ("put_solid", &[]),
             (
                 "photo",
                 &[("name", Lit::Text("../絵".into())), ("spp", light(2.0))],
@@ -790,15 +729,14 @@ mod tests {
     /// Frames that take longer than the rest of a stage are shown all the same, one after the other.
     #[test]
     fn slow_frames_are_shown() {
-        let light = |v: f64| Lit::Num(v);
         let mut p = project(&[
             ("on_run", &[]),
-            ("sky_uniform", &[("nits", light(1000.0))]),
-            ("put_shape", &[]),
+            ("sky_own", &[]),
+            ("put_solid", &[]),
             ("forever", &[]),
         ]);
         let mut step = p.fresh("move_by").unwrap();
-        step.slots.get_mut("thing").unwrap().lit = Lit::Text("箱".into());
+        step.slots.get_mut("thing").unwrap().lit = Lit::Text("物".into());
         p.sheets[0].stacks[0].blocks[3]
             .bodies
             .insert("body".into(), vec![step]);

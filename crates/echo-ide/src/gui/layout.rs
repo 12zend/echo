@@ -170,7 +170,7 @@ impl Layouter<'_> {
 
     fn text(&self, b: &Block, key: &str, take: Take) -> String {
         let text = b.slots.get(key).map(|s| s.lit.text()).unwrap_or_default();
-        short(&menus::label(self.project, take, b, &text))
+        short(&menus::label(self.project, take, &text))
     }
 
     /// Size of an open slot.

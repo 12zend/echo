@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use echo_core::formula::Formula;
+
 /// Value of a slot, a variable or a list entry.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -13,6 +15,8 @@ pub enum Value {
     Text(Arc<str>),
     /// Copy of a list.
     List(Arc<Vec<Value>>),
+    /// Number that differs from place to place.
+    Field(Arc<Formula>),
 }
 
 impl Default for Value {
@@ -61,6 +65,10 @@ impl Value {
                 .filter(|x: &f64| x.is_finite())
                 .ok_or_else(|| format!("「{t}」は数ではありません")),
             Self::List(_) => Err("リストを数として使えません".into()),
+            Self::Field(_) => Err(
+                "場所や波長で変わる値は、ここでは使えません。x・y・z という名前の変数は $x のように書きます"
+                    .into(),
+            ),
         }
     }
 
@@ -71,6 +79,7 @@ impl Value {
             Self::Truth(b) => *b,
             Self::Text(t) => !t.is_empty(),
             Self::List(l) => !l.is_empty(),
+            Self::Field(_) => true,
         }
     }
 
@@ -82,6 +91,7 @@ impl Value {
             Self::Truth(false) => "いいえ".into(),
             Self::Text(t) => t.to_string(),
             Self::List(l) => l.iter().map(Self::text).collect::<Vec<_>>().join(", "),
+            Self::Field(_) => "場所で変わる値".into(),
         }
     }
 
@@ -91,7 +101,8 @@ impl Value {
             (Self::List(a), Self::List(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| a.same(b))
             }
-            (Self::List(_), _) | (_, Self::List(_)) => false,
+            (Self::Field(a), Self::Field(b)) => a == b,
+            (Self::List(_) | Self::Field(_), _) | (_, Self::List(_) | Self::Field(_)) => false,
             _ => match (self.num(), other.num()) {
                 (Ok(a), Ok(b)) => a == b,
                 _ => self.text() == other.text(),

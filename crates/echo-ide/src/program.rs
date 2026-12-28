@@ -602,6 +602,47 @@ impl Project {
                 }
             }
         });
+        self.reword(from, to, None);
+    }
+
+    /// Changes a name inside the formulas: that of a variable, a list or a function everywhere, or with
+    /// `only` that of a parameter in the function with that id.
+    pub fn reword(&mut self, from: &str, to: &str, only: Option<&str>) {
+        if from == to {
+            return;
+        }
+        // Where a parameter has the name, it does not mean the variable.
+        let hidden: Vec<String> = self
+            .functions
+            .iter()
+            .filter(|f| f.params.iter().any(|p| p.name == from))
+            .map(|f| f.id.clone())
+            .collect();
+        for s in self.stacks_mut() {
+            let id = s.blocks.first().and_then(|b| b.op.strip_prefix(DEFINE));
+            let here = match (only, id) {
+                (Some(f), id) => id == Some(f),
+                (None, Some(id)) => !hidden.iter().any(|h| h == id),
+                _ => true,
+            };
+            if !here {
+                continue;
+            }
+            let mut change = |b: &mut Block| {
+                let Some(spec) = blocks::find(&b.op) else {
+                    return;
+                };
+                for (key, t, _) in spec.slots() {
+                    if matches!(t, Take::Num | Take::Field)
+                        && let Some(s) = b.slots.get_mut(key)
+                        && let Lit::Text(t) = &mut s.lit
+                    {
+                        *t = crate::formula::renamed(t, from, to);
+                    }
+                }
+            };
+            s.blocks.iter_mut().for_each(|b| b.visit_mut(&mut change));
+        }
     }
 
     /// How many blocks use a function, its head aside.

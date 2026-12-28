@@ -1,15 +1,13 @@
 //! What the menus of the blocks offer.
 
 use echo_phenomena::library;
-use echo_phenomena::{Input, surfaces};
 
 use crate::blocks::Take;
-use crate::program::{AssetKind, Block, Project};
+use crate::data;
+use crate::program::{AssetKind, Project};
 
 /// Name of the ground in the blocks for materials and contacts.
 pub const GROUND: &str = "地面";
-/// Name of the surroundings that `put_place` puts.
-pub const BACKDROP: &str = "背景";
 
 /// Entry of a menu.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,18 +48,19 @@ fn fixed(menu: &str) -> Option<&'static [(&'static str, &'static str)]> {
         "minmax" => &[("max", "大きい方"), ("min", "小さい方")],
         "order" => &[("up", "小さい"), ("down", "大きい")],
         "fold" => &[("sum", "合計"), ("mean", "平均"), ("max", "最大"), ("min", "最小")],
-        "shape" => &[
-            ("box", "箱"), ("ball", "球"), ("cylinder", "円柱"), ("cone", "円すい"), ("capsule", "カプセル"),
-            ("torus", "輪"), ("pyramid", "四角すい"), ("sheet", "板（厚さなし）"),
-        ],
-        "lamp" => &[("ball", "丸い明かり"), ("panel", "下向きの面の明かり")],
+        "here" => &[("x", "x"), ("y", "y"), ("z", "z"), ("u", "u"), ("v", "v"), ("nm", "波長（nm）")],
+        "cells" => &[("near", "近い点までの距離"), ("second", "二番目の点までの距離"), ("tone", "近い点の番号")],
+        "edge" => &[("hold", "端の値"), ("zero", "0"), ("wrap", "反対側へ続く")],
+        "channel" => &[("rgb", "反射率"), ("0", "赤の量"), ("1", "緑の量"), ("2", "青の量")],
+        "ways" => &[("straight", "まっすぐ"), ("round", "円く")],
+        "hull" => &[("box", "囲む箱"), ("ball", "球")],
         "show" => &[("1", "見せる"), ("0", "隠す")],
         "onoff" => &[("1", "入れる"), ("0", "切る")],
-        "end" => &[("hold", "終わったら止まる"), ("loop", "終わったら始めに戻る")],
         "axis" => &[("x", "x"), ("y", "y"), ("z", "z")],
         "prop" => &[
             ("x", "x"), ("y", "y"), ("z", "z"), ("rx", "向き x"), ("ry", "向き y"), ("rz", "向き z"),
-            ("w", "幅"), ("h", "高さ"), ("d", "奥行き"), ("scale", "倍率"), ("speed", "速さ"),
+            ("w", "幅"), ("h", "高さ"), ("d", "奥行き"), ("volume", "体積（m³）"), ("area", "表面積（m²）"),
+            ("sx", "倍率 x"), ("sy", "倍率 y"), ("sz", "倍率 z"), ("speed", "速さ"),
             ("vx", "速さ x"), ("vy", "速さ y"), ("vz", "速さ z"), ("mass", "重さ"), ("energy", "運動エネルギー"),
         ],
         "develop" => &[("glare", "レンズのにじみ（%）"), ("denoise", "ざらつき除去（0〜2）"), ("local", "明暗差の圧縮（0〜1）"), ("grain", "センサーのノイズ（0 か 1）")],
@@ -93,10 +92,8 @@ pub fn things(project: &Project) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     project.visit(&mut |b| {
         let name = match b.op.as_str() {
-            "put_shape" | "put_phenomenon" | "put_on" | "put_lamp" | "put_model" | "copy" => {
-                b.fixed("name")
-            }
-            "put_place" => Some(BACKDROP.into()),
+            "put_solid" | "put_surface" | "put_hull" | "put_faces" | "put_model" | "put_gas"
+            | "put_source" | "copy" => b.fixed("name"),
             _ => None,
         };
         if let Some(n) = name.filter(|n| !n.is_empty() && !out.contains(n)) {
@@ -106,57 +103,8 @@ pub fn things(project: &Project) -> Vec<String> {
     out
 }
 
-/// Entries that the program puts under a name.
-fn entries_of(project: &Project, thing: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    project.visit(&mut |b| {
-        let id = match b.op.as_str() {
-            "put_phenomenon" | "put_on" if b.fixed("name").as_deref() == Some(thing) => {
-                b.fixed("id")
-            }
-            "put_place" if thing == BACKDROP => b.fixed("place"),
-            // A copy has the inputs of the original.
-            "copy" if b.fixed("name").as_deref() == Some(thing) => {
-                if let Some(from) = b.fixed("thing").filter(|f| f != thing) {
-                    out.extend(entries_of(project, &from));
-                }
-                None
-            }
-            _ => None,
-        };
-        out.extend(id);
-    });
-    out
-}
-
-fn inputs(list: &[Input], group: &str) -> Vec<Choice> {
-    list.iter()
-        .map(|i| Choice {
-            id: i.key.into(),
-            label: if i.unit == "1" {
-                i.label.into()
-            } else {
-                format!("{}（{}）", i.label, i.unit)
-            },
-            group: group.into(),
-            about: format!("既定 {}、範囲 {}〜{}", i.default, i.min, i.max),
-        })
-        .collect()
-}
-
-/// Joins lists; an input with the same key counts once.
-fn joined(lists: impl Iterator<Item = Vec<Choice>>) -> Vec<Choice> {
-    let mut out: Vec<Choice> = Vec::new();
-    for c in lists.flatten() {
-        if !out.iter().any(|o| o.id == c.id) {
-            out.push(c);
-        }
-    }
-    out
-}
-
-/// Entries of the menu of a slot of `block`.
-pub fn choices(project: &Project, take: Take, block: &Block) -> Vec<Choice> {
+/// Entries of the menu of a slot.
+pub fn choices(project: &Project, take: Take) -> Vec<Choice> {
     let pairs = |list: &[(&str, &str)]| list.iter().map(|&(a, b)| choice(a, b)).collect();
     let names = |list: &[String]| list.iter().map(|n| choice(n, n)).collect();
     let assets = |kind: AssetKind| {
@@ -191,65 +139,17 @@ pub fn choices(project: &Project, take: Take, block: &Block) -> Vec<Choice> {
         return pairs(list);
     }
     match menu {
-        "phenomenon" | "place" => {
-            let mut out = Vec::new();
-            for g in echo_phenomena::Group::ALL {
-                if menu == "place" && g != echo_phenomena::Group::Place {
-                    continue;
-                }
-                out.extend(
-                    echo_phenomena::entries()
-                        .filter(|p| p.group == g)
-                        .map(|p| Choice {
-                            id: p.id.into(),
-                            label: p.label.into(),
-                            group: g.label().into(),
-                            about: p.about.into(),
-                        }),
-                );
-            }
-            out
-        }
-        "finish" => surfaces::FINISHES
-            .iter()
-            .map(|f| Choice {
-                about: f.about.into(),
-                ..choice(f.id, f.label)
+        "data" => data::curves()
+            .into_iter()
+            .map(|(group, id, label)| Choice {
+                id,
+                label,
+                group: group.into(),
+                about: String::new(),
             })
             .collect(),
-        "metal" => pairs(&library::METALS),
-        "clear" => pairs(&library::CLEARS),
-        "surface" => pairs(&library::SURFACES),
         "model" => assets(AssetKind::Model),
         "image" => assets(AssetKind::Image),
-        "input" => {
-            let mine = block.fixed("thing").map(|t| entries_of(project, &t));
-            let mine: Vec<_> = mine
-                .iter()
-                .flatten()
-                .filter_map(|id| echo_phenomena::find(id))
-                .collect();
-            if mine.is_empty() {
-                // The thing is known only when the program runs: everything that is put somewhere.
-                let mut all = Vec::new();
-                project.visit(&mut |b| {
-                    let id = b.fixed("id").or_else(|| b.fixed("place"));
-                    all.extend(id.and_then(|id| echo_phenomena::find(&id)));
-                });
-                return joined(all.iter().map(|p| inputs(p.inputs, p.label)));
-            }
-            joined(mine.iter().map(|p| inputs(p.inputs, p.label)))
-        }
-        "finish_input" => {
-            let thing = block.fixed("thing");
-            let mut mine = Vec::new();
-            project.visit(&mut |b| {
-                if b.op == "mat_finish" && (thing.is_none() || b.fixed("thing") == thing) {
-                    mine.extend(b.fixed("finish").and_then(|f| surfaces::find(&f)));
-                }
-            });
-            joined(mine.iter().map(|f| inputs(f.inputs, f.label)))
-        }
         "param" => {
             let r = library::registry();
             r.ids()
@@ -270,15 +170,13 @@ pub fn choices(project: &Project, take: Take, block: &Block) -> Vec<Choice> {
 }
 
 /// Label of the entry in a slot.
-pub fn label(project: &Project, take: Take, block: &Block, id: &str) -> String {
+pub fn label(project: &Project, take: Take, id: &str) -> String {
     let known = match take {
-        // The long lists are looked up directly.
-        Take::Pick("phenomenon" | "place") => echo_phenomena::find(id).map(|p| p.label.into()),
-        Take::Pick("finish") => surfaces::find(id).map(|f| f.label.into()),
+        // The long list is looked up directly.
         Take::Pick("param") => library::registry().def(id).ok().map(|d| d.label.clone()),
         Take::Pick(menu) => match fixed(menu) {
             Some(list) => list.iter().find(|c| c.0 == id).map(|c| c.1.into()),
-            None => choices(project, take, block)
+            None => choices(project, take)
                 .into_iter()
                 .find(|c| c.id == id)
                 .map(|c| c.label),
@@ -296,19 +194,18 @@ pub fn label(project: &Project, take: Take, block: &Block, id: &str) -> String {
 mod tests {
     use super::*;
     use crate::blocks;
-    use crate::program::Lit;
 
     /// Every menu of the table exists, and a new block starts with an entry of it.
     #[test]
     fn menus_have_the_defaults() {
         let p = Project::default();
         // These depend on the project.
-        let own = ["input", "finish_input", "model", "image"];
+        let own = ["model", "image"];
         for s in blocks::all() {
             for (key, take, default) in s.slots() {
                 match take {
                     Take::Pick(m) if !own.contains(&m) => {
-                        let list = choices(&p, take, &s.block(1));
+                        let list = choices(&p, take);
                         assert!(
                             list.iter().any(|c| c.id == default.text()),
                             "{} {key}",
@@ -323,19 +220,16 @@ mod tests {
     }
 
     #[test]
-    fn inputs_follow_the_thing() {
+    fn names_are_offered() {
         let mut p = Project::default();
-        let put = p.fresh("put_phenomenon").unwrap();
+        let put = p.fresh("put_gas").unwrap();
         p.put(vec![put], &crate::program::Place::Loose(0, [0.0; 2]));
-        let mut set = p.fresh("ph_set").unwrap();
-        let take = Take::Pick("input");
-        let keys = |p: &Project, b: &Block| -> Vec<String> {
-            choices(p, take, b).into_iter().map(|c| c.id).collect()
-        };
-        assert_eq!(keys(&p, &set), ["speed", "soot", "temperature"]);
-        set.slots.get_mut("thing").unwrap().lit = Lit::Text("?".into());
-        assert_eq!(keys(&p, &set), ["speed", "soot", "temperature"]);
-        assert!(things(&p).contains(&"ろうそく".to_string()));
+        assert_eq!(things(&p), ["煙"]);
+        let about = |id: &str| label(&p, Take::Pick("data"), id);
+        assert_eq!(
+            (about("Au.n").as_str(), about("?").as_str()),
+            ("金の n", "?")
+        );
         assert_eq!(color("#ff8000"), Some([1.0, 128.0 / 255.0, 0.0]));
         assert_eq!(color("#ff80"), None);
     }
