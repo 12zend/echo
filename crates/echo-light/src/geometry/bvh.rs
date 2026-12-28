@@ -4,14 +4,17 @@
 //! hierarchies", IEEE/EG RT 2007) with 12 bins per axis. Splits continue until a node holds at
 //! most [`MAX_LEAF`] triangles; a node whose centroids coincide is split at the median index.
 //!
-//! Boxes are padded by a relative `1e-12` so that rounding in the slab test never rejects a box
-//! that contains a triangle hit (the triangle test itself stays exact).
+//! The binary tree is then folded into nodes of four children (Dammertz, Hanika & Keller 2008,
+//! "Shallow bounding volume hierarchies for fast SIMD ray tracing of incoherent rays", CGF 27(4)).
+//! Their boxes are in single precision, rounded outward, and the slab test leans to the side of a hit
+//! at every rounding. It only decides which triangles are looked at; the triangle test itself is in
+//! double precision, so the answers are those of testing every triangle.
 //!
 //! Terms: PH-08-002
 
 use echo_core::math::Vec3;
 
-use super::mesh::{Best, RaySetup, TriangleMesh, hit_triangle};
+use super::mesh::RaySetup;
 
 const BINS: usize = 12;
 const MAX_LEAF: usize = 4;
@@ -58,37 +61,9 @@ impl Aabb {
         }
         self
     }
-
-    /// Slab test over `[t0, t1]`. Inclusive at both ends.
-    fn overlaps_ray(&self, s: &RaySetup, t1: f64) -> bool {
-        let mut t0 = s.t_min;
-        let mut t1 = t1;
-        for k in 0..3 {
-            if s.dir[k] == 0.0 {
-                if s.origin[k] < self.lo[k] || s.origin[k] > self.hi[k] {
-                    return false;
-                }
-                continue;
-            }
-            let mut a = (self.lo[k] - s.origin[k]) * s.inv_dir[k];
-            let mut b = (self.hi[k] - s.origin[k]) * s.inv_dir[k];
-            if a > b {
-                core::mem::swap(&mut a, &mut b);
-            }
-            if a > t0 {
-                t0 = a;
-            }
-            if b < t1 {
-                t1 = b;
-            }
-            if t0 > t1 {
-                return false;
-            }
-        }
-        true
-    }
 }
 
+/// Node of the binary tree while it is built.
 #[derive(Debug, Clone, PartialEq)]
 enum Node {
     Leaf {
@@ -100,8 +75,113 @@ enum Node {
         bounds: Aabb,
         /// Index of the second child; the first child is always the next node.
         second: u32,
-        axis: u8,
     },
+}
+
+impl Node {
+    fn bounds(&self) -> &Aabb {
+        match self {
+            Self::Leaf { bounds, .. } | Self::Inner { bounds, .. } => bounds,
+        }
+    }
+}
+
+/// The next single above or below `r`, which is a number (as `f32::next_up`, which needs Rust 1.86).
+fn step(r: f32, up: bool) -> f32 {
+    if r == 0.0 {
+        let tiny = f32::from_bits(1);
+        return if up { tiny } else { -tiny };
+    }
+    let bits = r.to_bits();
+    f32::from_bits(if (r > 0.0) == up { bits + 1 } else { bits - 1 })
+}
+
+/// Largest single at or below `v`.
+fn below(v: f64) -> f32 {
+    let r = v as f32;
+    if f64::from(r) > v { step(r, false) } else { r }
+}
+
+/// Smallest single at or above `v`.
+fn above(v: f64) -> f32 {
+    let r = v as f32;
+    if f64::from(r) < v { step(r, true) } else { r }
+}
+
+/// Four children: their boxes by axis, and where they are.
+#[derive(Debug, Clone, PartialEq)]
+struct Wide {
+    lo: [[f32; 4]; 3],
+    hi: [[f32; 4]; 3],
+    /// Index of the inner node, or the first item of a leaf.
+    at: [u32; 4],
+    /// Items of a leaf, 0 for an inner node.
+    count: [u32; 4],
+}
+
+impl Wide {
+    /// Without children: boxes that no ray meets.
+    const EMPTY: Self = Self {
+        lo: [[f32::INFINITY; 4]; 3],
+        hi: [[f32::NEG_INFINITY; 4]; 3],
+        at: [0; 4],
+        count: [0; 4],
+    };
+}
+
+/// A ray for the slab test in single precision.
+struct Slabs {
+    /// Origin rounded up and down.
+    up: [f32; 3],
+    down: [f32; 3],
+    inv: [f32; 3],
+    negative: [bool; 3],
+    t_min: f32,
+}
+
+/// More than the relative rounding of the subtraction, the inverse and the product together.
+const SLACK: f32 = 5e-7;
+
+impl Slabs {
+    fn new(s: &RaySetup) -> Self {
+        Self {
+            up: s.origin.map(above),
+            down: s.origin.map(below),
+            inv: s.inv_dir.map(|v| v as f32),
+            negative: s.inv_dir.map(f64::is_sign_negative),
+            t_min: below(s.t_min),
+        }
+    }
+
+    /// Entry into each of the four boxes, and whether the ray meets it before `limit`.
+    #[inline(always)]
+    fn meet(&self, n: &Wide, limit: f32) -> ([f32; 4], [bool; 4]) {
+        let mut near = [self.t_min; 4];
+        let mut far = [limit; 4];
+        for k in 0..3 {
+            let (inv, up, down) = (self.inv[k], self.up[k], self.down[k]);
+            let mut a = [0.0f32; 4];
+            let mut b = [0.0f32; 4];
+            for i in 0..4 {
+                a[i] = (n.lo[k][i] - up) * inv;
+                b[i] = (n.hi[k][i] - down) * inv;
+            }
+            if self.negative[k] {
+                core::mem::swap(&mut a, &mut b);
+            }
+            for i in 0..4 {
+                // A NaN (a ray along the face it starts on) leaves the interval as it is.
+                let (a, b) = (a[i] * (1.0 - SLACK), b[i] * (1.0 + SLACK));
+                near[i] = if a > near[i] { a } else { near[i] };
+                far[i] = if b < far[i] { b } else { far[i] };
+            }
+        }
+        let mut met = [false; 4];
+        for i in 0..4 {
+            met[i] = near[i] <= far[i];
+        }
+        (near, met)
+    }
 }
 
 /// Bounding volume hierarchy over the triangles of one mesh.
@@ -109,9 +189,17 @@ enum Node {
 /// Terms: PH-08-002
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Bvh {
-    nodes: Vec<Node>,
+    nodes: Vec<Wide>,
     /// Triangle indices in leaf order.
     order: Vec<u32>,
+}
+
+/// The binary tree.
+struct Build {
+    nodes: Vec<Node>,
+    order: Vec<u32>,
+    /// Items in a leaf at most.
+    most: usize,
 }
 
 /// Per-triangle build data.
@@ -125,6 +213,15 @@ struct Prim {
 impl Bvh {
     /// Builds the hierarchy over triangles given by their corners.
     pub(crate) fn build(corners: &[[Vec3<f64>; 3]]) -> Self {
+        Self::with_leaves(corners, MAX_LEAF)
+    }
+
+    /// The same with a box of its own around every item, for items that take long to test.
+    pub(crate) fn single(corners: &[[Vec3<f64>; 3]]) -> Self {
+        Self::with_leaves(corners, 1)
+    }
+
+    fn with_leaves(corners: &[[Vec3<f64>; 3]], most: usize) -> Self {
         let mut prims: Vec<Prim> = corners
             .iter()
             .enumerate()
@@ -141,20 +238,140 @@ impl Bvh {
                 }
             })
             .collect();
-        let mut bvh = Bvh {
+        let mut tree = Build {
             nodes: Vec::new(),
             order: Vec::with_capacity(prims.len()),
+            most,
         };
+        let mut nodes = Vec::new();
         if !prims.is_empty() {
-            bvh.build_range(&mut prims);
+            tree.build_range(&mut prims);
+            fold(&tree.nodes, 0, &mut nodes);
         }
-        bvh
+        Bvh {
+            nodes,
+            order: tree.order,
+        }
     }
 
+    /// Items in the order of the leaves.
+    pub(crate) fn order(&self) -> &[u32] {
+        &self.order
+    }
+
+    /// Visits nodes near-first. `meet(k, limit)` tests the item `order()[k]` and returns the new limit of
+    /// the ray parameter when it was hit.
+    pub(crate) fn visit(
+        &self,
+        s: &RaySetup,
+        mut limit: f64,
+        mut meet: impl FnMut(usize, f64) -> Option<f64>,
+    ) {
+        if self.nodes.is_empty() {
+            return;
+        }
+        let ray = Slabs::new(s);
+        let mut reach = above(limit);
+        let mut stack = Stack::default();
+        let mut next = Some(Entry {
+            at: 0,
+            count: 0,
+            near: f32::NEG_INFINITY,
+        });
+        while let Some(e) = next {
+            if e.near > reach {
+                next = stack.pop();
+                continue;
+            }
+            if e.count > 0 {
+                for k in e.at..e.at + e.count {
+                    if let Some(t) = meet(k as usize, limit) {
+                        limit = t;
+                        reach = above(t);
+                    }
+                }
+                next = stack.pop();
+                continue;
+            }
+            let node = &self.nodes[e.at as usize];
+            let (near, met) = ray.meet(node, reach);
+            // The nearest child is next; the others wait, the farthest at the bottom.
+            let mut found = [Entry::default(); 4];
+            let mut n = 0;
+            for i in 0..4 {
+                // A place without a child has the mark of the root. A ray that is not a number meets every
+                // box, and would go round for ever.
+                if met[i] && (node.at[i], node.count[i]) != (0, 0) {
+                    let e = Entry {
+                        at: node.at[i],
+                        count: node.count[i],
+                        near: near[i],
+                    };
+                    let mut j = n;
+                    while j > 0 && found[j - 1].near < e.near {
+                        found[j] = found[j - 1];
+                        j -= 1;
+                    }
+                    found[j] = e;
+                    n += 1;
+                }
+            }
+            if n == 0 {
+                next = stack.pop();
+                continue;
+            }
+            for e in &found[..n - 1] {
+                stack.push(*e);
+            }
+            next = Some(found[n - 1]);
+        }
+    }
+}
+
+/// Folds the binary node `from` into a node of up to four children, and its children after it. Returns the
+/// index.
+fn fold(tree: &[Node], from: usize, out: &mut Vec<Wide>) -> u32 {
+    let index = out.len();
+    out.push(Wide::EMPTY);
+    let mut parts = vec![from];
+    // The largest inner node is opened until there are four parts.
+    while parts.len() < 4 {
+        let Some(k) = (0..parts.len())
+            .filter(|&k| matches!(tree[parts[k]], Node::Inner { .. }))
+            .max_by(|&a, &b| {
+                let area = |k: usize| tree[parts[k]].bounds().surface_area();
+                area(a).total_cmp(&area(b))
+            })
+        else {
+            break;
+        };
+        let at = parts[k];
+        if let Node::Inner { second, .. } = &tree[at] {
+            parts[k] = at + 1;
+            parts.insert(k + 1, *second as usize);
+        }
+    }
+    for (i, part) in parts.into_iter().enumerate() {
+        let b = *tree[part].bounds();
+        let (at, count) = match &tree[part] {
+            Node::Leaf { first, count, .. } => (*first, *count),
+            Node::Inner { .. } => (fold(tree, part, out), 0),
+        };
+        let n = &mut out[index];
+        for k in 0..3 {
+            n.lo[k][i] = below(b.lo[k]);
+            n.hi[k][i] = above(b.hi[k]);
+        }
+        (n.at[i], n.count[i]) = (at, count);
+    }
+    index as u32
+}
+
+impl Build {
     fn build_range(&mut self, prims: &mut [Prim]) {
         let bounds = prims.iter().fold(Aabb::EMPTY, |acc, p| acc.union(p.bounds));
         let node_index = self.nodes.len();
-        if prims.len() <= MAX_LEAF {
+        if prims.len() <= self.most {
             self.push_leaf(bounds, prims);
             return;
         }
@@ -177,11 +394,7 @@ impl Bvh {
                 prims.len() / 2
             }
         };
-        self.nodes.push(Node::Inner {
-            bounds,
-            second: 0,
-            axis: axis as u8,
-        });
+        self.nodes.push(Node::Inner { bounds, second: 0 });
         let (left, right) = prims.split_at_mut(mid);
         self.build_range(left);
         let second = self.nodes.len() as u32;
@@ -200,101 +413,26 @@ impl Bvh {
             count: prims.len() as u32,
         });
     }
+}
 
-    /// Visits nodes near-first and updates `best` with the nearest triangle hit.
-    pub(crate) fn traverse(&self, s: &RaySetup, mesh: &TriangleMesh, best: &mut Best) {
-        let limit = best.t;
-        self.visit(s, limit, |tri, _| {
-            let [a, b, c] = mesh.triangles[tri as usize];
-            let corners = [
-                mesh.vertices[a as usize],
-                mesh.vertices[b as usize],
-                mesh.vertices[c as usize],
-            ];
-            let (t, bary) = hit_triangle(s, &corners, best.t)?;
-            best.offer(t, tri, bary);
-            Some(best.t)
-        });
-    }
-
-    /// Visits nodes near-first. `meet(item, limit)` tests an item and returns the new limit of the ray
-    /// parameter when it was hit.
-    pub(crate) fn visit(
-        &self,
-        s: &RaySetup,
-        mut limit: f64,
-        mut meet: impl FnMut(u32, f64) -> Option<f64>,
-    ) {
-        if self.nodes.is_empty() {
-            return;
-        }
-        let mut stack = Stack::default();
-        let mut current = 0u32;
-        loop {
-            match &self.nodes[current as usize] {
-                Node::Leaf {
-                    bounds,
-                    first,
-                    count,
-                } => {
-                    if bounds.overlaps_ray(s, limit) {
-                        for &item in &self.order[*first as usize..(*first + *count) as usize] {
-                            if let Some(t) = meet(item, limit) {
-                                limit = t;
-                            }
-                        }
-                    }
-                    match stack.pop() {
-                        Some(next) => current = next,
-                        None => return,
-                    }
-                }
-                Node::Inner {
-                    bounds,
-                    second,
-                    axis,
-                } => {
-                    if !bounds.overlaps_ray(s, limit) {
-                        match stack.pop() {
-                            Some(next) => current = next,
-                            None => return,
-                        }
-                        continue;
-                    }
-                    // Visit the child on the near side of the split first.
-                    let first_child = current + 1;
-                    if s.dir[*axis as usize] < 0.0 {
-                        stack.push(first_child);
-                        current = *second;
-                    } else {
-                        stack.push(*second);
-                        current = first_child;
-                    }
-                }
-            }
-        }
-    }
+/// Node or leaf still to visit, and the entry of the ray into its box.
+#[derive(Debug, Clone, Copy, Default)]
+struct Entry {
+    at: u32,
+    count: u32,
+    near: f32,
 }
 
 /// Nodes still to visit. The first ones need no allocation.
+#[derive(Default)]
 struct Stack {
-    near: [u32; 48],
+    near: [Entry; 24],
     len: usize,
-    more: Vec<u32>,
-}
-
-impl Default for Stack {
-    fn default() -> Self {
-        Self {
-            near: [0; 48],
-            len: 0,
-            more: Vec::new(),
-        }
-    }
+    more: Vec<Entry>,
 }
 
 impl Stack {
-    fn push(&mut self, n: u32) {
+    fn push(&mut self, n: Entry) {
         if self.len < self.near.len() {
             self.near[self.len] = n;
             self.len += 1;
@@ -303,7 +441,7 @@ impl Stack {
         }
     }
 
-    fn pop(&mut self) -> Option<u32> {
+    fn pop(&mut self) -> Option<Entry> {
         if let Some(n) = self.more.pop() {
             return Some(n);
         }
@@ -358,4 +496,31 @@ fn sah_split(prims: &mut [Prim], axis: usize, cb: &Aabb) -> Option<usize> {
         }
     }
     (mid > 0 && mid < prims.len()).then_some(mid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Boxes in single precision hold those in double precision, by one step at most.
+    #[test]
+    fn singles_enclose() {
+        for v in [
+            0.0,
+            0.1,
+            -0.1,
+            1e-50,
+            -1e-50,
+            1.0 / 3.0,
+            1e39,
+            -1e39,
+            16_777_217.0,
+            -7.0,
+        ] {
+            let (a, b) = (below(v), above(v));
+            assert!(f64::from(a) <= v && v <= f64::from(b), "{v} {a} {b}");
+            assert!(a == b || step(a, true) == b, "{v} {a} {b}");
+            assert!(step(step(a, true), false) == a || a == f32::MAX, "{v}");
+        }
+    }
 }
