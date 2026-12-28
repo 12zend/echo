@@ -25,6 +25,8 @@ pub(super) struct Drag {
     pub grab: Vec2,
     /// The program before, to come back to.
     pub before: Project,
+    /// They follow the pointer without a button, until the next click.
+    pub held: bool,
 }
 
 /// Slot that is being changed.
@@ -217,7 +219,11 @@ impl App {
     }
 
     fn move_view(&mut self, ctx: &egui::Context, response: &egui::Response) {
-        if response.contains_pointer() && self.canvas.edit.is_none() {
+        let held = self.canvas.drag.as_ref().is_some_and(|d| d.held);
+        let over = |p| held && self.canvas.rect.contains(p);
+        let over =
+            response.contains_pointer() || ctx.input(|i| i.pointer.hover_pos()).is_some_and(over);
+        if over && self.canvas.edit.is_none() {
             let (scroll, zoom, at) = ctx.input(|i| {
                 (
                     i.smooth_scroll_delta(),
@@ -241,25 +247,35 @@ impl App {
     }
 
     fn touch(&mut self, ctx: &egui::Context, response: &egui::Response, laid: &[Laid]) {
+        // The click that lets go of blocks does nothing else.
+        if self.canvas.drag.is_some() {
+            return;
+        }
         let z = self.zoom();
         let hit = |p: Pos2| {
             let p = z.back(p);
             laid.iter().rev().find_map(|l| Some((l, l.card_at(p)?)))
         };
-        if response.drag_started_by(PointerButton::Primary) && self.canvas.drag.is_none() {
+        if response.drag_started_by(PointerButton::Primary) {
             let press = ctx.input(|i| i.pointer.press_origin());
             match press.and_then(|p| Some((p, hit(p)?.1.clone()))) {
                 Some((p, card)) => {
                     let before = self.project.clone();
-                    let alone = ctx.input(|i| i.modifiers.shift || i.modifiers.alt);
-                    let blocks = self.project.take(card.id, !alone);
-                    self.canvas.chosen = Some(card.id);
+                    // Command: this block only. Option: a copy.
+                    let (alone, copy) = ctx.input(|i| (i.modifiers.command, i.modifiers.alt));
+                    let blocks = if copy {
+                        self.copies(card.id, !alone)
+                    } else {
+                        self.project.take(card.id, !alone)
+                    };
+                    self.canvas.chosen = blocks.first().map(|b| b.id);
                     self.canvas.edit = None;
                     quiet(ctx);
                     self.canvas.drag = Some(Drag {
                         blocks,
                         grab: z.back(p) - card.rect.min,
                         before,
+                        held: false,
                     });
                 }
                 None => self.canvas.moving = true,
@@ -332,9 +348,19 @@ impl App {
 
     /// Blocks in the hand.
     fn carry(&mut self, ctx: &egui::Context, laid: &[Laid]) {
-        let Some(drag) = &self.canvas.drag else {
+        let Some(drag) = &mut self.canvas.drag else {
             return;
         };
+        if drag.held {
+            // Nothing below takes the click that lets go.
+            let screen = ctx.content_rect();
+            egui::Area::new(Id::unique("under the hand"))
+                .order(Order::Foreground)
+                .fixed_pos(screen.min)
+                .show(ctx, |ui| ui.allocate_rect(screen, Sense::click_and_drag()));
+            drag.held = !ctx.input(|i| i.pointer.primary_pressed());
+        }
+        let (held, grab, blocks) = (drag.held, drag.grab, drag.blocks.clone());
         let Some(pointer) = ctx.input(|i| i.pointer.latest_pos()) else {
             return;
         };
@@ -345,12 +371,11 @@ impl App {
             return;
         }
         let z = self.zoom();
-        let at = z.back(pointer) - drag.grab;
+        let at = z.back(pointer) - grab;
         let over = self.canvas.rect.contains(pointer);
         let target = over
             .then(|| self.target(laid, at, z.back(pointer)))
             .flatten();
-        let blocks = drag.blocks.clone();
         let layer = LayerId::new(Order::Tooltip, Id::unique("in the hand"));
         let painter = ctx.layer_painter(layer);
         if let Some((_, r)) = &target {
@@ -376,7 +401,8 @@ impl App {
             );
         }
         ctx.request_repaint();
-        if !ctx.input(|i| i.pointer.any_down()) {
+        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        if !held && !ctx.input(|i| i.pointer.any_down()) {
             self.canvas.drag = None;
             if over {
                 let place = target.map_or(Place::Loose(self.sheet, at.into()), |t| t.0);
@@ -477,6 +503,7 @@ impl App {
         };
         let (mut done, mut keep) = (false, true);
         let mut set = None;
+        let now = self.project.block(e.block).and_then(|b| b.fixed(&e.key));
         let area = egui::Area::new(Id::unique("slot"))
             .order(Order::Foreground)
             .fixed_pos(at)
@@ -541,7 +568,7 @@ impl App {
                         set = Some(c.id.clone());
                         done = true;
                     }
-                    if let Some(id) = choose(ui, &list, wide) {
+                    if let Some(id) = choose(ui, &list, now.as_deref(), wide) {
                         set = Some(id);
                         done = true;
                     }
@@ -653,8 +680,11 @@ impl App {
             if !value && ui.button("この並びだけ実行").clicked() {
                 self.run(Some(id));
             }
-            if ui.button("複製").clicked() {
-                self.duplicate();
+            if ui.button("複製　⌘D").clicked() {
+                self.duplicate(ui.ctx(), false);
+            }
+            if !value && ui.button("ここから下を複製").clicked() {
+                self.duplicate(ui.ctx(), true);
             }
             if ui.button("コピー").clicked() {
                 self.copy(ui.ctx());
@@ -710,10 +740,28 @@ impl App {
         self.add(&list);
     }
 
-    pub(super) fn duplicate(&mut self) {
-        if let Some(b) = self.picked() {
-            self.add(&[b]);
+    /// Copies of a block, and of those below it when `rest` is set.
+    fn copies(&self, id: u64, rest: bool) -> Vec<Block> {
+        self.project
+            .renumbered(&self.project.clone().take(id, rest))
+    }
+
+    /// Copies the chosen block into the hand: the next click puts it down.
+    pub(super) fn duplicate(&mut self, ctx: &egui::Context, rest: bool) {
+        let Some(id) = self.canvas.chosen.filter(|_| self.canvas.drag.is_none()) else {
+            return;
+        };
+        let blocks = self.copies(id, rest);
+        if blocks.is_empty() {
+            return;
         }
+        self.close_edit(ctx, true);
+        self.canvas.drag = Some(Drag {
+            blocks,
+            grab: vec2(12.0, 12.0),
+            before: self.project.clone(),
+            held: true,
+        });
     }
 
     /// Puts copies of blocks beside the chosen one, or into view.
@@ -730,31 +778,49 @@ impl App {
     }
 }
 
-/// List of choices with headings. Returns the one that was clicked.
-fn choose(ui: &mut Ui, list: &[&Choice], wide: f32) -> Option<String> {
+/// List of choices with headings, `now` marked. Returns the one that was clicked.
+fn choose(ui: &mut Ui, list: &[&Choice], now: Option<&str>, wide: f32) -> Option<String> {
     let mut out = None;
     if list.is_empty() {
         return out;
     }
-    egui::ScrollArea::vertical()
-        .max_height(320.0)
-        .show(ui, |ui| {
-            ui.set_min_width(wide);
-            let mut group = "";
-            for c in list {
-                if c.group != group {
-                    group = &c.group;
-                    ui.label(egui::RichText::new(group).small().color(ACCENT));
-                }
-                let mut r = ui.selectable_label(false, &c.label);
-                if !c.about.is_empty() {
-                    r = r.on_hover_text(&c.about);
-                }
-                if r.clicked() {
-                    out = Some(c.id.clone());
-                }
+    let mut entry = |ui: &mut Ui, c: &Choice, size: Vec2| {
+        let text = egui::Button::selectable(now == Some(&c.id), &c.label).min_size(size);
+        let mut r = ui.add(text);
+        if !c.about.is_empty() {
+            r = r.on_hover_text(&c.about);
+        }
+        if r.clicked() {
+            out = Some(c.id.clone());
+        }
+    };
+    // A popup keeps the height of its first frame, so it has to be said.
+    let height = (ui.ctx().content_rect().height() - 140.0).clamp(120.0, 520.0);
+    let area = egui::ScrollArea::vertical()
+        .max_height(height)
+        .min_scrolled_height(height);
+    let short = |c: &&Choice| c.group.is_empty() && c.label.chars().count() <= 5;
+    area.show(ui, |ui| {
+        ui.set_min_width(wide);
+        if list.len() > 12 && list.iter().all(short) {
+            // Many short ones, such as keys, stand beside each other.
+            const COLUMNS: usize = 5;
+            let gap = ui.spacing().item_spacing.x;
+            let size = vec2((wide - 12.0) / COLUMNS as f32 - gap, 26.0);
+            for row in list.chunks(COLUMNS) {
+                ui.horizontal(|ui| row.iter().for_each(|c| entry(ui, c, size)));
             }
-        });
+            return;
+        }
+        let mut group = "";
+        for c in list {
+            if c.group != group {
+                group = &c.group;
+                ui.label(egui::RichText::new(group).small().color(ACCENT));
+            }
+            entry(ui, c, vec2(wide - 12.0, 0.0));
+        }
+    });
     out
 }
 

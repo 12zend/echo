@@ -388,7 +388,7 @@ impl App {
             self.step_back(true);
         }
         if hit(command(Key::D)) {
-            self.duplicate();
+            self.duplicate(ctx, false);
         }
         let events = ctx.input(|i| i.events.clone());
         for e in events {
@@ -665,6 +665,7 @@ impl App {
                 blocks: self.project.renumbered(std::slice::from_ref(&b)),
                 grab: (press - rect.min) / scale,
                 before: self.project.clone(),
+                held: false,
             });
         } else if r.double_clicked() {
             self.add(std::slice::from_ref(&b));
@@ -1206,6 +1207,7 @@ mod tests {
         ctx: egui::Context,
         app: App,
         time: f64,
+        modifiers: Modifiers,
     }
 
     impl Desk {
@@ -1217,13 +1219,15 @@ mod tests {
                 ctx,
                 app,
                 time: 0.0,
+                modifiers: Modifiers::NONE,
             };
             d.frame(Vec::new());
             d
         }
 
-        fn frame(&mut self, events: Vec<Event>) {
+        fn frame(&mut self, mut events: Vec<Event>) {
             self.time += 0.05;
+            events.insert(0, Event::ModifiersChanged(self.modifiers));
             let input = RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1480.0, 920.0))),
                 time: Some(self.time),
@@ -1243,7 +1247,7 @@ mod tests {
                     pos: at,
                     button: PointerButton::Primary,
                     pressed,
-                    modifiers: Modifiers::NONE,
+                    modifiers: self.modifiers,
                 },
             ]);
         }
@@ -1379,7 +1383,7 @@ mod tests {
                 .clone();
             b.map(|b| (b.op, b.slots["b"].block.as_ref().unwrap().op.clone()))
         };
-        assert_eq!(on(&d), Some(("arith".into(), "math".into())));
+        assert_eq!(on(&d), Some(("mul".into(), "math".into())));
         d.key(Key::Z, Modifiers::COMMAND);
         assert_eq!((on(&d), value(&d)), (None, Lit::Num(2.5)));
 
@@ -1415,6 +1419,100 @@ mod tests {
         assert_eq!(ids(&d), [vec![head, step]]);
         d.key(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
         assert_eq!(ids(&d), [vec![head]]);
+    }
+
+    /// Keys while dragging take one block or a copy, and a copy from the menu stays in the hand until a click.
+    #[test]
+    fn hands_take_one_block_or_copies() {
+        let mut d = Desk::new();
+        let list = ["on_run", "wait", "say", "caption"].map(|op| block(&d.app, op));
+        let list = d.app.project.renumbered(&list);
+        let id: Vec<u64> = list.iter().map(|b| b.id).collect();
+        let place = crate::program::Place::Loose(0, [0.0, 0.0]);
+        d.app.project.put(list, &place);
+        d.frame(Vec::new());
+        let start = d.app.project.clone();
+        let ops = |d: &Desk| -> Vec<Vec<String>> {
+            let s = &d.app.project.sheets[0].stacks;
+            s.iter()
+                .map(|s| s.blocks.iter().map(|b| b.op.clone()).collect())
+                .collect()
+        };
+        let all = vec!["on_run", "wait", "say", "caption"];
+        let (from, free) = (d.rail(id[1]), pos2(700.0, 560.0));
+        for (keys, left, taken) in [
+            (
+                Modifiers::NONE,
+                vec!["on_run"],
+                vec!["wait", "say", "caption"],
+            ),
+            (
+                Modifiers::COMMAND,
+                vec!["on_run", "say", "caption"],
+                vec!["wait"],
+            ),
+            (Modifiers::ALT, all.clone(), vec!["wait", "say", "caption"]),
+            (
+                Modifiers::COMMAND | Modifiers::ALT,
+                all.clone(),
+                vec!["wait"],
+            ),
+        ] {
+            d.modifiers = keys;
+            d.drag(from, free);
+            d.modifiers = Modifiers::NONE;
+            assert_eq!(ops(&d), [left, taken], "{keys:?}");
+            let mut seen = std::collections::HashSet::new();
+            d.app.project.visit(&mut |b| assert!(seen.insert(b.id)));
+            d.key(Key::Z, Modifiers::COMMAND);
+            assert!(d.app.project == start);
+        }
+
+        // Follows the pointer without a button; a click over a slot only lets go.
+        d.click(from);
+        d.key(Key::D, Modifiers::COMMAND);
+        d.frame(vec![Event::PointerMoved(pos2(720.0, 400.0))]);
+        d.frame(vec![Event::PointerMoved(free)]);
+        assert!(d.app.canvas.drag.is_some() && d.app.project == start);
+        d.click(free);
+        assert!(d.app.canvas.drag.is_none() && d.app.canvas.edit.is_none());
+        assert_eq!(ops(&d), [all.clone(), vec!["wait"]]);
+        d.key(Key::Z, Modifiers::COMMAND);
+        // Escape gives it up.
+        d.click(from);
+        d.key(Key::D, Modifiers::COMMAND);
+        d.key(Key::Escape, Modifiers::NONE);
+        assert!(d.app.canvas.drag.is_none() && d.app.project == start);
+        // A button of the window is not pressed by the click that lets go there.
+        d.click(from);
+        d.key(Key::D, Modifiers::COMMAND);
+        let page = d.app.category;
+        d.click(pos2(60.0, 330.0));
+        assert!(d.app.category == page && d.app.canvas.drag.is_none());
+        assert!(d.app.project == start);
+    }
+
+    /// Menus have room for their entries.
+    #[test]
+    fn menus_are_large_enough() {
+        let mut d = Desk::new();
+        for (op, least) in [("on_key", 250.0), ("math", 160.0), ("data", 400.0)] {
+            d.app.project = Project::default();
+            let b = block(&d.app, op);
+            d.app.add(&[b]);
+            d.frame(Vec::new());
+            let laid = d.laid(0);
+            let hole = laid.holes.iter().find(|h| h.take.is_picked()).unwrap();
+            let at = d.app.zoom().point(hole.rect.center());
+            d.click(at);
+            d.frame(Vec::new());
+            let r = d
+                .ctx
+                .memory(|m| m.area_rect(egui::Id::unique("slot")))
+                .unwrap();
+            assert!(r.height() > least && r.bottom() <= 920.0, "{op}: {r:?}");
+            d.key(Key::Escape, Modifiers::NONE);
+        }
     }
 
     /// A function with new values keeps the rest of its calls.

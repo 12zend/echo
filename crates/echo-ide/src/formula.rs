@@ -212,17 +212,12 @@ pub fn block(op: &str, args: &[Node]) -> Result<Option<Node>, String> {
         Box::new([part(0), part(1), part(2), a(i + 4)])
     };
     Ok(Some(match op {
-        "arith" => {
-            let f = match text(1).as_str() {
-                "add" => Two::Add,
-                "sub" => Two::Sub,
-                "mul" => Two::Mul,
-                "div" => Two::Div,
-                "rem" => Two::Rem,
-                _ => Two::Pow,
-            };
-            two(f, a(0), a(2))
-        }
+        "add" => two(Two::Add, a(0), a(1)),
+        "sub" => two(Two::Sub, a(0), a(1)),
+        "mul" => two(Two::Mul, a(0), a(1)),
+        "div" => two(Two::Div, a(0), a(1)),
+        "rem" => two(Two::Rem, a(0), a(1)),
+        "pow" => two(Two::Pow, a(0), a(1)),
         "compare" => {
             let f = match text(1).as_str() {
                 "eq" => return Ok(Some(Node::Same(Box::new([a(0), a(2)]), true))),
@@ -315,8 +310,8 @@ const FIELDS: &[&str] = &[
 ];
 /// Blocks that go into a formula together with what is on their slots.
 pub const LIFTED: &[&str] = &[
-    "arith", "compare", "logic", "not", "math", "round", "pick_max", "limit", "remap", "choose",
-    "angle",
+    "add", "sub", "mul", "div", "rem", "pow", "compare", "logic", "not", "math", "round",
+    "pick_max", "limit", "remap", "choose", "angle",
 ];
 
 /// Whether a block has to be computed as a formula because of what is in it. `calls` tells of a call whether
@@ -831,7 +826,7 @@ fn fitted(part: Slot, take: Take, default: &Lit) -> Slot {
 }
 
 fn reckon(op: &str, a: Slot, b: Slot) -> Slot {
-    made("arith", vec![a, named_slot(op), b])
+    made(op, vec![a, b])
 }
 
 fn math(f: &str, a: Slot) -> Slot {
@@ -1086,10 +1081,7 @@ impl Parser<'_> {
         Ok(match n {
             "not" | "planck" | "random" | "time" | "angle" | "rgb" | "shine" | "mix" => made(n, a),
             "min" | "max" => pairs(a, n),
-            "mod" => made("arith", {
-                a.insert(1, named_slot("rem"));
-                a
-            }),
+            "mod" => made("rem", a),
             "if" => made("choose", a),
             "clamp" => made("limit", a),
             "smooth" => {
@@ -1153,9 +1145,11 @@ impl Parser<'_> {
 fn common(a: &mut [Slot]) -> Slot {
     let zero = |s: &Slot| s.block.is_none() && s.lit == Lit::Num(0.0);
     let factor = |s: &Slot| {
-        let b = s.block.as_ref().filter(|b| b.op == "arith")?;
-        let how = b.fixed("op").filter(|o| o == "mul" || o == "div")?;
-        Some((how, b.slots.get("b")?.clone()))
+        let b = s
+            .block
+            .as_ref()
+            .filter(|b| b.op == "mul" || b.op == "div")?;
+        Some((b.op.clone(), b.slots.get("b")?.clone()))
     };
     let many = a.iter().filter(|s| !zero(s)).count();
     let Some((how, by)) = a.iter().find(|s| !zero(s)).and_then(factor) else {

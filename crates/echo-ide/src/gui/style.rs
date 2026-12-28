@@ -147,7 +147,7 @@ fn card(p: &Painter, z: &Zoom, c: &Card, marks: &Marks) {
     let line = if marks.bad.contains(&c.id) {
         Stroke::new(2.0, BAD)
     } else if marks.chosen == Some(c.id) {
-        Stroke::new(2.0, ACCENT)
+        Stroke::new(2.0, Color32::WHITE)
     } else if marks.live.contains(&c.id) {
         Stroke::new(2.0, LIVE)
     } else {
@@ -156,18 +156,17 @@ fn card(p: &Painter, z: &Zoom, c: &Card, marks: &Marks) {
     match c.kind {
         Kind::Value(ty) => {
             // Values of one section on each other take turns between two shades.
-            let fill = mix(
-                hue,
-                CANVAS,
-                if c.depth.is_multiple_of(2) { 0.42 } else { 0.6 },
-            );
+            let fill = if c.depth.is_multiple_of(2) {
+                hue
+            } else {
+                mix(hue, Color32::BLACK, 0.22)
+            };
             outline(p, r, ty, fill, line, k);
         }
         kind => {
             let head = kind == Kind::Head;
-            let fill = mix(hue, CANVAS, if head { 0.5 } else { 0.72 });
             let round = 5.0 * k;
-            p.rect_filled(r, round, hue);
+            p.rect_filled(r, round, mix(hue, Color32::BLACK, 0.28));
             let mut body = r;
             body.min.x += RAIL * k;
             let small = (round.round() as u8).min(20);
@@ -177,7 +176,7 @@ fn card(p: &Painter, z: &Zoom, c: &Card, marks: &Marks) {
                 ne: small,
                 se: small,
             };
-            p.rect_filled(body, right, fill);
+            p.rect_filled(body, right, hue);
             for a in &c.areas {
                 p.rect_filled(z.rect(*a), 4.0 * k, mix(CANVAS, hue, 0.06));
             }
@@ -205,12 +204,12 @@ fn hole(p: &Painter, z: &Zoom, h: &Hole) {
     }
     let picked = h.take.is_picked();
     let fill = if picked {
-        Color32::from_black_alpha(70)
+        Color32::from_black_alpha(56)
     } else {
-        Color32::from_rgb(226, 229, 235)
+        Color32::from_rgb(250, 251, 253)
     };
     let ink = if picked {
-        Color32::from_gray(240)
+        Color32::WHITE
     } else {
         Color32::from_rgb(28, 31, 38)
     };
@@ -224,7 +223,7 @@ fn hole(p: &Painter, z: &Zoom, h: &Hole) {
     let font = FontId::proportional(FONT * k);
     if truth {
         // An empty condition counts as no.
-        let c = Color32::from_white_alpha(110);
+        let c = Color32::from_white_alpha(150);
         p.text(
             r.center(),
             Align2::CENTER_CENTER,
@@ -260,7 +259,7 @@ fn hole(p: &Painter, z: &Zoom, h: &Hole) {
         let corners = vec![v(-3.5, -2.0), v(3.5, -2.0), v(0.0, 2.8)];
         p.add(Shape::convex_polygon(
             corners,
-            Color32::from_white_alpha(170),
+            Color32::from_white_alpha(220),
             Stroke::NONE,
         ));
     }
@@ -293,10 +292,19 @@ pub fn paint(p: &Painter, z: &Zoom, laid: &Laid, marks: &Marks) {
             continue;
         }
         let c = if w.off {
-            Color32::from_gray(140)
+            Color32::from_gray(170)
         } else {
-            Color32::from_gray(238)
+            Color32::WHITE
         };
+        if let "+" | "-" | "*" | "/" = w.text.as_str() {
+            // Signs are small beside the numbers; the asterisk also hangs high.
+            let low = if w.text == "*" { 3.5 } else { 0.0 };
+            let wide = p.layout_no_wrap(w.text.clone(), font.clone(), c).size().x;
+            let middle = at + vec2(0.5 * wide, low * z.scale);
+            let font = FontId::proportional(1.5 * FONT * z.scale);
+            p.text(middle, Align2::CENTER_CENTER, &w.text, font, c);
+            continue;
+        }
         p.text(at, Align2::LEFT_CENTER, &w.text, font.clone(), c);
     }
 }

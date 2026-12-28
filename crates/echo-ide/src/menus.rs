@@ -36,7 +36,6 @@ fn choice(id: impl Into<String>, label: impl Into<String>) -> Choice {
 fn fixed(menu: &str) -> Option<&'static [(&'static str, &'static str)]> {
     Some(match menu {
         "stop" => &[("this", "この並び"), ("others", "ほかの並び"), ("all", "全部")],
-        "arith" => &[("add", "＋"), ("sub", "−"), ("mul", "×"), ("div", "÷"), ("rem", "を割った余り"), ("pow", "の べき乗")],
         "compare" => &[("eq", "＝"), ("ne", "≠"), ("lt", "＜"), ("le", "≦"), ("gt", "＞"), ("ge", "≧")],
         "logic" => &[("and", "かつ"), ("or", "または"), ("xor", "片方だけ")],
         "truth" => &[("1", "はい"), ("0", "いいえ")],

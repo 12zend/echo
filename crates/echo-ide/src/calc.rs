@@ -99,9 +99,9 @@ pub fn ask(op: &str, a: Args) -> Option<Result<Value, String>> {
 fn eval(op: &str, a: Args) -> Result<Option<Value>, String> {
     let chars = |i: usize| a.text(i).chars().collect::<Vec<_>>();
     let v = match op {
-        "arith" => {
-            let (x, y) = (a.num(0)?, a.num(2)?);
-            let r = match a.text(1).as_str() {
+        "add" | "sub" | "mul" | "div" | "rem" | "pow" => {
+            let (x, y) = (a.num(0)?, a.num(1)?);
+            let r = match op {
                 "add" => x + y,
                 "sub" => x - y,
                 "mul" => x * y,

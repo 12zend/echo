@@ -671,6 +671,13 @@ impl Project {
                 seen.insert(next);
                 next += 1;
             }
+            // Before, one block had all of arithmetic in a menu.
+            if b.op == "arith" {
+                b.op = match b.slots.remove("op").map(|s| s.lit.text()).as_deref() {
+                    Some(op @ ("sub" | "mul" | "div" | "rem" | "pow")) => op.into(),
+                    _ => "add".into(),
+                };
+            }
             let Some(form) = blocks::form(&forms, &b.op) else {
                 return;
             };
@@ -818,6 +825,14 @@ mod tests {
         let back = Project::from_text(&p.to_text()).unwrap();
         assert_eq!(back.sheets, p.sheets);
         assert_eq!(back.assets[0].data, p.assets[0].data);
+        // The arithmetic of older files.
+        let old = r#"{"echo":1,"sheets":[{"name":"a","stacks":[{"at":[0,0],"blocks":[{"op":"wait","in":{"secs":
+            {"lit":1,"block":{"op":"arith","in":{"a":6,"op":"div","b":2}}}}}]}]}]}"#;
+        let p = Project::from_text(old).unwrap();
+        let slot = &p.sheets[0].stacks[0].blocks[0].slots["secs"];
+        let b = slot.block.as_ref().unwrap();
+        assert_eq!((b.op.as_str(), b.fixed("b").as_deref()), ("div", Some("2")));
+        assert_eq!(b.slots.len(), 2);
         // A short file written by hand, a newer one and a broken one.
         let hand = r#"{"echo":1,"sheets":[{"name":"a","stacks":[{"at":[0,0],
             "blocks":[{"op":"on_run"},{"op":"wait","in":{"secs":2}}]}]}]}"#;

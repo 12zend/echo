@@ -886,11 +886,7 @@ mod tests {
     fn loops_and_branches() {
         let mut p = project();
         let var = |p: &Project, v: &str| b(p, "var", &[s(v)]);
-        let odd = on(
-            b(&p, "arith", &[n(0.0), s("rem"), n(2.0)]),
-            "a",
-            var(&p, "i"),
-        );
+        let odd = on(b(&p, "rem", &[n(0.0), n(2.0)]), "a", var(&p, "i"));
         let odd = on(b(&p, "compare", &[n(0.0), s("eq"), n(1.0)]), "a", odd);
         let body = with(
             with(
@@ -958,13 +954,9 @@ mod tests {
             "then",
             vec![b(&p, "return", &[n(1.0)])],
         );
-        let down = on(b(&p, "arith", &[n(0.0), s("sub"), n(1.0)]), "a", me(&p));
+        let down = on(b(&p, "sub", &[n(0.0), n(1.0)]), "a", me(&p));
         let next = on(b(&p, "call:f", &[]), "n", down);
-        let mul = on(
-            on(b(&p, "arith", &[n(0.0), s("mul"), n(0.0)]), "a", me(&p)),
-            "b",
-            next,
-        );
+        let mul = on(on(b(&p, "mul", &[n(0.0), n(0.0)]), "a", me(&p)), "b", next);
         let give = on(b(&p, "return", &[]), "value", mul);
         let head = b(&p, "define:f", &[]);
         stack(&mut p, vec![head, stop, give]);
@@ -1028,7 +1020,7 @@ mod tests {
     #[test]
     fn a_problem_stops_one_stack_and_names_the_block() {
         let mut p = project();
-        let zero = b(&p, "arith", &[n(1.0), s("div"), n(0.0)]);
+        let zero = b(&p, "div", &[n(1.0), n(0.0)]);
         let bad = on(b(&p, "say", &[]), "text", zero);
         let blocks = vec![b(&p, "on_run", &[]), bad, b(&p, "say", &[s("来ない")])];
         stack(&mut p, blocks);
@@ -1036,7 +1028,7 @@ mod tests {
         stack(&mut p, blocks);
         let m = run(&p, 1);
         assert_eq!(log(&m), ["来る"]);
-        assert_eq!(p.block(m.problems[0].block).unwrap().op, "arith");
+        assert_eq!(p.block(m.problems[0].block).unwrap().op, "div");
     }
 
     #[test]
@@ -1277,11 +1269,11 @@ mod tests {
             b(&p, "field", &[s("x")]),
         );
         let twice = on(
-            b(&p, "arith", &[n(0.0), s("mul"), n(2.0)]),
+            b(&p, "mul", &[n(0.0), n(2.0)]),
             "a",
             b(&p, "var", &[s("i")]),
         );
-        let more = on(b(&p, "arith", &[n(0.0), s("add"), n(1.0)]), "a", twice);
+        let more = on(b(&p, "add", &[n(0.0), n(1.0)]), "a", twice);
         let read = on(b(&p, "at_place", &[n(0.0), n(3.0)]), "f", more);
         let blocks = vec![
             b(&p, "on_run", &[]),

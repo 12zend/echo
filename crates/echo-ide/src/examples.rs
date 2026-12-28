@@ -496,7 +496,7 @@ fn bricks() -> Project {
         b!(
             "phys_on",
             "玉",
-            b!("arith", b!("prop", "玉", "volume"), "mul", 7870.0),
+            b!("mul", b!("prop", "玉", "volume"), 7870.0),
             "ball"
         ),
         b!("caption", "玉をクリックすると飛んでいく"),
