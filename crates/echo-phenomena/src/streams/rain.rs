@@ -340,7 +340,7 @@ fn acid(cx: &Cx) -> Result<Parts, String> {
         parts.push(s.round(limestone(
             c,
             if side < 0.0 { 0.42 } else { 0.16 },
-            5511 + side as i32 as u32,
+            5511_u32.wrapping_add_signed(side as i32),
         )?)?);
         // Frame around the plaque, cut in at its edge.
         let wall = -depth;
@@ -357,7 +357,7 @@ fn acid(cx: &Cx) -> Result<Parts, String> {
         parts.push(f.with(limestone(
             c,
             if side < 0.0 { 0.36 } else { 0.14 },
-            5515 + side as i32 as u32,
+            5515_u32.wrapping_add_signed(side as i32),
         )?)?);
     }
     // Courses of the wall, and the ledge that shelters the left stone.
