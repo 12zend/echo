@@ -25,10 +25,15 @@
 //! query uses the segment `[e_i, e_{i+1})` that contains it, so the first of two equal nodes
 //! applies below the horizon and the second above.
 //!
+//! A sky can also be a formula of the direction ([`EnvironmentMap::from_formula`]). It is read where a ray
+//! goes, without a grid, and is unpolarized.
+//!
 //! Terms: PH-08-024, PH-08-106, PH-08-087
 
 use std::f64::consts::{FRAC_PI_2, TAU};
+use std::sync::Arc;
 
+use echo_core::formula::Formula;
 use echo_core::math::Vec3;
 use echo_core::units::{Length, SpectralRadiance};
 
@@ -51,6 +56,8 @@ pub struct EnvironmentMap {
     azimuths: Vec<f64>,
     /// Values `[I, Q, U]` in SI units, indexed by `(λ · n_e + e) · n_a + a`.
     values: Vec<[f64; 3]>,
+    /// Radiance in place of the table.
+    formula: Option<Arc<Formula>>,
 }
 
 impl EnvironmentMap {
@@ -118,6 +125,24 @@ impl EnvironmentMap {
                 .iter()
                 .map(|v| [v[0].value(), v[1].value(), v[2].value()])
                 .collect(),
+            formula: None,
+        }
+    }
+
+    /// Unpolarized sky whose radiance (W m⁻² sr⁻¹ nm⁻¹) is a formula of the unit direction towards it
+    /// (inputs 0 to 2, world axes) and the wavelength in nm (input 3). Values below 0 count as 0. The zenith is
+    /// `+y`, the reference `+x`.
+    ///
+    /// Terms: PH-08-024
+    pub fn from_formula(formula: Arc<Formula>) -> Self {
+        Self {
+            zenith: Vec3::new(0.0, 1.0, 0.0),
+            reference: Vec3::new(1.0, 0.0, 0.0),
+            wavelengths: Vec::new(),
+            elevations: Vec::new(),
+            azimuths: Vec::new(),
+            values: Vec::new(),
+            formula: Some(formula),
         }
     }
 
@@ -151,6 +176,10 @@ impl EnvironmentMap {
     /// Terms: PH-08-024, PH-08-106
     pub fn radiance_stokes(&self, lambda: Length, dir: Vec3<f64>) -> [SpectralRadiance; 3] {
         let d = dir.normalized();
+        if let Some(f) = &self.formula {
+            let i = f.at(&[d.x, d.y, d.z, lambda.value() * 1e9]).max(0.0) * 1e9;
+            return [i, 0.0, 0.0].map(SpectralRadiance::new);
+        }
         let (elev, azim) = self.local_angles(d);
         let (e0, e1, te) = bracket(&self.elevations, elev);
         let (a0, a1, ta) = bracket_periodic(&self.azimuths, azim);

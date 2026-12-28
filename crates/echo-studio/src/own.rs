@@ -712,38 +712,7 @@ impl OwnSky {
             }
             return scene;
         }
-        const ROWS: usize = 180;
-        const COLUMNS: usize = 360;
-        let bands = if f.uses(3) { 24 } else { 2 };
-        let nm: Vec<f64> = (0..bands)
-            .map(|i| {
-                LAMBDA_MIN_NM + (LAMBDA_MAX_NM - LAMBDA_MIN_NM) * i as f64 / (bands - 1) as f64
-            })
-            .collect();
-        let elevations: Vec<f64> = (0..ROWS)
-            .map(|j| ((j as f64 + 0.5) / ROWS as f64 - 0.5) * std::f64::consts::PI)
-            .collect();
-        let azimuths: Vec<f64> = (0..COLUMNS)
-            .map(|i| (i as f64 + 0.5) / COLUMNS as f64 * std::f64::consts::TAU)
-            .collect();
-        let values: Vec<[SpectralRadiance; 3]> = (0..bands * ROWS * COLUMNS)
-            .into_par_iter()
-            .map(|n| {
-                let (i, j, b) = (n % COLUMNS, n / COLUMNS % ROWS, n / (COLUMNS * ROWS));
-                let ((se, ce), (sa, ca)) = (elevations[j].sin_cos(), azimuths[i].sin_cos());
-                let v = f.at(&[ce * ca, se, ce * sa, nm[b]]).max(0.0) * 1e9;
-                [v, 0.0, 0.0].map(SpectralRadiance::new)
-            })
-            .collect();
-        let lambdas: Vec<Length> = nm.iter().map(|x| Length::new(x * 1e-9)).collect();
-        scene.set_environment_map(EnvironmentMap::new(
-            Vec3::new(0.0, 1.0, 0.0),
-            Vec3::new(1.0, 0.0, 0.0),
-            &lambdas,
-            &elevations,
-            &azimuths,
-            &values,
-        ));
+        scene.set_environment_map(EnvironmentMap::from_formula(f.clone()));
         scene
     }
 }
@@ -866,5 +835,31 @@ mod tests {
         };
         assert!(look(dye(number(1.0))).surface(params, &at).is_ok());
         assert!(look(dye(number(0.0))).surface(params, &at).is_err());
+    }
+
+    /// The sky is where the formula says, however small a thing in it is.
+    #[test]
+    fn skies_are_read_where_a_ray_goes() {
+        // Bright for z < −0.9 only.
+        let mut b = Builder::new();
+        b.push(Op::Input(2));
+        b.push(Op::Const(-0.9999));
+        b.push(Op::Two(Two::Lt));
+        let sky = OwnSky {
+            radiance: Arc::new(b.done().unwrap()),
+            sun: None,
+        };
+        let scene = sky.scene();
+        let at = |x: f64, z: f64| {
+            let d = echo_core::math::Vec3::new(x, 0.0, z).normalized();
+            scene
+                .environment_radiance_at(Length::new(550e-9), d)
+                .value()
+        };
+        assert!((at(0.0, -1.0) - 1e9).abs() < 1.0);
+        assert_eq!(
+            (at(0.0, 1.0), at(0.02, -1.0), at(1.0, 0.0)),
+            (0.0, 0.0, 0.0)
+        );
     }
 }
