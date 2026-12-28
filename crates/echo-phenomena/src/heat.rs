@@ -4,14 +4,14 @@
 //! Terms: PH-06-006, PH-06-021, PH-06-050
 
 mod beds;
-mod cold;
+#[cfg(test)]
+mod checks;
+mod cryo;
 mod engines;
 mod hot;
 mod kit;
 mod scales;
 mod sections;
-#[cfg(test)]
-mod tests;
 mod tubes;
 
 use crate::Phenomenon;
@@ -30,8 +30,8 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
     sections::IRON_METEORITE,
     beds::CHARCOAL_DECOLOUR,
     beds::MIXED_BEADS,
-    cold::HELIUM_FOUNTAIN,
-    cold::CO2_EXTINGUISHER,
+    cryo::HELIUM_FOUNTAIN,
+    cryo::CO2_EXTINGUISHER,
     engines::STIRLING_ENGINE,
     engines::RIJKE_TUBE,
 ];

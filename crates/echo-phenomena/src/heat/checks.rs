@@ -1,6 +1,6 @@
 //! Laws of the entries against values from elsewhere: closed forms, balances, tables.
 
-use super::{beds, cold, engines, hot, scales, sections, tubes};
+use super::{beds, cryo, engines, hot, scales, sections, tubes};
 
 const K_B: f64 = 1.380_649e-23;
 const SIGMA: f64 = 5.670_374e-8;
@@ -133,14 +133,14 @@ fn turning_back_mixes_more() {
 #[test]
 fn helium_rises_by_centimetres_for_a_millikelvin() {
     // Entropy at 1.6 K in the tables: 284 J/(kg K); 1 mK lifts by 0.284 / 9.81 = 2.9 cm.
-    near(cold::entropy(1.6, 2.17), 284.0, 0.05);
+    near(cryo::entropy(1.6, 2.17), 284.0, 0.05);
     near(
-        cold::fountain((1.6, 1e-3), (2.17, 4.0), 9.81).expect("height"),
+        cryo::fountain((1.6, 1e-3), (2.17, 4.0), 9.81).expect("height"),
         0.029,
         0.05,
     );
     assert_eq!(
-        cold::fountain((2.3, 1e-3), (2.17, 4.0), 9.81).expect("height"),
+        cryo::fountain((2.3, 1e-3), (2.17, 4.0), 9.81).expect("height"),
         0.0
     );
 }
@@ -148,9 +148,9 @@ fn helium_rises_by_centimetres_for_a_millikelvin() {
 #[test]
 fn a_third_of_the_carbon_dioxide_turns_to_snow() {
     // About 0.3 at room temperature, near one half from −18 °C.
-    let x = cold::snow_share(20.0);
+    let x = cryo::snow_share(20.0);
     assert!((0.25..0.35).contains(&x), "{x}");
-    assert!((0.42..0.52).contains(&cold::snow_share(-18.0)));
+    assert!((0.42..0.52).contains(&cryo::snow_share(-18.0)));
 }
 
 #[test]
