@@ -1,5 +1,6 @@
 use super::pane::{Drop, Shower, Wetting, film};
 use super::ridges::{fog, swelling};
+use super::tea::{carried, slowing, spin};
 
 fn glass() -> Wetting {
     Wetting {
@@ -84,4 +85,22 @@ fn fog_hides_and_humid_air_dims() {
     assert!((3.912 / beta - 130.4).abs() < 0.1);
     assert!((swelling(0.40) - 1.0).abs() < 1e-12);
     assert!((swelling(0.93) - 2.928).abs() < 1e-3);
+}
+
+/// Water that turns as a whole stops by the flow in the thin layer at the bottom, not by viscosity through its
+/// depth: `H / √(ν Ω)` is some ten seconds, `H² / ν` more than an hour. Leaves near the edge reach the middle.
+#[test]
+fn stirred_tea_brings_its_leaves_together() {
+    let start = 10.0;
+    let ekman = 0.046 / (4.13e-7f64 * start).sqrt();
+    assert!((spin(start, slowing(start)) / start - 0.25).abs() < 1e-12);
+    assert!((1.0..4.0).contains(&(slowing(start) / ekman)));
+    assert!(slowing(start) < 0.02 * 0.046 * 0.046 / 4.13e-7);
+    let (edge, inner) = (
+        carried(0.022, start, 45.0, 3e-4, 9.81),
+        carried(0.010, start, 45.0, 3e-4, 9.81),
+    );
+    assert!(edge < 0.004 && inner <= edge, "{edge} {inner}");
+    // Without stirring they stay.
+    assert_eq!(carried(0.022, 0.0, 45.0, 3e-4, 9.81), 0.022);
 }

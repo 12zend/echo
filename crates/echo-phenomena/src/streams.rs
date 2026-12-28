@@ -1,6 +1,6 @@
 //! Flows in pipes and bowls, winds, rain and running water.
 //!
-//! Terms: PH-04-022, PH-05-042, PH-05-085, PH-08-023, PH-09-022, PH-09-023
+//! Terms: PH-04-022, PH-05-042, PH-05-071, PH-05-085, PH-08-023, PH-09-022, PH-09-023
 
 use crate::gallery::{Light, Setting, View};
 use crate::{Group, Phenomenon, input};
@@ -8,6 +8,7 @@ use crate::{Group, Phenomenon, input};
 mod pane;
 mod ridges;
 mod street;
+mod tea;
 
 /// Entries of the catalogue.
 pub(crate) const ENTRIES: &[Phenomenon] = &[
@@ -52,12 +53,43 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         ),
         build: ridges::misty_ranges,
     },
+    Phenomenon {
+        id: "tea_leaves",
+        label: "かき混ぜた紅茶の底に集まる茶葉",
+        group: Group::Water,
+        terms: &["PH-05-071"],
+        about: "かき混ぜた紅茶が回ると、外側の圧力が高くなる。底のすぐ上では水がカップにこすれて遅く回るので、この圧力に負けて中央へ流れる（二次流れ）。底の茶葉はこの流れに運ばれて真ん中に集まる。回る速さは、底の薄い層が水を入れ替えながら止めていく式（1/(1+t/τ)²）で落ち、茶葉は水が決まった速さより遅くなると摩擦で止まる。底の流れの速さの割合、摩擦、茶葉の重さは代表値（unverified）。湯気は空気の流れを三次元で解く（echo-atmos）。紅茶の色は波長ごとの吸収（値は unverified）と深さから出る。茶葉の形と向き、積み重なり方は乱数と決まった形で、積み重なりの力は計算しない。カップ、受け皿、さじは飾り",
+        inputs: &[
+            input("turns", "混ぜ終わりの回る速さ", "回/秒", 1.6, 0.0, 4.0),
+            input("seconds", "混ぜ終わってからの時間", "秒", 45.0, 0.0, 600.0),
+            input("leaves", "茶葉の数", "枚", 170.0, 0.0, 300.0),
+            input(
+                "strength",
+                "紅茶の濃さ（450 nm の吸収）",
+                "1/m",
+                130.0,
+                0.0,
+                1000.0,
+            ),
+            input("drink", "紅茶の温度", "°C", 70.0, 25.0, 95.0),
+            input("seed", "並び", "1", 1.0, 0.0, 99.0),
+        ],
+        duration: Some(8.0),
+        view: View::new(
+            [0.03, 0.42, 0.21],
+            [0.008, 0.02, -0.004],
+            24.5,
+            Light::Studio,
+        ),
+        build: tea::tea_leaves,
+    },
 ];
 
 /// Surroundings of the entries in their sample pictures.
 pub(crate) const SETTINGS: &[(&str, Setting)] = &[
     // The plain beyond the mountains.
     ("misty_ranges", Setting::Ground("turf")),
+    ("tea_leaves", Setting::Place("room")),
 ];
 
 #[cfg(test)]
