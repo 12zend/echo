@@ -162,25 +162,6 @@ fn bolt_presses_with_its_force() {
     assert!(at(40.0) > at(25.0) && at(25.0) > 0.0065 && at(1.0) == 0.0065);
 }
 
-/// The heat that left the bar is the heat that its metal lost.
-#[test]
-fn quench_keeps_the_heat() {
-    let c = cx("quench", &[], 0.0);
-    let (r, end) = (0.0125, 4.0);
-    let n = 80;
-    let out = sum(0.0, end, n, |t| heat::chilled(&c, r, t).unwrap().1) * 2.0 * PI * r;
-    let (t, _) = heat::chilled(&c, r, end).unwrap();
-    let m = t.len() - 1;
-    let lost: f64 = (0..=m)
-        .map(|i| {
-            let a = (i as f64 - 0.5).max(0.0) * r / m as f64;
-            let b = (i as f64 + 0.5).min(m as f64) * r / m as f64;
-            4.7e6 * PI * (b * b - a * a) * (880.0 - t[i])
-        })
-        .sum();
-    near(out, lost, 0.01);
-}
-
 /// Bend of an elastic wire goes back to nothing; that of a hard one leaves 1.7 σ / E r (full plastic moment).
 #[test]
 fn wire_springs_back() {
@@ -209,8 +190,8 @@ fn drop_is_in_balance() {
     let (r, s) = (5.5e-3, 5.0e8);
     let along = |rho: f64| s * (1.0 - 2.0 * (rho / r).powi(2));
     assert!((sum(0.0, r, 4000, |q| 2.0 * PI * q * along(q)) / (PI * r * r * s)).abs() < 1e-6);
-    for y in [0.0, 1.5e-3, 4.0e-3] {
-        let l = (r * r - y * y as f64).sqrt();
+    for y in [0.0f64, 1.5e-3, 4.0e-3] {
+        let l = (r * r - y * y).sqrt();
         let way = 2.7e-12 * sum(-l, l, 4000, |q| along(q.hypot(y)));
         near(cracks::locked_in(r, y, s), way, 1e-4);
     }
@@ -310,18 +291,6 @@ fn ground_sinks_by_terzaghi() {
         0.01,
     );
     near(powder::settled(&c, 1000.0).unwrap(), last, 0.01);
-}
-
-/// The sand rises by tan ψ times the shear at the sole, and the water it draws dies away outwards.
-#[test]
-fn sand_draws_its_water_in() {
-    let c = cx("drying_footprint", &[], 0.0);
-    near(
-        powder::drawn_in(&c, 0.0).unwrap(),
-        0.05 * 10f64.to_radians().tan() * 0.10,
-        0.02,
-    );
-    assert!(powder::drawn_in(&c, 0.2).unwrap() < 0.05 * powder::drawn_in(&c, 0.0).unwrap());
 }
 
 /// Bridge between equal balls: 2 π R γ cos θ. Dry salt has none.

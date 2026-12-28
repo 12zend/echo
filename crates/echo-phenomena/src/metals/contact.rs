@@ -137,6 +137,7 @@ fn oil_rings(cx: &Cx) -> Result<Parts, String> {
     let half = 0.5e-6 * cx.get("width") / r.contact;
     // Mean over the band of films where the fringes are too fine for the lamp.
     let grey = (0..3).fold(0.0, |s, k| s + last[k] / 3.0);
+    // Brightness of the lamp: white is a mirror that sends back 62 %.
     let scale = 1.6;
     eyepiece(|x, y| {
         let p = [x * half, y * half];
@@ -638,13 +639,20 @@ fn finger_glass(cx: &Cx) -> Result<Parts, String> {
     let nail = {
         let mut s = Surf::heights((0.0058, 0.0056), (30, 24), |x, z| {
             let q = (x / 0.0058).powi(4) + (z / 0.0056).powi(4);
-            0.0016 * (1.0 - 0.9 * (z / 0.0056).powi(2)) - 0.0012 * q.min(1.0)
+            0.0014 - 0.0030 * (z / 0.0056).powi(2) - 0.0008 * q.min(1.0)
         });
         let (sn, cs) = 0.10f64.sin_cos();
+        // Rounded at both ends.
+        s.t.retain(|t| {
+            t.iter().all(|&i| {
+                let p = s.v[i as usize];
+                (p.x / 0.0058).powi(4) + (p.z / 0.0056).powi(4) < 1.0
+            })
+        });
         s.map(|p| {
             v(
-                -0.0055 + p.x * cs - p.y * sn,
-                top + 0.0137 + p.y * cs + p.x * sn,
+                -0.0035 + p.x * cs - p.y * sn,
+                top + 0.0136 + p.y * cs + p.x * sn,
                 p.z,
             )
         });
@@ -722,9 +730,9 @@ pub(super) const FINGER_GLASS: Phenomenon = Phenomenon {
     ],
     duration: None,
     view: View::new(
-        [0.008, 0.122, 0.128],
-        [0.008, 0.203, 0.0],
-        17.0,
+        [0.004, 0.122, 0.128],
+        [0.004, 0.2025, 0.0],
+        10.0,
         Light::Studio,
     ),
     build: finger_glass,
@@ -797,10 +805,11 @@ fn wear_track(cx: &Cx) -> Result<Parts, String> {
             v(q * c, top + h - sunk, -q * s)
         })
     };
-    let mut disc = Vec::new();
     // Finely ground disc: faint circles.
-    disc.push(ring(0.0, TRACK - half, 260, 1.5e-7, 9.0e-5));
-    disc.push(ring(TRACK + half, r - 4e-4, 160, 1.5e-7, 9.0e-5));
+    let disc = vec![
+        ring(0.0, TRACK - half, 260, 1.5e-7, 9.0e-5),
+        ring(TRACK + half, r - 4e-4, 160, 1.5e-7, 9.0e-5),
+    ];
     let side = Surf::lathe(
         &[
             (0.0, top - 0.008),

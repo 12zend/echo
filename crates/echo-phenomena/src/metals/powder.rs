@@ -1,11 +1,10 @@
-//! Grains that melt together, break, dilate, settle, cake and harden.
+//! Grains that melt together, break, settle, cake and harden.
 //!
-//! Terms: PH-04-054, PH-04-027, PH-04-056, PH-04-055, PH-13-028, PH-04-061, PH-04-067
+//! Terms: PH-04-054, PH-04-027, PH-04-055, PH-13-028, PH-04-061, PH-04-067
 
 use std::f64::consts::PI;
 
 use echo_continuum::granular_flow::caking::capillary_force_spheres;
-use echo_continuum::granular_flow::dilatancy::shear_layer;
 use echo_continuum::porous_drying::{HydrationKinetics, SinteringViscous};
 use echo_core::math::Mat3;
 use echo_core::rng::Rng;
@@ -13,13 +12,13 @@ use echo_core::units::{Dimensionless, Length, Quantity, Temperature, Time};
 use echo_geo::slope::consolidation::Consolidation;
 use echo_light::geometry::HerdCopy;
 
-use super::kit::{SEED, canvas, coloured, face, iso, mix, put, seen, smooth, text, workshop};
+use super::kit::{SEED, canvas, coloured, face, iso, mix, put, smooth, text, workshop};
 use crate::fields::{cloud, tabulate};
 use crate::gallery::{Light, View};
 use crate::places::{herd, shared, upright};
 use crate::shapes::{Surf, V, noise, v};
-use crate::surfaces::{coat, matte, metal};
-use crate::{Cx, Group, Parts, Phenomenon, flat, input, library, phases, stuff};
+use crate::surfaces::{matte, metal};
+use crate::{Cx, Group, Parts, Phenomenon, flat, input, phases, stuff};
 
 // ---------------------------------------------------------------- sintered beads
 
@@ -376,200 +375,6 @@ pub(super) const CRUSHED_ROCK: Phenomenon = Phenomenon {
     build: crushed_rock,
 };
 
-// ---------------------------------------------------------------- footprint in wet sand
-
-/// Height of water (m) that the sand at the distance `r` from the edge of a sole draws down from its face: the grains
-/// are sheared, stand less closely, and the wider pores fill from above.
-pub(super) fn drawn_in(cx: &Cx, r: f64) -> Result<f64, String> {
-    let deep = 0.05;
-    let shear = cx.si("continuum.granular_flow.dilatancy_shear_strain")? * cx.get("load") / 700.0;
-    // The shear dies away over half of the width of a foot.
-    let here = shear * (-r.max(0.0) / 0.05).exp();
-    let way = shear_layer(
-        Length::new(deep),
-        Dimensionless::new(cx.si("continuum.granular_flow.dilatancy_initial_void_ratio")?),
-        Quantity::new(cx.si("continuum.granular_flow.dilatancy_angle")?),
-        Dimensionless::new(here),
-        20,
-    )
-    .map_err(text)?;
-    Ok(way.last().map_or(0.0, |s| s.height.value() - deep))
-}
-
-/// Distance (m) from the edge of a sole along the ground, negative inside.
-fn sole(x: f64, z: f64) -> f64 {
-    // Heel, waist and ball: circles joined into one outline.
-    let c = |a: f64, b: f64, r: f64| (x - a).hypot(z - b) - r;
-    let join = |a: f64, b: f64, k: f64| {
-        let h = (k - (a - b).abs()).max(0.0) / k;
-        a.min(b) - 0.25 * h * h * k
-    };
-    let mut d = c(0.0, 0.105, 0.034);
-    for (a, b, r) in [
-        (-0.002, 0.060, 0.033),
-        (-0.005, 0.015, 0.034),
-        (-0.007, -0.035, 0.041),
-        (-0.006, -0.080, 0.045),
-        (0.001, -0.115, 0.036),
-    ] {
-        d = join(d, c(a, b, r), 0.05);
-    }
-    d
-}
-
-fn drying_footprint(cx: &Cx) -> Result<Parts, String> {
-    let seed = cx.count("seed") as u64;
-    let time = cx.time;
-    // Film of water on the sand that the last wave left.
-    let film = 1e-3 * cx.get("film");
-    // The foot comes down in a third of a second. Then water creeps back from the sides through the sand.
-    let press = smooth(0.0, 0.35, time);
-    let back = (-(time - 0.35).max(0.0) / cx.get("return")).exp();
-    let sunk = 0.013 * press;
-    let table: Vec<f64> = (0..=60)
-        .map(|i| drawn_in(cx, 0.005 * f64::from(i)))
-        .collect::<Result<_, _>>()?;
-    let drawn = |r: f64| {
-        let q = (r.max(0.0) / 0.005).min(59.99);
-        let i = q as usize;
-        table[i] + (table[i + 1] - table[i]) * (q - i as f64)
-    };
-    // 0 wet and shining to 1 dry.
-    let dry = |x: f64, z: f64| {
-        let r = sole(x, z);
-        let q = v(x, 0.0, z);
-        let lack = press * back * drawn(r) * (1.0 + 0.35 * noise(seed + 1, q * 45.0, 4)) - film;
-        smooth(-0.10 * film, 0.35 * film, lack)
-    };
-    // Prints of the steps before, already full of water again.
-    let old = |x: f64, z: f64| sole(-(x - 0.19), z - 0.42).min(sole(x + 0.02, z - 0.80));
-    let height = |x: f64, z: f64| {
-        let q = v(x, 0.0, z);
-        let wave = 0.0022 * noise(seed + 2, q * 6.0, 3) + 0.0004 * noise(seed + 3, q * 60.0, 3);
-        let r = sole(x, z);
-        let rim = 0.003 * press * (-(r / 0.016).powi(2)).exp() * smooth(0.0, 0.004, r);
-        let o = old(x, z);
-        let before =
-            -0.010 * smooth(0.006, -0.010, o) + 0.0025 * (-((o - 0.008) / 0.012).powi(2)).exp();
-        wave + rim - sunk * smooth(0.004, -0.003, r) + before
-    };
-    let far = 5.0;
-    let whole = Surf::grid(640, 640, false, |u, w| {
-        // Finer near the foot.
-        let bend = |t: f64| {
-            let s = 2.0 * t - 1.0;
-            far * (0.10 * s + 0.90 * s * s * s)
-        };
-        let (x, z) = (bend(u), -bend(w));
-        v(x, height(x, z), z)
-    });
-    let split = crate::ground::sorted(&whole, 2, |[a, b, c]| {
-        let m = (a + b + c) * (1.0 / 3.0);
-        usize::from(dry(m.x, m.z) > 0.5)
-    });
-    let mut split = split.into_iter();
-    let (wet, pale) = (
-        split.next().unwrap_or_default(),
-        split.next().unwrap_or_default(),
-    );
-    let mut parts = vec![
-        // The film shines like water; the sand under it is the wet sample.
-        wet.round(coat(
-            library::surface("sand_del2_wet")?,
-            "water",
-            vec![],
-            0.12,
-        )?)?,
-    ];
-    if !pale.t.is_empty() {
-        let (a, b) = (
-            seen(&library::surface("sand_del2_wet")?),
-            seen(&library::surface("sand_del2_dry")?),
-        );
-        let paint = |u: f64, w: f64| {
-            let (x, z) = ((2.0 * u - 1.0) * 0.4, (2.0 * w - 1.0) * 0.4);
-            let q = v(x, 0.0, z);
-            // Its pores still hold water below the face: between the two samples, by how far the water has sunk.
-            let share = 0.25 + 0.6 * smooth(0.5, 1.0, dry(x, z));
-            mix(a, b, share).map(|c| c * (1.0 + 0.30 * noise(seed + 5, q * 1500.0, 3)))
-        };
-        let at = |p: V| [(p.x + 0.4) / 0.8, (p.z + 0.4) / 0.8].map(|t| t.clamp(0.0, 1.0));
-        parts.push(coloured(
-            pale,
-            [1400, 1400],
-            paint,
-            at,
-            canvas(7.0e-4, 1.4, 0.7, 9.0e-5, 911)?,
-        )?);
-    }
-    // Rubber boot.
-    let base = -sunk + 0.25 * (1.0 - press);
-    let boot = iso(
-        v(-0.075, base - 0.002, -0.17),
-        v(0.075, base + 0.40, 0.16),
-        0.0032,
-        |p| {
-            let y = p.y - base;
-            let r = sole(p.x, p.z);
-            // Sole 25 mm thick, then the foot that narrows upwards, then the leg.
-            let slab = (-(r - 0.002)).min(y).min(0.026 - y);
-            let top = 0.105 - 0.045 * smooth(0.02, -0.15, p.z);
-            let foot = (-r - 0.35 * (y - 0.02).max(0.0).powi(2) / 0.06)
-                .min(y)
-                .min(top - y);
-            let lean = 0.055 + 0.02 * smooth(0.1, 0.4, y);
-            let e = ((p.x / 0.044).powi(2) + ((p.z - lean) / 0.056).powi(2)).sqrt();
-            let fold = 0.0022
-                * (y * 95.0 + 6.0 * p.z).sin()
-                * smooth(0.10, 0.13, y)
-                * smooth(0.26, 0.20, y);
-            let leg = ((1.0 + 0.18 * smooth(0.12, 0.38, y) - e) * 0.046 + fold)
-                .min(y - 0.02)
-                .min(0.395 - y);
-            let k = 0.030;
-            let h = (k - (foot - leg).abs()).max(0.0) / k;
-            slab.max(foot.max(leg) + 0.25 * h * h * k)
-        },
-    );
-    parts.push(boot.round(stuff::glaze([0.050, 0.075, 0.045], 0.24, 912)?)?);
-    // Leg of the trousers in the boot.
-    let mut leg = Surf::tube(
-        &(0..=30)
-            .map(|i| {
-                let t = f64::from(i) / 30.0;
-                v(0.0, base + 0.36 + 0.55 * t, 0.075 - 0.06 * t)
-            })
-            .collect::<Vec<_>>(),
-        72,
-        |i| 0.047 + 0.0009 * i as f64,
-    );
-    leg.map(|p| p + v(1.0, 0.0, 1.0) * (0.004 * noise(seed + 9, p * 16.0, 3)));
-    parts.push(leg.round(stuff::linen([0.05, 0.07, 0.12], 7e-4, 913)?)?);
-    Ok(parts.into())
-}
-
-pub(super) const DRYING_FOOTPRINT: Phenomenon = Phenomenon {
-    id: "drying_footprint",
-    label: "踏むと乾いて見えるぬれた砂",
-    group: Group::Earth,
-    terms: &["PH-04-056"],
-    about: "波が引いたばかりのぬれた砂浜を踏むと、足のまわりの砂が一瞬で白っぽく乾く。詰まった粒がずれるときに互いを乗り越えて間が広がり（ダイラタンシー）、表面の水が中へ吸い込まれるからで、足を置いたまましばらくすると水が回りから戻ってまた光る。広がる量は、せん断のひずみと膨らむ角度の式から求め、その水の厚さが表面の水の膜より多い所を乾いたとした。ひずみが足の縁から 5 cm で弱まること、ずれる層の厚さ 5 cm、戻る時間は決めた値。砂の色はぬれた砂と乾いた砂の測定値で、乾いた輪はその間の色。長靴の形と砂の起伏は決めた形と乱数",
-    inputs: &[
-        input("load", "足にかかる重さ", "N", 700.0, 50.0, 1500.0),
-        input("film", "表面の水の膜", "mm", 0.18, 0.02, 1.0),
-        input("return", "水が戻る時間", "s", 12.0, 1.0, 100.0),
-        SEED,
-    ],
-    duration: Some(6.0),
-    view: View::new(
-        [0.42, 0.62, 0.62],
-        [0.01, 0.07, 0.02],
-        40.0,
-        Light::Bare(38.0, 35.0),
-    ),
-    build: drying_footprint,
-};
-
 // ---------------------------------------------------------------- ground that settles
 
 const YEAR: f64 = 3.156e7;
@@ -898,15 +703,10 @@ fn caked_salt(cx: &Cx) -> Result<Parts, String> {
     };
     let meshes = vec![cube(1)?, cube(2)?, cube(3)?];
     // Tin spoon.
-    let mut spoon = Surf::heights((0.017, 0.012), (60, 40), |x, z| {
-        let q = (x / 0.017).powi(2) + (z / 0.012).powi(2);
-        0.0055 * q.min(1.0) + 0.0012
-    });
-    spoon.t.retain(|t| {
-        t.iter().all(|&i| {
-            let p = spoon.v[i as usize];
-            (p.x / 0.017).powi(2) + (p.z / 0.012).powi(2) < 1.0
-        })
+    let mut spoon = Surf::grid(96, 24, true, |u, w| {
+        let (s, c) = (2.0 * PI * u).sin_cos();
+        let q = 1.0 - w;
+        v(0.017 * q * c, 0.0055 * q * q + 0.0012, -0.012 * q * s)
     });
     let mut under = spoon.clone();
     under.map(|p| p - v(0.0, 7e-4, 0.0));

@@ -313,7 +313,7 @@ fn hydrogen_bolt(cx: &Cx) -> Result<Parts, String> {
         s.map(|q| m.mul_vec(q - v(0.0, top, 0.0)) + at);
     };
     let (d1, a1) = (v(0.36, 0.02, 0.93), v(-0.013, 1.72 * r * 0.92, 0.014));
-    let (d2, a2) = (v(-0.40, 0.0, 0.92), v(0.013, r, 0.016));
+    let (d2, a2) = (v(-0.78, 0.0, 0.62), v(0.010, r, 0.018));
     let (mut smooth_side, mut hexagon) = (one, head);
     place(&mut smooth_side, d1, 0.2, a1, top1);
     place(&mut hexagon, d1, 0.2, a1, top1);
@@ -630,6 +630,9 @@ fn heat_checks(cx: &Cx) -> Result<Parts, String> {
         let (f, _) = cells(&rng, 2, 2.3 * a + 200.0, 2.3 * b + 200.0, 0.95);
         // Not every border has opened yet.
         let share = noise(seed + 4, v(a * 1.1, b * 1.1, 2.0), 2) * 0.5 + 0.5;
+        if open < 1.0e-3 {
+            return (0.0, e);
+        }
         let first = if share < 0.15 + 1.1 * grown * hot(x, z) {
             smooth(open, 0.35 * open, e)
         } else {
@@ -642,7 +645,7 @@ fn heat_checks(cx: &Cx) -> Result<Parts, String> {
         };
         (first.max(fine), e)
     };
-    let n = 700;
+    let n = 600;
     let face = Surf::heights((half - 6e-4, half - 6e-4), (n, n), |x, z| {
         let (c, e) = net(x, z);
         // Plates bulge a little; the hot metal has washed the edges of the cracks round.
@@ -676,7 +679,7 @@ fn heat_checks(cx: &Cx) -> Result<Parts, String> {
     let parts = vec![
         coloured(
             face,
-            [1200, 1200],
+            [1000, 1000],
             paint,
             at,
             canvas(0.0007, 1.5, 0.6, 3.0e-6, 871)?,

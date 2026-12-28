@@ -363,18 +363,6 @@ pub(super) fn workshop(
     Ok(parts)
 }
 
-/// Linear sRGB of a sample with the reflectance `r` in daylight.
-pub(super) fn seen(r: &Spectrum) -> [f64; 3] {
-    let (mut xyz, mut y) = ([0.0; 3], 0.0);
-    for nm in (380..=780).step_by(5) {
-        let l = Length::new(f64::from(nm) * 1e-9);
-        let (c, e) = (cie1931_2deg().eval(l), rgb::d65(l));
-        y += c[1] * e;
-        (0..3).for_each(|k| xyz[k] += c[k] * e * r.eval(l));
-    }
-    echo_observer::output::xyz_to_linear_srgb(xyz.map(|x| x / y)).map(|x| x.max(0.0))
-}
-
 /// Wall of glass without bending of the light: a film so thin that it sends back about the 8 % of two faces of glass
 /// in all colours.
 pub(super) fn wall() -> Material {
