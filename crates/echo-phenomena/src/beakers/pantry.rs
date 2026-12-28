@@ -81,7 +81,7 @@ fn thawed_meat(cx: &Cx) -> Result<Parts, String> {
         let at = v(-0.090 + 0.180 * i as f64, 0.0, 0.0);
         // Tray of white foam.
         let (a, b, up) = (0.080, 0.066, 0.017);
-        let tray = Surf::grid(320, 40, true,  |p, q| {
+        let tray = Surf::grid(320, 40, true, |p, q| {
             let (s, c) = (2.0 * PI * p).sin_cos();
             let r = 1.0 / (c.abs().powf(5.0) + s.abs().powf(5.0)).powf(0.2);
             let (w, y) = if q < 0.5 {
@@ -136,9 +136,8 @@ fn thawed_meat(cx: &Cx) -> Result<Parts, String> {
         let mass = area * thick * 1050.0;
         let volume = mass * drip(h)? / 1020.0;
         // Floor of the tray inside its rounded square.
-        let floor = |x: f64, z: f64| {
-            ((x / 0.0650).abs().powi(5) + (z / 0.0530).abs().powi(5)).powf(0.2)
-        };
+        let floor =
+            |x: f64, z: f64| ((x / 0.0650).abs().powi(5) + (z / 0.0530).abs().powi(5)).powf(0.2);
         let whole: f64 = (0..360)
             .map(|k| {
                 let (s, c) = f64::from(k).to_radians().sin_cos();
@@ -384,7 +383,12 @@ pub(super) const DRIED_FRUIT: Phenomenon = Phenomenon {
         BACKDROP,
     ],
     duration: None,
-    view: View::new([0.0, 0.165 + TOP, 0.205], [0.0, 0.010 + TOP, 0.0], 40.0, CLOUDY),
+    view: View::new(
+        [0.0, 0.165 + TOP, 0.205],
+        [0.0, 0.010 + TOP, 0.0],
+        40.0,
+        CLOUDY,
+    ),
     build: dried_fruit,
 };
 

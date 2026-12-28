@@ -920,7 +920,7 @@ pub(super) fn oxide(seconds: f64) -> Result<f64, String> {
 fn aluminium_film(cx: &Cx) -> Result<Parts, String> {
     let rng = Rng::new(cx.count("seed") as u64, 0xA1);
     let mut out = Parts::default();
-    let start = 0.20;
+    let start = 0.08;
     for (i, chloride) in [false, true].into_iter().enumerate() {
         let beaker = Vessel::beaker(0.030, 0.080);
         let level = 0.056;
@@ -956,7 +956,7 @@ fn aluminium_film(cx: &Cx) -> Result<Parts, String> {
                 thickness: ScalarField::Uniform(film),
             }],
             backing: Backing::Metal { n, k },
-            alpha: 0.20,
+            alpha: 0.07,
             to_local: ToLocal::identity(),
         }));
         let strip = put(
@@ -970,8 +970,8 @@ fn aluminium_film(cx: &Cx) -> Result<Parts, String> {
         if share > 0.0 {
             // Sponge of copper: mass from the loss of the liquid, spread over the wet part as grains.
             let volume = start * share * beaker.holds(level) * 1e3 * 0.0635 / 8960.0 / 0.08;
-            let grain = 0.00085;
-            let count = ((volume / (4.0 / 3.0 * PI * grain * grain * grain)) as u32).min(9000);
+            let grain = 0.00042;
+            let count = ((volume / (4.0 / 3.0 * PI * grain * grain * grain)) as u32).min(40000);
             let mut lists: Vec<Vec<Copy>> = vec![Vec::new(); 3];
             let mut gas = Vec::new();
             for j in 0..count {
@@ -1001,7 +1001,7 @@ fn aluminium_film(cx: &Cx) -> Result<Parts, String> {
                     v(u(6) - 0.5, u(7) - 0.5, u(8) - 0.5),
                     6.0 * u(9),
                 ));
-                if j % 12 == 0 && !fallen {
+                if j % 70 == 0 && !fallen {
                     let free = v(
                         p.x + 0.004 * (u(10) - 0.5),
                         p.y + (level - p.y) * u(11).powi(2) * 0.96,

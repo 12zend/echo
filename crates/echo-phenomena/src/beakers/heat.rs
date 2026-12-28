@@ -98,50 +98,47 @@ fn elephant_toothpaste(cx: &Cx) -> Result<Parts, String> {
     for (i, rate) in [slow, fast].into_iter().enumerate() {
         let vessel = shape();
         let at = v(-0.105 + 0.120 * i as f64, 0.0, -0.035 + 0.01 * i as f64);
-        // The gas swells the liquid to `swell` times its volume.
-        let foam = start * (1.0 + (cx.get("swell") - 1.0) * (1.0 - (-rate * cx.time).exp()));
-        let level = vessel.level(start);
-        let mut one = Parts::default();
-        if foam < 1.02 * start {
-            one = Parts::from(vessel.filled(&[water(level)])?);
+        // The gas swells what has reacted to `swell` times its volume; the rest stays liquid below.
+        let share = 1.0 - (-rate * cx.time).exp();
+        let rest = start * (1.0 - share);
+        let foam = rest + start * share * cx.get("swell");
+        let level = vessel.level(rest);
+        let wet = rest > 0.02 * start;
+        let mut one = Parts::from(if wet {
+            vessel.filled(&[water(level)])?
+        } else {
+            vessel.filled(&[])?
+        });
+        if wet {
             let rng = Rng::new(seed, 0xE1);
             let list: Vec<(V, f64)> = (0..46u32)
                 .map(|k| {
                     let u = |q| rng.uniform_f64(k, 0, q);
-                    let (q, a) = ((r - 0.0009) * u(0).sqrt(), 2.0 * PI * u(1));
-                    (
-                        v(
-                            q * a.cos(),
-                            foot + 0.001 + (level - foot - 0.002) * u(2),
-                            q * a.sin(),
-                        ),
-                        0.0002 + 0.0003 * u(3),
-                    )
+                    let (q, a) = ((r - 0.0045) * u(0).sqrt(), 2.0 * PI * u(1));
+                    let y = foot + 0.001 + (level - foot - 0.002) * u(2);
+                    (v(q * a.cos(), y, q * a.sin()), 0.0002 + 0.0003 * u(3))
                 })
+                .filter(|(p, _)| p.y > foot + 0.0006 && p.y < level - 0.0006)
                 .collect();
             one.primitives.extend(bubbles(&list)?);
+        }
+        let inside = vessel.holds(rim) - 1e-9;
+        let full = foam >= inside;
+        let to = if full {
+            rim + 0.001
         } else {
-            let top = rim + 0.001;
-            let inside = vessel.holds(rim) - 1e-9;
-            let full = foam >= inside;
-            let to = if full { top } else { vessel.level(foam) };
-            one.primitives.extend(vessel.filled(&[])?);
-            // Foam in the cylinder, a hair inside the glass.
-            let mut p = vec![
-                (0.0, foot + 2e-4),
-                (r - 0.003, foot + 2e-4),
-                (r - 2e-4, foot + 0.003),
-            ];
-            p.extend((1..=60).map(|k| {
-                (
-                    r - 2e-4,
-                    foot + 0.003 + (to - foot - 0.003) * f64::from(k) / 60.0,
-                )
-            }));
+            vessel.level(foam)
+        };
+        // Foam in the cylinder, a hair inside the glass and over the liquid.
+        let from = if wet { level + 2e-4 } else { foot + 0.003 };
+        if to > from + 2e-4 {
+            let mut p = vec![(0.0, from), (r - 2e-4, from)];
+            p.extend((1..=60).map(|k| (r - 2e-4, from + (to - from) * f64::from(k) / 60.0)));
             if !full {
+                let dome = (0.5 * (to - from)).min(0.004);
                 p.extend((1..=10).map(|k| {
                     let t = 0.5 * PI * f64::from(k) / 10.0;
-                    ((r - 2e-4) * t.cos(), to + 0.004 * t.sin())
+                    ((r - 2e-4) * t.cos(), to + dome * t.sin())
                 }));
             }
             one.primitives
@@ -160,8 +157,8 @@ fn elephant_toothpaste(cx: &Cx) -> Result<Parts, String> {
                         v(0.036, rim + 0.55 * high, 0.012),
                         v(0.046, rim - 0.030, 0.018),
                         v(0.047, 0.070, 0.022),
-                        v(0.052, 0.034, 0.028),
-                        v(0.074, lie, 0.040),
+                        v(0.044, 0.034, 0.022),
+                        v(0.0405, lie + 0.003, 0.0285),
                     ],
                     16,
                 );
@@ -170,19 +167,12 @@ fn elephant_toothpaste(cx: &Cx) -> Result<Parts, String> {
                     let t = f64::from(k) / 40.0 * 2.0 * PI;
                     let q = 0.035 + 0.0035 * (0.6 * t).sin();
                     v(
-                        0.060 + q * (t - 0.2).sin(),
+                        0.075 - q * t.cos(),
                         lie + 1.5 * thick * smooth(4.2, 8.4, t)
                             + 1.4 * thick * smooth(10.4, 14.6, t),
-                        0.026 + q * (0.62 + 0.38 * (t - 0.2).cos()),
+                        0.031 + 0.8 * q * t.sin(),
                     )
                 });
-                let last = path[path.len() - 1];
-                let next = v(0.060 + 0.035 * (-0.2f64).sin(), lie, 0.026 + 0.035);
-                path.extend(
-                    curve(&[last, (last + next) * 0.5 + v(0.012, 0.0, 0.008), next], 8)
-                        .into_iter()
-                        .skip(1),
-                );
                 path.extend(coil.skip(1));
                 let mut cut = vec![path[0]];
                 let mut gone = 0.0;
@@ -484,7 +474,12 @@ pub(super) const WOOD_DISTILLATION: Phenomenon = Phenomenon {
         BACKDROP,
     ],
     duration: Some(240.0),
-    view: View::new([0.00, 0.225 + TOP, 0.40], [-0.020, 0.182 + TOP, 0.0], 31.0, CLOUDY),
+    view: View::new(
+        [0.00, 0.225 + TOP, 0.40],
+        [-0.020, 0.182 + TOP, 0.0],
+        31.0,
+        CLOUDY,
+    ),
     build: wood_distillation,
 };
 

@@ -12,7 +12,7 @@ use super::kit::{
     BACKDROP, Bench, CLOUDY, TOP, Vessel, bench, bottles, curve, face, join, moved, put, text,
     water,
 };
-use crate::gallery::View;
+use crate::gallery::{Light, View};
 use crate::shapes::{Surf, V, v};
 use crate::stuff;
 use crate::surfaces::{matte, metal};
@@ -425,7 +425,7 @@ fn supercapacitor(cx: &Cx) -> Result<Parts, String> {
     let mut out = Parts::default();
     let planck = cx.planck()?;
     for (i, days) in [0.0, cx.get("days")].into_iter().enumerate() {
-        let x = -0.075 + 0.150 * i as f64;
+        let x = -0.068 + 0.136 * i as f64;
         let mut one = Parts::default();
         // Can with a sleeve and two pins, standing on its closed end.
         let (r, high) = (0.0175, 0.060);
@@ -561,13 +561,13 @@ fn supercapacitor(cx: &Cx) -> Result<Parts, String> {
         one.primitives.push(posts.with(metal("Fe", 0.2)?)?);
         for (s, colour) in [(-1.0, BLACK), (1.0, RED)] {
             let pin = v(0.005 * s, high + 0.005, 0.0);
-            let foot = lamp + v(0.013 * s, 0.0060, 0.010);
+            let foot = lamp + v(0.013 * s, 0.0060, -0.008);
             one.primitives.push(lead(
                 &[
                     pin,
                     pin + v(0.003 * s, 0.012, 0.004),
-                    v(0.030 + 0.012 * s, 0.050, 0.030 - 0.006 * s),
-                    foot + v(-0.004, 0.014, 0.006),
+                    v(0.026 + 0.012 * s, 0.046, -0.004 - 0.006 * s),
+                    foot + v(-0.003, 0.012, -0.004),
                     foot,
                 ],
                 colour,
@@ -600,14 +600,19 @@ pub(super) const SUPERCAPACITOR: Phenomenon = Phenomenon {
     label: "大きな蓄電器と豆電球",
     group: Group::Electric,
     terms: &["PH-24-010", "PH-24-011"],
-    about: "電気二重層の蓄電器で豆電球をともす。左は充電したて、右は充電してから棚に置いて自然に減ったもの。缶が小さくても容量が大きいのは、炭の細かい穴の面に分子ほどの薄い層で電気がたまるから。容量、減った電圧、消費する電力、フィラメントの温度と光を順に求める。電球の抵抗は一定とした。炭の面積、層の厚さ、漏れの速さ、電球の寸法は代表値（未照合）",
+    about: "暗い部屋で、電気二重層の蓄電器で豆電球をともす。左は充電したて、右は充電してから棚に置いて自然に減ったもの。缶が小さくても容量が大きいのは、炭の細かい穴の面に分子ほどの薄い層で電気がたまるから。容量、減った電圧、消費する電力、フィラメントの温度と光を順に求める。電球の抵抗は一定とした。炭の面積、層の厚さ、漏れの速さ、電球の寸法は代表値（未照合）",
     inputs: &[
         input("days", "右を置いた日数", "日", 25.0, 0.0, 365.0),
         input("leak", "漏れて 1/e になる日数", "日", 40.0, 1.0, 1000.0),
         BACKDROP,
     ],
     duration: Some(400.0),
-    view: View::new([0.02, 0.110 + TOP, 0.30], [0.008, 0.032 + TOP, 0.0], 31.0, CLOUDY),
+    view: View::new(
+        [0.02, 0.110 + TOP, 0.30],
+        [0.012, 0.032 + TOP, 0.0],
+        36.0,
+        Light::Dark,
+    ),
     build: supercapacitor,
 };
 

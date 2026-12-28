@@ -30,9 +30,9 @@ pub(super) fn exposed(flux: f64, seconds: f64) -> Result<f64, String> {
 /// (Kubelka and Munk; strengths unverified).
 fn blue(amount: f64) -> [f64; 3] {
     colour(|l| {
-        let k = 13.0 * (-0.5 * ((l - 700.0) / 88.0).powi(2)).exp()
+        let k = 18.0 * (-0.5 * ((l - 700.0) / 88.0).powi(2)).exp()
             + 1.3 * (-0.5 * ((l - 400.0) / 45.0).powi(2)).exp()
-            + 2.2;
+            + 1.0;
         0.90 * thick(amount * k + 0.006, 1.0)
     })
 }
