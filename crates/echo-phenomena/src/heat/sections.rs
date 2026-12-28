@@ -319,6 +319,9 @@ fn planes(u: impl Fn(u32) -> f64) -> [V; 4] {
     .map(|n| turn(n.normalized()))
 }
 
+/// Corners, triangles and normals of the faces of one kind.
+type Patch = (Vec<V>, Vec<[u32; 3]>, Vec<V>);
+
 fn iron_meteorite(cx: &Cx) -> Result<Parts, String> {
     const W: usize = 1040;
     const H: usize = 780;
@@ -424,10 +427,10 @@ fn iron_meteorite(cx: &Cx) -> Result<Parts, String> {
     let lift = b * 0.98 + 0.006;
     let lean: f64 = -0.20;
     let (ls, lc) = lean.sin_cos();
-    let place = move |p: V| v(p.x, lift + p.y * lc - p.z * ls * -1.0, p.y * ls + p.z * lc);
-    let turned = move |n: V| v(n.x, n.y * lc + n.z * ls, n.y * ls + n.z * lc).normalized();
+    let place = move |p: V| v(p.x, lift + p.y * lc - p.z * ls, p.y * ls + p.z * lc);
+    let turned = move |n: V| v(n.x, n.y * lc - n.z * ls, n.y * ls + n.z * lc).normalized();
     // Eight kinds of metal: four bands, rims, rest in three shades.
-    let mut groups: Vec<(Vec<V>, Vec<[u32; 3]>, Vec<V>)> = vec![Default::default(); 8];
+    let mut groups: Vec<Patch> = vec![Patch::default(); 8];
     for j in 0..H {
         for i in 0..W {
             let (x, y) = (-a + (i as f64 + 0.5) * cell, -b + (j as f64 + 0.5) * cell);

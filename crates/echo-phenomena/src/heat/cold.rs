@@ -163,7 +163,7 @@ fn helium_fountain(cx: &Cx) -> Result<Parts, String> {
         let fall = (2.0 * (high + start - foot - level) / g).sqrt();
         let copies: Vec<HerdCopy> = (0..cx.count("drops"))
             .filter_map(|i| {
-                let u = dice(&rng, i as usize, 1);
+                let u = dice(&rng, i, 1);
                 let t = fall * u(0);
                 // They leave the top at up to a tenth of the speed of the jet.
                 let out = 0.02 + 0.085 * (2.0 * g * high).sqrt() * u(1).sqrt();
@@ -187,8 +187,8 @@ fn helium_fountain(cx: &Cx) -> Result<Parts, String> {
     if cx.get("backdrop") >= 0.5 {
         for side in [-1.0, 1.0] {
             parts.push(super::kit::panel(
-                v(side * 0.105 - 0.024, 0.19, -0.20),
-                v(0.080, 0.0, 0.0),
+                v(side * 0.045 - 0.024, 0.19, -0.20),
+                v(0.020, 0.0, 0.0),
                 v(0.0, 0.16, 0.0),
                 super::kit::white(cx.get("lamp")),
             )?);
@@ -366,7 +366,7 @@ fn co2_extinguisher(cx: &Cx) -> Result<Parts, String> {
         let peak = flow * share / (PI * r0 * w * speed);
         free.max(layer) * (1.0 + mist / peak.max(1e-6))
     };
-    let field = tabulate(lo, hi, cx.count("nodes") as usize, |p| started * density(p))?;
+    let field = tabulate(lo, hi, cx.count("nodes"), |p| started * density(p))?;
     // Scattering of a cloud of balls: 3 c / (2 ρ r).
     let per = 3.0 / (2.0 * 1560.0 * grain);
     let volumes = vec![cloud(field, flat(0.0), flat(per), phases::hg(0.80)?)?];
@@ -386,7 +386,7 @@ fn co2_extinguisher(cx: &Cx) -> Result<Parts, String> {
     if fallen > 1e-3 {
         parts.push(mound.round(stuff::snow(823)?)?);
     }
-    let floor = Surf::cuboid(v(-6.0, -0.1, -1.1), v(6.0, 0.0, 6.0));
+    let floor = Surf::cuboid(v(-6.0, -0.1, -1.1), v(6.0, 0.002, 6.0));
     parts.push(floor.with(stuff::asphalt(824)?)?);
     let wall = Surf::cuboid(v(-6.0, -0.1, -1.3), v(6.0, 3.2, -1.1));
     parts.push(wall.with(stuff::bricks(825)?)?);
@@ -668,7 +668,7 @@ fn frozen_pond(cx: &Cx) -> Result<Parts, String> {
         835,
     )?)?);
     // Carp that rest above the bed, in the warmest water.
-    for i in 0..cx.count("fish") as usize {
+    for i in 0..cx.count("fish") {
         let u = dice(&rng, i, 6);
         let long = 0.27 + 0.13 * u(0);
         let (x, z) = (
@@ -716,6 +716,13 @@ fn frozen_pond(cx: &Cx) -> Result<Parts, String> {
         of(&|nm| mud * 550.0 / nm),
         phases::hg(0.90)?,
     )?];
+    // Cloudy winter sky over the ice.
+    parts.push(super::kit::panel(
+        v(0.0, 6.0, 0.0),
+        v(0.0, 0.0, 14.0),
+        v(-14.0, 0.0, 0.0),
+        super::kit::white(cx.get("sky")),
+    )?);
     // Dark banks end the view.
     let mut bank = Surf::default();
     for (lo, hi) in [
@@ -777,6 +784,7 @@ pub(super) const FROZEN_POND: Phenomenon = Phenomenon {
             0.0,
             40.0,
         ),
+        input("sky", "くもり空の輝度", "cd/m²", 4000.0, 0.0, 20000.0),
         input("snow", "雪におおわれる割合の目安", "1", 0.02, -1.0, 1.0),
         input("fish", "鯉の数", "匹", 5.0, 0.0, 12.0),
         input(
@@ -791,11 +799,6 @@ pub(super) const FROZEN_POND: Phenomenon = Phenomenon {
         SEED,
     ],
     duration: Some(60.0 * 86_400.0),
-    view: View::new(
-        [0.15, -0.86, 1.15],
-        [0.0, -0.78, -0.6],
-        62.0,
-        Light::Overcast,
-    ),
+    view: View::new([0.15, -0.86, 1.15], [0.0, -0.78, -0.6], 62.0, Light::Void),
     build: frozen_pond,
 };
