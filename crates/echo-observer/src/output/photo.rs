@@ -213,24 +213,34 @@ pub fn compressed(
 /// Every lit pixel counts with its colour only, and the less, the further that is from the colours of light
 /// sources: a red wall or a green meadow says little about the light on it. `None` for a black picture.
 ///
+/// Two things keep it from taking a colour for the light. Neighbours are averaged first, because the grain of
+/// a coloured surface looks grey here and there. And the fewer pixels have the colour of a light source, the
+/// closer the answer stays to daylight: a picture of nothing but grass does not tell what light it is in.
+///
 /// Terms: PH-28-009
 pub fn temperature(xyz: &[[f32; 3]]) -> Option<f64> {
     let lights: Vec<[f64; 2]> = (0..16)
         .map(|i| locus(1e6 / (90.0 + 18.0 * f64::from(i))))
         .collect();
     let mut sum = [0.0f64; 3];
-    for p in xyz {
-        let y = f64::from(p[1]);
-        if y > 0.0 && y.is_finite() {
-            let [x, z] = [0, 2].map(|k| f64::from(p[k]));
+    let (mut near, mut lit) = (0.0, 0.0);
+    for run in xyz.chunks(NEIGHBOURS) {
+        let mean = |k: usize| run.iter().map(|p| f64::from(p[k])).sum::<f64>() / run.len() as f64;
+        let p = [mean(0), mean(1), mean(2)];
+        let y = p[1];
+        if y > 0.0 && p.iter().all(|v| v.is_finite()) {
+            let [x, z] = [p[0], p[2]];
             let s = x + y + z;
             let d = x + 15.0 * y + 3.0 * z;
             let off = lights
                 .iter()
                 .map(|l| (4.0 * x / d - l[0]).powi(2) + (6.0 * y / d - l[1]).powi(2))
                 .fold(f64::INFINITY, f64::min);
-            let w = ((-off / 0.01f64.powi(2)).exp() + 1e-3) / s;
-            (0..3).for_each(|k| sum[k] += w * f64::from(p[k]));
+            let like = (-off / 0.01f64.powi(2)).exp();
+            near += like;
+            lit += 1.0;
+            let w = (like + 1e-3) / s;
+            (0..3).for_each(|k| sum[k] += w * p[k]);
         }
     }
     let all: f64 = sum.iter().sum();
@@ -243,8 +253,15 @@ pub fn temperature(xyz: &[[f32; 3]]) -> Option<f64> {
     let t = 449.0 * n.powi(3) + 3525.0 * n.powi(2) + 6823.3 * n + 5520.33;
     // Between 6500 K and the light of the scene, as cameras do.
     let full = t.clamp(2800.0, 7500.0);
-    Some(1.0 / (0.9 / full + 0.1 / 6504.0))
+    let share = near / lit;
+    let trust = 0.9 * share.powi(2) / (share.powi(2) + ENOUGH.powi(2));
+    Some(1.0 / (trust / full + (1.0 - trust) / 6504.0))
 }
+
+/// Pixels of a row that [`temperature`] averages.
+const NEIGHBOURS: usize = 16;
+/// Share of the picture with the colour of a light source at which [`temperature`] goes half of the way.
+const ENOUGH: f64 = 0.1;
 
 #[cfg(test)]
 mod tests {
@@ -300,5 +317,26 @@ mod tests {
         let mut p = vec![[0.4124f32, 0.2126, 0.0193]; 90];
         p.extend([[0.9505f32, 1.0, 1.089]; 10]);
         assert!((temperature(&p).unwrap() - 6504.0).abs() < 400.0);
+    }
+
+    /// Grass in daylight, with the coloured grain of a few samples, does not pass for a warm light; a grey
+    /// wall under a warm lamp still does.
+    #[test]
+    fn grass_is_not_a_light() {
+        let noise = |i: usize, k: usize| {
+            let x = (i * 3 + k) as f32 * 12.9898;
+            (x.sin() * 43_758.547).fract().abs() * 0.6 + 0.7
+        };
+        let picture = |c: [f32; 3]| -> Vec<[f32; 3]> {
+            (0..40_000)
+                .map(|i| std::array::from_fn(|k| c[k] * noise(i, k)))
+                .collect()
+        };
+        // Linear sRGB (1.06, 1.00, 0.23) in sunlight.
+        let t = temperature(&picture([0.8363, 0.9572, 0.3583])).unwrap();
+        assert!((1e6 / t - 1e6 / 6504.0).abs() < 25.0, "{t}");
+        // The colour of a black body of 3000 K.
+        let t = temperature(&picture([1.0806, 1.0, 0.3953])).unwrap();
+        assert!((2800.0..3500.0).contains(&t), "{t}");
     }
 }
