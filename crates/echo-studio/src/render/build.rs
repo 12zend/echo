@@ -14,7 +14,7 @@ use echo_core::spectral::{Spectrum, cie1931_2deg};
 use echo_core::units::{Length, SpectralRadiance, Temperature};
 use echo_cosmos::earth::EarthModel;
 use echo_light::geometry::{Plane, Shape, icosphere};
-use echo_light::integrator::extended::Haze;
+use echo_light::integrator::extended::{Bender, Haze, Volume};
 use echo_light::integrator::light::LightConfig;
 use echo_light::integrator::{
     EnvironmentMap, Material as Surface, Primitive, PrimitiveShape, Scene, SpectralSurface,
@@ -33,6 +33,7 @@ use crate::doc::{
     BaseColor, Camera, Changes, Document, EmissionColor, LampShape, Material, MeshData, ObjectKind,
     Sky,
 };
+use crate::own::{Gas, OwnSky};
 use crate::phenomena::{self, Built};
 use crate::{library, rgb};
 
@@ -47,6 +48,9 @@ struct Prepared {
     primitives: Vec<Primitive>,
 }
 
+/// Volume of a gas and the bending of light in it.
+type MadeGas = (Vec<Volume>, Option<Bender>);
+
 /// What survives from one build to the next.
 #[derive(Default)]
 pub struct Builder {
@@ -55,6 +59,10 @@ pub struct Builder {
     parts: HashMap<PartKey, Vec<Prepared>>,
     /// Phenomena in their places, by object.
     placed: HashMap<u64, (Arc<Built>, Placement, Parts)>,
+    /// Gases of a program, each in its own frame.
+    gases: Vec<(Arc<Gas>, MadeGas)>,
+    /// Sky of a program.
+    own_sky: Option<(Arc<OwnSky>, Scene)>,
     /// Surface of the ground: some finishes take a while to prepare.
     ground: Option<(Material, Surface)>,
     /// Last run of the shared air, with what it came from.
@@ -122,6 +130,7 @@ impl Builder {
         let mut placed = HashMap::new();
         let (mut sources, mut obstacles) = (Vec::new(), Vec::new());
         let shared = doc.air();
+        sources.extend(doc.own.sources.iter().copied());
         for o in doc.objects.iter().filter(|o| o.visible) {
             let at = o.transform.affine();
             if at.matrix3.determinant().abs() < 1e-18 {
@@ -204,6 +213,30 @@ impl Builder {
                 }
             }
         }
+        let mut gases = Vec::new();
+        for (at, gas) in &doc.own.gases {
+            if at.matrix3.determinant().abs() < 1e-18 {
+                return Err("気体の拡大率が 0 です".into());
+            }
+            let old = self
+                .gases
+                .iter()
+                .position(|g| Arc::ptr_eq(&g.0, gas) || g.0 == *gas);
+            let ready = match old {
+                Some(i) => self.gases.swap_remove(i),
+                None => (gas.clone(), gas.build(&params)?),
+            };
+            let map = crate::own::into_frame(at);
+            let (volumes, bend) = &ready.1;
+            for v in volumes {
+                setup.scene.add_volume(v.clone().placed(&map));
+            }
+            if let Some(b) = bend {
+                setup.scene.add_bender(b.clone().placed(&map));
+            }
+            gases.push(ready);
+        }
+        self.gases = gases;
         self.parts = kept;
         self.placed = placed;
         if let Some(g) = doc.world.ground {
@@ -221,7 +254,8 @@ impl Builder {
         if let Some(air) = shared {
             self.blow(doc, air, draft, (sources, obstacles), &mut setup.scene)?;
         }
-        if let Sky::Physical { visibility, .. } = &doc.world.sky
+        if doc.own.sky.is_none()
+            && let Sky::Physical { visibility, .. } = &doc.world.sky
             && let Some(h) = Haze::new(&setup.scene, visibility * 1e3, 0.15)
         {
             setup.scene.set_haze(h);
@@ -302,6 +336,21 @@ impl Builder {
     }
 
     fn sky(&mut self, doc: &Document, paths: u64) -> Result<Scene, String> {
+        if let Some(sky) = &doc.own.sky {
+            if let Some((old, scene)) = &self.own_sky
+                && (Arc::ptr_eq(old, sky) || old == sky)
+            {
+                return Ok(scene.clone());
+            }
+            let mut scene = sky.scene();
+            if let Some(s) = &sky.sun {
+                let params = phenomena::params(&doc.world.changes)?;
+                let sun = bare_sun(&params, s.elevation, s.azimuth)?;
+                scene.set_sun(sun.with_transmittance(s.spectrum()?));
+            }
+            self.own_sky = Some((sky.clone(), scene.clone()));
+            return Ok(scene);
+        }
         let image = match &doc.world.sky {
             Sky::Panorama { image, .. } => Arc::as_ptr(&doc.images[*image].encoded) as usize,
             _ => 0,

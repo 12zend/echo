@@ -35,6 +35,7 @@ use crate::doc::{
     BaseColor, ClearKind, ColorSpace, Document, EmissionColor, Interior, Material, MeshData,
     MetalKind, Scalar, TexUse, WrapMode,
 };
+use crate::own::Look;
 use crate::phenomena::Finish;
 use crate::{library, rgb};
 
@@ -269,6 +270,14 @@ fn clear(m: &Material, roughness: f32) -> Result<Surface, String> {
 
 /// Material of the infinite ground: matte or metal, without images.
 pub fn ground(m: &Material, params: &echo_params::ParamSet) -> Result<Surface, String> {
+    if let Some(look) = &m.own {
+        if look.is_solid() {
+            return Err("光が中を通る素材は、地面には使えません".into());
+        }
+        let far = |i: u32| Vec3::new(f64::from(i % 65) - 32.0, 0.0, f64::from(i / 65) - 32.0);
+        let samples: Vec<_> = (0..65 * 65).map(|i| far(i) * 0.5).collect();
+        return look.surface(params, &samples);
+    }
     if let Some(f) = &m.finish {
         let finish = echo_phenomena::surfaces::find(&f.id)
             .ok_or_else(|| format!("仕上げ {} はない", f.id))?;
@@ -324,7 +333,10 @@ fn placement(image: Arc<Image>, t: &TexUse, uvs: &Arc<Vec<[[f32; 2]; 3]>>) -> Pl
 /// Surfaces of the catalogue by their finish and the box of their body, each in the frame of the body: a
 /// body that moves keeps its surface.
 #[derive(Default)]
-pub struct Finishes(Mutex<Vec<(Finish, Body, Surface)>>);
+pub struct Finishes(Mutex<Vec<(Finish, Body, Surface)>>, Mutex<Vec<Own>>);
+
+/// Material of a program on a mesh, in the frame of the mesh.
+type Own = (Arc<Look>, Arc<MeshData>, Surface);
 
 impl Finishes {
     /// Most surfaces that are kept.
@@ -354,6 +366,46 @@ impl Finishes {
         list.push((f.clone(), body, s.clone()));
         Ok(s)
     }
+}
+
+/// Material of a program on a mesh.
+fn own(
+    look: &Arc<Look>,
+    data: &Arc<MeshData>,
+    finishes: &Finishes,
+    params: &echo_params::ParamSet,
+) -> Result<Surface, String> {
+    if look.is_solid() && !data.is_closed() {
+        return Err("光が中を通る素材は、閉じた形にだけ使えます".into());
+    }
+    let mut list = finishes.1.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(i) = list
+        .iter()
+        .position(|e| Arc::ptr_eq(&e.1, data) && (Arc::ptr_eq(&e.0, look) || e.0 == *look))
+    {
+        let e = list.remove(i);
+        let s = e.2.clone();
+        list.push(e);
+        return Ok(s);
+    }
+    // Middles and corners of the triangles, some thousands.
+    let step = (data.triangles.len() / 4000).max(1);
+    let samples: Vec<Vec3<f64>> = data
+        .triangles
+        .iter()
+        .step_by(step)
+        .flat_map(|t| {
+            let p = t.map(|i| glam::Vec3::from(data.positions[i as usize]).as_dvec3());
+            [(p[0] + p[1] + p[2]) / 3.0, p[0], (p[0] + p[1]) * 0.5]
+        })
+        .map(|p| Vec3::new(p.x, p.y, p.z))
+        .collect();
+    let s = look.surface(params, &samples)?;
+    if list.len() >= Finishes::KEEP {
+        list.remove(0);
+    }
+    list.push((look.clone(), data.clone(), s.clone()));
+    Ok(s)
 }
 
 /// Part with a finish of the catalogue. The pattern belongs to the body and goes with it. Bodies with
@@ -411,6 +463,7 @@ fn finished(
 /// shape depends on the place. Mirrors stay as they are, because the sun is traced through their points.
 pub fn bare_metal(m: &Material) -> bool {
     m.finish.is_none()
+        && m.own.is_none()
         && m.emission.is_none()
         && m.metallic.value > 0.5
         && m.roughness.value >= SMOOTH
@@ -443,7 +496,7 @@ pub fn primitives(
     doc: &Document,
     (cache, finishes): (&Cache, &Finishes),
     piece: u64,
-    data: &MeshData,
+    data: &Arc<MeshData>,
     m: &Material,
     at: DAffine3,
 ) -> Result<Vec<Primitive>, String> {
@@ -466,7 +519,7 @@ pub fn primitives(
         _ => s.value,
     };
     let roughness = mean(&m.roughness);
-    let is_clear = mean(&m.transmission) > 0.5 && mean(&m.metallic) < 0.5;
+    let is_clear = m.own.is_none() && mean(&m.transmission) > 0.5 && mean(&m.metallic) < 0.5;
 
     // One degree between neighbours is smooth to the eye.
     let smooth = data.normals.is_some();
@@ -494,6 +547,14 @@ pub fn primitives(
     let Some((shape, kept)) = mesh(points.iter())? else {
         return Ok(Vec::new());
     };
+    if let Some(look) = &m.own {
+        let params = crate::phenomena::params(&doc.world.changes)?;
+        let surface = own(look, data, finishes, &params)?;
+        return Ok(vec![Primitive::new(
+            shape,
+            surface.placed(&crate::own::into_frame(&at)),
+        )]);
+    }
     if is_clear {
         let surface = clear(m, if m.thin { 0.0 } else { roughness })?;
         return Ok(vec![Primitive::new(shape, surface)]);

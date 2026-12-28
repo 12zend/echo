@@ -299,6 +299,9 @@ pub struct Material {
     /// Finish of the catalogue (soap film, varnish, glowing steel, ...), in place of all below.
     #[serde(default)]
     pub finish: Option<crate::phenomena::Finish>,
+    /// Material made from formulas, in place of all below. `base` stays as the colour of the preview.
+    #[serde(skip)]
+    pub own: Option<Arc<crate::own::Look>>,
     /// Reflectance.
     pub base: BaseColor,
     /// Metal share.
@@ -339,6 +342,7 @@ impl Material {
         Self {
             name: name.into(),
             finish: None,
+            own: None,
             base: BaseColor::Rgb {
                 color,
                 texture: None,
@@ -727,6 +731,9 @@ pub struct Document {
     /// Images (stored outside the JSON part of a project).
     #[serde(skip)]
     pub images: Vec<ImageData>,
+    /// What a program adds (not stored in a project).
+    #[serde(skip)]
+    pub own: crate::own::Own,
     /// World.
     pub world: World,
     /// Camera.
@@ -751,6 +758,7 @@ impl Default for Document {
             materials: vec![ground],
             meshes: Vec::new(),
             images: Vec::new(),
+            own: crate::own::Own::default(),
             world: World {
                 sky: Sky::Physical {
                     latitude: 35.68,
