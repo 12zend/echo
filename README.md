@@ -37,6 +37,7 @@
 | [`docs/08_agent_orchestration.md`](docs/08_agent_orchestration.md) | Claude Opus 5.6 が Claude Haiku 5.5 を並列サブエージェントとして指揮する運用 |
 | [`docs/09_roadmap.md`](docs/09_roadmap.md) | フェーズ、マイルストーン、終了条件 |
 | [`docs/10_data_policy.md`](docs/10_data_policy.md) | 使うデータ・使わないデータ（地図データは不要）、ライセンス |
+| [`docs/guides/ide.md`](docs/guides/ide.md) | ブロックで組むデスクトップアプリ echo-ide の使い方 |
 | [`docs/adr/`](docs/adr/) | 設計判断記録（ADR） |
 | [`coverage/`](coverage/) | 用語集の全用語に ID を振った進捗表（分野ごと） |
 | [`templates/`](templates/) | 現象カード、タスクカード、違和感レポートのひな形 |

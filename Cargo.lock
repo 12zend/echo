@@ -1030,6 +1030,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "echo-ide"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "echo-cli",
+ "echo-core",
+ "echo-mech",
+ "echo-params",
+ "echo-phenomena",
+ "echo-studio",
+ "eframe",
+ "glam",
+ "image",
+ "rfd",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "echo-lab"
 version = "0.0.0"
 dependencies = [
