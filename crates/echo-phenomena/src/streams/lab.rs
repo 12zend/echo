@@ -12,7 +12,7 @@ use echo_fluid::wake::vorticity::lamb_oseen_azimuthal_velocity;
 use echo_light::geometry::HerdCopy;
 
 use super::kit::{GLYCEROL, Jar, Plane, about_y, ball, face, filled_tube, slab};
-use super::tools::{light_pad, plain_water, tank, text, tint};
+use super::tools::{light_pad, tank, text, tint};
 use crate::fields::{cloud, stretched, tabulate};
 use crate::gallery::{Light, View};
 use crate::places::{herd, shared};
@@ -186,7 +186,14 @@ fn vanes(cx: &Cx) -> Result<Parts, String> {
         .collect();
     Ok(vec![
         basin.round(stuff::glaze([0.50, 0.60, 0.64], 0.05, 5101)?)?,
-        water.with(plain_water()?)?,
+        // Its face, over the pale floor of the basin that shows through.
+        water.with(super::common::water(
+            rgb::reflectance([0.34, 0.47, 0.51]),
+            0.05,
+            1.5e-5,
+            0.0,
+            5106,
+        )?)?,
         cork.with(stuff::wood(
             [0.55, 0.38, 0.22],
             [0.33, 0.2, 0.1],

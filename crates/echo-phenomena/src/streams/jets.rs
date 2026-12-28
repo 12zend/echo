@@ -461,7 +461,7 @@ fn two_phase(cx: &Cx) -> Result<Parts, String> {
     let mut dots: Vec<HerdCopy> = Vec::new();
     let mut gas = Surf::default();
     for (k, key) in ["bubbles", "slugs", "core"].into_iter().enumerate() {
-        let x = 0.062 * (k as f64 - 1.0);
+        let x = 0.044 * (k as f64 - 1.0);
         let axis = v(x, 0.0, 0.0);
         let (a, b) = (v(x, base, 0.0), v(x, base + tall, 0.0));
         parts.extend(super::kit::filled_tube(a, b, RISER, 0.002, WATER)?);
@@ -613,7 +613,7 @@ fn two_phase(cx: &Cx) -> Result<Parts, String> {
             5222,
         )?)?,
     );
-    parts.push(light_pad(v(-0.20, 0.0, -0.13), v(0.20, 0.56, -0.12))?);
+    parts.push(light_pad(v(-0.085, 0.05, -0.13), v(0.085, 0.49, -0.12))?);
     Ok(parts.into())
 }
 
@@ -833,7 +833,7 @@ pub(super) const TWO_PHASE: Phenomenon = Phenomenon {
         SEED,
     ],
     duration: Some(0.5),
-    view: View::new([0.05, 0.29, 0.70], [0.0, 0.265, 0.0], 17.5, Light::Studio),
+    view: View::new([0.05, 0.29, 0.62], [0.0, 0.255, 0.0], 14.5, Light::Studio),
     build: two_phase,
 };
 
