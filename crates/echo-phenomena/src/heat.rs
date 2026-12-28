@@ -3,6 +3,16 @@
 //!
 //! Terms: PH-04-056, PH-06-006, PH-06-007, PH-06-009, PH-06-010, PH-06-019, PH-06-027, PH-06-054
 
+mod beds;
+#[cfg(test)]
+mod checks;
+mod cryo;
+mod engines;
+mod hot;
+mod kit;
+mod scales;
+mod sections;
+mod tubes;
 use crate::gallery::{Light, Setting, View};
 use crate::{Group, Phenomenon, input};
 
@@ -142,6 +152,21 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         view: View::new([0.12, 1.13, 0.84], [0.045, 0.983, 0.0], 18.5, Light::Void),
         build: blown::blown_glass,
     },
+    scales::BIMETAL_DIAL,
+    scales::WET_AND_DRY,
+    tubes::CRITICAL_TUBES,
+    tubes::TRIPLE_POINT_CELL,
+    tubes::BUMPING_TUBE,
+    hot::CURIE_RELEASE,
+    hot::FIRE_SYRINGE,
+    sections::SOLDER_SECTION,
+    sections::IRON_METEORITE,
+    beds::CHARCOAL_DECOLOUR,
+    beds::MIXED_BEADS,
+    cryo::HELIUM_FOUNTAIN,
+    cryo::CO2_EXTINGUISHER,
+    engines::STIRLING_ENGINE,
+    engines::RIJKE_TUBE,
 ];
 
 /// Surroundings of the entries in their sample pictures.
