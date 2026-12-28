@@ -208,3 +208,13 @@ pub(super) fn facing(mut s: Surf, to: V) -> Surf {
     }
     s
 }
+
+/// Soft box on the left of the eye, out of the picture, some 20 000 cd/m² bright: light finds its way into a full
+/// glass only from something large and bright.
+pub(super) fn side_light() -> Result<Primitive, String> {
+    let light = crate::rgb::sampled(|l| 2e8 * crate::rgb::d65(l) / 100.0);
+    slab([-0.50, 0.10, 0.10], [-0.49, 0.60, 0.70], 0.001).with(
+        echo_light::integrator::Material::lambertian(crate::flat(0.8))
+            .with_emission_spectrum(light),
+    )
+}

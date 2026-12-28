@@ -8,7 +8,7 @@ use echo_fluid::dispersed::schiller_naumann_terminal_velocity;
 use echo_fluid::rheology::ThixotropyModel;
 use echo_light::geometry::HerdCopy;
 
-use super::kit::{Jar, WATER, about_y, face, filled_tube, slab};
+use super::kit::{Jar, WATER, about_y, face, filled_tube, side_light, slab};
 use super::tools::{light_pad, text, tint};
 use crate::fields::{cloud, stretched, tabulate};
 use crate::gallery::{Light, View};
@@ -165,6 +165,7 @@ fn tea(cx: &Cx) -> Result<Parts, String> {
         .collect();
     let ware = || stuff::glaze([0.80, 0.79, 0.755], 0.04, 5301);
     Ok(vec![
+        side_light()?,
         cup_up.round(ware()?)?,
         saucer.round(ware()?)?,
         Surf::lathe(&liquid, 160).with(face(WATER, None, brew)?)?,
@@ -457,7 +458,8 @@ fn toothpaste(cx: &Cx) -> Result<Parts, String> {
     };
     let mut paste = Surf::grid(cols, rows, false, skin);
     // Front outwards: the middle of the outline looks up.
-    if let Some(t) = paste.t.get((rows / 2 * cols + cols / 2) * 2) {
+    let crest = (rows / 2 * (cols + 1) + cols / 2) as u32;
+    if let Some(t) = paste.t.iter().find(|t| t.contains(&crest)) {
         let [a, b, c] = t.map(|i| paste.v[i as usize]);
         if (b - a).cross(c - a).y < 0.0 {
             paste.t.iter_mut().for_each(|t| t.swap(1, 2));
@@ -651,6 +653,7 @@ fn mud(cx: &Cx) -> Result<Parts, String> {
     let (inner, wall, base, level) = (0.036, 0.0025, 0.005, 0.125);
     let tall = level - base;
     let mut parts = Vec::new();
+    parts.push(side_light()?);
     let mut volumes = Vec::new();
     for (k, time) in [10.0 + cx.time, 86_400.0, 864_000.0]
         .into_iter()
@@ -904,7 +907,7 @@ pub(super) const MUD: Phenomenon = Phenomenon {
     label: "びんの中で沈む土",
     group: Group::Water,
     terms: &["PH-05-083", "PH-05-084"],
-    about: "土と水を入れて振ったびん。左から、振った直後、1 日後、10 日後。大きい砂はすぐ沈み、細かい粒ほど遅く沈むので、底には粗い順に層ができ、粘土は何日も水を濁らせる。沈む速さは粒ごとの抵抗の式、濁りは粒の断面積から求める。粒の大きさの割合は壌土の代表値、粒の色は代表値。粒どうしのじゃまと、くっついて固まることは入れない",
+    about: "土と水を入れて振ったびん。左から、振った直後、1 日後、10 日後。大きい砂はすぐ沈み、細かい粒ほど遅く沈むので、底には粗い順に層ができ、粘土は何日も水を濁らせる。沈む速さは粒ごとの抵抗の式、濁りは粒の断面積から求める。粒の大きさの割合は壌土の代表値、粒の色と、振った後に残る水の渦の強さ（40 秒で弱まる）は代表値。粒どうしのじゃまと、くっついて固まることは入れない",
     inputs: &[input("soil", "土の量（体積）", "%", 20.0, 0.1, 30.0), SEED],
     duration: Some(60.0),
     view: View::new([0.03, 0.135, 0.52], [0.0, 0.073, 0.0], 25.0, Light::Studio),

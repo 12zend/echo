@@ -35,7 +35,7 @@ use crate::{Cx, Group, Parts, Phenomenon, flat, input, phases, rgb, stuff};
 /// Radius of the drops of a cloud, m (representative).
 const DROP: f64 = 10e-6;
 
-const HAZE: ([f64; 3], [f64; 3]) = ([0.0, 980.0, 0.0], [0.0, 900.0, -1000.0]);
+const HAZE: ([f64; 3], [f64; 3]) = ([0.0, 1560.0, 0.0], [0.0, 1500.0, -1000.0]);
 const BREEZE: ([f64; 3], [f64; 3]) = ([-1500.0, 2300.0, 9500.0], [2600.0, 900.0, 0.0]);
 const VALLEY: ([f64; 3], [f64; 3]) = ([0.0, 420.0, 0.0], [0.0, 640.0, -1000.0]);
 const WALL: ([f64; 3], [f64; 3]) = ([0.0, 130.0, 0.0], [60.0, 330.0, -1000.0]);
@@ -125,6 +125,52 @@ fn vapour_of(c: &MoistThermoConstants, t: f64, p: f64, rh: f64) -> Result<f64, S
         .value())
 }
 
+/// Values over the ground at the nodes of a grid, read in between: what many heights share is found once.
+struct Sheet {
+    lo: [f64; 2],
+    cell: [f64; 2],
+    n: [usize; 2],
+    values: Vec<f64>,
+}
+
+impl Sheet {
+    fn new(lo: [f64; 2], hi: [f64; 2], n: [usize; 2], f: impl Fn(f64, f64) -> f64 + Sync) -> Self {
+        use rayon::prelude::*;
+        let cell = [
+            (hi[0] - lo[0]) / (n[0] - 1) as f64,
+            (hi[1] - lo[1]) / (n[1] - 1) as f64,
+        ];
+        let values = (0..n[0] * n[1])
+            .into_par_iter()
+            .map(|k| {
+                f(
+                    lo[0] + (k % n[0]) as f64 * cell[0],
+                    lo[1] + (k / n[0]) as f64 * cell[1],
+                )
+            })
+            .collect();
+        Self {
+            lo,
+            cell,
+            n,
+            values,
+        }
+    }
+
+    fn at(&self, x: f64, z: f64) -> f64 {
+        let place = |k: usize, x: f64| {
+            let q = ((x - self.lo[k]) / self.cell[k]).clamp(0.0, (self.n[k] - 1) as f64);
+            let i = (q as usize).min(self.n[k] - 2);
+            (i, q - i as f64)
+        };
+        let ((i, a), (j, b)) = (place(0, x), place(1, z));
+        let v = |i: usize, j: usize| self.values[j * self.n[0] + i];
+        let low = v(i, j) + (v(i + 1, j) - v(i, j)) * a;
+        let high = v(i, j + 1) + (v(i + 1, j + 1) - v(i, j + 1)) * a;
+        low + (high - low) * b
+    }
+}
+
 /// Mountains: ridges with sharp crests and side ridges, 0 to about 1.
 fn ridged(seed: u64, x: f64, z: f64, size: f64) -> f64 {
     let (mut sum, mut a, mut w, mut f) = (0.0, 0.55, 1.0, 1.0 / size);
@@ -162,7 +208,7 @@ fn haze(cx: &Cx) -> Result<Parts, String> {
         let low = 350.0 + 250.0 * noise(seed + 9, v(x, 0.0, z) * (1.0 / 5e3), 3);
         low * (0.4 + 0.6 * near)
             + (600.0 + 1500.0 * far) * ridged(seed, x, z, 7200.0) * near
-            + (1.0 - near) * (880.0 - 0.35 * x.hypot(z)).max(0.0)
+            + (1.0 - near) * (1330.0 - 0.75 * x.hypot(z)).max(0.0)
     };
     let ground = vista(HAZE, (4.0, 9e4), (900, 620), height);
     let rng = Rng::new(seed, 0x4A2E);
@@ -345,7 +391,7 @@ fn breeze(cx: &Cx) -> Result<Parts, String> {
         }
         let s = p.x - line(p.z);
         let along = noise(seed + 5, v(p.x / 2600.0, 0.0, p.z / 1500.0), 3);
-        let front = (1.0 - (s / 850.0).powi(2)) * (0.62 + 1.1 * along) * tall;
+        let front = (1.0 - (s / 850.0).powi(2)) * (0.60 + 0.55 * along) * tall;
         let cells = noise(seed + 6, v(p.x / 1500.0, 0.0, p.z / 1500.0), 3);
         let small = if s > 1300.0 {
             (3.0 * cells - 0.85) * 0.55 * tall
@@ -357,14 +403,14 @@ fn breeze(cx: &Cx) -> Result<Parts, String> {
             return 0.0;
         }
         let bulge = puffs(seed + 7, v(p.x, 1.15 * p.y, p.z) * (1.0 / 620.0));
-        let d = top - y + 780.0 * (bulge - 0.52);
+        let d = top - y + 0.55 * tall * (bulge - 0.52);
         (d / 60.0).clamp(0.0, 1.0) * (y / 40.0).clamp(0.0, 1.0) * sigma(y.min(700.0)) / sigma(700.0)
     };
     let (z0, z1) = (-26e3, 7000.0);
     let cloud = vapour(
         (
             v(-3000.0, up.base - 50.0, z0),
-            v(19e3, up.base + 1.9 * tall, z1),
+            v(19e3, up.base + 2.2 * tall, z1),
         ),
         [400, 60, 480],
         sigma(700.0),
@@ -482,14 +528,9 @@ fn valley(cx: &Cx) -> Result<Parts, String> {
     let sigma = murk(up.gain * 500.0, DROP);
     let drift = now.max(0.0) * cx.time;
     let tall = cx.get("tall");
-    // Air streams up both walls and meets over the crests; no cloud where the wind blows down.
-    let field = move |p: V| {
-        let y = p.y - up.base;
-        if y < 0.0 || now <= 0.0 {
-            return 0.0;
-        }
-        // Crest below, smoothed over some hundreds of metres.
-        let crest = [
+    // Crests below, smoothed over some hundreds of metres.
+    let crests = Sheet::new([-8e3, -19e3], [8e3, 1500.0], [300, 360], |x, z| {
+        [
             (0.0, 0.0),
             (260.0, 0.0),
             (-260.0, 0.0),
@@ -497,9 +538,17 @@ fn valley(cx: &Cx) -> Result<Parts, String> {
             (0.0, -260.0),
         ]
         .iter()
-        .map(|(a, b)| height(p.x + a, p.z + b))
+        .map(|(a, b)| height(x + a, z + b))
         .sum::<f64>()
-            / 5.0;
+            / 5.0
+    });
+    // Air streams up both walls and meets over the crests; no cloud where the wind blows down.
+    let field = move |p: V| {
+        let y = p.y - up.base;
+        if y < 0.0 || now <= 0.0 {
+            return 0.0;
+        }
+        let crest = crests.at(p.x, p.z);
         let cell = noise(seed + 7, v(p.x / 1500.0, 0.0, p.z / 1500.0), 3);
         let top = tall * (step(820.0, 1350.0, crest) * (0.75 + 1.5 * cell) - 0.12);
         if top < 0.0 {
@@ -626,9 +675,10 @@ fn wall(cx: &Cx) -> Result<Parts, String> {
         up.gain * 0.01 * cx.get("kept").max(1.0) * (crest - before).max(50.0),
         DROP,
     );
+    let lands = Sheet::new([-11e3, -13e3], [11e3, -3000.0], [560, 340], height);
     let field = move |q: V| {
         let s = q.z - ridge_z(q.x);
-        let land = height(q.x, q.z);
+        let land = lands.at(q.x, q.z);
         // Air flows over the ridge and follows the ground down; its streamlines sink with it.
         let over = q.y - land;
         let deep = 480.0
@@ -778,7 +828,8 @@ fn gusts(cx: &Cx) -> Result<Parts, String> {
             let z = 8.6 - 88.0 * u(0).powf(1.9);
             let x = (2.0 + 0.62 * (10.0 - z)) * (2.0 * u(1) - 1.0);
             // Drag grows with the square of the wind; the blade lies flat for much more than `stiff`.
-            let now = (slow * (1.0 + gust(x, z) / mean)).max(0.0);
+            // The strength of the gusts hardly changes with the height near the ground, the mean does.
+            let now = (slow + gust(x, z)).max(0.0);
             let angle = 1.75 * (1.0 - (-(now / stiff).powi(2)).exp());
             let k = (angle / 1.75 * f64::from(bends - 1) + u(2))
                 .floor()
@@ -950,7 +1001,7 @@ fn shower(cx: &Cx) -> Result<Parts, String> {
         |p| {
             // Drops from the base have been carried along on the way down.
             let back = wind * (base - p.y).max(0.0) / fall;
-            let q = v(p.x - middle.x + 0.45 * back, 0.0, p.z - middle.z);
+            let q = v(p.x - middle.x + back, 0.0, p.z - middle.z);
             let streak = 0.5
                 + 1.3
                     * noise(
@@ -987,12 +1038,12 @@ pub(super) const RIDGES: Phenomenon = Phenomenon {
     terms: &["PH-09-023", "PH-08-023"],
     about: "遠い尾根ほど、間の空気が散らした光が重なって淡く青白く見える。空気の分子の散乱と、湿度でふくらむ細かい粒（もや）の散乱を、山までの道のりにそって計算する。もやの濃さは湿度の式で、吸湿の指数と波長の指数は代表値。山の形は乱数",
     inputs: &[
-        input("humidity", "湿度", "%", 70.0, 0.0, 98.0),
+        input("humidity", "湿度", "%", 40.0, 0.0, 98.0),
         input("scale", "もやの厚さ", "km", 1.2, 0.2, 5.0),
         SEED,
     ],
     duration: None,
-    view: wide(HAZE, 42.0, Light::Day(16.0, 235.0)),
+    view: wide(HAZE, 42.0, Light::Sky(20.0, 200.0)),
     build: haze,
 };
 
@@ -1011,7 +1062,7 @@ pub(super) const BREEZE_FRONT: Phenomenon = Phenomenon {
         SEED,
     ],
     duration: Some(1200.0),
-    view: wide(BREEZE, 48.0, Light::Day(48.0, 150.0)),
+    view: wide(BREEZE, 48.0, Light::Sky(48.0, 150.0)),
     build: breeze,
 };
 
@@ -1029,7 +1080,7 @@ pub(super) const RIDGE_CLOUDS: Phenomenon = Phenomenon {
         SEED,
     ],
     duration: Some(300.0),
-    view: wide(VALLEY, 50.0, Light::Day(50.0, 215.0)),
+    view: wide(VALLEY, 50.0, Light::Sky(50.0, 215.0)),
     build: valley,
 };
 
@@ -1047,7 +1098,7 @@ pub(super) const FOEHN: Phenomenon = Phenomenon {
         SEED,
     ],
     duration: Some(120.0),
-    view: wide(WALL, 46.0, Light::Day(38.0, 130.0)),
+    view: wide(WALL, 46.0, Light::Sky(38.0, 130.0)),
     build: wall,
 };
 
@@ -1056,7 +1107,7 @@ pub(super) const GRASS: Phenomenon = Phenomenon {
     label: "草原を渡る風",
     group: Group::Air,
     terms: &["PH-09-066", "PH-09-004"],
-    about: "風の息が草をなびかせ、波のように渡っていく。10 m の高さの風から、草の頂の風を対数の分布で求め、息は測定にもとづく風のゆらぎの強さの分布から作る（乱数）。息は形を変えずに風に流されるとした。草は風の力（速さの二乗）で曲がり、曲がりにくさは代表値。息の横の幅と、草の配置は決めた値と乱数。草が揺れ返す動きは入れない",
+    about: "風の息が草をなびかせ、波のように渡っていく。10 m の高さの風から、草の頂の風を対数の分布で求め、息は測定にもとづく風のゆらぎの強さの分布から作る（乱数）。息は形を変えずに風に流されるとした。息の強さは地面の近くでも変わらないとした。草は風の力（速さの二乗）で曲がり、曲がりにくさは代表値。息の横の幅と、草の配置は決めた値と乱数。草が揺れ返す動きは入れない",
     inputs: &[
         input("wind", "10 m の高さの風", "m/s", 8.0, 1.0, 20.0),
         input("grass", "草の高さ", "m", 0.6, 0.2, 1.2),
@@ -1068,7 +1119,7 @@ pub(super) const GRASS: Phenomenon = Phenomenon {
         [0.0, 3.2, 12.0],
         [0.0, 1.0, -8.0],
         44.0,
-        Light::Day(24.0, 215.0),
+        Light::Sky(24.0, 215.0),
     ),
     build: gusts,
 };
@@ -1089,7 +1140,7 @@ pub(super) const WARM_RAIN: Phenomenon = Phenomenon {
         SEED,
     ],
     duration: Some(300.0),
-    view: wide(SHOWER, 44.0, Light::Day(34.0, 140.0)),
+    view: wide(SHOWER, 44.0, Light::Sky(34.0, 140.0)),
     build: shower,
 };
 

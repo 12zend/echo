@@ -6,7 +6,6 @@ use echo_atmos::upper_and_chemistry::{acid_strong_hydrogen, ph_from_hydrogen};
 use echo_core::rng::Rng;
 use echo_core::units::{Length, Time, Velocity};
 use echo_fluid::dispersed::raindrop_terminal_velocity;
-use echo_fluid::thin_film::gravity::huppert_front_position;
 use echo_hydro::river::infiltration::GreenAmpt;
 use echo_hydro::river::kinematic::KinematicPlane;
 use echo_hydro::shallow_water::ManningRoughness;
@@ -109,21 +108,21 @@ fn drops(cx: &Cx) -> Result<Parts, String> {
 /// (Huppert 1982 saw fronts of silicone oil come to rest between fingers). Representative.
 const FINGER: f64 = 0.42;
 
+/// How far a stripe of the cross-section `area` has run down after `time`: behind the front the film is
+/// `√(ν x / g t)` thick, and the front lies where that holds all of the paint (Huppert 1982).
+///
+/// Terms: PH-05-085
+fn run(area: f64, g: f64, nu: f64, time: f64) -> f64 {
+    (9.0 * area * area * g * time / (4.0 * nu)).cbrt()
+}
+
 fn running(cx: &Cx) -> Result<Parts, String> {
     let g = cx.si("env.planet.surface_gravity")? * cx.get("tilt").to_radians().sin();
     let (rho, mu) = (1200.0, cx.get("viscosity"));
     let area = 1e-4 * cx.get("paint");
     let time = cx.time.max(0.02);
     let nu = mu / rho;
-    let front = huppert_front_position(
-        echo_core::units::Quantity::new(area),
-        echo_core::units::Density::new(rho),
-        echo_core::units::Quantity::new(mu),
-        echo_core::units::Acceleration::new(g),
-        Time::new(time),
-    )
-    .map_err(text)?
-    .value();
+    let front = run(area, g, nu, time);
     let sigma = 0.03;
     // Distance of the fingers: 7.5 (√A σ / ρ g)^(1/3) (Huppert 1982; cited from memory, unverified).
     let apart = 7.5 * (area.sqrt() * sigma / (rho * g)).cbrt();
@@ -557,7 +556,13 @@ fn soaking(cx: &Cx) -> Result<Parts, String> {
                 v(x, foot + tall + slope * side * (x - x0) + h, z)
             });
             skin = facing(skin, v(0.0, 1.0, 0.0));
-            parts.push(skin.round(plain_water()?)?);
+            parts.push(skin.round(super::common::water(
+                rgb::reflectance([0.075, 0.052, 0.033]),
+                0.02,
+                2e-4,
+                0.02,
+                5524,
+            )?)?);
         }
         let inner = 0.021;
         let level = 0.004 + off / (PI * inner * inner);
@@ -616,13 +621,7 @@ fn soaking(cx: &Cx) -> Result<Parts, String> {
                 0.001,
             ));
         }
-        let pane = slab(
-            [x0 - wide, foot + 0.006, 0.5 * deep + 0.0002],
-            [x0 + wide, foot + tall + 0.045, 0.5 * deep + 0.0036],
-            0.0004,
-        );
-        parts.push(pane.with(super::tools::plain_glass()?)?);
-        // A few stones and stalks on the ground.
+        // A few stones on the ground.
         let stone = shared(super::kit::ball(v(0.0, 0.0, 0.0), 1.0, 10), true)?;
         let copies: Vec<HerdCopy> = (0..26u32)
             .map(|i| {
@@ -645,6 +644,7 @@ fn soaking(cx: &Cx) -> Result<Parts, String> {
             stuff::stone("rock_limestone", 5523)?,
         ));
     }
+    parts.push(super::kit::side_light()?);
     parts.push(metal_parts.with(metal("Al", 0.25)?)?);
     Ok(parts.into())
 }
@@ -716,7 +716,7 @@ pub(super) const STONE: Phenomenon = Phenomenon {
         [0.10, 0.92, 1.30],
         [0.0, 0.80, 0.0],
         38.0,
-        Light::Day(42.0, 300.0),
+        Light::Day(42.0, 50.0),
     ),
     build: acid,
 };
@@ -726,7 +726,7 @@ pub(super) const SOAK: Phenomenon = Phenomenon {
     label: "しみ込む雨と流れ出る雨",
     group: Group::Earth,
     terms: &["PH-10-030", "PH-10-031"],
-    about: "左は砂、右は細かい土を入れたガラスの箱に、同じ強さの雨を降らせた後。砂は雨を全部吸い、ぬれた所が深くまで届いて地下水になる。細かい土は吸いきれず、残りが表面を流れてびんにたまる。しみ込む量はグリーン・アンプトの式、流れの深さは斜面の流れの式。土の通しやすさは代表値。ぬれた境のむらと粒の配置は乱数",
+    about: "左は砂、右は細かい土を入れた箱に、同じ強さの雨を降らせた後、手前の板を外したところ。砂は雨を全部吸い、ぬれた所が深くまで届いて地下水になる。細かい土は吸いきれず、残りが表面を流れてびんにたまる。しみ込む量はグリーン・アンプトの式、流れの深さは斜面の流れの式。土の通しやすさは代表値。ぬれた境のむらと粒の配置は乱数",
     inputs: &[
         input("rain", "雨の強さ", "mm/時", 40.0, 1.0, 100.0),
         input("minutes", "降った時間", "分", 60.0, 1.0, 240.0),
@@ -764,6 +764,30 @@ mod tests {
             // The foot is flatter than the top.
             assert!(drop_radius(&b, 0.0) < drop_radius(&b, PI));
         }
+    }
+
+    /// The front moves as fast as a film of its thickness flows on a wall (the solution of Nusselt in the crate).
+    #[test]
+    fn paint_runs_as_fast_as_its_film() {
+        use echo_core::units::{Acceleration, Density, Dimensionless, Quantity};
+        use echo_fluid::thin_film::lubrication::{FilmProperties, nusselt_mean_velocity};
+        let (area, g, nu, t) = (2e-4, 9.80665, 2.0 / 1200.0, 6.0);
+        let x = run(area, g, nu, t);
+        let h = (nu * x / (g * t)).sqrt();
+        let film = FilmProperties::new(
+            Density::new(1200.0),
+            Quantity::new(2.0),
+            Quantity::new(0.03),
+            Acceleration::new(g),
+            Dimensionless::new(0.5 * PI),
+        )
+        .unwrap();
+        let want = nusselt_mean_velocity(&film, Length::new(h))
+            .unwrap()
+            .value();
+        let got = (run(area, g, nu, t + 1e-4) - run(area, g, nu, t - 1e-4)) / 2e-4;
+        assert!((got / want - 1.0).abs() < 1e-5, "{got} {want}");
+        assert!((2.0 / 3.0 * h * x / area - 1.0).abs() < 1e-9);
     }
 
     /// Rain in balance with the air has the pH 5.6, and takes some 20 µm of limestone with each metre.

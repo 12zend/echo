@@ -850,7 +850,7 @@ pub(super) const DIE: Phenomenon = Phenomenon {
         input("memory", "分子が形を覚えている時間", "s", 0.5, 0.0, 2.0),
     ],
     duration: None,
-    view: View::new([0.02, 0.115, 0.27], [0.0, 0.074, 0.0], 32.0, Light::Studio),
+    view: View::new([0.03, 0.115, 0.20], [0.0, 0.092, 0.0], 24.0, Light::Studio),
     build: die,
 };
 

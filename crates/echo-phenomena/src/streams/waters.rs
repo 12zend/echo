@@ -13,7 +13,7 @@ use echo_hydro::cryosphere::snow::{DegreeDayFactor, degree_day_melt};
 use echo_light::geometry::HerdCopy;
 
 use super::common::{House, conifers, earth, foam, painted, step, vista, water, water_colour};
-use super::kit::{Jar, WATER, facing, slab};
+use super::kit::{Jar, WATER, facing, side_light, slab};
 use super::tools::{light_pad, text, tint};
 use crate::fields::stretched;
 use crate::gallery::{Light, View};
@@ -125,7 +125,7 @@ fn flooded(cx: &Cx) -> Result<Parts, String> {
             let w = (9.81 * k * (k * 2.0).tanh()).sqrt();
             // Steepness of a breaking sea spread over the waves (representative).
             let high = 0.011 * long * if long > 3.0 { open } else { 0.30 + 0.70 * open };
-            h += high * (k * (x * a.cos() + z * a.sin()) - w * t + 6.28 * u(2)).sin();
+            h += high * (k * (x * a.cos() + z * a.sin()) - w * t + 2.0 * PI * u(2)).sin();
         }
         h
     };
@@ -216,7 +216,7 @@ fn egg(cx: &Cx) -> Result<Parts, String> {
         let q = v(p.y, p.z, -p.x);
         v(q.x * c - q.y * s, q.x * s + q.y * c, q.z) + v(0.002, y, 0.0)
     });
-    let shell = facing(shell, v(0.0, 1.0, 0.0));
+    parts.push(side_light()?);
     parts.push(shell.round(stuff::plaster([0.72, 0.50, 0.36], 5611)?)?);
     // The salt water was dyed: the dye spreads like the salt (a little slower in truth).
     let dye = stretched(
@@ -317,7 +317,10 @@ fn brinicle(cx: &Cx) -> Result<Parts, String> {
         }),
         v(0.0, -1.0, 0.0),
     );
-    let floor = |x: f64, z: f64| 0.10 * noise(seed + 50, v(x, 0.0, z) * 0.9, 4) - 0.02;
+    let floor = |x: f64, z: f64| {
+        // The shore rises behind and meets the ice.
+        0.10 * noise(seed + 50, v(x, 0.0, z) * 0.9, 4) - 0.02 + 2.9 * step(-3.5, -15.0, z)
+    };
     let bed = facing(
         Surf::grid(420, 420, false, |a, b| {
             let (x, z) = (24.0 * (a - 0.5), 7.0 - 24.0 * b);
@@ -347,7 +350,7 @@ fn brinicle(cx: &Cx) -> Result<Parts, String> {
             }
         })
         .collect();
-    let stone = |set: u32| super::common::rock(&rng, set, 0.05, 14).and_then(|s| shared(s, true));
+    let stone = |set: u32| super::common::rock(&rng, set, 0.05, 4).and_then(|s| shared(s, true));
     let stones: Vec<HerdCopy> = (0..320u32)
         .map(|i| {
             let u = |n| rng.uniform_f64(i, 5, n);
@@ -372,10 +375,16 @@ fn brinicle(cx: &Cx) -> Result<Parts, String> {
         flat(0.035),
         phases::hg(0.9)?,
     )?;
+    // Lamp of the diver, beside and behind the eye.
+    let lamp = Surf::block(v(-1.75, 1.35, 4.2), v(-1.35, 1.75, 4.25), 0.001).with(
+        echo_light::integrator::Material::lambertian(flat(0.8))
+            .with_emission_spectrum(rgb::sampled(|l| 1.6e9 * rgb::d65(l) / 100.0)),
+    )?;
     Ok(Parts {
         primitives: vec![
             ice.round(under_ice(0.12, 0.55, 5621)?)?,
-            roof.round(under_ice(0.9, 0.35, 5624)?)?,
+            lamp,
+            roof.round(under_ice(0.9, 0.10, 5624)?)?,
             bed.round(earth(
                 &[[0.10, 0.085, 0.065], [0.22, 0.19, 0.15]],
                 0.8,
@@ -586,7 +595,7 @@ fn jam(cx: &Cx) -> Result<Parts, String> {
         let up = v(tilt * turn.cos(), 1.0, tilt * turn.sin());
         floes.push(HerdCopy {
             mesh: (u(8) * 9.0) as u32 % 9,
-            rotation: upright(up, 6.28 * u(9)),
+            rotation: upright(up, 2.0 * PI * u(9)),
             scale: 1.5 * (0.35 + 0.85 * u(10).powf(1.6)),
             position: v(x, y, z + if pile == 0.0 { 1.6 * t } else { 0.0 }),
         });
@@ -649,7 +658,9 @@ fn thaw(cx: &Cx) -> Result<Parts, String> {
                 k -= 0.75 * (-d2).exp();
             }
         }
-        stock * k.max(0.05)
+        // The brook melts what lies over it.
+        let brook = (x + 2.2 - 0.9 * (z / 4.0).sin() - 0.05 * z) / 0.62;
+        stock * k.max(0.05) * (1.0 - (-brook.powi(4)).exp())
     };
     let depth = |x: f64, z: f64| {
         // Old wet snow holds 40 % water; its edges melt round.
@@ -700,7 +711,7 @@ fn thaw(cx: &Cx) -> Result<Parts, String> {
         let mut s = Surf::default();
         for i in 0..22u32 {
             let u = |k| rng.uniform_f64(i, 70, k);
-            let (sin, cos) = (6.28 * u(0)).sin_cos();
+            let (sin, cos) = (2.0 * PI * u(0)).sin_cos();
             let long = 0.10 + 0.16 * u(1);
             let foot = v(0.05 * (u(2) - 0.5), 0.0, 0.05 * (u(3) - 0.5));
             let low = 0.10 + 0.5 * u(4);
@@ -727,7 +738,10 @@ fn thaw(cx: &Cx) -> Result<Parts, String> {
             let x = (1.6 + 0.72 * (16.0 - z)) * (2.0 * u(1) - 1.0);
             (depth(x, z) < 0.012).then(|| HerdCopy {
                 mesh: 0,
-                rotation: upright(v(0.2 * (u(2) - 0.5), 1.0, 0.2 * (u(3) - 0.5)), 6.28 * u(4)),
+                rotation: upright(
+                    v(0.2 * (u(2) - 0.5), 1.0, 0.2 * (u(3) - 0.5)),
+                    2.0 * PI * u(4),
+                ),
                 scale: 0.8 + 0.7 * u(5),
                 position: v(x, hill(x, z), z),
             })
@@ -887,7 +901,7 @@ pub(super) const BRINICLE: Phenomenon = Phenomenon {
     label: "海氷の下に伸びる氷の管",
     group: Group::Water,
     terms: &["PH-10-027"],
-    about: "海が凍ると塩の濃い、とても冷たい水が氷から追い出されて沈む。まわりの海水がふれて凍り、氷の管（ブライニクル）が下へ伸びる。氷の量は冷たい塩水が持つ冷たさ、海の凍る温度は塩分から求める。伸びる速さ、流れる量、塩水の温度は代表値、管の曲がりと凸凹、海底の生き物の配置は乱数",
+    about: "海が凍ると塩の濃い、とても冷たい水が氷から追い出されて沈む。まわりの海水がふれて凍り、氷の管（ブライニクル）が下へ伸びる。氷の量は冷たい塩水が持つ冷たさ、海の凍る温度は塩分から求める。明かりは厚い氷ごしの空と、潜る人のランプ。伸びる速さ、流れる量、塩水の温度は代表値、管の曲がりと凸凹、海底の生き物の配置は乱数",
     inputs: &[
         input("flow", "塩水の流れ", "g/s", 0.7, 0.05, 5.0),
         input("cold", "塩水がまわりより冷たい分", "K", 9.0, 1.0, 20.0),
@@ -912,7 +926,7 @@ pub(super) const JAM: Phenomenon = Phenomenon {
         SEED,
     ],
     duration: Some(8.0),
-    view: View::new(RIVER.0, RIVER.1, 48.0, Light::Day(26.0, 250.0)),
+    view: View::new(RIVER.0, RIVER.1, 48.0, Light::Sky(26.0, 50.0)),
     build: jam,
 };
 
@@ -921,7 +935,7 @@ pub(super) const THAW: Phenomenon = Phenomenon {
     label: "まだらに残る春の雪",
     group: Group::Earth,
     terms: &["PH-10-033"],
-    about: "林の斜面で雪が解けていく。暖かい日が続いた分だけ同じ厚さの雪が消えるので、冬に吹きだまった所だけがまだらに残り、解けた水がくぼみを流れる。解ける量は気温と日数の式（1 度・1 日あたりの代表値）。冬の雪の積もり方は、地面のくぼみと木の下で違うとした代表値で、地形と木の配置は乱数",
+    about: "林の斜面で雪が解けていく。暖かい日が続いた分だけ同じ厚さの雪が消えるので、冬に吹きだまった所だけがまだらに残り、解けた水がくぼみを流れる。解ける量は気温と日数の式（1 度・1 日あたりの代表値）。冬の雪の積もり方は、地面のくぼみと木の下で違うとした代表値で、小川の上の雪は流れる水で消えたとし、地形と木の配置は乱数",
     inputs: &[
         input("days", "暖かい日の数", "日", 9.0, 0.0, 60.0),
         input("warm", "日の平均気温", "℃", 4.5, 0.0, 15.0),
@@ -929,7 +943,7 @@ pub(super) const THAW: Phenomenon = Phenomenon {
         SEED,
     ],
     duration: Some(259_200.0),
-    view: View::new(SLOPE.0, SLOPE.1, 48.0, Light::Day(33.0, 140.0)),
+    view: View::new(SLOPE.0, SLOPE.1, 48.0, Light::Sky(33.0, 140.0)),
     build: thaw,
 };
 
