@@ -94,7 +94,7 @@ fn elephant_toothpaste(cx: &Cx) -> Result<Parts, String> {
         }
         .made()
     };
-    let start = 25e-6;
+    let start = 40e-6;
     for (i, rate) in [slow, fast].into_iter().enumerate() {
         let vessel = shape();
         let at = v(-0.105 + 0.120 * i as f64, 0.0, -0.035 + 0.01 * i as f64);
@@ -253,7 +253,7 @@ pub(super) const ELEPHANT_TOOTHPASTE: Phenomenon = Phenomenon {
             0.0,
             30.0,
         ),
-        input("swell", "泡になったときの体積", "倍", 20.0, 1.0, 40.0),
+        input("swell", "泡になったときの体積", "倍", 30.0, 1.0, 40.0),
         SEED,
         BACKDROP,
     ],
@@ -434,7 +434,7 @@ fn wood_distillation(cx: &Cx) -> Result<Parts, String> {
                     * smooth(0.0, 0.002, h)
             },
         )?;
-        let s = 900.0 * push;
+        let s = 2500.0 * push;
         out.volumes.push(cloud(
             field,
             crate::flat(0.02 * s),
@@ -484,12 +484,7 @@ pub(super) const WOOD_DISTILLATION: Phenomenon = Phenomenon {
         BACKDROP,
     ],
     duration: Some(240.0),
-    view: View::new(
-        [0.00, 0.215 + TOP, 0.44],
-        [-0.018, 0.165 + TOP, 0.0],
-        34.0,
-        CLOUDY,
-    ),
+    view: View::new([0.00, 0.225 + TOP, 0.40], [-0.020, 0.182 + TOP, 0.0], 31.0, CLOUDY),
     build: wood_distillation,
 };
 
@@ -571,7 +566,7 @@ fn pyrophoric_iron(cx: &Cx) -> Result<Parts, String> {
         let tau = 1600.0 * d * d
             / (18.0 * 1.85e-5)
             / (1.0 + 0.15 * (1.2 * 1.0 * d / 1.85e-5f64).powf(0.687));
-        let push = v(0.13 + 0.16 * (u(2) - 0.5), -0.10, 0.16 * (u(3) - 0.5));
+        let push = v(0.16 + 0.45 * (u(2) - 0.5), -0.10, 0.45 * (u(3) - 0.5));
         let place = |t: f64| {
             let e = 1.0 - (-t / tau).exp();
             mouth
@@ -660,7 +655,7 @@ pub(super) const PYROPHORIC_IRON: Phenomenon = Phenomenon {
         SEED,
     ],
     duration: Some(2.0),
-    view: View::new([0.0, 0.215, 0.52], [0.0, 0.170, 0.0], 38.0, Light::Dark),
+    view: View::new([0.0, 0.215, 0.50], [0.012, 0.158, 0.0], 36.0, Light::Dark),
     build: pyrophoric_iron,
 };
 

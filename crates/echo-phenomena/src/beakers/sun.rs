@@ -30,9 +30,9 @@ pub(super) fn exposed(flux: f64, seconds: f64) -> Result<f64, String> {
 /// (Kubelka and Munk; strengths unverified).
 fn blue(amount: f64) -> [f64; 3] {
     colour(|l| {
-        let k = 26.0 * (-0.5 * ((l - 700.0) / 88.0).powi(2)).exp()
+        let k = 13.0 * (-0.5 * ((l - 700.0) / 88.0).powi(2)).exp()
             + 1.3 * (-0.5 * ((l - 400.0) / 45.0).powi(2)).exp()
-            + 1.0;
+            + 2.2;
         0.90 * thick(amount * k + 0.006, 1.0)
     })
 }
@@ -104,8 +104,8 @@ fn cyanotype(cx: &Cx) -> Result<Parts, String> {
         let shade = smooth(-soft, soft, fern(s, t));
         // The brush leaves an uneven edge and streaks.
         let brush = noise(seed + 1, v(x * 14.0, 0.0, z * 260.0), 4);
-        let edge = (wide - 0.011 - x.abs() + 0.004 * noise(seed + 2, v(3.0, 0.0, z * 90.0), 4))
-            .min(deep - 0.013 - z.abs() + 0.007 * noise(seed + 3, v(x * 300.0, 5.0, 0.0), 4));
+        let edge = (wide - 0.011 - x.abs() + 0.004 * noise(seed + 2, v(3.0, 0.0, z * 60.0), 4))
+            .min(deep - 0.013 - z.abs() + 0.007 * noise(seed + 3, v(x * 110.0, 5.0, 0.0), 4));
         let coat = smooth(-0.0004, 0.0004, edge)
             * (1.0 + 0.20 * brush + 0.10 * noise(seed + 4, v(x * 900.0, 0.0, z * 900.0), 3));
         let amount = coat * (open + (under - open) * shade);
@@ -168,7 +168,7 @@ pub(super) const CYANOTYPE: Phenomenon = Phenomenon {
     terms: &["PH-11-026"],
     about: "鉄の塩を塗った紙にシダをのせて日に当て、水で洗ったもの。光の当たった所は鉄の塩が変わって濃い青になり、葉の下は白く残る。当てた時間から変わった割合を光化学の一次の式で求め、青さは顔料の層の反射の式から出す。シダの形、刷毛のむら、縁のぼけは決めた形と乱数。光の強さ、感じやすさ、青の帯は代表値（未照合）",
     inputs: &[
-        input("leaf", "葉を通る光", "%", 1.0, 0.0, 30.0),
+        input("leaf", "葉を通る光", "%", 0.1, 0.0, 30.0),
         SEED,
         BACKDROP,
     ],

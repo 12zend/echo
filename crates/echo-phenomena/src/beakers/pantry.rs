@@ -67,7 +67,7 @@ fn thawed_meat(cx: &Cx) -> Result<Parts, String> {
         let marbled =
             smooth(0.030, 0.006, vein) * smooth(0.0, 0.25, noise(seed + 3, p * 0.6, 2) + 0.16);
         let rim = smooth(0.885, 0.925, q + 0.03 * noise(seed + 4, p * 1.3, 3))
-            * smooth(-1.0, -0.4, -(t + 1.9).cos());
+            * smooth(0.50, 0.85, (t - 2.6).cos());
         let fibre = noise(seed + 5, v(x * 700.0 + 3.0 * warp.x, 0.0, z * 160.0), 3);
         let red = mix(
             [0.235, 0.022, 0.020],
@@ -81,7 +81,7 @@ fn thawed_meat(cx: &Cx) -> Result<Parts, String> {
         let at = v(-0.090 + 0.180 * i as f64, 0.0, 0.0);
         // Tray of white foam.
         let (a, b, up) = (0.080, 0.066, 0.017);
-        let tray = Surf::grid(160, 40, true, |p, q| {
+        let tray = Surf::grid(320, 40, true,  |p, q| {
             let (s, c) = (2.0 * PI * p).sin_cos();
             let r = 1.0 / (c.abs().powf(5.0) + s.abs().powf(5.0)).powf(0.2);
             let (w, y) = if q < 0.5 {
@@ -135,17 +135,28 @@ fn thawed_meat(cx: &Cx) -> Result<Parts, String> {
             / 180.0;
         let mass = area * thick * 1050.0;
         let volume = mass * drip(h)? / 1020.0;
-        let depth = 0.0016;
+        // Floor of the tray inside its rounded square.
+        let floor = |x: f64, z: f64| {
+            ((x / 0.0650).abs().powi(5) + (z / 0.0530).abs().powi(5)).powf(0.2)
+        };
+        let whole: f64 = (0..360)
+            .map(|k| {
+                let (s, c) = f64::from(k).to_radians().sin_cos();
+                0.5 * floor(c, s).powi(-2)
+            })
+            .sum::<f64>()
+            * PI
+            / 180.0;
+        // Once the floor is covered the liquid can only get deeper.
+        let depth = (volume / (whole - area)).max(0.0016);
         let grow = ((area + volume / depth) / area).sqrt();
         let pool = Surf::grid(200, 24, true, |p, q| {
             let t = 2.0 * PI * p;
             let d = v(t.cos(), 0.0, -t.sin());
             let wide = 1.0 + (grow - 1.0) * (1.0 + 0.55 * noise(seed + 20 + i as u64, d * 1.4, 3));
             let r = outline(-t) * (0.93 + (wide - 0.93) * q);
-            let (x, z) = (
-                (r * d.x).clamp(-0.066, 0.066),
-                (r * d.z).clamp(-0.054, 0.054),
-            );
+            let r = r / floor(r * d.x, r * d.z).max(1.0);
+            let (x, z) = (r * d.x, r * d.z);
             let y = 0.003 + depth * (1.0 - ((q - 0.70) / 0.30).max(0.0).powi(2)).max(0.0).sqrt();
             at + v(x, y + 1e-5, z)
         });
@@ -214,7 +225,7 @@ pub(super) const THAWED_MEAT: Phenomenon = Phenomenon {
 
 /// Water that is left per dry matter after `days` for a berry with the radius `r` (m) that starts with 4.3 kg/kg,
 /// in air of `celsius` and the relative humidity `humid`: vapour passes the waxy skin with the conductance
-/// 4·10⁻⁴ m/s (after the wax was broken; representative, unverified). It stops where the sugar holds the water as
+/// 1·10⁻⁴ m/s (raisins take two to three weeks of sun; representative, unverified). It stops where the sugar holds the water as
 /// strongly as the air: about 0.16 kg/kg.
 ///
 /// Terms: PH-27-012
@@ -233,7 +244,7 @@ pub(super) fn dried(r: f64, celsius: f64, humid: f64, days: f64) -> Result<f64, 
         let a = (x / 18.015) / (x / 18.015 + 1.0 / 180.16);
         let now = size(r, x);
         let area = 4.0 * PI * r * r * (now / r).powf(1.4);
-        let flow = 4.0e-4 * area * full * (a - humid);
+        let flow = 1.0e-4 * area * full * (a - humid);
         x = (x - flow * dt / solid).max(0.16);
     }
     Ok(x)
@@ -277,7 +288,7 @@ fn dried_fruit(cx: &Cx) -> Result<Parts, String> {
     let seed = cx.count("seed") as u64;
     let rng = Rng::new(seed, 0x6EA);
     let mut out = Parts::default();
-    let board = Surf::block(v(-0.135, 0.0, -0.060), v(0.135, 0.014, 0.060), 0.003);
+    let board = Surf::block(v(-0.120, 0.0, -0.056), v(0.120, 0.014, 0.056), 0.003);
     out.primitives.push(board.with(stuff::oak(0.5, 1211)?)?);
     let days = cx.get("days");
     for (col, part) in [0.0, 0.12, 0.3, 0.6, 1.0].into_iter().enumerate() {
@@ -299,7 +310,7 @@ fn dried_fruit(cx: &Cx) -> Result<Parts, String> {
             });
             let low = s.v.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
             let place = v(
-                -0.104 + 0.052 * col as f64 + 0.006 * (u(2) - 0.5),
+                -0.084 + 0.042 * col as f64 + 0.006 * (u(2) - 0.5),
                 0.014 - low,
                 -0.036 + 0.036 * f64::from(row) + 0.005 * (u(3) - 0.5),
             );
@@ -366,19 +377,14 @@ pub(super) const DRIED_FRUIT: Phenomenon = Phenomenon {
     terms: &["PH-27-012"],
     about: "左から順に、干した日数が長いぶどう（右端が全部の日数）。水が皮を通って空気へ出ていき、中身が縮んで皮が余り、しわになる。残る水は、中の糖液の蒸気圧と空気の蒸気圧の差から求め、体積は残った水と乾いた分から決める。しわの形と粒の向きは決めた形と乱数、皮の通しやすさは代表値（未照合）、色は見た目から決めた値",
     inputs: &[
-        input("days", "右端を干した日数", "日", 14.0, 0.0, 40.0),
+        input("days", "右端を干した日数", "日", 21.0, 0.0, 60.0),
         input("celsius", "空気の温度", "°C", 32.0, 5.0, 65.0),
         input("humid", "湿度", "%", 35.0, 5.0, 90.0),
         SEED,
         BACKDROP,
     ],
     duration: None,
-    view: View::new(
-        [0.0, 0.180 + TOP, 0.205],
-        [0.0, 0.012 + TOP, 0.004],
-        37.0,
-        CLOUDY,
-    ),
+    view: View::new([0.0, 0.165 + TOP, 0.205], [0.0, 0.010 + TOP, 0.0], 40.0, CLOUDY),
     build: dried_fruit,
 };
 

@@ -170,7 +170,10 @@ fn lead(
     colour: [f64; 3],
     seed: u32,
 ) -> Result<echo_light::integrator::Primitive, String> {
-    Surf::tube(&curve(points, 16), 14, |_| 0.0014).round(stuff::glaze(colour, 0.35, seed)?)
+    let mut path = curve(points, 16);
+    // It lies on the bench and does not go through it.
+    path.iter_mut().for_each(|p| p.y = p.y.max(0.0015));
+    Surf::tube(&path, 14, |_| 0.0014).round(stuff::glaze(colour, 0.35, seed)?)
 }
 
 const RED: [f64; 3] = [0.45, 0.02, 0.015];
@@ -604,12 +607,7 @@ pub(super) const SUPERCAPACITOR: Phenomenon = Phenomenon {
         BACKDROP,
     ],
     duration: Some(400.0),
-    view: View::new(
-        [0.02, 0.120 + TOP, 0.30],
-        [0.008, 0.032 + TOP, 0.0],
-        36.0,
-        CLOUDY,
-    ),
+    view: View::new([0.02, 0.110 + TOP, 0.30], [0.008, 0.032 + TOP, 0.0], 31.0, CLOUDY),
     build: supercapacitor,
 };
 
