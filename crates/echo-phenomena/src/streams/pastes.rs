@@ -8,7 +8,7 @@ use echo_fluid::dispersed::schiller_naumann_terminal_velocity;
 use echo_fluid::rheology::ThixotropyModel;
 use echo_light::geometry::HerdCopy;
 
-use super::kit::{Jar, WATER, about_y, face, filled_tube, side_light, slab};
+use super::kit::{Jar, WATER, about_y, face, filled_tube, side_light, slab, soft_box};
 use super::tools::{light_pad, text, tint};
 use crate::fields::{cloud, stretched, tabulate};
 use crate::gallery::{Light, View};
@@ -165,7 +165,8 @@ fn tea(cx: &Cx) -> Result<Parts, String> {
         .collect();
     let ware = || stuff::glaze([0.80, 0.79, 0.755], 0.04, 5301);
     Ok(vec![
-        side_light()?,
+        // Over the cup, out of the picture and of its mirror.
+        soft_box([-0.25, 0.60, 0.0], [0.25, 0.61, 0.45])?,
         cup_up.round(ware()?)?,
         saucer.round(ware()?)?,
         Surf::lathe(&liquid, 160).with(face(WATER, None, brew)?)?,
