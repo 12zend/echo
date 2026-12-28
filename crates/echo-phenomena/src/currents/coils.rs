@@ -116,13 +116,18 @@ impl Billet {
         let strength = (0..nz)
             .map(|i| coil.strength((i as f64 + 0.5) * dz - 0.5 * self.high))
             .collect::<Result<Vec<f64>, _>>()?;
-        let steps = (seconds / 0.03).ceil() as usize;
+        // The explicit step must stay below a quarter of the time in which heat crosses a cell.
+        let longest = (0.2 * dr.min(dz).powi(2) * rho_c / k).min(0.03);
+        let steps = (seconds / longest).ceil() as usize;
         let dt = seconds / steps.max(1) as f64;
         let volume = |i: usize| PI * dr * dr * ((i + 1) * (i + 1) - i * i) as f64 * dz;
         // Heat of the currents changes slowly: it is worked out again when the surface has warmed by 10 K.
         let mut power = vec![0.0; nr * nz];
         let mut known = vec![f64::NAN; nz];
         for _ in 0..steps {
+            if self.kelvin.iter().any(|&t| t > 1720.0) {
+                return Err("鋼が溶ける。電流か時刻を小さくする".into());
+            }
             for z in 0..nz {
                 let hot = self.kelvin[z * nr + nr - 1];
                 if (hot - known[z]).abs() < 10.0 {
@@ -236,9 +241,6 @@ pub(super) fn induction_heating(cx: &Cx) -> Result<Parts, String> {
     };
     let mut billet = Billet::new(radius, high);
     billet.heat(&coil, cx.time, cx.si("const.sigma_SB")?)?;
-    if billet.kelvin.iter().any(|&t| t > 1720.0) {
-        return Err("鋼が溶ける。電流か時刻を小さくする".into());
-    }
     let foot = 0.075;
     let e = 8e-4;
     let steel = Surf::lathe(
@@ -570,6 +572,14 @@ mod tests {
         let kept = b.gained - b.lost;
         assert!((stored / kept - 1.0).abs() < 1e-6, "{stored} {kept}");
         assert!(b.at(0.02, 0.011) > b.at(0.0, 0.011) + 150.0);
+        // A thin one keeps smooth: no cell runs away from its neighbours.
+        let mut thin = Billet::new(0.01, 0.018);
+        thin.heat(&coil, 1.0, 5.67e-8).unwrap();
+        assert!(thin.kelvin.iter().all(|t| (293.0..1500.0).contains(t)));
+        assert!((0..18).all(|i| {
+            let r = |i: i32| f64::from(i) * 0.01 / 20.0;
+            thin.at(r(i + 1), 0.009) >= thin.at(r(i), 0.009) - 0.5
+        }));
         // Long coil: the field in the middle is close to the turns per length times the current.
         let long = Coil { turns: 200, ..coil };
         assert!((long.strength(0.0).unwrap() * 0.0115 / 1500.0 - 1.0).abs() < 1e-3);
