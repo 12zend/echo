@@ -672,11 +672,17 @@ impl<const N: usize> Site<'_, N> {
 /// Stokes components of one path per wavelength, in the frame of the camera ray with the S1 axis
 /// `camera_reference`. Without `POL` only the first component is computed.
 ///
-/// Terms: PH-08-085, PH-08-033, PH-08-026
+/// What is seen through glass or water has colours that part at its face, and a path carries only one of
+/// them from there on. Such a path is walked once for each of its colours with the same random numbers.
+/// The ways are then nearly the same, and the grain of the picture is grey instead of coloured. Any of the
+/// colours is equally likely to be the first, so the mean over those that part before the first matte
+/// vertex has the expectation of one walk.
+///
+/// Terms: PH-08-085, PH-08-033, PH-08-026, PH-08-038
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn trace<const N: usize, const POL: bool>(
     scene: &Scene,
-    mut ray: Ray,
+    ray: Ray,
     wavelengths: &SampledWavelengths<N>,
     rng: &Rng,
     pixel: u32,
@@ -684,15 +690,62 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
     config: &PathConfig,
     camera_reference: Vec3<f64>,
 ) -> [[f64; 4]; N] {
+    let lambdas: [Length; N] = wavelengths.wavelengths();
+    let go = |turn: usize| {
+        let mut turned = lambdas;
+        turned.rotate_left(turn);
+        let (mut out, parted) = walk::<N, POL>(
+            scene,
+            ray,
+            turned,
+            rng,
+            pixel,
+            sample,
+            config,
+            camera_reference,
+        );
+        out.rotate_right(turn);
+        (out, parted)
+    };
+    let (mut sum, parted) = go(0);
+    if !parted {
+        return sum;
+    }
+    let mut n = 1.0;
+    for turn in 1..N {
+        let (out, parted) = go(turn);
+        if parted {
+            n += 1.0;
+            for (a, b) in sum.iter_mut().flatten().zip(out.iter().flatten()) {
+                *a += b;
+            }
+        }
+    }
+    sum.map(|s| s.map(|v| v / n))
+}
+
+/// One walk of [`trace`] with the first of `lambdas` as the leading wavelength. Also tells whether the
+/// colours parted before the first matte vertex.
+#[allow(clippy::too_many_arguments)]
+fn walk<const N: usize, const POL: bool>(
+    scene: &Scene,
+    mut ray: Ray,
+    mut lambdas: [Length; N],
+    rng: &Rng,
+    pixel: u32,
+    sample: u32,
+    config: &PathConfig,
+    camera_reference: Vec3<f64>,
+) -> ([[f64; 4]; N], bool) {
     let sequence = rng.with_stream(STREAM_SEQUENCE);
     let walks = rng.with_stream(STREAM_WALKS);
     let mut draw = Draw::new(&sequence, pixel, sample);
-    let mut lambdas: [Length; N] = wavelengths.wavelengths();
     let mut out = [[0.0; 4]; N];
     let mut beta = [1.0; N];
     let mut pending = [Mueller::identity(); N];
     let mut incident = Frame::new(-ray.dir, camera_reference);
     let mut hero_only = false;
+    let mut parted = false;
     // Density of the last direction and its vertex, when the lights were sampled there.
     let mut partner: Option<(f64, Vec3<f64>)> = None;
     let mut medium: Option<&MediumSpec> = scene.ambient_medium();
@@ -1058,6 +1111,7 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
                     if s.hero {
                         let first = !hero_only;
                         hero_only = true;
+                        parted |= first && !coarse;
                         beta[0] *= s.weight[0] * if first { N as f64 } else { 1.0 };
                         beta[1..].fill(0.0);
                     } else {
@@ -1265,6 +1319,7 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
         if dispersive || hero_only {
             if dispersive {
                 factor[0] *= N as f64;
+                parted |= !coarse;
             }
             hero_only = true;
         } else {
@@ -1303,7 +1358,7 @@ pub(crate) fn trace<const N: usize, const POL: bool>(
             break;
         }
     }
-    out
+    (out, parted)
 }
 
 /// `pending` continued to the exitant frame of the next vertex.

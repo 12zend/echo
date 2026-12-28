@@ -145,8 +145,9 @@ fn rice_pile(cx: &Cx) -> Result<Parts, String> {
         }
     }
     // Grains on their way from the spout to the pile.
-    let spout = base + 0.62 * wide + 0.03;
     let top = base + f64::from(pile.height[0]) * dy;
+    // The spout is held some way above the pile, however high it has grown.
+    let spout = (base + 0.62 * wide).max(top) + 0.03;
     let g = super::kit::gravity(cx)?;
     for i in 0..18u32 {
         let u = dice(&rng, i as usize, 90);
@@ -455,7 +456,7 @@ pub(super) const RICE_PILE: Phenomenon = Phenomenon {
         BACKDROP,
     ],
     duration: Some(60.0),
-    view: View::new([0.12, 0.17, 0.5], [0.0, 0.085, 0.0], 32.0, Light::Void),
+    view: View::new([0.13, 0.2, 0.62], [0.0, 0.115, 0.0], 32.0, Light::Void),
     build: rice_pile,
 };
 

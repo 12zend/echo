@@ -162,15 +162,20 @@ fn hash(i: i64, j: i64, k: i64, seed: u32) -> u32 {
     h
 }
 
+/// Largest whole number at or below `x`. Quicker than `floor` where that is a call.
+fn whole(x: f64) -> i64 {
+    let i = x as i64;
+    i - i64::from((i as f64) > x)
+}
+
 fn unit(h: u32) -> f64 {
     f64::from(h) / f64::from(u32::MAX)
 }
 
 /// Gradient noise (Perlin 2002) of the unit size, about −1 to 1.
 fn noise(p: Vec3<f64>, seed: u32) -> f64 {
-    let (i, j, k) = (p.x.floor(), p.y.floor(), p.z.floor());
-    let (x, y, z) = (p.x - i, p.y - j, p.z - k);
-    let (i, j, k) = (i as i64, j as i64, k as i64);
+    let (i, j, k) = (whole(p.x), whole(p.y), whole(p.z));
+    let (x, y, z) = (p.x - i as f64, p.y - j as f64, p.z - k as f64);
     let fade = |t: f64| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
     let (u, v, w) = (fade(x), fade(y), fade(z));
     let corner = |a: i64, b: i64, c: i64| {
@@ -204,19 +209,36 @@ fn noise(p: Vec3<f64>, seed: u32) -> f64 {
 /// Distances to the nearest and the second nearest of the points strewn one to a cell, and the bits of the
 /// cell of the nearest.
 fn cells(p: Vec3<f64>, seed: u32) -> (f64, f64, u32) {
-    let (i, j, k) = (p.x.floor() as i64, p.y.floor() as i64, p.z.floor() as i64);
+    let at = [whole(p.x), whole(p.y), whole(p.z)];
+    let [i, j, k] = at;
+    let f = [p.x - i as f64, p.y - j as f64, p.z - k as f64];
+    // Squared distance along an axis to the cell `c` steps away.
+    let gap = |axis: usize, c: i64| match c {
+        0 => 0.0,
+        -1 => f[axis] * f[axis],
+        _ => (1.0 - f[axis]) * (1.0 - f[axis]),
+    };
+    // Squares of the two distances.
     let (mut a, mut b, mut id) = (f64::INFINITY, f64::INFINITY, 0);
-    for c in -1..=1 {
-        for d in -1..=1 {
-            for e in -1..=1 {
+    // The cell itself first: its point rules out most of the others.
+    for c in [0, -1, 1] {
+        for d in [0, -1, 1] {
+            let side = gap(0, c) + gap(1, d);
+            if side >= b {
+                continue;
+            }
+            for e in [0, -1, 1] {
+                if side + gap(2, e) >= b {
+                    continue;
+                }
                 let h = hash(i + c, j + d, k + e, seed);
                 let r = |n: u32| unit(h.wrapping_mul(n) ^ (h >> 7));
                 let q = Vec3::new(
                     (i + c) as f64 + r(0x8DA6_B343),
                     (j + d) as f64 + r(0xD816_3841),
                     (k + e) as f64 + r(0xCB1A_B31F),
-                );
-                let l = (q - p).norm();
+                ) - p;
+                let l = q.dot(q);
                 if l < a {
                     (b, a, id) = (a, l, h);
                 } else if l < b {
@@ -225,7 +247,7 @@ fn cells(p: Vec3<f64>, seed: u32) -> (f64, f64, u32) {
             }
         }
     }
-    (a, b, id)
+    (a.sqrt(), b.sqrt(), id)
 }
 
 /// Row and column of the block at a point, and the distance to its edge.

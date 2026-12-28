@@ -8,6 +8,7 @@ mod glass;
 mod glow;
 mod kit;
 mod laser;
+mod polar;
 
 use crate::Phenomenon;
 use crate::gallery::Setting;
@@ -21,7 +22,12 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
     glass::FIBRE,
     glow::STARS,
     glow::PENUMBRA,
+    polar::BREWSTER,
+    polar::CIRCULAR,
 ];
 
 /// Surroundings of the entries in their sample pictures.
-pub(crate) const SETTINGS: &[(&str, Setting)] = &[];
+pub(crate) const SETTINGS: &[(&str, Setting)] = &[
+    ("circular_polarizer", Setting::Place("room")),
+    ("brewster", Setting::Place("room")),
+];

@@ -76,7 +76,7 @@ impl Herd {
             })
             .collect();
         Self {
-            tree: Bvh::build(&corners),
+            tree: Bvh::single(&corners),
             meshes,
             boxes,
             copies,
@@ -112,8 +112,9 @@ impl Herd {
     pub fn blocks(&self, ray: &Ray) -> bool {
         let setup = RaySetup::new(ray);
         let mut met = false;
-        self.tree.visit(&setup, ray.t_max, |i, _| {
+        self.tree.visit(&setup, ray.t_max, |k, _| {
             if !met {
+                let i = self.tree.order()[k];
                 let c = &self.copies[i as usize];
                 met = self.meshes[c.mesh as usize].blocks(&local(c, ray, ray.t_max));
             }
@@ -128,12 +129,14 @@ impl Herd {
     pub fn intersect(&self, ray: &Ray) -> Option<Hit> {
         let setup = RaySetup::new(ray);
         let mut best: Option<Hit> = None;
-        self.tree.visit(&setup, ray.t_max, |i, t_max| {
+        self.tree.visit(&setup, ray.t_max, |k, t_max| {
+            let i = self.tree.order()[k];
             let c = &self.copies[i as usize];
             let m = self.meshes[c.mesh as usize].intersect(&local(c, ray, t_max))?;
             let t = m.hit.t * c.scale;
             // Rounding may put an equal hit a hair behind the best one.
-            if t > t_max {
+            // Between equal hits the first copy counts, in whatever order they are met.
+            if t > t_max || best.is_some_and(|b| t == b.t && i > b.tag) {
                 return None;
             }
             let mut hit = Hit::new(t, ray.at(t), c.rotation.mul_vec(m.hit.normal), ray.dir);
