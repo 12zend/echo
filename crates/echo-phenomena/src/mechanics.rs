@@ -11,7 +11,7 @@ use crate::gallery::{Light, Setting, View};
 use crate::shapes::{Surf, V, perpendicular, v};
 use crate::{Cx, Group, Phenomenon, input};
 
-mod flight;
+pub(crate) mod flight;
 mod push;
 mod rub;
 mod sand;

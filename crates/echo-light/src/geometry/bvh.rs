@@ -307,7 +307,9 @@ impl Bvh {
             let mut found = [Entry::default(); 4];
             let mut n = 0;
             for i in 0..4 {
-                if met[i] {
+                // A place without a child has the mark of the root. A ray that is not a number meets every
+                // box, and would go round for ever.
+                if met[i] && (node.at[i], node.count[i]) != (0, 0) {
                     let e = Entry {
                         at: node.at[i],
                         count: node.count[i],

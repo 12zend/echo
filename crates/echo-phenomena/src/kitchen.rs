@@ -9,7 +9,7 @@
 mod bread;
 mod cold;
 mod food;
-mod mixing;
+pub(crate) mod mixing;
 mod stains;
 mod vessels;
 

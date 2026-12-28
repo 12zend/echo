@@ -698,6 +698,22 @@ impl ShallowWater2D {
                     let f = flux_x_at(h_f, u_f, v_f, g);
                     add_x(&mut rhs_h[k], &mut rhs_hu[k], &mut rhs_hv[k], &f, 1.0 / dx);
                 }
+                BoundaryCondition::Sea { surface, inflow } => {
+                    let bed_f = self.bed[k] - 0.5 * sx_b[k];
+                    let (_, f) = hll_flux_x(
+                        surface.value(),
+                        inflow.value(),
+                        0.0,
+                        bed_f,
+                        eta[k] - 0.5 * sx_eta[k],
+                        u[k] - 0.5 * sx_u[k],
+                        v[k] - 0.5 * sx_v[k],
+                        bed_f,
+                        g,
+                        dry_tol,
+                    );
+                    add_x(&mut rhs_h[k], &mut rhs_hu[k], &mut rhs_hv[k], &f, 1.0 / dx);
+                }
                 BoundaryCondition::Periodic => {}
             }
             // East.
@@ -715,6 +731,22 @@ impl ShallowWater2D {
                     let u_f = u[k] + 0.5 * sx_u[k];
                     let v_f = v[k] + 0.5 * sx_v[k];
                     let f = flux_x_at(h_f, u_f, v_f, g);
+                    add_x(&mut rhs_h[k], &mut rhs_hu[k], &mut rhs_hv[k], &f, -1.0 / dx);
+                }
+                BoundaryCondition::Sea { surface, inflow } => {
+                    let bed_f = self.bed[k] + 0.5 * sx_b[k];
+                    let (f, _) = hll_flux_x(
+                        eta[k] + 0.5 * sx_eta[k],
+                        u[k] + 0.5 * sx_u[k],
+                        v[k] + 0.5 * sx_v[k],
+                        bed_f,
+                        surface.value(),
+                        -inflow.value(),
+                        0.0,
+                        bed_f,
+                        g,
+                        dry_tol,
+                    );
                     add_x(&mut rhs_h[k], &mut rhs_hu[k], &mut rhs_hv[k], &f, -1.0 / dx);
                 }
                 BoundaryCondition::Periodic => {
@@ -768,6 +800,22 @@ impl ShallowWater2D {
                     let f = flux_y_at(h_f, u_f, v_f, g);
                     add_y(&mut rhs_h[k], &mut rhs_hu[k], &mut rhs_hv[k], &f, 1.0 / dy);
                 }
+                BoundaryCondition::Sea { surface, inflow } => {
+                    let bed_f = self.bed[k] - 0.5 * sy_b[k];
+                    let (_, f) = hll_flux_y(
+                        surface.value(),
+                        0.0,
+                        inflow.value(),
+                        bed_f,
+                        eta[k] - 0.5 * sy_eta[k],
+                        u[k] - 0.5 * sy_u[k],
+                        v[k] - 0.5 * sy_v[k],
+                        bed_f,
+                        g,
+                        dry_tol,
+                    );
+                    add_y(&mut rhs_h[k], &mut rhs_hu[k], &mut rhs_hv[k], &f, 1.0 / dy);
+                }
                 BoundaryCondition::Periodic => {}
             }
             // North.
@@ -785,6 +833,22 @@ impl ShallowWater2D {
                     let u_f = u[k] + 0.5 * sy_u[k];
                     let v_f = v[k] + 0.5 * sy_v[k];
                     let f = flux_y_at(h_f, u_f, v_f, g);
+                    add_y(&mut rhs_h[k], &mut rhs_hu[k], &mut rhs_hv[k], &f, -1.0 / dy);
+                }
+                BoundaryCondition::Sea { surface, inflow } => {
+                    let bed_f = self.bed[k] + 0.5 * sy_b[k];
+                    let (f, _) = hll_flux_y(
+                        eta[k] + 0.5 * sy_eta[k],
+                        u[k] + 0.5 * sy_u[k],
+                        v[k] + 0.5 * sy_v[k],
+                        bed_f,
+                        surface.value(),
+                        0.0,
+                        -inflow.value(),
+                        bed_f,
+                        g,
+                        dry_tol,
+                    );
                     add_y(&mut rhs_h[k], &mut rhs_hu[k], &mut rhs_hv[k], &f, -1.0 / dy);
                 }
                 BoundaryCondition::Periodic => {
@@ -881,7 +945,7 @@ fn neighbor_x(
         } else {
             match boundaries.west {
                 BoundaryCondition::Closed => (0, true),
-                BoundaryCondition::Transmissive => (0, false),
+                BoundaryCondition::Transmissive | BoundaryCondition::Sea { .. } => (0, false),
                 BoundaryCondition::Periodic => (nx - 1, false),
             }
         }
@@ -890,7 +954,7 @@ fn neighbor_x(
     } else {
         match boundaries.east {
             BoundaryCondition::Closed => (nx - 1, true),
-            BoundaryCondition::Transmissive => (nx - 1, false),
+            BoundaryCondition::Transmissive | BoundaryCondition::Sea { .. } => (nx - 1, false),
             BoundaryCondition::Periodic => (0, false),
         }
     };
@@ -924,7 +988,7 @@ fn neighbor_y(
         } else {
             match boundaries.south {
                 BoundaryCondition::Closed => (0, true),
-                BoundaryCondition::Transmissive => (0, false),
+                BoundaryCondition::Transmissive | BoundaryCondition::Sea { .. } => (0, false),
                 BoundaryCondition::Periodic => (ny - 1, false),
             }
         }
@@ -933,7 +997,7 @@ fn neighbor_y(
     } else {
         match boundaries.north {
             BoundaryCondition::Closed => (ny - 1, true),
-            BoundaryCondition::Transmissive => (ny - 1, false),
+            BoundaryCondition::Transmissive | BoundaryCondition::Sea { .. } => (ny - 1, false),
             BoundaryCondition::Periodic => (0, false),
         }
     };

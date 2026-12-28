@@ -66,7 +66,7 @@ pub(super) fn column(f: f64, n2: f64, r0: f64, w0: f64) -> Vec<(f64, f64, f64)> 
 /// Speed (m/s) of ash and steam at the vent and pressure (Pa) at which the magma breaks up, for the share
 /// `water` of water at 1100 K: it dissolves as the root of the pressure, bursts when three quarters of the
 /// foam are gas, and the steam that is free then expands to the pressure of the air.
-pub(super) fn blast(water: f64) -> Option<(f64, f64)> {
+pub(crate) fn blast(water: f64) -> Option<(f64, f64)> {
     let free = |p: f64| (water - 4.11e-6 * p.sqrt()).max(0.0);
     let share = |p: f64| {
         let steam = free(p) * 461.5 * 1100.0 / p;
@@ -145,6 +145,11 @@ fn slopes(s: &Surf) -> Result<Vec<echo_light::integrator::Primitive>, String> {
     )
 }
 
+/// Radius (m) of a jet that carries `rate` kg/s with the density `density` at `speed`.
+pub(crate) fn vent(rate: f64, density: f64, speed: f64) -> f64 {
+    (rate / (PI * density * speed)).sqrt()
+}
+
 pub(super) fn eruption(cx: &Cx) -> Result<Parts, String> {
     let g = gravity(cx)?;
     let seed = cx.count("seed") as u64;
@@ -157,7 +162,7 @@ pub(super) fn eruption(cx: &Cx) -> Result<Parts, String> {
     let (air, warm, n2) = (1.0, 270.0, 1.1e-4);
     let lift = g * rate * 1100.0 * 700.0 / (air * 1005.0 * warm) / PI;
     // The jet keeps its momentum until it has drawn in enough air: the start has the density of air.
-    let r0 = (rate / (PI * air * speed)).sqrt();
+    let r0 = vent(rate, air, speed);
     let rise = column(lift, n2, r0, speed);
     let top = rise[rise.len() - 1].0;
     // Time of the way up. The front of a new plume climbs at 0.6 of the speed behind it (Turner 1962).
@@ -412,19 +417,44 @@ pub(super) fn spout(deep: f64, mouth: f64, g: f64) -> (f64, f64, f64) {
     (speed, density, high)
 }
 
-pub(super) fn geyser(cx: &Cx) -> Result<Parts, String> {
+/// Geyser at a time: speed (m/s) and density (kg/m³) at the mouth when it starts, speed now, height now (m).
+pub(crate) struct Play {
+    pub(crate) speed: f64,
+    pub(crate) density: f64,
+    pub(crate) now: f64,
+    pub(crate) high: f64,
+}
+
+pub(crate) fn play(cx: &Cx, time: f64) -> Result<Play, String> {
     let g = gravity(cx)?;
     let seed = cx.count("seed") as u64;
-    let rng = Rng::new(seed, 0x6E15);
     let mouth = 0.5 * cx.get("mouth");
     let (speed, density, _) = spout(cx.get("depth"), mouth, g);
     // The hot water that feeds it runs out, and the jet sinks.
     let flow = PI * mouth * mouth * speed * density;
     let last = 1e3 * cx.get("store") / flow;
-    let left = (1.0 - cx.time / last).clamp(0.0, 1.0);
-    let beat = 1.0 + 0.10 * noise(seed + 3, v(1.1 * cx.time, 0.0, 0.0), 2);
-    let (_, _, high) = spout(cx.get("depth") * left.powf(0.6), mouth, g);
-    let high = high * beat * step(0.0, 2.5, cx.time);
+    let left = (1.0 - time / last).clamp(0.0, 1.0);
+    let beat = 1.0 + 0.10 * noise(seed + 3, v(1.1 * time, 0.0, 0.0), 2);
+    let (now, _, high) = spout(cx.get("depth") * left.powf(0.6), mouth, g);
+    let high = high * beat * step(0.0, 2.5, time);
+    Ok(Play {
+        speed,
+        density,
+        now,
+        high,
+    })
+}
+
+pub(super) fn geyser(cx: &Cx) -> Result<Parts, String> {
+    let seed = cx.count("seed") as u64;
+    let rng = Rng::new(seed, 0x6E15);
+    let mouth = 0.5 * cx.get("mouth");
+    let Play {
+        speed,
+        density,
+        high,
+        ..
+    } = play(cx, cx.time)?;
     let wind = cx.get("wind");
     // A mound of sinter that every eruption has added to, with steps where the water stood.
     let ground = |x: f64, z: f64| {

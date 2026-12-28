@@ -998,3 +998,84 @@ fn an_unstable_step_is_an_error_and_keeps_the_state() {
     assert_eq!(before, state.depths());
     state.step(Time::new(limit)).unwrap();
 }
+
+/// The sea outside drives a small step into still water with the height `η` that it has outside (it moves with
+/// `η √(g/h)`), on all four sides, and a hump inside leaves without coming back.
+#[test]
+fn a_sea_outside_sends_waves_in_and_lets_them_out() {
+    let (h, high, n) = (5.0, 0.01, 200usize);
+    let c = (G * h).sqrt();
+    let sea = |up: f64| BoundaryCondition::Sea {
+        surface: Length::new(up),
+        inflow: Velocity::new(up * (G / h).sqrt()),
+    };
+    for side in 0..4 {
+        for up in [high, 0.0] {
+            let along_x = side < 2;
+            let (nx, ny) = if along_x { (n, 3) } else { (3, n) };
+            let grid = Grid::new(nx, ny, Length::new(1.0), Length::new(1.0)).unwrap();
+            let mut config = ShallowWaterConfig::new(gravity());
+            config.boundaries = Boundaries::all(BoundaryCondition::Closed);
+            *match side {
+                0 => &mut config.boundaries.west,
+                1 => &mut config.boundaries.east,
+                2 => &mut config.boundaries.south,
+                _ => &mut config.boundaries.north,
+            } = sea(up);
+            let bed = vec![Length::new(-h); nx * ny];
+            // Distance from the open side to the cell `k`.
+            let off = |k: usize| {
+                let q = if along_x { k % nx } else { k / nx };
+                if side % 2 == 0 { q } else { n - 1 - q }
+            };
+            // With still water outside, a hump inside that splits in two: one half leaves at once, the
+            // other after the wall has turned it back.
+            let hump = |k: usize| {
+                if up > 0.0 {
+                    return 0.0;
+                }
+                high * (-((off(k) as f64 - 60.0) / 10.0).powi(2)).exp()
+            };
+            let depth: Vec<_> = (0..nx * ny).map(|k| Length::new(h + hump(k))).collect();
+            let mut flow = ShallowWater2D::new(grid, &bed, config).unwrap();
+            flow.set_depth(&depth).unwrap();
+            let time = if up > 0.0 { 100.0 / c } else { 460.0 / c };
+            flow.advance(Time::new(time)).unwrap();
+            for k in 0..nx * ny {
+                let y = flow.surface_at(k % nx, k / nx).value();
+                let want = if up > 0.0 && off(k) < 85 { high } else { 0.0 };
+                if up == 0.0 || off(k) < 85 || off(k) > 115 {
+                    assert!((y - want).abs() < 0.02 * high, "side {side}: {k} {y}");
+                }
+            }
+        }
+    }
+}
+
+/// Water at rest up to a rising shore stays at rest beside a sea at rest.
+#[test]
+fn a_calm_sea_stays_calm() {
+    let (nx, ny) = (30, 20);
+    let grid = Grid::new(nx, ny, Length::new(1.0), Length::new(1.0)).unwrap();
+    let mut config = ShallowWaterConfig::new(gravity());
+    config.boundaries = Boundaries::all(BoundaryCondition::Closed);
+    config.boundaries.south = BoundaryCondition::Sea {
+        surface: Length::new(0.0),
+        inflow: Velocity::new(0.0),
+    };
+    let bed: Vec<_> = (0..nx * ny)
+        .map(|k| Length::new(-4.0 + 0.3 * (k / nx) as f64 + 0.2 * ((k % nx) as f64).sin()))
+        .collect();
+    let depth: Vec<_> = bed
+        .iter()
+        .map(|b| Length::new((-b.value()).max(0.0)))
+        .collect();
+    let mut flow = ShallowWater2D::new(grid, &bed, config).unwrap();
+    flow.set_depth(&depth).unwrap();
+    flow.advance(Time::new(20.0)).unwrap();
+    assert!(flow.max_speed().value() < (G * 4.21f64).sqrt() + 1e-9);
+    for k in 0..nx * ny {
+        let (u, v) = flow.velocity_at(k % nx, k / nx);
+        assert!(u.value().hypot(v.value()) < 1e-9, "{k}");
+    }
+}

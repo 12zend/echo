@@ -328,11 +328,11 @@ pub(super) fn glacier(cx: &Cx) -> Result<Parts, String> {
 /// Rectangle `wide × tall` that floats: height of its middle over the water, tilt (from standing upright), and
 /// their speeds.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Roll {
-    pub(super) y: f64,
-    pub(super) tilt: f64,
-    pub(super) rise: f64,
-    pub(super) spin: f64,
+pub(crate) struct Roll {
+    pub(crate) y: f64,
+    pub(crate) tilt: f64,
+    pub(crate) rise: f64,
+    pub(crate) spin: f64,
 }
 
 /// Area under water and its middle, for the block at the height `y` with the tilt `tilt`; `x` from its middle.
@@ -370,7 +370,7 @@ pub(super) fn sunk(wide: f64, tall: f64, y: f64, tilt: f64) -> (f64, [f64; 2]) {
 /// Block at `time` after it has come free, leaning by `lean` at the start. Water around it moves with it: half of
 /// its mass and of its moment of inertia more; and it holds it back as the square of the speed (drag coefficient
 /// 1; both representative).
-pub(super) fn roll(wide: f64, tall: f64, lean: f64, time: f64, g: f64) -> Roll {
+pub(crate) fn roll(wide: f64, tall: f64, lean: f64, time: f64, g: f64) -> Roll {
     let ratio = ICE / SEA;
     let mut r = Roll {
         y: tall * (0.5 - ratio),
@@ -392,6 +392,11 @@ pub(super) fn roll(wide: f64, tall: f64, lean: f64, time: f64, g: f64) -> Roll {
         r.tilt += dt * r.spin;
     }
     r
+}
+
+/// Speed (m/s) with which the turning block drives the water at its sides.
+pub(crate) fn heaving(now: &Roll, tall: f64) -> f64 {
+    (now.spin.abs() * 0.5 * tall + now.rise.abs()).min(20.0)
 }
 
 pub(super) fn ice_calving(cx: &Cx) -> Result<Parts, String> {
@@ -554,7 +559,7 @@ pub(super) fn ice_calving(cx: &Cx) -> Result<Parts, String> {
     primitives.push(side(&block, false).round(glacier_ice(0.0, 26.0, 1711)?)?);
     primitives.push(side(&block, true).round(blue_ice(1714)?)?);
     // Waves that the moving block sends out, and the swell of the fjord.
-    let heave = (now.spin.abs() * 0.5 * tall + now.rise.abs()).min(20.0);
+    let heave = heaving(&now, tall);
     let ring = 0.10 * heave * heave / g + 0.4;
     let c0 = (g * 90.0 / (2.0 * PI)).sqrt();
     let hull = |x: f64, z: f64| {
