@@ -101,7 +101,7 @@ fn fill<const N: usize>(p: &Project, op: &str, values: [V; N]) -> Block {
     for (key, v) in keys.into_iter().zip(values) {
         let slot = b.slots.get_mut(&key).expect("a new block has all slots");
         match v {
-            V::Lit(l) => slot.lit = l,
+            V::Lit(l) => *slot = l.into(),
             V::Block(x) => slot.block = Some(Box::new(x)),
         }
     }
@@ -138,6 +138,10 @@ fn stack(p: &mut Project, list: Vec<Block>) {
     for s in stacks.iter_mut().filter(|s| s.at[0] >= x) {
         s.at[0] += 760.0;
     }
+    let mut list = list;
+    let head = list.first().and_then(|b| b.op.strip_prefix("define:"));
+    let inside = head.map(String::from);
+    p.settled(&mut list, inside.as_deref(), &mut 1);
     let list = p.renumbered(&list);
     p.put(list, &Place::Loose(0, [x, 40.0]));
 }
@@ -178,8 +182,30 @@ fn rough(p: &mut Project) {
     formula(
         p,
         "乱れ",
-        &["a", "b", "c", "種"],
-        "noise(a,b,c,種)+noise(a*2,b*2,c*2,種+1)/2+noise(a*4,b*4,c*4,種+2)/4+noise(a*8,b*8,c*8,種+3)/8",
+        &["大きさ", "種"],
+        "noise(x/大きさ,y/大きさ,z/大きさ,種)+noise(x/(大きさ/2),y/(大きさ/2),z/(大きさ/2),種+1)/2\
+         +noise(x/(大きさ/4),y/(大きさ/4),z/(大きさ/4),種+2)/4+noise(x/(大きさ/8),y/(大きさ/8),z/(大きさ/8),種+3)/8",
+    );
+}
+
+/// Board with cut edges, from half its sides.
+fn slab(p: &mut Project) {
+    formula(
+        p,
+        "板",
+        &["横", "縦", "奥", "面取り"],
+        "min(min(横-abs(x),縦-abs(y),奥-abs(z)),\
+         min(横+縦-面取り-abs(x)-abs(y),横+奥-面取り-abs(x)-abs(z),縦+奥-面取り-abs(y)-abs(z)))",
+    );
+}
+
+/// Floor of wooden boards along the first axis.
+fn boards(p: &mut Project) {
+    formula(
+        p,
+        "床板",
+        &["幅"],
+        "木目(x,0.02,mod(z,幅)-幅/2,floor(z/幅))",
     );
 }
 
@@ -239,15 +265,11 @@ fn stones() -> Project {
             "mat_matte",
             b!("var", "名"),
             "mix(mix(#a39a8c,#6d7074,random(0,1)),#8d6f58,random(0,0.6))\
-             *(0.85+0.18*乱れ(x*90,y*90,z*90,i)+0.12*(tone(x*900,y*900,z*900,i)-0.5))",
+             *(0.85+0.18*乱れ(0.011,i)+0.12*(tone(x/0.0011,y/0.0011,z/0.0011,i)-0.5))",
             1.5,
             "random(0.55,0.8)"
         ),
-        b!(
-            "mat_relief",
-            b!("var", "名"),
-            "0.0004*乱れ(x*300,y*300,z*300,i)"
-        ),
+        b!("mat_relief", b!("var", "名"), "0.0004*乱れ(0.0033,i)"),
     ];
     let list = vec![
         b!("on_run"),
@@ -256,19 +278,19 @@ fn stones() -> Project {
         b!(
             "mat_matte",
             "地面",
-            "mix(#b8a283,#8f7a5e,0.5+0.35*乱れ(x*3,0,z*3,1))*(0.75+0.5*tone(x*1100,0,z*1100))",
+            "mix(#b8a283,#8f7a5e,0.5+0.35*乱れ(0.33,1))*(0.75+0.5*tone(x/0.0009,y/0.0009,z/0.0009))",
             1.0,
             1.0
         ),
         b!(
             "mat_relief",
             "地面",
-            "0.004*noise(x*14,0,z*14)+0.0012*noise(x*60,0,z*60)+0.0005*noise(x*500,0,z*500)"
+            "0.004*noise(x/0.07,y/0.07,z/0.07)+0.0012*noise(x/0.017,y/0.017,z/0.017)+0.0005*noise(x/0.002,y/0.002,z/0.002)"
         ),
         b!("note", "大きな石。同じ式で、大きさと種だけを変える"),
         b!(
             "put_solid",
-            "0.19*石(x/0.21,y/0.13,z/0.17,41)+0.004*noise(x*60,y*60,z*60)",
+            "0.19*石(x/0.21,y/0.13,z/0.17,41)+0.004*noise(x/0.017,y/0.017,z/0.017)",
             "大石",
             0.02,
             0.085,
@@ -281,15 +303,15 @@ fn stones() -> Project {
         b!(
             "mat_matte",
             "大石",
-            "mix(#77736c,#a89c8a,0.5+0.5*乱れ(x*9,y*22,z*9,3))\
-             *(0.7+0.6*tone(x*420,y*420,z*420))*(1-0.55*smooth(0.25,0.1,near(x*260,y*260,z*260,7)))",
+            "mix(#77736c,#a89c8a,0.5+0.5*at(乱れ(0.11,3),x,y*2.4,z))\
+             *(0.7+0.6*tone(x/0.0024,y/0.0024,z/0.0024))*(1-0.55*smooth(0.25,0.1,near(x/0.004,y/0.004,z/0.004,7)))",
             1.5,
             0.65
         ),
         b!(
             "mat_relief",
             "大石",
-            "0.0016*乱れ(x*70,y*70,z*70,2)+0.0003*noise(x*900,y*900,z*900)"
+            "0.0016*乱れ(0.014,2)+0.0003*noise(x/0.0011,y/0.0011,z/0.0011)"
         ),
         inside(b!("count", "i", 1.0, 90.0, 1.0), "body", one),
         b!("cam_to", 0.35, 0.36, 1.15),
@@ -304,6 +326,7 @@ fn stones() -> Project {
 fn bowl() -> Project {
     let mut p = vars(&["i", "名"], &["色"]);
     wood(&mut p);
+    slab(&mut p);
     writer!($ p b);
     let one = vec![
         b!("var_set", "名", b!("join", "玉", b!("var", "i"))),
@@ -328,7 +351,7 @@ fn bowl() -> Project {
         b!("note", "机の板。木目の式は「木目」という関数"),
         b!(
             "put_solid",
-            "min(0.02-abs(y),0.45-abs(x),0.3-abs(z),0.6-abs(x)-abs(y),0.31-abs(z)-abs(y))",
+            "板(0.45,0.02,0.3,0.01)",
             "机",
             0.0,
             -0.02,
@@ -347,7 +370,7 @@ fn bowl() -> Project {
         b!("ground_off"),
         b!(
             "note",
-            "鉢。中心からの距離が半径に近い所だけを残し、上と下を切って、足を付ける"
+            "鉢。中心からの距離が半径に近い所だけを残し、上と下を切って、足を付ける。目が粗いと、光の模様に点々が出る"
         ),
         b!(
             "put_solid",
@@ -360,7 +383,7 @@ fn bowl() -> Project {
             0.19,
             0.19,
             0.19,
-            180.0
+            420.0
         ),
         b!(
             "note",
@@ -397,6 +420,7 @@ fn bricks() -> Project {
     let mut p = vars(&["段", "列", "名前", "数"], &[]);
     rough(&mut p);
     wood(&mut p);
+    slab(&mut p);
     writer!($ p b);
     let name = || b!("var", "名前");
     let brick = vec![
@@ -404,7 +428,7 @@ fn bricks() -> Project {
         b!("var_set", "名前", b!("join", "積み木", b!("var", "数"))),
         b!(
             "put_solid",
-            "min(0.2-abs(x),0.1-abs(y),0.1-abs(z),0.294-abs(x)-abs(y),0.294-abs(x)-abs(z),0.194-abs(y)-abs(z))",
+            "板(0.2,0.1,0.1,0.006)",
             name(),
             "0.42*列+0.15*mod(段,2)-1.4",
             "0.2*段-0.1",
@@ -431,7 +455,7 @@ fn bricks() -> Project {
         b!(
             "mat_matte",
             "地面",
-            "(0.09+0.05*乱れ(x*0.8,0,z*0.8,1)+0.13*tone(x*130,0,z*130)*smooth(0.55,0.35,near(x*130,0,z*130)))\
+            "(0.09+0.05*乱れ(1.25,1)+0.13*tone(x/0.008,y/0.008,z/0.008)*smooth(0.55,0.35,near(x/0.008,y/0.008,z/0.008)))\
              *(1+0.1*(nm-550)/150)",
             1.5,
             0.8
@@ -439,7 +463,7 @@ fn bricks() -> Project {
         b!(
             "mat_relief",
             "地面",
-            "0.0022*smooth(0.6,0.1,near(x*130,0,z*130))+0.004*noise(x*3,0,z*3)"
+            "0.0022*smooth(0.6,0.1,near(x/0.008,y/0.008,z/0.008))+0.004*noise(x/0.33,y/0.33,z/0.33)"
         ),
         b!("cam_to", 0.9, 1.6, 7.4),
         b!("cam_look", -0.2, 0.6, 0.0),
@@ -491,6 +515,13 @@ fn pendulums() -> Project {
     let mut p = vars(&["i", "長さ"], &["角"]);
     rough(&mut p);
     wood(&mut p);
+    boards(&mut p);
+    formula(
+        &mut p,
+        "窓",
+        &[],
+        "smooth(0.5,0.62,-x)*smooth(0.05,0.12,y)*smooth(0.75,0.65,y)*smooth(0.62,0.5,abs(z-0.15))",
+    );
     function(
         &mut p,
         "角材",
@@ -580,18 +611,8 @@ fn pendulums() -> Project {
     let list = vec![
         c!("on_run"),
         c!("note", "部屋の代わりに、大きな窓が一つある空を式で作る"),
-        c!(
-            "sky_own",
-            "shine(data(\"D65\"),60+5000*smooth(0.5,0.62,-x)*smooth(0.05,0.12,y)*smooth(0.75,0.65,y)\
-             *smooth(0.62,0.5,abs(z-0.15)))"
-        ),
-        c!(
-            "mat_matte",
-            "地面",
-            "木目(x,0.02,mod(z,0.12)-0.06,floor(z/0.12))",
-            1.5,
-            0.35
-        ),
+        c!("sky_own", "shine(data(\"D65\"),60+5000*窓())"),
+        c!("mat_matte", "地面", "床板(0.12)", 1.5, 0.35),
         c!(
             "put_surface",
             "4*(u-0.5)",
@@ -604,14 +625,8 @@ fn pendulums() -> Project {
             1.0,
             1.0
         ),
-        c!(
-            "mat_matte",
-            "壁",
-            "#b9b4a8*(1+0.04*乱れ(x*4,y*4,0,8))",
-            1.0,
-            1.0
-        ),
-        c!("mat_relief", "壁", "0.0006*乱れ(x*60,y*60,0,1)"),
+        c!("mat_matte", "壁", "#b9b4a8*(1+0.04*乱れ(0.25,8))", 1.0, 1.0),
+        c!("mat_relief", "壁", "0.0006*乱れ(0.017,1)"),
         c!("cam_to", 0.42, 0.26, 0.72),
         c!("cam_look", 0.0, 0.13, 0.0),
         c!("cam_lens", 50.0),
@@ -629,18 +644,19 @@ fn candle() -> Project {
     let mut p = vars(&["揺れ"], &["芯"]);
     rough(&mut p);
     wood(&mut p);
-    formula(&mut p, "高さ", &["b"], "(b+0.024)/0.046");
+    boards(&mut p);
+    formula(&mut p, "高さ", &[], "(y+0.024)/0.046");
     formula(
         &mut p,
         "太さ",
-        &["b"],
-        "0.0105*sqrt(max(高さ(b),0))*max(1-高さ(b),0)^0.8+0.00001",
+        &[],
+        "0.0105*sqrt(max(高さ(),0))*max(1-高さ(),0)^0.8+0.00001",
     );
     formula(
         &mut p,
         "内側",
-        &["a", "b", "c"],
-        "1-length(a-揺れ*max(高さ(b),0)^2,c)/太さ(b)",
+        &[],
+        "1-length(x-揺れ*max(高さ(),0)^2,z)/太さ()",
     );
     writer!($ p b);
     let mut wick = vec![b!("list_clear", "芯")];
@@ -656,13 +672,7 @@ fn candle() -> Project {
             "sky_own",
             "shine(data(\"D65\")*(550/nm)^2,0.25*smooth(-0.2,0.8,-x))"
         ),
-        b!(
-            "mat_matte",
-            "地面",
-            "木目(x,0.02,mod(z,0.14)-0.07,floor(z/0.14))*0.75",
-            1.5,
-            0.35
-        ),
+        b!("mat_matte", "地面", "床板(0.14)*0.75", 1.5, 0.35),
         b!(
             "put_surface",
             "4*(u-0.5)",
@@ -675,14 +685,8 @@ fn candle() -> Project {
             1.0,
             1.0
         ),
-        b!(
-            "mat_matte",
-            "壁",
-            "#a89c8b*(1+0.05*乱れ(x*5,y*5,0,8))",
-            1.0,
-            1.0
-        ),
-        b!("mat_relief", "壁", "0.0008*乱れ(x*50,y*50,0,1)"),
+        b!("mat_matte", "壁", "#a89c8b*(1+0.05*乱れ(0.2,8))", 1.0, 1.0),
+        b!("mat_relief", "壁", "0.0008*乱れ(0.02,1)"),
         b!("note", "蝋。上のくぼみは、玉の形をくり抜いて作る"),
         b!(
             "put_solid",
@@ -720,21 +724,21 @@ fn candle() -> Project {
                 0.052,
                 0.03,
                 96.0,
-                "26*(550/nm)*smooth(0.12,0.45,高さ(y))*smooth(0,0.35,内側(x,y,z))",
+                "26*(550/nm)*smooth(0.12,0.45,高さ())*smooth(0,0.35,内側())",
                 0.0,
                 0.0
             ),
             b!(
                 "gas_heat",
                 "炎",
-                "1500+420*smooth(0.9,0.15,内側(x,y,z))*smooth(0.1,0.5,高さ(y))"
+                "1500+420*smooth(0.9,0.15,内側())*smooth(0.1,0.5,高さ())"
             ),
             b!("note", "根もとの青は、CH（431 nm）と C2（516 nm）の光"),
             b!(
                 "gas_shine",
                 "炎",
                 "1.3*curve(\"415:0,428:0.7,431:1,434:0,465:0,473:0.35,475:0,505:0,516:0.6,518:0\",nm)\
-                 *smooth(0.42,0.1,高さ(y))*smooth(0,0.15,内側(x,y,z))*smooth(0.6,0.3,内側(x,y,z))"
+                 *smooth(0.42,0.1,高さ())*smooth(0,0.15,内側())*smooth(0.6,0.3,内側())"
             ),
         ],
     ));
@@ -943,11 +947,11 @@ fn tree() -> Project {
         b!(
             "mat_matte",
             "地面",
-            "mix(#5e5a34,#4d5c26,0.5+0.5*乱れ(x*2,0,z*2,1))*(0.8+0.3*noise(x*90,0,z*90))",
+            "mix(#5e5a34,#4d5c26,0.5+0.5*乱れ(0.5,1))*(0.8+0.3*noise(x/0.011,y/0.011,z/0.011))",
             1.0,
             1.0
         ),
-        b!("mat_relief", "地面", "0.01*乱れ(x*12,0,z*12,4)"),
+        b!("mat_relief", "地面", "0.01*乱れ(0.08,4)"),
         b!("note", "遠くの林。乱れで高さを変えた、葉の色の面"),
         b!(
             "put_surface",
@@ -964,7 +968,7 @@ fn tree() -> Project {
         b!(
             "mat_matte",
             "林",
-            "data(\"leaf_maple\")*(0.3+0.6*tone(x*1.2,y*1.2,z*1.2))",
+            "data(\"leaf_maple\")*(0.3+0.6*tone(x/0.8,y/0.8,z/0.8))",
             1.0,
             1.0
         ),
@@ -974,16 +978,16 @@ fn tree() -> Project {
         b!(
             "mat_matte",
             "幹",
-            "#6a5a4a*(0.8+0.45*乱れ(x*25,y*6,z*25,1))",
+            "#6a5a4a*(0.8+0.45*at(乱れ(0.04,1),x,y/4,z))",
             1.0,
             1.0
         ),
-        b!("mat_relief", "幹", "0.006*乱れ(x*30,y*7,z*30,1)"),
+        b!("mat_relief", "幹", "0.006*at(乱れ(0.033,1),x,y/4,z)"),
         b!("put_faces", "葉の点", "葉の面", "葉", 0.0, 0.0, 0.0, 60.0),
         b!(
             "mat_matte",
             "葉",
-            "data(\"leaf_maple\")*(0.85+0.4*noise(x*7,y*7,z*7))",
+            "data(\"leaf_maple\")*(0.85+0.4*noise(x/0.14,y/0.14,z/0.14))",
             1.45,
             0.5
         ),
@@ -993,7 +997,7 @@ fn tree() -> Project {
         b!(
             "mat_matte",
             "草",
-            "data(\"leaf_maple\")*(1+0.5*noise(x*1.5,0,z*1.5))*mix(1,rgb(1,0.85,0.5),smooth(-0.2,0.6,noise(x*40,0,z*40)))",
+            "data(\"leaf_maple\")*(1+0.5*noise(x/0.7,0,z/0.7))*mix(1,rgb(1,0.85,0.5),smooth(-0.2,0.6,noise(x*40,0,z*40)))",
             1.45,
             0.6
         ),
@@ -1033,7 +1037,7 @@ fn bubbles() -> Project {
             name(),
             "1.33+3000/nm^2",
             0.0,
-            "max(30,520-430*y/大+130*乱れ(x*22+0.6*noise(x*50,y*50,z*50,i),y*60,z*22,i))"
+            "max(30,520-430*y/大+130*at(乱れ(0.045,i),x+0.027*noise(x*50,y*50,z*50,i),y*2.7,z))"
         ),
     ];
     let mut list = vec![
@@ -1043,11 +1047,11 @@ fn bubbles() -> Project {
         b!(
             "mat_matte",
             "地面",
-            "data(\"leaf_maple\")*(0.25+0.35*smooth(-0.3,0.6,乱れ(x*5,0,z*5,2)))",
+            "data(\"leaf_maple\")*(0.25+0.35*smooth(-0.3,0.6,乱れ(0.2,2)))",
             1.0,
             1.0
         ),
-        b!("mat_relief", "地面", "0.03*乱れ(x*14,0,z*14,3)"),
+        b!("mat_relief", "地面", "0.03*乱れ(0.07,3)"),
         b!(
             "put_surface",
             "14*(u-0.5)",
@@ -1063,7 +1067,7 @@ fn bubbles() -> Project {
         b!(
             "mat_matte",
             "茂み",
-            "data(\"leaf_maple\")*(0.3+0.7*tone(x*13,y*13,z*13))",
+            "data(\"leaf_maple\")*(0.3+0.7*tone(x/0.08,y/0.08,z/0.08))",
             1.45,
             0.5
         ),
@@ -1108,6 +1112,27 @@ fn vase() -> Project {
         &["h"],
         "0.052+0.028*sin(h*250+10)+0.012*smooth(0.86,1,h)-0.008*smooth(0.1,0,h)",
     );
+    // Down the outside, across the foot, over the floor inside and up again.
+    formula(
+        &mut p,
+        "道の半径",
+        &[],
+        "if(v<0.5,半径(1-2*v),if(v<0.52,半径(0)*(0.52-v)/0.02,\
+         if(v<0.54,(半径(0)-0.004)*(v-0.52)/0.02,半径((v-0.54)/0.46)-0.004*(1-smooth(0.985,1,v)))))",
+    );
+    formula(
+        &mut p,
+        "道の高さ",
+        &[],
+        "0.26*if(v<0.5,1-2*v,if(v<0.52,0,if(v<0.54,0.02,0.02+0.98*(v-0.54)/0.46)))",
+    );
+    formula(
+        &mut p,
+        "窓",
+        &[],
+        "smooth(0.45,0.6,-x)*smooth(0.1,0.2,y)*smooth(0.85,0.7,y)*smooth(0.7,0.5,abs(z-0.2))",
+    );
+    boards(&mut p);
     formula(
         &mut p,
         "まわり",
@@ -1135,7 +1160,7 @@ fn vase() -> Project {
         b!(
             "mat_matte",
             "壺",
-            "mix(#d9cdb4,#27405c,模様())*(1+0.05*乱れ(x*40,y*40,z*40,1))",
+            "mix(#d9cdb4,#27405c,模様())*(1+0.05*乱れ(0.025,1))",
             1.5,
             0.12
         ),
@@ -1147,17 +1172,8 @@ fn vase() -> Project {
     let list = vec![
         b!("on_run"),
         b!("note", "明るい窓のある部屋"),
-        b!(
-            "sky_own",
-            "shine(data(\"D65\"),250+7000*smooth(0.45,0.6,-x)*smooth(0.1,0.2,y)*smooth(0.85,0.7,y)*smooth(0.7,0.5,abs(z-0.2)))"
-        ),
-        b!(
-            "mat_matte",
-            "地面",
-            "木目(x,0.02,mod(z,0.16)-0.08,floor(z/0.16))",
-            1.5,
-            0.3
-        ),
+        b!("sky_own", "shine(data(\"D65\"),250+7000*窓())"),
+        b!("mat_matte", "地面", "床板(0.16)", 1.5, 0.3),
         b!(
             "put_surface",
             "5*(u-0.5)",
@@ -1170,20 +1186,14 @@ fn vase() -> Project {
             1.0,
             1.0
         ),
-        b!(
-            "mat_matte",
-            "壁",
-            "#a9a59b*(1+0.04*乱れ(x*4,y*4,0,8))",
-            1.0,
-            1.0
-        ),
-        b!("mat_relief", "壁", "0.0008*乱れ(x*40,y*40,0,1)"),
+        b!("mat_matte", "壁", "#a9a59b*(1+0.04*乱れ(0.25,8))", 1.0, 1.0),
+        b!("mat_relief", "壁", "0.0008*乱れ(0.025,1)"),
         b!("note", "壺。u で一周し、v で外側を下りて、内側を上がる"),
         b!(
             "put_surface",
-            "cos(360*u)*if(v<0.5,半径(1-2*v),if(v<0.52,半径(0)*(0.52-v)/0.02,if(v<0.54,(半径(0)-0.004)*(v-0.52)/0.02,(半径((v-0.54)/0.46)-0.004*(1-smooth(0.985,1,v))))))",
-            "0.26*if(v<0.5,1-2*v,if(v<0.52,0,if(v<0.54,0.02,0.02+0.98*(v-0.54)/0.46)))",
-            "sin(360*u)*if(v<0.5,半径(1-2*v),if(v<0.52,半径(0)*(0.52-v)/0.02,if(v<0.54,(半径(0)-0.004)*(v-0.52)/0.02,(半径((v-0.54)/0.46)-0.004*(1-smooth(0.985,1,v))))))",
+            "cos(360*u)*道の半径()",
+            "道の高さ()",
+            "sin(360*u)*道の半径()",
             "壺",
             0.0,
             0.0,
@@ -1219,9 +1229,9 @@ fn cloud() -> Project {
     formula(
         &mut p,
         "かたまり",
-        &["a", "b", "c"],
-        "max(1-length((a+70)/300,(b+20)/170,c/260),0.85-length((a-190)/210,(b+50)/120,(c-40)/200),\
-         0.8-length((a+290)/190,(b+70)/100,(c+30)/190))",
+        &[],
+        "max(1-length((x+70)/300,(y+20)/170,z/260),0.85-length((x-190)/210,(y+50)/120,(z-40)/200),\
+         0.8-length((x+290)/190,(y+70)/100,(z+30)/190))",
     );
     writer!($ p b);
     let list = vec![
@@ -1230,7 +1240,7 @@ fn cloud() -> Project {
         b!(
             "mat_matte",
             "地面",
-            "mix(#6f7a3a,#8b8250,0.5+0.5*乱れ(x*0.02,0,z*0.02,5))*(0.8+0.3*乱れ(x*0.6,0,z*0.6,2))",
+            "mix(#6f7a3a,#8b8250,0.5+0.5*乱れ(50,5))*(0.8+0.3*乱れ(1.7,2))",
             1.0,
             1.0
         ),
@@ -1249,7 +1259,7 @@ fn cloud() -> Project {
             700.0,
             224.0,
             0.0,
-            "0.07*smooth(0.12,0.3,かたまり(x,y,z)+0.36*乱れ(x/120,y/120,z/120,3)+0.08*noise(x/11,y/11,z/11))\
+            "0.07*smooth(0.12,0.3,かたまり()+0.36*乱れ(120,3)+0.08*noise(x/11,y/11,z/11))\
              *smooth(-150,-128,y+10*noise(x/60,0,z/60))",
             0.85
         ),
@@ -1273,19 +1283,31 @@ fn moon() -> Project {
     formula(
         &mut p,
         "クレーター",
-        &["a", "c", "幅", "種"],
-        "幅*0.075*tone(a/幅,0,c/幅,種)*穴(near(a/幅,0,c/幅,種)/(0.12+0.26*tone(a/幅,0,c/幅,種)))",
+        &["幅", "種"],
+        "幅*0.075*tone(x/幅,0,z/幅,種)*穴(near(x/幅,0,z/幅,種)/(0.12+0.26*tone(x/幅,0,z/幅,種)))",
     );
     formula(
         &mut p,
         "起伏",
-        &["a", "c"],
-        "smooth(5,14,length(a,c))*(クレーター(a,c,9,1)+クレーター(a,c,31,2)+クレーター(a,c,160,3))\
-         +0.6*smooth(2,6,length(a,c))*クレーター(a,c,2.1,4)+0.35*クレーター(a,c,0.6,5)\
-         +0.006*乱れ(a*2,0,c*2,6)+260*smooth(500,2600,length(a,c))*max(0,0.15+乱れ(a/900,0,c/900,7))\
-         -length(a,c)^2/2/1737400",
+        &[],
+        "smooth(5,14,length(x,z))*(クレーター(9,1)+クレーター(31,2)+クレーター(160,3))\
+         +0.6*smooth(2,6,length(x,z))*クレーター(2.1,4)+0.35*クレーター(0.6,5)\
+         +0.006*乱れ(0.5,6)+260*smooth(500,2600,length(x,z))*max(0,0.15+乱れ(900,7))\
+         -length(x,z)^2/2/1737400",
     );
-    formula(&mut p, "遠さ", &["w"], "0.03*exp(w*12.2)");
+    formula(&mut p, "遠さ", &[], "0.03*exp(v*12.2)");
+    formula(
+        &mut p,
+        "地球の形",
+        &[],
+        "(acos(clamp(0.2*x+0.14*y-0.97*z,-1,1))<0.95)*smooth(-0.006,0.01,(0.2-x)*0.9+(y-0.14)*0.4)",
+    );
+    formula(
+        &mut p,
+        "地球の色",
+        &[],
+        "mix(rgb(0.06,0.14,0.35),0.85,smooth(-0.1,0.5,at(乱れ(0.014,3),x,y*2.3,z)))",
+    );
     writer!($ p b);
     let start = vec![
         b!("on_run"),
@@ -1294,11 +1316,7 @@ fn moon() -> Project {
             "note",
             "空気が無いので空は暗い。地球だけを式で描く（見かけの幅は約 2 度）"
         ),
-        b!(
-            "sky_own",
-            "(acos(clamp(0.2*x+0.14*y-0.97*z,-1,1))<0.95)*shine(data(\"D65\"),9000)\
-             *mix(rgb(0.06,0.14,0.35),0.85,smooth(-0.1,0.5,乱れ(x*70,y*160,z*70,3)))*smooth(-0.006,0.01,(0.2-x)*0.9+(y-0.14)*0.4)"
-        ),
+        b!("sky_own", "shine(data(\"D65\"),9000)*地球の色()*地球の形()"),
         b!("sky_disk", 17.0, 160.0, 1.0),
         b!("ground_off"),
         b!(
@@ -1307,9 +1325,9 @@ fn moon() -> Project {
         ),
         b!(
             "put_surface",
-            "遠さ(v)*cos(360*u)",
-            "起伏(遠さ(v)*cos(360*u),遠さ(v)*sin(360*u))",
-            "-遠さ(v)*sin(360*u)",
+            "遠さ()*cos(360*u)",
+            "at(起伏(),遠さ()*cos(360*u),0,遠さ()*sin(360*u))",
+            "-遠さ()*sin(360*u)",
             "月面",
             0.0,
             0.0,
@@ -1320,11 +1338,11 @@ fn moon() -> Project {
         b!(
             "mat_matte",
             "月面",
-            "(0.085+0.05*(nm-400)/300)*(1+0.12*乱れ(x*0.7,0,z*0.7,9)+0.2*(tone(x*300,y*300,z*300)-0.5))",
+            "(0.085+0.05*(nm-400)/300)*(1+0.12*乱れ(1.4,9)+0.2*(tone(x/0.0033,y/0.0033,z/0.0033)-0.5))",
             1.0,
             1.0
         ),
-        b!("mat_relief", "月面", "0.0025*乱れ(x*22,0,z*22,8)"),
+        b!("mat_relief", "月面", "0.0025*乱れ(0.045,8)"),
         b!("var_set", "点", 0.0),
         b!("list_clear", "残り"),
         b!(
@@ -1457,6 +1475,29 @@ mod tests {
 
     use super::*;
     use crate::vm::{Input, Machine};
+
+    /// Values are blocks or numbers everywhere: in the examples and in every new block.
+    #[test]
+    fn nothing_is_left_in_words() {
+        let look = |p: &Project, b: &Block| {
+            let form = blocks::form(p, &b.op).unwrap();
+            for (key, take, _) in blocks::slots(&form.pieces) {
+                let s = &b.slots[key];
+                let words = matches!(take, blocks::Take::Num | blocks::Take::Field)
+                    && s.block.is_none()
+                    && matches!(s.lit, Lit::Text(_));
+                assert!(!words, "{} {key}: {:?}", b.op, s.lit);
+            }
+        };
+        for e in ALL {
+            let p = (e.build)();
+            p.visit(&mut |b| look(&p, b));
+        }
+        let p = Project::default();
+        for spec in blocks::all() {
+            p.fresh(spec.id).unwrap().visit(&mut |b| look(&p, b));
+        }
+    }
 
     /// The programs compile, survive a file and run for some seconds without a problem.
     #[test]

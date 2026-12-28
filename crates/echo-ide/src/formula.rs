@@ -11,7 +11,7 @@ use std::sync::Arc;
 use echo_core::formula::{Builder, Cell, Formula, Label, One, Op, Table, Two};
 use echo_params::ParamSet;
 
-use crate::blocks::{self, CALL, DEFINE, PARAM, Take};
+use crate::blocks::{self, CALL, DEFINE, PARAM, Take, Ty};
 use crate::compile::Problem;
 use crate::data::{self, NM};
 use crate::menus;
@@ -205,7 +205,10 @@ pub fn block(op: &str, args: &[Node]) -> Result<Option<Node>, String> {
     };
     // `x`, `y`, `z` from slot `i` in units of the size in slot `i + 3`, and the seed after it.
     let place = |i: usize| {
-        let part = |k: usize| two(Two::Div, a(i + k), a(i + 3));
+        let part = |k: usize| match &args[i + 3] {
+            Node::Value(Value::Num(1.0)) => a(i + k),
+            _ => two(Two::Div, a(i + k), a(i + 3)),
+        };
         Box::new([part(0), part(1), part(2), a(i + 4)])
     };
     Ok(Some(match op {
@@ -267,14 +270,13 @@ pub fn block(op: &str, args: &[Node]) -> Result<Option<Node>, String> {
         "choose" => choose(a(0), a(1), a(2)),
         "angle" => two(Two::Angle, a(0), a(1)),
         "field" => a(0),
-        "here" => match text(0).as_str() {
-            "x" => Node::Here(0),
-            "y" => Node::Here(1),
-            "z" => Node::Here(2),
-            "nm" => Node::Here(NM),
-            "u" => Node::Here(U),
-            _ => Node::Here(U + 1),
-        },
+        "x" => Node::Here(0),
+        "y" => Node::Here(1),
+        "z" => Node::Here(2),
+        "nm" => Node::Here(NM),
+        "u" => Node::Here(U),
+        "v" => Node::Here(U + 1),
+        "mix" => Node::Mix(Box::new([a(0), a(1), a(2)])),
         "at_place" => Node::At(Box::new([a(0), a(1), a(2), a(3), a(4)])),
         "noise" => Node::Noise(place(0)),
         "cells" => {
@@ -308,8 +310,8 @@ pub fn block(op: &str, args: &[Node]) -> Result<Option<Node>, String> {
 
 /// Blocks that only have a meaning inside a formula, or that make one.
 const FIELDS: &[&str] = &[
-    "field", "here", "at_place", "noise", "cells", "smooth", "length", "curve", "data", "color",
-    "rgb", "image", "planck", "shine",
+    "field", "x", "y", "z", "nm", "u", "v", "at_place", "noise", "cells", "smooth", "mix",
+    "length", "curve", "data", "color", "rgb", "image", "planck", "shine",
 ];
 /// Blocks that go into a formula together with what is on their slots.
 pub const LIFTED: &[&str] = &[
@@ -317,14 +319,16 @@ pub const LIFTED: &[&str] = &[
     "angle",
 ];
 
-/// Whether a block has to be computed as a formula because of what is in it.
-pub fn is_field(b: &Block) -> bool {
+/// Whether a block has to be computed as a formula because of what is in it. `calls` tells of a call whether
+/// the function can be part of a formula.
+pub fn is_field(b: &Block, calls: &dyn Fn(&str) -> bool) -> bool {
+    let function = b.op.strip_prefix(CALL);
     FIELDS.contains(&b.op.as_str())
-        || LIFTED.contains(&b.op.as_str())
+        || (LIFTED.contains(&b.op.as_str()) || function.is_some_and(calls))
             && b.slots
                 .values()
                 .filter_map(|s| s.block.as_deref())
-                .any(is_field)
+                .any(|b| is_field(b, calls))
 }
 
 fn named(f: &str) -> Option<One> {
@@ -584,6 +588,16 @@ impl Scope<'_> {
     /// # Errors
     /// Fails with what cannot be read, for people.
     pub fn parse(&self, text: &str) -> Result<Node, String> {
+        let slot = self.read(text)?;
+        self.slot(0, Take::Field, &slot).map_err(|p| p.text)
+    }
+
+    /// Blocks that say the same as a formula in words, on a slot: words are a quick way to put blocks
+    /// together, not a second language of programs. The new blocks have no identities yet.
+    ///
+    /// # Errors
+    /// Fails with what cannot be read, for people.
+    pub fn read(&self, text: &str) -> Result<Slot, String> {
         let mut p = Parser {
             scope: *self,
             words: words(text)?,
@@ -598,6 +612,36 @@ impl Scope<'_> {
             None => Ok(n),
             Some(w) => Err(format!("式の「{}」の所が読めません", w.show())),
         }
+    }
+
+    /// Turns the words on the slots of a block, and of all blocks in it, into blocks. What cannot be read stays.
+    pub fn settle(&self, b: &mut Block) {
+        b.visit_mut(&mut |b| {
+            let Some(form) = blocks::form(self.project, &b.op) else {
+                return;
+            };
+            for (key, take, _) in blocks::slots(&form.pieces) {
+                let Some(slot) = b.slots.get_mut(key) else {
+                    continue;
+                };
+                // A block that only holds words gives way to what they say.
+                if take == Take::Any
+                    && let Some(inner) = slot.block.as_ref().filter(|b| b.op == "field")
+                    && let Some(f) = inner.slots.get("f").filter(|f| f.block.is_none())
+                    && let Lit::Text(t) = &f.lit
+                    && let Ok(made) = self.read(t)
+                {
+                    *slot = made;
+                }
+                if matches!(take, Take::Num | Take::Field)
+                    && slot.block.is_none()
+                    && let Lit::Text(t) = &slot.lit
+                    && let Ok(made) = self.read(t)
+                {
+                    *slot = made;
+                }
+            }
+        });
     }
 }
 
@@ -651,8 +695,8 @@ const SIGNS: &[&str] = &[
     ">", "=", "!", "≦", "≧", "≠",
 ];
 
-/// Words of a formula with the place of each, in characters.
-fn split(text: &str) -> Result<Vec<(std::ops::Range<usize>, Word)>, String> {
+/// Words of a formula.
+fn words(text: &str) -> Result<Vec<Word>, String> {
     let c: Vec<char> = text.chars().map(plain).collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -712,41 +756,9 @@ fn split(text: &str) -> Result<Vec<(std::ops::Range<usize>, Word)>, String> {
             i += s.chars().count();
             Word::Sign(s)
         };
-        out.push((start..i, word));
+        out.push(word);
     }
     Ok(out)
-}
-
-fn words(text: &str) -> Result<Vec<Word>, String> {
-    Ok(split(text)?.into_iter().map(|w| w.1).collect())
-}
-
-/// The formula with another name for a variable, a list or a function of the program.
-pub fn renamed(text: &str, from: &str, to: &str) -> String {
-    let Ok(list) = split(text) else {
-        return text.into();
-    };
-    let from: String = from.chars().map(plain).collect();
-    let simple = to.chars().next().is_some_and(first_of_name) && to.chars().all(in_name);
-    let known = |n: &str| WORDS.iter().any(|w| w.0.split('(').next() == Some(n));
-    let mut out = String::new();
-    let mut last = 0;
-    let letters: Vec<char> = text.chars().collect();
-    for (r, w) in list {
-        let Word::Name(n, own) = w else { continue };
-        if n.chars().map(plain).ne(from.chars()) || !own && known(&n) {
-            continue;
-        }
-        out.extend(&letters[last..r.start]);
-        out += &match (simple, own || known(to)) {
-            (false, _) => format!("$\"{to}\""),
-            (_, true) => format!("${to}"),
-            _ => to.into(),
-        };
-        last = r.end;
-    }
-    out.extend(&letters[last..]);
-    out
 }
 
 struct Parser<'a> {
@@ -756,7 +768,75 @@ struct Parser<'a> {
     depth: usize,
 }
 
-type Part = Result<Node, String>;
+/// What a part of a formula becomes: a number, or a block.
+type Part = Result<Slot, String>;
+
+fn fixed(x: f64) -> Slot {
+    Lit::Num(x).into()
+}
+
+/// Text or entry of a menu on a slot.
+fn named_slot(t: impl Into<String>) -> Slot {
+    Lit::Text(t.into()).into()
+}
+
+/// Block of the table with these on its slots, in the order of the wording.
+fn made(op: &str, parts: Vec<Slot>) -> Slot {
+    let spec = blocks::find(op).expect("the parser knows the table");
+    let mut b = Block::new(op, 0);
+    for ((key, take, default), part) in spec.slots().zip(parts) {
+        b.slots.insert(key.into(), fitted(part, take, default));
+    }
+    over(b, &Lit::Num(0.0))
+}
+
+fn over(b: Block, lit: &Lit) -> Slot {
+    Slot {
+        lit: lit.clone(),
+        block: Some(Box::new(b)),
+    }
+}
+
+/// `part` for a slot of this type. Truth and numbers change into each other as formulas take them.
+fn fitted(part: Slot, take: Take, default: &Lit) -> Slot {
+    let Some(b) = part.block else {
+        return match (take, &part.lit) {
+            (Take::Truth, l) => Lit::Truth(l.value().truth()).into(),
+            _ => part,
+        };
+    };
+    // What shows when the block is taken away.
+    let below = match default {
+        Lit::Text(_) if matches!(take, Take::Num | Take::Field | Take::Any) => Lit::Num(0.0),
+        l => l.clone(),
+    };
+    let ty = blocks::find(&b.op).map(|s| s.kind);
+    match (take, ty) {
+        (Take::Truth, Some(blocks::Kind::Value(Ty::Num))) => {
+            let c = made(
+                "compare",
+                vec![over(*b, &below), named_slot("ne"), fixed(0.0)],
+            );
+            Slot { lit: below, ..c }
+        }
+        (Take::Num, Some(blocks::Kind::Value(Ty::Truth))) => {
+            let c = made(
+                "choose",
+                vec![over(*b, &Lit::Truth(false)), fixed(1.0), fixed(0.0)],
+            );
+            Slot { lit: below, ..c }
+        }
+        _ => over(*b, &below),
+    }
+}
+
+fn reckon(op: &str, a: Slot, b: Slot) -> Slot {
+    made("arith", vec![a, named_slot(op), b])
+}
+
+fn math(f: &str, a: Slot) -> Slot {
+    made("math", vec![named_slot(f), a])
+}
 
 impl Parser<'_> {
     fn sign(&mut self, list: &[&'static str]) -> Option<&'static str> {
@@ -786,7 +866,7 @@ impl Parser<'_> {
         }
         let mut a = self.both()?;
         while self.sign(&["||"]).is_some() {
-            a = two(Two::Or, a, self.both()?);
+            a = made("logic", vec![a, named_slot("or"), self.both()?]);
         }
         self.depth -= 1;
         Ok(a)
@@ -795,7 +875,7 @@ impl Parser<'_> {
     fn both(&mut self) -> Part {
         let mut a = self.compared()?;
         while self.sign(&["&&"]).is_some() {
-            a = two(Two::And, a, self.compared()?);
+            a = made("logic", vec![a, named_slot("and"), self.compared()?]);
         }
         Ok(a)
     }
@@ -806,21 +886,21 @@ impl Parser<'_> {
         else {
             return Ok(a);
         };
-        let b = self.sum()?;
-        Ok(match s {
-            "<" => two(Two::Lt, a, b),
-            "<=" | "≦" => two(Two::Le, a, b),
-            ">" => two(Two::Gt, a, b),
-            ">=" | "≧" => two(Two::Ge, a, b),
-            _ => Node::Same(Box::new([a, b]), !matches!(s, "!=" | "≠")),
-        })
+        let how = match s {
+            "<" => "lt",
+            "<=" | "≦" => "le",
+            ">" => "gt",
+            ">=" | "≧" => "ge",
+            "!=" | "≠" => "ne",
+            _ => "eq",
+        };
+        Ok(made("compare", vec![a, named_slot(how), self.sum()?]))
     }
 
     fn sum(&mut self) -> Part {
         let mut a = self.product()?;
         while let Some(s) = self.sign(&["+", "-"]) {
-            let f = if s == "+" { Two::Add } else { Two::Sub };
-            a = two(f, a, self.product()?);
+            a = reckon(if s == "+" { "add" } else { "sub" }, a, self.product()?);
         }
         Ok(a)
     }
@@ -829,11 +909,11 @@ impl Parser<'_> {
         let mut a = self.signed()?;
         while let Some(s) = self.sign(&["*", "/", "%"]) {
             let f = match s {
-                "*" => Two::Mul,
-                "/" => Two::Div,
-                _ => Two::Rem,
+                "*" => "mul",
+                "/" => "div",
+                _ => "rem",
             };
-            a = two(f, a, self.signed()?);
+            a = reckon(f, a, self.signed()?);
         }
         Ok(a)
     }
@@ -845,11 +925,17 @@ impl Parser<'_> {
         }
         let mut a = self.power()?;
         for s in signs.into_iter().rev() {
-            a = match (s, a) {
-                ("-", Node::Value(Value::Num(x))) => num(-x),
-                ("-", a) => one(One::Neg, a),
-                ("!", a) => one(One::Not, a),
-                (_, a) => a,
+            a = match (s, &a) {
+                (
+                    "-",
+                    Slot {
+                        lit: Lit::Num(x),
+                        block: None,
+                    },
+                ) => fixed(-x),
+                ("-", _) => math("neg", a),
+                ("!", _) => made("not", vec![a]),
+                _ => a,
             };
         }
         Ok(a)
@@ -858,7 +944,7 @@ impl Parser<'_> {
     fn power(&mut self) -> Part {
         let a = self.atom()?;
         if self.sign(&["^"]).is_some() {
-            return Ok(two(Two::Pow, a, self.signed()?));
+            return Ok(reckon("pow", a, self.signed()?));
         }
         Ok(a)
     }
@@ -869,8 +955,11 @@ impl Parser<'_> {
         };
         self.at += 1;
         match w {
-            Word::Num(x) => Ok(num(x)),
-            Word::Color(c) => colour(&c),
+            Word::Num(x) => Ok(fixed(x)),
+            Word::Color(c) => {
+                colour(&c)?;
+                Ok(made("color", vec![named_slot(c)]))
+            }
             Word::Sign("(") => {
                 let a = self.either()?;
                 self.need(")")?;
@@ -888,30 +977,26 @@ impl Parser<'_> {
     }
 
     fn name(&mut self, n: &str, own: bool) -> Part {
-        let known = match n {
-            "x" => Some(Node::Here(0)),
-            "y" => Some(Node::Here(1)),
-            "z" => Some(Node::Here(2)),
-            "nm" | "λ" => Some(Node::Here(NM)),
-            "u" => Some(Node::Here(U)),
-            "v" => Some(Node::Here(U + 1)),
-            "pi" | "π" => Some(num(std::f64::consts::PI)),
-            _ => None,
-        };
-        if let (Some(k), false) = (known, own) {
-            return Ok(k);
+        if !own {
+            match n {
+                "x" | "y" | "z" | "nm" | "u" | "v" => return Ok(made(n, Vec::new())),
+                "λ" => return Ok(made("nm", Vec::new())),
+                "pi" | "π" => return Ok(math("pi", fixed(1.0))),
+                _ => {}
+            }
         }
-        let same = |o: &String| o.chars().map(plain).eq(n.chars().map(plain));
+        let same = |o: &str| o.chars().map(plain).eq(n.chars().map(plain));
         let p = self.scope.project;
         if let Some(f) = self.scope.inside.map(|i| &p.functions[i])
-            && let Some(i) = f.params.iter().position(|p| same(&p.name))
+            && let Some(a) = f.params.iter().find(|p| same(&p.name))
         {
-            return Ok(Node::Param(i));
+            let b = Block::new(format!("{PARAM}{}:{}", f.id, a.key), 0);
+            return Ok(over(b, &Lit::Num(0.0)));
         }
-        if let Some(i) = p.variables.iter().position(same) {
-            return Ok(Node::Var(i));
+        if let Some(v) = p.variables.iter().find(|v| same(v)) {
+            return Ok(made("var", vec![named_slot(v)]));
         }
-        if let Some(i) = p.lists.iter().position(same) {
+        if let Some(l) = p.lists.iter().find(|l| same(l)) {
             if self.sign(&["["]).is_none() {
                 return Err(format!(
                     "リスト「{n}」の値は、{n}[1] のように番目を付けて書きます"
@@ -919,7 +1004,7 @@ impl Parser<'_> {
             }
             let at = self.either()?;
             self.need("]")?;
-            return Ok(Node::Item(i, boxed(at)));
+            return Ok(made("list_get", vec![named_slot(l), at]));
         }
         Err(format!(
             "式の「{n}」という名前は、変数にも関数の値にもありません"
@@ -928,9 +1013,8 @@ impl Parser<'_> {
 
     fn call(&mut self, n: &str, own: bool) -> Part {
         // Names of data come first, as texts.
-        let named_first = !own && matches!(n, "data" | "image" | "curve");
         let mut text = String::new();
-        if named_first {
+        if !own && matches!(n, "data" | "image" | "curve") {
             match self.words.get(self.at) {
                 Some(Word::Text(t)) => {
                     text.clone_from(t);
@@ -950,10 +1034,10 @@ impl Parser<'_> {
             };
             self.at += 1;
             self.need(")")?;
-            let same = |o: &String| o.chars().map(plain).eq(list.chars().map(plain));
-            let i = self.scope.project.lists.iter().position(same);
-            let i = i.ok_or_else(|| format!("「{list}」というリストはありません"))?;
-            return Ok(Node::Ask("list_len", vec![(false, num(i as f64))]));
+            let same = |o: &&String| o.chars().map(plain).eq(list.chars().map(plain));
+            let l = self.scope.project.lists.iter().find(same);
+            let l = l.ok_or_else(|| format!("「{list}」というリストはありません"))?;
+            return Ok(made("list_len", vec![named_slot(l)]));
         }
         let mut args = Vec::new();
         while self.sign(&[")"]).is_none() {
@@ -963,129 +1047,153 @@ impl Parser<'_> {
             args.push(self.either()?);
         }
         let count = args.len();
-        let wrong = |need: &str| format!("{n}( ) に渡す値は {need} 個です（今は {count} 個）");
-        if !own {
-            if let Some(f) = named(n) {
-                let [a] = <[Node; 1]>::try_from(args).map_err(|_| wrong("1"))?;
-                return Ok(one(f, a));
-            }
-            let mut args = args.clone();
-            let mut need = |lo: usize, hi: usize| -> Result<Vec<Node>, String> {
-                if (lo..=hi).contains(&count) {
-                    Ok(std::mem::take(&mut args))
-                } else if lo == hi {
-                    Err(wrong(&lo.to_string()))
+        let wrong = |need: String| format!("{n}( ) に渡す値は {need} 個です（今は {count} 個）");
+        if !own && let Some((lo, hi)) = arity(n) {
+            if !(lo..=hi).contains(&count) {
+                return Err(wrong(if lo == hi {
+                    lo.to_string()
                 } else {
-                    Err(wrong(&format!("{lo}〜{hi}")))
-                }
-            };
-            let mut four = |seed: f64| -> Result<Box<[Node; 4]>, String> {
-                let mut a = need(3, 4)?;
-                if a.len() == 3 {
-                    a.push(num(seed));
-                }
-                Ok(Box::new(<[Node; 4]>::try_from(a).map_err(|_| wrong("4"))?))
-            };
-            match n {
-                "noise" => return Ok(Node::Noise(four(1.0)?)),
-                "near" => return Ok(Node::Cells(Cell::Near, four(1.0)?)),
-                "second" => return Ok(Node::Cells(Cell::Second, four(1.0)?)),
-                "tone" => return Ok(Node::Cells(Cell::Tone, four(1.0)?)),
-                _ => {}
+                    format!("{lo}〜{hi}")
+                }));
             }
-            let pair = |f: Two, a: Vec<Node>| {
-                let mut it = a.into_iter();
-                let first = it.next().unwrap_or_else(|| num(0.0));
-                it.fold(first, |a, b| two(f, a, b))
-            };
-            let known = match n {
-                "not" => one(One::Not, need(1, 1)?.remove(0)),
-                "min" => pair(Two::Min, need(1, 20)?),
-                "max" => pair(Two::Max, need(1, 20)?),
-                "random" => {
-                    let a = need(2, 2)?;
-                    Node::Ask("random", a.into_iter().map(|a| (false, a)).collect())
-                }
-                "time" => {
-                    need(0, 0)?;
-                    Node::Ask("time", Vec::new())
-                }
-                "mod" => pair(Two::Rem, need(2, 2)?),
-                "angle" => pair(Two::Angle, need(2, 2)?),
-                "length" => length(need(1, 3)?),
-                "clamp" => {
-                    let a = need(3, 3)?;
-                    let low = two(Two::Max, a[0].clone(), a[1].clone());
-                    two(Two::Min, low, a[2].clone())
-                }
-                "mix" => {
-                    let a = need(3, 3)?;
-                    Node::Mix(Box::new([a[0].clone(), a[1].clone(), a[2].clone()]))
-                }
-                "smooth" => {
-                    let a = need(3, 3)?;
-                    smooth(a[0].clone(), a[1].clone(), a[2].clone())
-                }
-                "if" => {
-                    let a = need(3, 3)?;
-                    choose(a[0].clone(), a[1].clone(), a[2].clone())
-                }
-                "rgb" => {
-                    let a = need(3, 3)?;
-                    Node::Rgb(Box::new([a[0].clone(), a[1].clone(), a[2].clone()]))
-                }
-                "planck" => Node::Planck(boxed(need(1, 1)?.remove(0))),
-                "shine" => {
-                    let a = need(2, 2)?;
-                    Node::Shine(Box::new([a[0].clone(), a[1].clone()]))
-                }
-                "at" => {
-                    let mut a = need(4, 5)?;
-                    if a.len() == 4 {
-                        a.push(Node::Here(NM));
-                    }
-                    Node::At(Box::new(<[Node; 5]>::try_from(a).map_err(|_| wrong("5"))?))
-                }
-                "data" => {
-                    need(0, 0)?;
-                    Node::Curve(data::curve(&text)?, boxed(Node::Here(NM)))
-                }
-                "curve" => Node::Curve(points(&text)?, boxed(need(1, 1)?.remove(0))),
-                "image" => {
-                    let a = need(2, 3)?;
-                    let channel = match a.get(2) {
-                        None => None,
-                        Some(Node::Value(Value::Num(k))) if [0.0, 1.0, 2.0].contains(k) => {
-                            Some(*k as u8)
-                        }
-                        _ => return Err("image の四つ目は 0、1、2 のどれかです".into()),
-                    };
-                    let assets = &self.scope.project.assets;
-                    if !assets.iter().any(|a| a.name == text) {
-                        return Err(format!("画像「{text}」がありません"));
-                    }
-                    Node::Image(text, Box::new([a[0].clone(), a[1].clone()]), channel)
-                }
-                _ => Node::Here(u8::MAX),
-            };
-            if known != Node::Here(u8::MAX) {
-                return Ok(known);
-            }
+            return self.known(n, text, args);
         }
         let same = |o: &str| o.chars().map(plain).eq(n.chars().map(plain));
         let p = self.scope.project;
-        let Some(i) = p.functions.iter().position(|f| same(&f.name)) else {
+        let Some(f) = p.functions.iter().find(|f| same(&f.name)) else {
             return Err(format!("式の「{n}( )」という関数はありません"));
         };
-        let f = &p.functions[i];
         if !f.returns {
             return Err(format!("関数「{n}」は値を返しません"));
         }
-        if args.len() != f.params.len() {
-            return Err(wrong(&f.params.len().to_string()));
+        if count != f.params.len() {
+            return Err(wrong(f.params.len().to_string()));
         }
-        Ok(Node::Call(i, args))
+        let mut b = Block::new(format!("{CALL}{}", f.id), 0);
+        for (p, a) in f.params.iter().zip(args) {
+            b.slots
+                .insert(p.key.clone(), fitted(a, Take::Any, &Lit::Num(0.0)));
+        }
+        Ok(over(b, &Lit::Num(0.0)))
     }
+
+    /// Block for a word of the table [`WORDS`]; `text` is what it has in quotes.
+    fn known(&self, n: &str, text: String, mut a: Vec<Slot>) -> Part {
+        let pairs = |a: Vec<Slot>, which: &str| {
+            let one = |a, b| made("pick_max", vec![a, b, named_slot(which)]);
+            a.into_iter().reduce(one).unwrap_or_else(|| fixed(0.0))
+        };
+        Ok(match n {
+            "not" | "planck" | "random" | "time" | "angle" | "rgb" | "shine" | "mix" => made(n, a),
+            "min" | "max" => pairs(a, n),
+            "mod" => made("arith", {
+                a.insert(1, named_slot("rem"));
+                a
+            }),
+            "if" => made("choose", a),
+            "clamp" => made("limit", a),
+            "smooth" => {
+                a.rotate_right(1);
+                made(n, a)
+            }
+            "length" => {
+                a.resize_with(3, || fixed(0.0));
+                made(n, a)
+            }
+            "noise" | "near" | "second" | "tone" => {
+                let seed = if a.len() == 4 { a.pop() } else { None };
+                let size = common(&mut a);
+                a.push(size);
+                a.push(seed.unwrap_or_else(|| fixed(1.0)));
+                if n == "noise" {
+                    return Ok(made(n, a));
+                }
+                a.insert(0, named_slot(n));
+                made("cells", a)
+            }
+            "at" => {
+                if a.len() == 4 {
+                    a.push(made("nm", Vec::new()));
+                }
+                made("at_place", a)
+            }
+            "data" => {
+                data::curve(&text)?;
+                made(n, vec![named_slot(text)])
+            }
+            "curve" => {
+                points(&text)?;
+                a.insert(0, named_slot(text));
+                made(n, a)
+            }
+            "image" => {
+                let channel = match a.get(2) {
+                    None => "rgb".into(),
+                    Some(Slot {
+                        lit: Lit::Num(k),
+                        block: None,
+                    }) if [0.0, 1.0, 2.0].contains(k) => k.to_string(),
+                    _ => return Err("image の四つ目は 0、1、2 のどれかです".into()),
+                };
+                if !self.scope.project.assets.iter().any(|a| a.name == text) {
+                    return Err(format!("画像「{text}」がありません"));
+                }
+                a.truncate(2);
+                a.insert(0, named_slot(text));
+                a.push(named_slot(channel));
+                made(n, a)
+            }
+            _ => math(n, a.remove(0)),
+        })
+    }
+}
+
+/// Takes the same factor out of all places, `noise(x*40, y*40, z*40)`: the size of a pattern has a slot of its
+/// own. Returns the size.
+fn common(a: &mut [Slot]) -> Slot {
+    let zero = |s: &Slot| s.block.is_none() && s.lit == Lit::Num(0.0);
+    let factor = |s: &Slot| {
+        let b = s.block.as_ref().filter(|b| b.op == "arith")?;
+        let how = b.fixed("op").filter(|o| o == "mul" || o == "div")?;
+        Some((how, b.slots.get("b")?.clone()))
+    };
+    let many = a.iter().filter(|s| !zero(s)).count();
+    let Some((how, by)) = a.iter().find(|s| !zero(s)).and_then(factor) else {
+        return fixed(1.0);
+    };
+    let same = |s: &Slot| zero(s) || factor(s).is_some_and(|f| f.0 == how && f.1 == by);
+    if !a.iter().all(same) {
+        return fixed(1.0);
+    }
+    let size = match (&by.block, &by.lit) {
+        _ if how == "div" => by,
+        // As one number when that is a short one.
+        (None, Lit::Num(k)) if *k > 0.0 && (1.0 / k).to_string().len() <= 7 => fixed(1.0 / k),
+        _ if many > 1 => reckon("div", fixed(1.0), by),
+        _ => return fixed(1.0),
+    };
+    for s in a.iter_mut().filter(|s| !zero(s)) {
+        if let Some(inner) = s.block.as_mut().and_then(|b| b.slots.remove("a")) {
+            *s = inner;
+        }
+    }
+    size
+}
+
+/// How many values a word of a formula takes besides those in quotes, `None` for other names.
+fn arity(n: &str) -> Option<(usize, usize)> {
+    Some(match n {
+        "time" | "data" => (0, 0),
+        "not" | "planck" | "curve" => (1, 1),
+        "random" | "mod" | "angle" | "shine" => (2, 2),
+        "clamp" | "mix" | "smooth" | "if" | "rgb" => (3, 3),
+        "noise" | "near" | "second" | "tone" => (3, 4),
+        "min" | "max" => (1, 20),
+        "length" => (1, 3),
+        "at" => (4, 5),
+        "image" => (2, 3),
+        _ => return named(n).map(|_| (1, 1)),
+    })
 }
 
 /// What a formula needs to know about the running program.
@@ -1998,7 +2106,7 @@ mod tests {
     fn step(p: &Project, op: &str, values: &[(&str, &str)]) -> Block {
         let mut b = p.fresh(op).unwrap();
         for (k, v) in values {
-            b.slots.get_mut(*k).unwrap().lit = Lit::Text((*v).into());
+            b.slots.insert((*k).into(), Lit::Text((*v).into()).into());
         }
         b
     }
@@ -2074,14 +2182,32 @@ mod tests {
     }
 
     #[test]
-    fn names_can_change() {
-        assert_eq!(renamed("半径*2+半径の", "半径", "r"), "r*2+半径の");
-        assert_eq!(renamed("半径 * x", "半径", "x"), "$x * x");
-        assert_eq!(renamed("$x*x", "x", "大きさ 1"), "$\"大きさ 1\"*x");
-        assert_eq!(renamed("$\"大きさ 1\"*x", "大きさ 1", "a"), "$a*x");
-        assert_eq!(
-            renamed("image(\"木\",木,v)", "木", "a"),
-            "image(\"木\",a,v)"
-        );
+    fn words_become_blocks() {
+        let w = world();
+        let on = |s: &Slot, key: &str| s.block.as_ref().unwrap().slots[key].clone();
+        // The size of a pattern goes to its own slot.
+        for (text, size) in [
+            ("noise(x*40,0,z*40)", Lit::Num(0.025)),
+            ("noise(x/3,y/3,z/3)", Lit::Num(3.0)),
+            ("noise(x*40,y,z*40)", Lit::Num(1.0)),
+        ] {
+            assert_eq!(
+                on(&scope(&w).read(text).unwrap(), "size").lit,
+                size,
+                "{text}"
+            );
+        }
+        let s = scope(&w).read("noise(x/半径,y/半径,z/半径)").unwrap();
+        assert_eq!(on(&s, "size").block.unwrap().op, "var");
+        assert_eq!(on(&s, "x").block.unwrap().op, "x");
+        // Truth and numbers fit each other.
+        let s = scope(&w).read("(x<1)*3").unwrap();
+        assert_eq!(on(&s, "a").block.unwrap().op, "choose");
+        assert_eq!(scope(&w).read("-3").unwrap().lit, Lit::Num(-3.0));
+        // What cannot be read stays as it was typed.
+        let mut b = step(&w.project, "wait", &[("secs", "2x")]);
+        scope(&w).settle(&mut b);
+        assert_eq!(b.slots["secs"].lit, Lit::Text("2x".into()));
+        assert!(b.slots["secs"].block.is_none());
     }
 }

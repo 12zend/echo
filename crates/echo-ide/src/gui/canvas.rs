@@ -426,11 +426,16 @@ impl App {
             return;
         }
         let lit = match e.take {
-            // What cannot be read stays as it was typed, and shows up under the problems.
+            // A formula becomes blocks. What cannot be read stays as it was typed, and shows up under the
+            // problems.
             Take::Num | Take::Field => match number(&e.text) {
                 Some(x) => Lit::Num(x),
                 None if e.text.trim().is_empty() => return,
-                None => Lit::Text(e.text),
+                None => {
+                    self.set_slot(e.block, &e.key, Lit::Text(e.text));
+                    self.project.settle();
+                    return;
+                }
             },
             Take::Any => number(&e.text).map_or(Lit::Text(e.text), Lit::Num),
             Take::Text | Take::Thing | Take::Signal => Lit::Text(e.text),
@@ -485,7 +490,7 @@ impl App {
                     }
                     let formula = matches!(e.take, Take::Num | Take::Field);
                     let wide = if e.take == Take::Field {
-                        (r.width() + 30.0).max(460.0)
+                        (r.width() + 30.0).max(240.0)
                     } else if typed {
                         (r.width() + 30.0).max(140.0)
                     } else {
@@ -579,9 +584,10 @@ impl App {
         if number(&e.text).is_some() || e.text.trim().is_empty() {
             return;
         }
-        if let Err(why) = scope.parse(&e.text) {
-            ui.label(egui::RichText::new(why).small().color(BAD));
-        }
+        ui.label(match scope.parse(&e.text) {
+            Ok(_) => egui::RichText::new("Enter で、ブロックに組み上がります").small(),
+            Err(why) => egui::RichText::new(why).small().color(BAD),
+        });
         let word: String = e
             .text
             .chars()

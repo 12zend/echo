@@ -677,16 +677,14 @@ mod tests {
     fn project(ops: &[(&str, &[(&str, Lit)])]) -> Project {
         let mut p = Project::default();
         p.settings.size = [32, 18];
-        for (i, (op, slots)) in ops.iter().enumerate() {
+        let mut last = None;
+        for (op, slots) in ops {
             let mut b = p.fresh(op).unwrap();
             for (key, v) in *slots {
-                b.slots.get_mut(*key).unwrap().lit = v.clone();
+                b.slots.insert((*key).into(), v.clone().into());
             }
-            let place = if i == 0 {
-                Place::Loose(0, [0.0; 2])
-            } else {
-                Place::After(i as u64)
-            };
+            let place = last.map_or(Place::Loose(0, [0.0; 2]), Place::After);
+            last = Some(b.id);
             p.put(vec![b], &place);
         }
         p

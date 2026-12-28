@@ -1056,15 +1056,6 @@ impl App {
                 b.slots.retain(|k, _| keys.contains(k));
             }
         });
-        let old = self.project.function(&f.id).cloned();
-        if let Some(old) = old {
-            for p in &old.params {
-                if let Some(new) = f.params.iter().find(|q| q.key == p.key) {
-                    self.project.reword(&p.name, &new.name, Some(&f.id));
-                }
-            }
-            self.project.reword(&old.name, &f.name, None);
-        }
         if let Some(old) = self.project.functions.iter_mut().find(|o| o.id == f.id) {
             *old = f;
         }
@@ -1377,6 +1368,20 @@ mod tests {
                 .clone()
         };
         assert_eq!(value(&d), Lit::Num(2.5));
+
+        // Words become blocks, in one step that can be undone.
+        d.click(at);
+        d.frame(vec![Event::Text("2*sin(30)".into())]);
+        d.key(Key::Enter, Modifiers::NONE);
+        let on = |d: &Desk| {
+            let b = d.app.project.block(step).unwrap().slots[&hole.key]
+                .block
+                .clone();
+            b.map(|b| (b.op, b.slots["b"].block.as_ref().unwrap().op.clone()))
+        };
+        assert_eq!(on(&d), Some(("arith".into(), "math".into())));
+        d.key(Key::Z, Modifiers::COMMAND);
+        assert_eq!((on(&d), value(&d)), (None, Lit::Num(2.5)));
 
         // A block of the palette onto the slot.
         d.app.category = Category::Calc;

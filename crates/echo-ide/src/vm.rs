@@ -20,7 +20,7 @@ use crate::stage::Stage;
 use crate::value::Value;
 
 /// Instructions that one stack runs in a frame; then the others get their turn.
-const BUDGET: usize = 100_000;
+const BUDGET: usize = 300_000;
 /// Depth of calls.
 const DEPTH: usize = 500;
 /// Stacks that run at once.

@@ -384,7 +384,12 @@ impl Compiler<'_> {
         if b.off {
             return self.broken(b.id, "使わない印のついたブロックが、値の所にあります");
         }
-        if formula::is_field(b) {
+        let functions = &self.project.functions;
+        let fits = |id: &str| {
+            let i = functions.iter().position(|f| f.id == id);
+            i.is_some_and(|i| functions[i].returns && self.code.routines[i].is_ok())
+        };
+        if formula::is_field(b, &fits) {
             return self.field(self.scope().value(b), b.id);
         }
         if let Some((function, key)) = b.op.strip_prefix(PARAM).and_then(|r| r.split_once(':')) {

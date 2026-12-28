@@ -154,7 +154,15 @@ fn card(p: &Painter, z: &Zoom, c: &Card, marks: &Marks) {
         Stroke::new(1.0, mix(hue, Color32::BLACK, 0.25))
     };
     match c.kind {
-        Kind::Value(ty) => outline(p, r, ty, mix(hue, CANVAS, 0.42), line, k),
+        Kind::Value(ty) => {
+            // Values of one section on each other take turns between two shades.
+            let fill = mix(
+                hue,
+                CANVAS,
+                if c.depth.is_multiple_of(2) { 0.42 } else { 0.6 },
+            );
+            outline(p, r, ty, fill, line, k);
+        }
         kind => {
             let head = kind == Kind::Head;
             let fill = mix(hue, CANVAS, if head { 0.5 } else { 0.72 });

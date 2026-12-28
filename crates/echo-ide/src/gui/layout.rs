@@ -40,6 +40,8 @@ pub struct Card {
     pub kind: Kind,
     /// Skipped, or inside something that is.
     pub off: bool,
+    /// How many values of the same section this value lies on without another one between.
+    pub depth: usize,
     /// Areas for the blocks inside.
     pub areas: Vec<Rect>,
 }
@@ -120,6 +122,7 @@ struct Layouter<'a> {
     wrap: f32,
     sizes: RefCell<HashMap<u64, Vec2>>,
     forms: RefCell<HashMap<String, Option<std::rc::Rc<Form>>>>,
+    depth: usize,
     out: Laid,
 }
 
@@ -131,6 +134,7 @@ pub fn stack(project: &Project, list: &[Block], at: Pos2, wrap: f32, measure: Me
         wrap,
         sizes: RefCell::default(),
         forms: RefCell::default(),
+        depth: 0,
         out: Laid::default(),
     };
     let size = l.steps(list, at, false);
@@ -201,9 +205,6 @@ impl Layouter<'_> {
             items: Vec::new(),
             height: ROW,
         };
-        // Expressions are easier to read in one row.
-        let value = matches!(form.kind, Kind::Value(_));
-        let wrap = if value { 1.6 * self.wrap } else { self.wrap };
         let mut rows = vec![new()];
         let mut x = 0.0;
         for p in &form.pieces {
@@ -225,7 +226,7 @@ impl Layouter<'_> {
             let last = rows.last().expect("there is a row");
             let body = |r: &Row| matches!(r.items.first(), Some(Item::Body(..)));
             let alone = matches!(item, Item::Body(..)) || body(last);
-            if !last.items.is_empty() && (alone || x + size.x > wrap) {
+            if !last.items.is_empty() && (alone || x + size.x > self.wrap) {
                 rows.push(new());
                 x = 0.0;
             }
@@ -309,6 +310,7 @@ impl Layouter<'_> {
             category: form.as_ref().map(|f| f.category),
             kind,
             off,
+            depth: self.depth,
             areas: Vec::new(),
         });
         let Some(form) = form else {
@@ -360,7 +362,12 @@ impl Layouter<'_> {
                             color,
                         });
                         if let Some(v) = on {
+                            let around = self.depth;
+                            let c = self.form(v).map(|f| f.category);
+                            let same = matches!(kind, Kind::Value(_)) && c == Some(form.category);
+                            self.depth = if same { around + 1 } else { 0 };
                             self.place(v, rect.min, off);
+                            self.depth = around;
                         }
                         x += size.x + GAP;
                     }

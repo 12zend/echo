@@ -575,6 +575,8 @@ impl Project {
                 s.lit = Lit::Text(name.clone());
             }
         }
+        let mut next = b.id + 1;
+        self.settled(std::slice::from_mut(&mut b), None, &mut next);
         Some(b)
     }
 
@@ -602,46 +604,36 @@ impl Project {
                 }
             }
         });
-        self.reword(from, to, None);
     }
 
-    /// Changes a name inside the formulas: that of a variable, a list or a function everywhere, or with
-    /// `only` that of a parameter in the function with that id.
-    pub fn reword(&mut self, from: &str, to: &str, only: Option<&str>) {
-        if from == to {
-            return;
-        }
-        // Where a parameter has the name, it does not mean the variable.
-        let hidden: Vec<String> = self
-            .functions
-            .iter()
-            .filter(|f| f.params.iter().any(|p| p.name == from))
-            .map(|f| f.id.clone())
-            .collect();
-        for s in self.stacks_mut() {
-            let id = s.blocks.first().and_then(|b| b.op.strip_prefix(DEFINE));
-            let here = match (only, id) {
-                (Some(f), id) => id == Some(f),
-                (None, Some(id)) => !hidden.iter().any(|h| h == id),
-                _ => true,
-            };
-            if !here {
-                continue;
-            }
-            let mut change = |b: &mut Block| {
-                let Some(spec) = blocks::find(&b.op) else {
-                    return;
-                };
-                for (key, t, _) in spec.slots() {
-                    if matches!(t, Take::Num | Take::Field)
-                        && let Some(s) = b.slots.get_mut(key)
-                        && let Lit::Text(t) = &mut s.lit
-                    {
-                        *t = crate::formula::renamed(t, from, to);
-                    }
+    /// Turns formulas in words into blocks ([`crate::formula::Scope::settle`]) and gives those identities.
+    /// `inside` is the function whose steps these are.
+    pub fn settled(&self, list: &mut [Block], inside: Option<&str>, next: &mut u64) {
+        let scope = crate::formula::Scope {
+            project: self,
+            inside: inside.and_then(|id| self.functions.iter().position(|f| f.id == id)),
+        };
+        for b in list {
+            scope.settle(b);
+            b.visit_mut(&mut |b| {
+                if b.id == 0 {
+                    b.id = *next;
+                    *next += 1;
                 }
-            };
-            s.blocks.iter_mut().for_each(|b| b.visit_mut(&mut change));
+            });
+        }
+    }
+
+    /// Does this to all formulas of the project.
+    pub fn settle(&mut self) {
+        let forms = self.clone();
+        let mut next = self.next_id();
+        for s in self.stacks_mut() {
+            let head = s.blocks.first();
+            let inside = head
+                .and_then(|b| b.op.strip_prefix(DEFINE))
+                .map(String::from);
+            forms.settled(&mut s.blocks, inside.as_deref(), &mut next);
         }
     }
 
@@ -721,6 +713,7 @@ impl Project {
         s.size = s.size.map(|x| x.clamp(16, 8192));
         s.fps = s.fps.clamp(1, 240);
         p.complete();
+        p.settle();
         Ok(p)
     }
 
