@@ -175,7 +175,6 @@ fn aerial_lamps(cx: &Cx) -> Result<Parts, String> {
         (v(-0.10, high, 0.16), v(0.94, 0.0, 0.342)),
     ];
     let mut bases = Surf::default();
-    let mut bulbs = Surf::default();
     for (at, lie) in list {
         metal_rods.add(rods(at, lie));
         bases.add(drum(v(at.x, 0.0, at.z - 0.004), up, 0.026, 0.01));
@@ -189,34 +188,26 @@ fn aerial_lamps(cx: &Cx) -> Result<Parts, String> {
         let kelvin = (300f64.powi(4) + 2300f64.powi(4) * got / 0.3)
             .powf(0.25)
             .min(3400.0);
-        // Tungsten shines with about 0.43 of a black body in the visible; the area gives off 0.3 W with 0.28.
+        // Tungsten shines with about 0.43 of a black body in the visible; the area gives off 0.3 W with 0.28. The
+        // opal bulb spreads that light over its skin.
         let area = 0.3 / (0.28 * 5.670_374e-8 * 2300f64.powi(4));
-        let long = 0.004;
-        let thick = area / (2.0 * PI * long);
+        let bulb = 0.008;
+        let share = 0.43 * area / (4.0 * PI * bulb * bulb);
         let light =
-            rgb::sampled(|l| 0.43 * spectral_radiance(&planck, l, Quantity::new(kelvin)).value());
+            rgb::sampled(|l| share * spectral_radiance(&planck, l, Quantity::new(kelvin)).value());
         let front = at + v(0.0, 0.0, 0.011);
-        parts.push(
-            rod(
-                front - v(0.5 * long, 0.0, 0.0),
-                front + v(0.5 * long, 0.0, 0.0),
-                thick,
-            )
-            .with(matte([0.3; 3]).with_emission_spectrum(light))?,
-        );
-        let mut bulb = Surf::lathe(
+        let mut globe = Surf::lathe(
             &(0..=24)
                 .map(|i| {
                     let a = PI * (f64::from(i) / 24.0 - 0.5);
-                    ((0.008 * a.cos()).max(0.0), 0.008 * a.sin())
+                    ((bulb * a.cos()).max(0.0), bulb * a.sin())
                 })
                 .collect::<Vec<_>>(),
             32,
         );
-        bulb.map(|p| p + front);
-        bulbs.add(bulb);
+        globe.map(|p| p + front);
+        parts.push(globe.round(matte([0.75; 3]).with_emission_spectrum(light))?);
     }
-    parts.push(bulbs.round(thin_glass()?)?);
     parts.push(metal_rods.with(brass(0.2)?)?);
     parts.push(bases.with(stuff::pine(0.4, 562)?)?);
     Ok(parts.into())
@@ -708,14 +699,14 @@ pub(crate) const AERIAL_LAMPS: Phenomenon = Phenomenon {
     label: "電波でともる豆電球",
     group: Group::Electric,
     terms: &["PH-07-023", "PH-07-024", "PH-07-025", "PH-07-026"],
-    about: "左の送信機の 2 本の棒を高い周波数の電流が行き来し、電波が出る。半波長の棒に豆電球をはさんだ受信アンテナは、線がつながっていないのにともる。すぐそばでは近接場、離れると距離に反比例する遠方場になり、遠いほど暗い。手前の横に寝かせたものは電場の向きと直角なのでともらない。電場は小さな双極子の厳密な式、受ける電力は半波長アンテナの長さ λ/π と 73 Ω、明るさは電力の 4 乗根で変わるフィラメントの温度から計算する。アンテナどうしの影響と、机・壁の反射は省く。電球の定格（0.3 W、2300 K）は決めた値",
+    about: "左の送信機の 2 本の棒を高い周波数の電流が行き来し、電波が出る。半波長の棒に豆電球をはさんだ受信アンテナは、線がつながっていないのにともる。すぐそばでは近接場、離れると距離に反比例する遠方場になり、遠いほど暗い。手前の横に寝かせたものは電場の向きと直角なのでともらない。電場は小さな双極子の厳密な式、受ける電力は半波長アンテナの長さ λ/π と 73 Ω、明るさは電力の 4 乗根で変わるフィラメントの温度から計算する。乳白の電球が光を散らす。アンテナどうしの影響と、机・壁の反射は省く。電球の定格（0.3 W、2300 K）は決めた値",
     inputs: &[
         input("frequency", "周波数", "MHz", 1280.0, 900.0, 3000.0),
         input("power", "送信の電力", "W", 12.0, 0.0, 200.0),
         input("room", "部屋の明るさ", "cd/m²", 2.5, 0.0, 200.0),
     ],
     duration: None,
-    view: View::new([0.02, 0.34, 0.92], [-0.04, 0.135, 0.0], 36.0, Light::Void),
+    view: View::new([-0.04, 0.30, 0.90], [-0.08, 0.125, 0.0], 42.0, Light::Void),
     build: aerial_lamps,
 };
 
@@ -733,7 +724,12 @@ pub(crate) const PRISM_GAP: Phenomenon = Phenomenon {
         input("room", "部屋の明るさ", "cd/m²", 3.0, 0.0, 200.0),
     ],
     duration: Some(8.0),
-    view: View::new([-0.05, 0.24, 0.30], [0.012, 0.075, -0.045], 45.0, Light::Void),
+    view: View::new(
+        [-0.05, 0.24, 0.30],
+        [0.012, 0.075, -0.045],
+        45.0,
+        Light::Void,
+    ),
     build: prism_gap,
 };
 
@@ -749,7 +745,12 @@ pub(crate) const WAVEGUIDE_PAPER: Phenomenon = Phenomenon {
         input("loss", "紙の誘電率の虚部", "1", 0.3, 0.01, 5.0),
     ],
     duration: Some(20.0),
-    view: View::new([0.02, 0.50, 0.34], [0.005, 0.025, -0.045], 40.0, Light::Void),
+    view: View::new(
+        [0.02, 0.50, 0.34],
+        [0.005, 0.025, -0.045],
+        40.0,
+        Light::Void,
+    ),
     build: waveguide_paper,
 };
 
@@ -768,7 +769,7 @@ pub(crate) const LASER_CAVITY: Phenomenon = Phenomenon {
         input("room", "部屋の明るさ", "cd/m²", 25.0, 0.0, 200.0),
     ],
     duration: None,
-    view: View::new([0.10, 0.25, 0.60], [0.07, 0.085, 0.0], 48.0, Light::Void),
+    view: View::new([0.14, 0.25, 0.62], [0.10, 0.085, 0.0], 50.0, Light::Void),
     build: laser_cavity,
 };
 

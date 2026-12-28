@@ -490,6 +490,7 @@ fn spark_streak(cx: &Cx) -> Result<Parts, String> {
         glow.push((heat, now));
     }
     let mut parts = laboratory(0.42, cx.get("room"))?;
+    let shown = cx.get("exposure");
     // Print of the plate on a card that hangs on the wall: time runs to the right, the gap stands upright.
     let (w, h) = (0.30, 0.13);
     let lean = 0.03f64;
@@ -519,7 +520,7 @@ fn spark_streak(cx: &Cx) -> Result<Parts, String> {
             let hit = (now.max(0.0)).powi(2) * end(1.0) + (now.min(0.0)).powi(2) * end(-1.0);
             let x = (heat * (1.0 + 0.12 * noise(3, v(a * 260.0, b * 5.0, 0.0), 2)) + 0.9 * hit)
                 * edge
-                * 60.0;
+                * shown;
             // Darkening of the plate, turned over on the print.
             let d = x / (1.0 + x);
             let grain = 0.03 * noise(4, v(a * 1100.0, b * 480.0, 0.0), 1);
@@ -744,7 +745,7 @@ fn field_emission(cx: &Cx) -> Result<Parts, String> {
     };
     // The shank bends the field lines together: a direction at 90° on the tip lands at 90 · β degrees.
     let squeeze = cx.get("squeeze");
-    let (bulb, y) = (0.062, 0.125);
+    let (bulb, y) = (0.062f64, 0.125);
     let edge = 0.62 * PI * 0.5;
     let middle = v(0.0, y, 0.0);
     let to = v(0.10, 0.10, 1.0).normalized();
@@ -825,7 +826,7 @@ fn field_emission(cx: &Cx) -> Result<Parts, String> {
     )?);
     // Bulb with a neck behind, cap, and side arm.
     let neck = 0.016;
-    let low = -(neck / bulb as f64).acos();
+    let low = -(neck / bulb).acos();
     let mut profile = vec![(0.0, -0.170), (neck, -0.170)];
     profile.extend((0..=72).map(|i| {
         let a = low + (0.5 * PI - low) * f64::from(i) / 72.0;
@@ -963,14 +964,22 @@ pub(crate) const SPARK_STREAK: Phenomenon = Phenomenon {
     label: "行き来する火花とその写真",
     group: Group::Electric,
     terms: &["PH-07-066", "PH-07-014"],
-    about: "ライデン瓶にためた電気が、銅線のコイルを通って球の間で火花になる。電流はコイルの自己誘導のためにすぐには止まらず、瓶を逆に充電してまた戻り、しだいに弱まりながら行き来する。壁の印画は、回る鏡で火花の像を横に流して写したもの（フェッダーセン、1859 年の方法）で、左から右へ時間が進み、明るい帯 1 本が半周期にあたる。端の明るい側は電流の向きとともに入れ替わる。周期と弱まり方はコイルの形・瓶の容量・抵抗から計算する。火花の光が電流に遅れる時間 0.4 µs と光になる割合は代表値（照合していない）。真鍮は金の色で代える",
+    about: "ライデン瓶にためた電気が、銅線のコイルを通って球の間で火花になる。電流はコイルの自己誘導のためにすぐには止まらず、瓶を逆に充電してまた戻り、しだいに弱まりながら行き来する。壁の印画は、回る鏡で火花の像を横に流して写したもの（フェッダーセン、1859 年の方法）で、左から右へ時間が進み、明るい帯 1 本が半周期にあたる。端の明るい側は電流の向きとともに入れ替わる。周期と弱まり方はコイルの形・瓶の容量・抵抗から計算する。火花の光が電流に遅れる時間 0.4 µs と光になる割合、印画の濃さは決めた値（照合していない）。真鍮は金の色で代える",
     inputs: &[
         input("turns", "コイルの巻き数", "1", 14.0, 1.0, 60.0),
         input("jars", "瓶 1 個の容量", "nF", 2.0, 0.1, 20.0),
         input("count", "瓶の数", "1", 4.0, 1.0, 5.0),
         input("resistance", "回路の抵抗", "Ω", 3.0, 0.1, 500.0),
         input("gap", "球のすき間", "mm", 8.0, 1.0, 30.0),
-        input("span", "印画の幅が表す時間", "µs", 26.0, 1.0, 500.0),
+        input("span", "印画の幅が表す時間", "µs", 10.0, 1.0, 500.0),
+        input(
+            "exposure",
+            "印画の濃さ（焼き付けの加減）",
+            "1",
+            5.0,
+            0.1,
+            1000.0,
+        ),
         input("rate", "毎秒の火花の数", "1/s", 20.0, 0.0, 200.0),
         input("room", "部屋の明るさ", "cd/m²", 40.0, 0.0, 500.0),
         SEED,
@@ -984,7 +993,7 @@ pub(crate) const FIELD_EMISSION: Phenomenon = Phenomenon {
     id: "field_emission_tube",
     label: "針先から引き出された電子の像",
     group: Group::Electric,
-    terms: &["PH-07-054"],
+    terms: &["PH-07-054", "PH-02-016"],
     about: "真空の球の中で、半径 0.1 µm ほどのタングステンの針先に強い電場をかけると、熱しなくても電子がトンネル効果で抜け出し、まっすぐ飛んで蛍光面に針先の 100 万倍ほどの像を作る。電子は、仕事関数の低い結晶面から多く出て、高い面（まん中と周りの (110)、その間の (211)）は暗く抜ける。明るさはファウラー・ノルドハイムの式から計算する。面ごとの仕事関数、平らな面の広がり、電場の弱まり方、像の縮み、蛍光の効率は代表値（照合していない）",
     inputs: &[
         input("field", "針先の電場", "V/nm", 4.0, 2.0, 8.0),
@@ -1036,8 +1045,8 @@ mod tests {
     /// of the jars, `∫ R i² dt = C V²/2`.
     #[test]
     fn the_spark_swings() {
-        let (r, l, c) = (3.0, 10e-6, 8e-9);
-        let half = PI * (l * c as f64).sqrt();
+        let (r, l, c): (f64, f64, f64) = (3.0, 10e-6, 8e-9);
+        let half = PI * (l * c).sqrt();
         let zero = (1..4000)
             .map(|i| half * 2e-3 * f64::from(i))
             .find(|&t| t > 0.1 * half && swing(r, l, c, t).unwrap() < 0.0)

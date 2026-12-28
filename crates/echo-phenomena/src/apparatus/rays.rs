@@ -80,10 +80,12 @@ impl Leaf {
                 .max_by(|&x, &y| a[x][i].abs().total_cmp(&a[y][i].abs()))
                 .unwrap_or(i);
             a.swap(i, p);
-            for r in i + 1..m {
-                let f = a[r][i] / a[i][i];
-                for q in i..=m {
-                    a[r][q] -= f * a[i][q];
+            let (done, rest) = a.split_at_mut(i + 1);
+            let pivot = &done[i];
+            for row in rest {
+                let f = row[i] / pivot[i];
+                for (x, p) in row[i..].iter_mut().zip(&pivot[i..]) {
+                    *x -= f * p;
                 }
             }
         }

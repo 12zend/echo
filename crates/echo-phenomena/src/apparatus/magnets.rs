@@ -8,6 +8,7 @@ use echo_em::electrostatics::transducer::electrostriction_strain;
 use echo_em::magnetism::hysteresis::{HysteresisLoop, JilesAtherton};
 use echo_em::magnetism::magnetostriction::isotropic_magnetostriction;
 use echo_light::geometry::HerdCopy;
+use echo_light::integrator::extended::ScalarField;
 
 use super::kit::{
     Ink, SEED, brass, cable, drum, laboratory, lines, plastic, rod, sheet, text, thin_glass, turned,
@@ -15,7 +16,7 @@ use super::kit::{
 use crate::gallery::{Light, View};
 use crate::places::{herd, shared, upright};
 use crate::shapes::{Surf, V, noise, v};
-use crate::surfaces::{clear, coat, matte, metal};
+use crate::surfaces::{bare, clear, coat, layer, matte, metal};
 use crate::{Cx, Group, Parts, Phenomenon, flat, input, stuff};
 
 const MU_0: f64 = 4e-7 * PI;
@@ -67,7 +68,11 @@ fn persistent_ring(cx: &Cx) -> Result<Parts, String> {
             centre + v(0.0, s, c) * big
         })
         .collect();
-    parts.push(Surf::tube(&path, 40, |_| small).round(stuff::glaze([0.025, 0.026, 0.028], 0.35, 701)?)?);
+    parts.push(Surf::tube(&path, 40, |_| small).round(stuff::glaze(
+        [0.025, 0.026, 0.028],
+        0.35,
+        701,
+    )?)?);
     // Tray of plastic foam with nitrogen in it.
     let (rx, h, wall) = (0.055, 0.048, 0.012);
     parts.push(
@@ -98,7 +103,7 @@ fn persistent_ring(cx: &Cx) -> Result<Parts, String> {
         let p = v(x * 260.0, cx.time, z * 260.0);
         v(x, 0.038 + 4e-4 * noise(seed, p, 3), z)
     });
-    parts.push(liquid.round(clear("water")?)?);
+    parts.push(liquid.round(bare(vec![layer(|_| 1.2, ScalarField::Uniform(1e-3))]))?);
     // Compasses: the needle turns into the sum of the fields of the ring and the Earth.
     let north = v(0.0, 0.0, -1.0) * (1e-6 * cx.get("earth"));
     let mut cases = Surf::default();
@@ -142,7 +147,13 @@ fn persistent_ring(cx: &Cx) -> Result<Parts, String> {
                 v(r - 0.0032 - long, 0.0031, -wide),
                 v(r - 0.0032, 0.00325, wide),
             );
-            m.map(|p| at + v(p.x * a.cos() + p.z * a.sin(), p.y, p.z * a.cos() - p.x * a.sin()));
+            m.map(|p| {
+                at + v(
+                    p.x * a.cos() + p.z * a.sin(),
+                    p.y,
+                    p.z * a.cos() - p.x * a.sin(),
+                )
+            });
             marks.add(m);
         }
         let b = ring_field(centre, axis, big, at + v(0.0, 0.0065, 0.0)) * amps + north;
@@ -151,7 +162,10 @@ fn persistent_ring(cx: &Cx) -> Result<Parts, String> {
         for (s, half) in [(1.0, &mut red), (-1.0, &mut pale)] {
             // Slender rhomb, folded a little along the middle.
             let tip = at + n * (0.0150 * s) + up * 0.0064;
-            let (a, b) = (at + side * 0.0024 + up * 0.0061, at - side * 0.0024 + up * 0.0061);
+            let (a, b) = (
+                at + side * 0.0024 + up * 0.0061,
+                at - side * 0.0024 + up * 0.0061,
+            );
             let ridge = at + up * 0.0068;
             let base = half.v.len() as u32;
             half.v.extend([tip, a, b, ridge]);
@@ -257,7 +271,7 @@ fn tourmaline(cx: &Cx) -> Result<Parts, String> {
     if volume < 0.0 {
         body.t.iter_mut().for_each(|t| t.swap(1, 2));
     }
-    // Powder: clumps of grains of 0.12 mm. Red lead has 8.3 g/cm³, sulphur 2.07; half of a clump is air.
+    // Powder: clumps of grains. Red lead has 8.3 g/cm³, sulphur 2.07; half of a clump is air.
     let shape = |seed: u64| {
         let mut s = Surf::lathe(
             &(0..=6)
@@ -272,7 +286,8 @@ fn tourmaline(cx: &Cx) -> Result<Parts, String> {
         shared(s, true)
     };
     let grains: Vec<_> = (0..4).map(|i| shape(40 + i)).collect::<Result<_, _>>()?;
-    let clump = 6e-5;
+    // Radii of the clumps: sulphur is coarser than red lead (representative).
+    let clump = [2.2e-5, 4.5e-5];
     let mut piles = [Vec::new(), Vec::new()];
     // Charge of the rubbed powders, 1 mC/kg (unverified).
     let per_mass = 1e-3;
@@ -284,10 +299,12 @@ fn tourmaline(cx: &Cx) -> Result<Parts, String> {
         areas.push(total);
     }
     // Places are drawn evenly over the skin; each stands for `total / tries` of it.
-    let tries = 260_000u32;
+    let tries = 900_000u32;
     for i in 0..tries {
         let u = |k| rng.uniform_f64(i, 1, k);
-        let j = areas.partition_point(|&x| x < u(0) * total).min(areas.len() - 1);
+        let j = areas
+            .partition_point(|&x| x < u(0) * total)
+            .min(areas.len() - 1);
         let [a, b, c] = body.t[j].map(|i| body.v[i as usize]);
         let (mut p, mut q) = (u(1), u(2));
         if p + q > 1.0 {
@@ -299,7 +316,7 @@ fn tourmaline(cx: &Cx) -> Result<Parts, String> {
         // Where the field leaves the crystal, negative sulphur lands; where it enters, positive red lead.
         let sulphur = e > 0.0;
         let density = if sulphur { 2070.0 } else { 8300.0 };
-        let size = clump * (0.6 + 0.8 * u(3));
+        let size = clump[usize::from(sulphur)] * (0.6 + 0.8 * u(3));
         let one = 0.5 * density * 4.0 / 3.0 * PI * size.powi(3);
         let hold = dusted(e, per_mass) * total / f64::from(tries) / one;
         // A little dust sticks everywhere.
@@ -314,14 +331,15 @@ fn tourmaline(cx: &Cx) -> Result<Parts, String> {
         }
     }
     // Dust that missed the crystal and fell on the sheet of paper.
-    for i in 0..60_000u32 {
+    for i in 0..200_000u32 {
         let u = |k| rng.uniform_f64(i, 2, k);
         let (a, b) = (2.0 * u(0) - 1.0, 2.0 * u(1) - 1.0);
         let p = v(0.075 * a, 0.0, 0.05 * b);
         let near = (-(p.x / 0.045).powi(2) - (p.z / 0.022).powi(2)).exp();
         if u(2) < 0.35 * near * (1.0 + 0.9 * noise(77, p * 160.0, 3)) {
-            let size = clump * (0.5 + 0.7 * u(3));
-            piles[usize::from(u(4) < 0.6)].push(HerdCopy {
+            let pick = usize::from(u(4) < 0.6);
+            let size = clump[pick] * (0.6 + 0.8 * u(3));
+            piles[pick].push(HerdCopy {
                 mesh: (u(5) * 4.0) as u32,
                 rotation: upright(v(0.0, 1.0, 0.0), 2.0 * PI * u(6)),
                 scale: size,
@@ -336,7 +354,12 @@ fn tourmaline(cx: &Cx) -> Result<Parts, String> {
     parts.push(paper.round(stuff::leaf_of_paper([0.84, 0.82, 0.77], 711)?)?);
     let mut stone = body;
     stone.map(place);
-    parts.push(stone.round(coat(crate::rgb::reflectance([0.012, 0.030, 0.018]), "N-BK7", Vec::new(), 0.06)?)?);
+    parts.push(stone.round(coat(
+        crate::rgb::reflectance([0.012, 0.030, 0.018]),
+        "N-BK7",
+        Vec::new(),
+        0.06,
+    )?)?);
     let [lead, sulphur] = piles;
     // Red lead and sulphur: sRGB of the pigments (unverified).
     if !lead.is_empty() {
@@ -390,7 +413,10 @@ fn mirror_shifts(cx: &Cx, t: f64, lengths: (f64, f64)) -> Result<(f64, f64), Str
     let nickel = nickel_strain(cx.si("em.existing_s07_b.lambda_s")?, m)? * lengths.0;
     let e = cx.get("volts") * ((t - 6.0).max(0.0) * 0.5 * PI).sin() / 1e-3;
     let k = cx.param("em.electrostatics.electrostriction_coefficient")?;
-    let ceramic = electrostriction_strain(k, Quantity::new(e)).map_err(text)?.value() * lengths.1;
+    let ceramic = electrostriction_strain(k, Quantity::new(e))
+        .map_err(text)?
+        .value()
+        * lengths.1;
     Ok((nickel, ceramic))
 }
 
@@ -398,8 +424,8 @@ fn nickel_fringes(cx: &Cx) -> Result<Parts, String> {
     let nm = 632.8;
     let (rod_long, stack_long) = (0.10, 0.010);
     let (nickel, ceramic) = mirror_shifts(cx, cx.time, (rod_long, stack_long))?;
-    // The arms differ by 3 cm: rings. A longer rod shortens its arm.
-    let path = 0.030 - nickel + ceramic;
+    // The arms differ by 0.5 mm: rings. A longer rod shortens its arm.
+    let path = 5e-4 - nickel + ceramic;
     let y = 0.075;
     let mut parts = laboratory(0.45, cx.get("room"))?;
     let at = |x: f64, z: f64| v(x, y, z);
@@ -430,12 +456,16 @@ fn nickel_fringes(cx: &Cx) -> Result<Parts, String> {
     post(0.0, 0.0, y - 0.017);
     post(0.085, 0.0, y - 0.022);
     post(0.165, 0.0, y - 0.022);
-    post(0.0, -0.125, y - 0.014);
+    post(0.0, -0.094, y - 0.014);
     // Beam splitter cube on its table.
     black.add(drum(v(0.0, y - 0.018, 0.0), up, 0.022, 0.005));
     parts.push(
-        Surf::block(at(-0.0125, -0.0125) - up * 0.0125, at(0.0125, 0.0125) + up * 0.0125, 3e-4)
-            .with(clear("N-BK7")?)?,
+        Surf::block(
+            at(-0.0125, -0.0125) - up * 0.0125,
+            at(0.0125, 0.0125) + up * 0.0125,
+            3e-4,
+        )
+        .with(clear("N-BK7")?)?,
     );
     // Nickel rod in a coil: the mirror sits on its free end, the far end is clamped.
     let x0 = 0.075;
@@ -462,18 +492,35 @@ fn nickel_fringes(cx: &Cx) -> Result<Parts, String> {
         &[(0.0136, 0.0), (0.021, 0.0), (0.021, 0.002), (0.0136, 0.002)],
         64,
     ));
-    black.add(Surf::block(at(x0 + 0.095, -0.016) - up * 0.063, at(x0 + 0.115, 0.016) + up * 0.018, 0.001));
+    black.add(Surf::block(
+        at(x0 + 0.095, -0.016) - up * 0.063,
+        at(x0 + 0.115, 0.016) + up * 0.018,
+        0.001,
+    ));
     let mirror = |p: V, n: V| {
-        turned(p, n, &[(0.0, 0.0), (0.0095, 0.0), (0.0095, 0.003), (0.0, 0.003)], 64)
+        turned(
+            p,
+            n,
+            &[(0.0, 0.0), (0.0095, 0.0), (0.0095, 0.003), (0.0, 0.003)],
+            64,
+        )
     };
     let mut mirrors = mirror(at(x0 - 0.003, 0.0), v(1.0, 0.0, 0.0));
     // Other arm: mirror on a stack of electrostrictive ceramic.
-    mirrors.add(mirror(at(0.0, -0.105), v(0.0, 0.0, -1.0)));
+    mirrors.add(mirror(at(0.0, -0.0725), v(0.0, 0.0, -1.0)));
     parts.push(
-        Surf::block(at(-0.005, -0.108 - stack_long) - up * 0.005, at(0.005, -0.1081) + up * 0.005, 2e-4)
-            .with(stuff::glaze([0.62, 0.52, 0.30], 0.3, 721)?)?,
+        Surf::block(
+            at(-0.005, -0.0755 - stack_long) - up * 0.005,
+            at(0.005, -0.0756) + up * 0.005,
+            2e-4,
+        )
+        .with(stuff::glaze([0.62, 0.52, 0.30], 0.3, 721)?)?,
     );
-    black.add(Surf::block(at(-0.014, -0.135) - up * 0.016, at(0.014, -0.1185) + up * 0.016, 0.001));
+    black.add(Surf::block(
+        at(-0.014, -0.1025) - up * 0.016,
+        at(0.014, -0.0860) + up * 0.016,
+        0.001,
+    ));
     parts.push(mirrors.with(metal("Ag", 0.02)?)?);
     // Wires.
     let mut leads = cable(
@@ -488,7 +535,7 @@ fn nickel_fringes(cx: &Cx) -> Result<Parts, String> {
     );
     leads.add(cable(
         &[
-            at(-0.0052, -0.113),
+            at(-0.0052, -0.0805),
             v(-0.02, 0.05, -0.12),
             v(-0.05, 0.015, -0.15),
             v(-0.4, 0.003, -0.2),
@@ -508,12 +555,19 @@ fn nickel_fringes(cx: &Cx) -> Result<Parts, String> {
         at(-0.5 * w, zs + 0.0011) - up * (0.5 * w),
         (v(w, 0.0, 0.0), up * w),
         (900, 900),
-        Ink::Glow(Box::new([lines(peak, &[(nm, 1.0)]), flat(0.0), flat(0.0)]), [0.55, 0.57, 0.56]),
+        Ink::Glow(
+            Box::new([lines(peak, &[(nm, 1.0)]), flat(0.0), flat(0.0)]),
+            [0.55, 0.57, 0.56],
+        ),
         |a, b| {
             let q = ((a - 0.5) * w).hypot((b - 0.5) * w);
             let phase = 2.0 * PI * 2.0 * path * (q / far).atan().cos() / (nm * 1e-9);
             let speckle = 1.0 + 0.5 * noise(9, v(a * 420.0, b * 420.0, 0.0), 1);
-            [(-2.0 * (q / spot).powi(2)).exp() * (1.0 + phase.cos()) * speckle.max(0.0), 0.0, 0.0]
+            [
+                (-2.0 * (q / spot).powi(2)).exp() * (1.0 + phase.cos()) * speckle.max(0.0),
+                0.0,
+                0.0,
+            ]
         },
     )?);
     // Frame of the screen.
@@ -524,9 +578,17 @@ fn nickel_fringes(cx: &Cx) -> Result<Parts, String> {
         (-e - 0.006, -e, -e, e),
         (e, e + 0.006, -e, e),
     ] {
-        black.add(Surf::block(at(x0, zs - 0.003) + up * y0, at(x1, zs + 0.004) + up * y1, 6e-4));
+        black.add(Surf::block(
+            at(x0, zs - 0.003) + up * y0,
+            at(x1, zs + 0.004) + up * y1,
+            6e-4,
+        ));
     }
-    black.add(Surf::block(at(-e, zs - 0.0025) - up * e, at(e, zs - 5e-4) + up * e, 3e-4));
+    black.add(Surf::block(
+        at(-e, zs - 0.0025) - up * e,
+        at(e, zs - 5e-4) + up * e,
+        3e-4,
+    ));
     parts.push(black.with(plastic([0.025; 3], 723)?)?);
     parts.push(steel.with(metal("Fe", 0.22)?)?);
     Ok(parts.into())
@@ -552,7 +614,10 @@ fn steel_loop(most: f64, hard: f64) -> Result<HysteresisLoop, String> {
 fn warm_transformer(cx: &Cx) -> Result<Parts, String> {
     let most = cx.get("drive");
     let loss = if most > 0.0 {
-        steel_loop(most, cx.get("pinning"))?.loss_density().value().abs()
+        steel_loop(most, cx.get("pinning"))?
+            .loss_density()
+            .value()
+            .abs()
     } else {
         0.0
     };
@@ -598,23 +663,48 @@ fn warm_transformer(cx: &Cx) -> Result<Parts, String> {
             .collect();
         wire.add(Surf::tube(&path, 8, |_| 5.7e-4));
     }
-    parts.push(wire.round(coat(crate::rgb::reflectance([0.50, 0.16, 0.05]), "N-BK7", Vec::new(), 0.1)?)?);
+    parts.push(wire.round(coat(
+        crate::rgb::reflectance([0.50, 0.16, 0.05]),
+        "N-BK7",
+        Vec::new(),
+        0.1,
+    )?)?);
     let mut frame = Surf::default();
     for y in [foot + 0.0205, foot + 0.0775] {
-        frame.add(Surf::block(v(-0.0390, y, -0.0400), v(0.0390, y + 0.002, 0.0400), 5e-4));
+        frame.add(Surf::block(
+            v(-0.0390, y, -0.0400),
+            v(0.0390, y + 0.002, 0.0400),
+            5e-4,
+        ));
     }
     parts.push(frame.with(plastic([0.05, 0.05, 0.055], 732)?)?);
     // Clamps with bolts.
     let mut clamp = Surf::default();
     for z in [-0.5 * d - 0.0032, 0.5 * d + 2e-4] {
         for y in [foot + 0.002, foot + 0.084] {
-            clamp.add(Surf::block(v(-0.064, y, z), v(0.064, y + 0.014, z + 0.003), 4e-4));
+            clamp.add(Surf::block(
+                v(-0.064, y, z),
+                v(0.064, y + 0.014, z + 0.003),
+                4e-4,
+            ));
         }
     }
     for z in [-0.5 * d - 0.02, 0.5 * d + 0.002] {
-        clamp.add(Surf::block(v(-0.064, 0.0, z), v(0.064, 0.003, z + 0.018), 4e-4));
-        let back = if z < 0.0 { -0.5 * d - 0.0032 } else { 0.5 * d + 2e-4 };
-        clamp.add(Surf::block(v(-0.064, 0.0, back), v(0.064, 0.020, back + 0.003), 4e-4));
+        clamp.add(Surf::block(
+            v(-0.064, 0.0, z),
+            v(0.064, 0.003, z + 0.018),
+            4e-4,
+        ));
+        let back = if z < 0.0 {
+            -0.5 * d - 0.0032
+        } else {
+            0.5 * d + 2e-4
+        };
+        clamp.add(Surf::block(
+            v(-0.064, 0.0, back),
+            v(0.064, 0.020, back + 0.003),
+            4e-4,
+        ));
     }
     for x in [-0.052, 0.052] {
         for y in [foot + 0.009, foot + 0.091] {
@@ -673,7 +763,7 @@ pub(crate) const PERSISTENT_RING: Phenomenon = Phenomenon {
     label: "流れ続ける超伝導の輪",
     group: Group::Electric,
     terms: &["PH-07-010"],
-    about: "液体窒素に漬けた超伝導体の黒い輪。磁石の中で冷やしてから磁石をどけると、輪を貫く磁束が残り、電池がないのに百アンペアほどの電流が流れ続ける。まわりの方位磁針は、輪の電流が作る磁場と地磁気を足した向きをさす（赤い側が N）。遠い磁針ほど北に近い。温度が臨界温度を越えると電流は 0 になり、すべて北をさす。電流は磁束÷輪のインダクタンス、磁場はビオ・サバールの式。材料が流せる電流の上限は代表値（照合していない）。液体窒素の面は水の屈折率で描き、霧は描かない。磁針どうしの影響は省く",
+    about: "液体窒素に漬けた超伝導体の黒い輪。磁石の中で冷やしてから磁石をどけると、輪を貫く磁束が残り、電池がないのに百アンペアほどの電流が流れ続ける。まわりの方位磁針は、輪の電流が作る磁場と地磁気を足した向きをさす（赤い側が N）。遠い磁針ほど北に近い。温度が臨界温度を越えると電流は 0 になり、すべて北をさす。電流は磁束÷輪のインダクタンス、磁場はビオ・サバールの式。材料が流せる電流の上限は代表値（照合していない）。液体窒素は面の反射（屈折率 1.2、照合していない）だけを描き、光の折れ曲がりと霧は省く。磁針どうしの影響は省く",
     inputs: &[
         input("field", "冷やすときの磁場", "mT", 5.0, 0.0, 500.0),
         input("temperature", "輪の温度", "K", 77.0, 4.0, 300.0),
@@ -691,14 +781,14 @@ pub(crate) const TOURMALINE: Phenomenon = Phenomenon {
     label: "粉をまぶした電気石",
     group: Group::Electric,
     terms: &["PH-07-044"],
-    about: "温めた電気石が冷えると、結晶の両端に反対の電気が現れる（焦電効果）。布でこして互いにこすれた 2 種の粉をふりかけると、負に帯電した黄色い硫黄は正の端に、正に帯電した赤い鉛丹は負の端に付き、まん中には付かない（クントの方法）。粉の量は、端の電荷（焦電係数×温度の変化、空気の絶縁が耐える 27 µC/m² まで）が作る電場を粉の電荷が打ち消すまで付くとして計算する。焦電係数 4 µC/(m² K)、粉の電荷 1 mC/kg、粉と石の色は代表値（照合していない）。粉の位置と紙に落ちた粉は乱数",
+    about: "温めた電気石が冷えると、結晶の両端に反対の電気が現れる（焦電効果）。布でこして互いにこすれた 2 種の粉をふりかけると、負に帯電した黄色い硫黄は正の端に、正に帯電した赤い鉛丹は負の端に付き、まん中には付かない（クントの方法）。粉の量は、端の電荷（焦電係数×温度の変化、空気の絶縁が耐える 27 µC/m² まで）が作る電場を粉の電荷が打ち消すまで付くとして計算する。焦電係数 4 µC/(m² K)、粉の電荷 1 mC/kg、粉の粒の大きさ、粉と石の色は代表値（照合していない）。粉の位置と紙に落ちた粉は乱数",
     inputs: &[
         input("cooling", "下がった温度", "K", 60.0, -200.0, 200.0),
         input("coefficient", "焦電係数", "µC/(m² K)", 4.0, 0.0, 800.0),
         SEED,
     ],
     duration: None,
-    view: View::new([0.02, 0.105, 0.135], [0.0, 0.006, 0.0], 36.0, Light::Void),
+    view: View::new([0.015, 0.080, 0.105], [0.0, 0.007, 0.0], 40.0, Light::Void),
     build: tourmaline,
 };
 
@@ -714,7 +804,7 @@ pub(crate) const NICKEL_FRINGES: Phenomenon = Phenomenon {
         input("volts", "セラミックの電圧の最大", "V", 1000.0, 0.0, 3000.0),
         input("spread", "光の広がり", "rad", 0.12, 0.01, 0.3),
         input("power", "レーザーの強さ", "mW", 5.0, 0.0, 100.0),
-        input("room", "部屋の明るさ", "cd/m²", 12.0, 0.0, 200.0),
+        input("room", "部屋の明るさ", "cd/m²", 40.0, 0.0, 200.0),
     ],
     duration: Some(10.0),
     view: View::new([0.20, 0.27, 0.50], [0.0, 0.055, 0.02], 40.0, Light::Void),
@@ -781,7 +871,10 @@ mod tests {
         assert!((2.0 * shift / 632.8e-9 + 12.64).abs() < 0.01, "{shift:e}");
         let run = nickel_loop(6000.0).unwrap();
         let (rest, force) = run.remanence_and_coercivity().unwrap();
-        assert!(rest.value() > 0.1 * 4.9e5 && force.value().abs() > 100.0, "{rest:?} {force:?}");
+        assert!(
+            rest.value() > 0.1 * 4.9e5 && force.value().abs() > 100.0,
+            "{rest:?} {force:?}"
+        );
     }
 
     /// Silicon steel loses 1 to 5 W/kg at 1.5 T and 50 Hz (class of ordinary sheets; unverified). The area of the loop is
@@ -792,7 +885,10 @@ mod tests {
         let loss = run.loss_density().value().abs();
         let (_, force) = run.remanence_and_coercivity().unwrap();
         let top = MU_0 * run.ascending_m.last().unwrap().value();
-        assert!(loss < 4.0 * top * force.value().abs() * 1.05, "{loss} {top} {force:?}");
+        assert!(
+            loss < 4.0 * top * force.value().abs() * 1.05,
+            "{loss} {top} {force:?}"
+        );
         let per_kg = loss * 50.0 / 7650.0;
         assert!((1.0..5.0).contains(&per_kg), "{per_kg} W/kg at {top} T");
         assert_eq!(core_heat(0.0, 60.0, (1.0, 1.0), 10.0, 22.0), 22.0);

@@ -14,15 +14,29 @@ use crate::{Cx, Group, Parts, Phenomenon, input};
 /// Scattering of an ion with `s = sin θ / λ` (1/Å), in electrons: sums of four Gaussians (Cromer and Mann 1968; numbers
 /// from memory, checked only by their sums 10 and 18).
 fn form(a: [f64; 4], b: [f64; 4], c: f64, s2: f64) -> f64 {
-    c + a.iter().zip(b).map(|(a, b)| a * (-b * s2).exp()).sum::<f64>()
+    c + a
+        .iter()
+        .zip(b)
+        .map(|(a, b)| a * (-b * s2).exp())
+        .sum::<f64>()
 }
 
 fn sodium(s2: f64) -> f64 {
-    form([3.2565, 3.9362, 1.3998, 1.0032], [2.6671, 6.1153, 0.2001, 14.039], 0.4040, s2)
+    form(
+        [3.2565, 3.9362, 1.3998, 1.0032],
+        [2.6671, 6.1153, 0.2001, 14.039],
+        0.4040,
+        s2,
+    )
 }
 
 fn chlorine(s2: f64) -> f64 {
-    form([18.2915, 7.2084, 6.5337, 2.3386], [0.0066, 1.1717, 19.5424, 60.4486], -16.378, s2)
+    form(
+        [18.2915, 7.2084, 6.5337, 2.3386],
+        [0.0066, 1.1717, 19.5424, 60.4486],
+        -16.378,
+        s2,
+    )
 }
 
 /// Edge of the cell of rock salt, Å, and its density, kg/m³.
@@ -31,22 +45,26 @@ const DENSITY: f64 = 2165.0;
 /// Speeds of sound along and across, m/s (from the elastic constants 48.7 and 12.7 GPa; unverified).
 const SOUND: [f64; 2] = [4740.0, 2420.0];
 
-/// Square of the structure factor of rock salt with `4` molecules in the cell; none for mixed indices.
-fn structure(h: [i32; 3], s2: f64) -> f64 {
+/// Square of the structure factor of rock salt with 4 molecules in the cell, whose sodium and chlorine have the temperature
+/// factors `b` (Å²); none for mixed indices.
+fn structure(h: [i32; 3], s2: f64, b: [f64; 2]) -> f64 {
     let odd = h.map(|x| x.rem_euclid(2));
     if odd[0] != odd[1] || odd[1] != odd[2] {
         return 0.0;
     }
     let sign = if odd[0] == 0 { 1.0 } else { -1.0 };
-    (4.0 * (chlorine(s2) + sign * sodium(s2))).powi(2)
+    (4.0 * (chlorine(s2) * (-b[1] * s2).exp() + sign * sodium(s2) * (-b[0] * s2).exp())).powi(2)
 }
 
-/// Temperature factor `B` (Å²) of Debye's model, `B = 6 h² / (M k Θ) (φ(x)/x + 1/4)`, `x = Θ/T`, with the mean mass
-/// 29.2 u and `Θ` = 321 K.
+/// Mass (u) and Debye temperature (K) of sodium and chlorine in rock salt, the latter from the shaking that powder
+/// diffraction shows: 305 ± 17 and 257 ± 9 K (SrRietveld, arXiv:1006.0435).
+const IONS: [[f64; 2]; 2] = [[22.990, 305.0], [35.453, 257.0]];
+
+/// Temperature factor `B` (Å²) of Debye's model, `B = 6 h² / (M k Θ) (φ(x)/x + 1/4)`, `x = Θ/T`.
 ///
 /// Terms: PH-22-002
-fn shaking(kelvin: f64) -> Result<f64, String> {
-    let (h, k, mass, debye) = (6.626_07e-34, 1.380_649e-23, 29.22 * 1.660_54e-27, 321.0);
+fn shaking([mass, debye]: [f64; 2], kelvin: f64) -> f64 {
+    let (h, k, mass) = (6.626_07e-34, 1.380_649e-23, mass * 1.660_54e-27);
     let x = debye / kelvin;
     // φ(x) = (1/x) ∫ t / (eᵗ − 1) dt.
     let n = 400;
@@ -57,7 +75,7 @@ fn shaking(kelvin: f64) -> Result<f64, String> {
         })
         .sum::<f64>()
         / f64::from(n);
-    Ok(6.0 * h * h / (mass * k * debye) * (sum / x + 0.25) * 1e20)
+    6.0 * h * h / (mass * k * debye) * (sum / x + 0.25) * 1e20
 }
 
 /// Energy of the rays of a tube at `kilovolts` per Å of wavelength (Kramers), weakened by a millimetre of the salt.
@@ -78,7 +96,7 @@ struct Spot {
 
 /// Spots of the crystal with an axis along the beam: each set of planes picks its own wavelength out of the white beam.
 /// The strength goes as `|F|² λ⁴ I(λ) / 2 V sin²θ` (kinematic).
-fn laue(kilovolts: f64, distance: f64, b: f64) -> Vec<Spot> {
+fn laue(kilovolts: f64, distance: f64, b: [f64; 2]) -> Vec<Spot> {
     let volume = CELL.powi(3);
     let mut out = Vec::new();
     let most = 12i32;
@@ -90,7 +108,7 @@ fn laue(kilovolts: f64, distance: f64, b: f64) -> Vec<Spot> {
                 let lambda = -2.0 * f64::from(l) / CELL / g2;
                 let light = tube(kilovolts, lambda);
                 let s2 = 0.25 * g2;
-                let f2 = structure([h, k, l], s2) * (-2.0 * b * s2).exp();
+                let f2 = structure([h, k, l], s2, b);
                 let forward = 1.0 / lambda + f64::from(l) / CELL;
                 if light <= 0.0 || f2 <= 0.0 || forward <= 0.05 / lambda {
                     continue;
@@ -114,7 +132,7 @@ fn laue(kilovolts: f64, distance: f64, b: f64) -> Vec<Spot> {
 /// `|F|² (Q·e)² kT / (M v² q²)`, M the mass of a cell.
 ///
 /// Terms: PH-22-002
-fn between(kilovolts: f64, distance: f64, b: f64, kelvin: f64, at: [f64; 2]) -> f64 {
+fn between(kilovolts: f64, distance: f64, b: [f64; 2], kelvin: f64, at: [f64; 2]) -> f64 {
     let out = v(at[0], at[1], distance).normalized();
     let mass = DENSITY * (CELL * 1e-10).powi(3);
     let heat = 1.380_649e-23 * kelvin / mass;
@@ -128,9 +146,8 @@ fn between(kilovolts: f64, distance: f64, b: f64, kelvin: f64, at: [f64; 2]) -> 
             let lambda = lo + step * (f64::from(i) + 0.5);
             // Q in units of the edge of the reciprocal cell.
             let q = (out - v(0.0, 0.0, 1.0)) * (CELL / lambda);
-            let near = |shift: f64| {
-                [q.x, q.y, q.z].map(|x| 2.0 * (0.5 * (x - shift)).round() + shift)
-            };
+            let near =
+                |shift: f64| [q.x, q.y, q.z].map(|x| 2.0 * (0.5 * (x - shift)).round() + shift);
             let far = |g: [f64; 3]| q - v(g[0], g[1], g[2]);
             let (a, c) = (near(0.0), near(1.0));
             let g = if far(a).norm() < far(c).norm() { a } else { c };
@@ -145,7 +162,8 @@ fn between(kilovolts: f64, distance: f64, b: f64, kelvin: f64, at: [f64; 2]) -> 
             let wave = heat * (along / SOUND[0].powi(2) + across / SOUND[1].powi(2)) / d2;
             let s2 = 0.25 * q2 / (CELL * CELL);
             let cos = out.z;
-            structure(g.map(|x| x as i32), s2) * (-2.0 * b * s2).exp() * wave
+            structure(g.map(|x| x as i32), s2, b)
+                * wave
                 * tube(kilovolts, lambda)
                 * 0.5
                 * (1.0 + cos * cos)
@@ -157,7 +175,7 @@ fn between(kilovolts: f64, distance: f64, b: f64, kelvin: f64, at: [f64; 2]) -> 
 fn laue_film(cx: &Cx) -> Result<Parts, String> {
     let kelvin = 273.15 + cx.get("celsius");
     let (kilovolts, distance) = (cx.get("voltage"), cx.get("distance"));
-    let b = shaking(kelvin)?;
+    let b = IONS.map(|i| shaking(i, kelvin));
     let side = 0.10;
     let n = 1200usize;
     let mm = |i: usize| 1e3 * side * ((i as f64 + 0.5) / n as f64 - 0.5);
@@ -180,7 +198,11 @@ fn laue_film(cx: &Cx) -> Result<Parts, String> {
         // Spots are drawn out along the radius by the slanting film.
         let cos = distance / r.hypot(distance);
         let (a, c) = (wide / cos, wide);
-        let (ux, uy) = if r > 0.0 { (s.at[0] / r, s.at[1] / r) } else { (1.0, 0.0) };
+        let (ux, uy) = if r > 0.0 {
+            (s.at[0] / r, s.at[1] / r)
+        } else {
+            (1.0, 0.0)
+        };
         // Power per steradian: the spot covers π a c (mm²) of the film.
         let peak = s.power / (PI * a * c * cos / (distance / cos).powi(2));
         let reach = (3.0 * a / (1e3 * side) * n as f64).ceil() as i64 + 1;
@@ -243,13 +265,13 @@ pub(crate) const LAUE_FILM: Phenomenon = Phenomenon {
     label: "岩塩の X 線の斑点とにじみ",
     group: Group::Electric,
     terms: &["PH-22-002"],
-    about: "いろいろな波長を含む X 線の細い束を岩塩の結晶に当て、後ろのフィルムに写したもの（黒いほど強い。まん中は鉛の円板の影）。きちんと並んだ原子は決まった向きだけに X 線を返し、4 回対称の斑点になる。原子は熱で波のように揺れている（格子振動）ので、斑点は弱まり、まわりと間に淡いにじみが出る。温度を上げるとにじみが濃く、遠い斑点が薄くなる。斑点の位置と強さは運動学的な回折の式、揺れはデバイの模型、にじみは長い音波による 1 回の散乱で計算する。原子の散乱の数・音の速さ・吸収は照合していない。コンプトン散乱は省く",
+    about: "いろいろな波長を含む X 線の細い束を岩塩の結晶に当て、後ろのフィルムに写したもの（黒いほど強い。まん中は鉛の円板の影）。きちんと並んだ原子は決まった向きだけに X 線を返し、4 回対称の斑点になる。原子は熱で波のように揺れている（格子振動）ので、斑点は弱まり、まわりと間に淡いにじみが出る。温度を上げるとにじみが濃く、遠い斑点が薄くなる。斑点の位置と強さは運動学的な回折の式、揺れは粉末回折で測ったデバイ温度（Na 305 K、Cl 257 K）の模型、にじみは長い音波による 1 回の散乱で計算する。原子の散乱の数・音の速さ・吸収は照合していない。コンプトン散乱は省く",
     inputs: &[
         input("celsius", "結晶の温度", "°C", 20.0, -200.0, 700.0),
         input("voltage", "管電圧", "kV", 50.0, 20.0, 100.0),
         input("distance", "結晶からフィルムまで", "mm", 45.0, 20.0, 200.0),
         input("beam", "X 線の束の太さ", "mm", 0.9, 0.2, 4.0),
-        input("exposure", "写した時間（10 のべき）", "1", -0.5, -6.0, 6.0),
+        input("exposure", "写した時間（10 のべき）", "1", -1.8, -6.0, 6.0),
         input("box", "光る箱の輝度", "cd/m²", 2000.0, 100.0, 6000.0),
     ],
     duration: None,
@@ -261,13 +283,15 @@ pub(crate) const LAUE_FILM: Phenomenon = Phenomenon {
 mod tests {
     use super::*;
 
-    /// Rock salt at room temperature has B near 1.5 Å² (1.4 to 1.7 in the literature; unverified), and at high
-    /// temperature B is proportional to T.
+    /// Mean squares of the shaking at 295 K that Butt et al. (1973) list, as quoted in arXiv:1006.0435: 229 pm² for sodium
+    /// (printed "22.9") and 189 pm² for chlorine; `B = 8 π² U`. At high temperature B is proportional to T.
     #[test]
     fn atoms_shake() {
-        let b = shaking(293.0).unwrap();
-        assert!((1.2..1.8).contains(&b), "{b}");
-        let ratio = shaking(2000.0).unwrap() / shaking(1000.0).unwrap();
+        for (ion, u) in IONS.into_iter().zip([0.0229, 0.0189]) {
+            let ratio = shaking(ion, 295.0) / (8.0 * PI * PI * u);
+            assert!((ratio - 1.0).abs() < 0.12, "{ratio}");
+        }
+        let ratio = shaking(IONS[0], 2000.0) / shaking(IONS[0], 1000.0);
         assert!((ratio - 2.0).abs() < 0.03, "{ratio}");
     }
 
@@ -277,7 +301,7 @@ mod tests {
         assert!((sodium(0.0) - 10.0).abs() < 0.01 && (chlorine(0.0) - 18.0).abs() < 0.01);
         let at = |h: [i32; 3]| {
             let g2: i32 = h.iter().map(|x| x * x).sum();
-            structure(h, 0.25 * f64::from(g2) / (CELL * CELL))
+            structure(h, 0.25 * f64::from(g2) / (CELL * CELL), [0.0; 2])
         };
         assert!(at([2, 0, 0]) > 10.0 * at([1, 1, 1]) && at([1, 0, 0]) == 0.0);
         // Each spot obeys Bragg's law: tan 2θ from the place, sin θ from the planes.
@@ -287,7 +311,7 @@ mod tests {
         let sin = 0.5 * lambda * g2.sqrt();
         assert!((sin - 0.5f64.sqrt()).abs() < 1e-12 && g[1] == 0.0);
         // Fourfold symmetry of the picture.
-        let spots = laue(50.0, 45.0, 1.5);
+        let spots = laue(50.0, 45.0, [1.6, 1.5]);
         for s in &spots {
             assert!(spots.iter().any(|o| {
                 (o.at[0] + s.at[1]).abs() < 1e-9
@@ -296,8 +320,8 @@ mod tests {
             }));
         }
         let (a, b) = (
-            between(50.0, 45.0, 1.5, 300.0, [11.0, 7.0]),
-            between(50.0, 45.0, 1.5, 600.0, [-7.0, 11.0]),
+            between(50.0, 45.0, [1.6, 1.5], 300.0, [11.0, 7.0]),
+            between(50.0, 45.0, [1.6, 1.5], 600.0, [-7.0, 11.0]),
         );
         assert!((b / a - 2.0).abs() < 1e-6, "{a} {b}");
     }

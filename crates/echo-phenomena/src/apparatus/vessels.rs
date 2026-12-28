@@ -50,23 +50,27 @@ fn reactor_pool(cx: &Cx) -> Result<Parts, String> {
         .map_err(text)?;
     let within = |l: Length| Length::new(l.value().clamp(400e-9, 700e-9));
     let swallowed = rgb::sampled(|l| table.eval(within(l)));
-    let scattered = rgb::sampled(|l| {
-        WaterBody::pure_water(within(l), 20.0).map_or(f64::NAN, |w| w.b())
-    });
+    let scattered =
+        rgb::sampled(|l| WaterBody::pure_water(within(l), 20.0).map_or(f64::NAN, |w| w.b()));
     let (r, deep) = (1.15, 5.0);
     let (low, high) = (-4.6, -3.9);
     let half = 0.24;
-    let field = tabulate(v(-0.6, low - 0.35, -0.6), v(0.6, high + 0.35, 0.6), 61, |p| {
-        // Outside the bundle the light falls off with a length of 7 cm (gamma rays that reach the water).
-        let out = |x: f64, h: f64| (x.abs() - h).max(0.0);
-        let d = v(
-            out(p.x, half),
-            out(p.y - 0.5 * (low + high), 0.5 * (high - low)),
-            out(p.z, half),
-        )
-        .norm();
-        (-d / 0.07).exp()
-    })?;
+    let field = tabulate(
+        v(-0.6, low - 0.35, -0.6),
+        v(0.6, high + 0.35, 0.6),
+        61,
+        |p| {
+            // Outside the bundle the light falls off with a length of 7 cm (gamma rays that reach the water).
+            let out = |x: f64, h: f64| (x.abs() - h).max(0.0);
+            let d = v(
+                out(p.x, half),
+                out(p.y - 0.5 * (low + high), 0.5 * (high - low)),
+                out(p.z, half),
+            )
+            .norm();
+            (-d / 0.07).exp()
+        },
+    )?;
     let field = Arc::new(field);
     let glow = cloud((*field).clone(), flat(0.0), flat(0.0), phases::hg(0.0)?)?
         .with_emission(VolumeEmission::Field(field, light));
@@ -76,7 +80,11 @@ fn reactor_pool(cx: &Cx) -> Result<Parts, String> {
     let round = |r: f64, y0: f64, y1: f64, inwards: bool| {
         Surf::grid(180, 24, true, move |u, w| {
             let (s, c) = (2.0 * PI * u).sin_cos();
-            let y = if inwards { y1 + (y0 - y1) * w } else { y0 + (y1 - y0) * w };
+            let y = if inwards {
+                y1 + (y0 - y1) * w
+            } else {
+                y0 + (y1 - y0) * w
+            };
             v(r * c, y, -r * s)
         })
     };
@@ -104,9 +112,18 @@ fn reactor_pool(cx: &Cx) -> Result<Parts, String> {
     for i in 0..9i32 {
         for k in 0..9i32 {
             let (x, z) = (0.052 * f64::from(i - 4), 0.052 * f64::from(k - 4));
-            rods.add(Surf::tube(&[v(x, low, z), v(x, high - 0.05, z)], 24, |_| 0.0185));
+            rods.add(Surf::tube(
+                &[v(x, low, z), v(x, high - 0.05, z)],
+                24,
+                |_| 0.0185,
+            ));
             caps.add(Surf::tube(
-                &[v(x, high - 0.05, z), v(x, high - 0.01, z), v(x, high + 0.02, z), v(x, high + 0.045, z)],
+                &[
+                    v(x, high - 0.05, z),
+                    v(x, high - 0.01, z),
+                    v(x, high + 0.02, z),
+                    v(x, high + 0.045, z),
+                ],
                 16,
                 |j| [0.0185, 0.012, 0.008, 0.005][j],
             ));
@@ -115,7 +132,12 @@ fn reactor_pool(cx: &Cx) -> Result<Parts, String> {
     let mut steel = Surf::default();
     let e = 0.29;
     for y in [low - 0.03, high - 0.10] {
-        for (a, b, c, d) in [(-e, e, -e, -e + 0.03), (-e, e, e - 0.03, e), (-e, -e + 0.03, -e, e), (e - 0.03, e, -e, e)] {
+        for (a, b, c, d) in [
+            (-e, e, -e, -e + 0.03),
+            (-e, e, e - 0.03, e),
+            (-e, -e + 0.03, -e, e),
+            (e - 0.03, e, -e, e),
+        ] {
             steel.add(Surf::block(v(a, y, c), v(b, y + 0.03, d), 0.002));
         }
     }
@@ -123,7 +145,12 @@ fn reactor_pool(cx: &Cx) -> Result<Parts, String> {
         steel.add(rod(v(x, -deep, z), v(x, high - 0.08, z), 0.016));
     }
     let mut guides = Surf::default();
-    for (x, z, q) in [(0.13, 0.026, 0.017), (-0.13, 0.078, 0.017), (0.026, -0.13, 0.017), (-0.42, -0.30, 0.04)] {
+    for (x, z, q) in [
+        (0.13, 0.026, 0.017),
+        (-0.13, 0.078, 0.017),
+        (0.026, -0.13, 0.017),
+        (-0.42, -0.30, 0.04),
+    ] {
         guides.add(rod(v(x, high, z), v(x, 0.55, z), q));
     }
     // Bridge across the pool that carries them.
@@ -131,7 +158,11 @@ fn reactor_pool(cx: &Cx) -> Result<Parts, String> {
     bridge.add(Surf::block(v(-1.6, 0.55, 0.12), v(1.6, 0.60, 0.18), 0.004));
     for x in [-1.5, 1.44] {
         for z in [-0.42, 0.12] {
-            bridge.add(Surf::block(v(x, -0.02, z), v(x + 0.06, 0.55, z + 0.06), 0.004));
+            bridge.add(Surf::block(
+                v(x, -0.02, z),
+                v(x + 0.06, 0.55, z + 0.06),
+                0.004,
+            ));
         }
     }
     let nits = cx.get("room");
@@ -146,7 +177,7 @@ fn reactor_pool(cx: &Cx) -> Result<Parts, String> {
             steel.with(metal("Al", 0.3)?)?,
             guides.round(metal("Al", 0.25)?)?,
             bridge.with(matte([0.50, 0.36, 0.05]))?,
-            panel(v(-3.0, 5.0, -2.5), v(0.0, 0.0, 0.0), 1.0, 12.0 * nits)?,
+            panel(v(2.5, 5.0, 3.5), v(0.0, 0.0, 0.0), 1.0, 12.0 * nits)?,
         ],
         volumes: vec![water, glow],
         ..Parts::default()
@@ -209,15 +240,24 @@ fn fusion_vessel(cx: &Cx) -> Result<Parts, String> {
         let threads = 1.0 + 0.5 * noise(seed, v(7.0 * q.cos(), 7.0 * q.sin(), 30.0 * cx.time), 3);
         // More gas comes back from the plates at the bottom.
         let floor = 1.0 + 7.0 * (-((p.y + 0.90 * TALL) / 0.14).powi(2)).exp();
-        let inner = 1.0 + 0.8 * f64::from(u8::from(r < MAJOR)) * (1.0 - (p.y / TALL).powi(2)).max(0.0);
+        let inner =
+            1.0 + 0.8 * f64::from(u8::from(r < MAJOR)) * (1.0 - (p.y / TALL).powi(2)).max(0.0);
         (-0.5 * ((s - edge) / 0.045).powi(2)).exp() * threads.max(0.1) * floor * inner
     })?;
     let step = (2.0 * hi.x / 180.0).powi(3);
     let whole = field.nodes().map(|(_, x)| x).sum::<f64>() * step;
-    // Lines of hydrogen and deuterium: 656, 486, 434 and 410 nm. Ratios for an edge that ionises (representative).
+    // Lines of hydrogen and deuterium: 656, 486, 434 and 410 nm. Then carbon from the tiles (465 and 514 nm) and helium (588 nm). Ratios are representative (unverified).
     let light = lines(
         watts / whole / (4.0 * PI),
-        &[(656.3, 1.0), (486.1, 0.20), (434.0, 0.07), (410.2, 0.03)],
+        &[
+            (656.3, 1.0),
+            (486.1, 0.20),
+            (434.0, 0.07),
+            (410.2, 0.03),
+            (464.7, 0.12),
+            (514.0, 0.08),
+            (587.6, 0.06),
+        ],
     );
     let field = Arc::new(field);
     let glow = cloud((*field).clone(), flat(0.0), flat(0.0), phases::hg(0.0)?)?
@@ -249,7 +289,8 @@ fn fusion_vessel(cx: &Cx) -> Result<Parts, String> {
             let gap = x.min(1.0 - x).min(y.min(1.0 - y));
             // Dark gap, and a bolt hole in the middle.
             let hole = (x - 0.5).hypot((y - 0.5) * 1.0) < 0.07;
-            let grey = 0.13 * (1.0 + 0.35 * noise(21, cell, 1) + 0.25 * noise(22, v(a * 1.3, b * 1.3, 0.0), 4));
+            let grey = 0.13
+                * (1.0 + 0.35 * noise(21, cell, 1) + 0.25 * noise(22, v(a * 1.3, b * 1.3, 0.0), 4));
             let k = if gap < 0.022 || hole { 0.015 } else { grey };
             [k, 0.97 * k, 0.94 * k]
         },
@@ -262,7 +303,12 @@ fn fusion_vessel(cx: &Cx) -> Result<Parts, String> {
         let out = v(a.cos(), 0.0, a.sin());
         let r = section(1.07, 0.0).0;
         let foot = out * (r + 0.02);
-        dark.add(super::kit::turned(foot, out * -1.0, &[(0.15, 0.05), (0.0, 0.05)], 72));
+        dark.add(super::kit::turned(
+            foot,
+            out * -1.0,
+            &[(0.15, 0.05), (0.0, 0.05)],
+            72,
+        ));
         frames.add(super::kit::turned(
             foot,
             out * -1.0,
@@ -271,7 +317,11 @@ fn fusion_vessel(cx: &Cx) -> Result<Parts, String> {
         ));
     }
     Ok(Parts {
-        primitives: vec![picture, dark.with(matte([0.004; 3]))?, frames.with(metal("Fe", 0.3)?)?],
+        primitives: vec![
+            picture,
+            dark.with(matte([0.004; 3]))?,
+            frames.with(metal("Fe", 0.3)?)?,
+        ],
         volumes: vec![glow],
         ..Parts::default()
     })
@@ -284,12 +334,19 @@ pub(crate) const REACTOR_POOL: Phenomenon = Phenomenon {
     terms: &["PH-02-027", "PH-08-066"],
     about: "研究用の炉を水のプールの上から見る。核分裂とその生成物から出る速い電子が、水の中の光より速く走って青い光を出す（チェレンコフ光）。2 秒で止めると光は急に弱まるが、生成物の崩壊が続くので、弱い光がゆっくり消えずに残る。見た目だけの場面で、電子の数と残る割合（1 秒後に 6 %、時間の −0.2 乗で減る。どちらも代表値で照合していない）は入力で与え、炉の働きや燃料は計算しない。光の色はフランク・タムの式、水の吸収は測定値。棒や台の形は一般的な見た目をまねたもの",
     inputs: &[
-        input("electrons", "速い電子の数（10 のべき）", "1/(m³ s)", 17.5, 12.0, 21.0),
+        input(
+            "electrons",
+            "速い電子の数（10 のべき）",
+            "1/(m³ s)",
+            17.5,
+            12.0,
+            21.0,
+        ),
         input("rest", "止めて 1 秒後に残る割合", "%", 6.0, 0.0, 100.0),
-        input("room", "部屋の明るさ", "cd/m²", 1.0, 0.0, 200.0),
+        input("room", "部屋の明るさ", "cd/m²", 0.4, 0.0, 200.0),
     ],
     duration: Some(12.0),
-    view: View::new([0.25, 1.75, 1.75], [0.0, -1.15, -0.05], 50.0, Light::Void),
+    view: View::new([0.20, 2.40, 1.10], [0.0, -1.0, 0.08], 46.0, Light::Void),
     build: reactor_pool,
 };
 
@@ -298,13 +355,13 @@ pub(crate) const FUSION_VESSEL: Phenomenon = Phenomenon {
     label: "核融合の実験装置の中の光",
     group: Group::Electric,
     terms: &["PH-02-028"],
-    about: "磁場で浮かせた 1 億度の水素の気体を入れる、輪の形の容器の中。中心の熱い所は原子核と電子がばらばらで、目に見える光をほとんど出さず透明に見える。桃色に光るのは、冷たい水素が触れる縁と、下の受け板のまわりだけ。核融合そのもの（中性子とヘリウム）は目に見えない。見た目だけの場面で、光の量・縁の厚さ・筋の模様・点灯の時間は入力か決めた値（照合していない）で与え、反応や閉じ込めは計算しない。色は水素の線、筋は磁力線の向きに沿う乱数",
+    about: "磁場で浮かせた 1 億度の水素の気体を入れる、輪の形の容器の中。中心の熱い所は原子核と電子がばらばらで、目に見える光をほとんど出さず透明に見える。桃色に光るのは、冷たい水素が触れる縁と、下の受け板のまわりだけ。核融合そのもの（中性子とヘリウム）は目に見えない。見た目だけの場面で、光の量・縁の厚さ・筋の模様・点灯の時間は入力か決めた値（照合していない）で与え、反応や閉じ込めは計算しない。色は水素の線と、壁の炭素・ヘリウムの弱い線（強さの比は代表値）、筋は磁力線の向きに沿う乱数",
     inputs: &[
         input("light", "見える光の量", "kW", 5.0, 0.0, 1000.0),
         input("long", "光っている時間", "s", 5.0, 0.3, 100.0),
     ],
     duration: Some(5.0),
-    view: View::new([1.95, 0.10, 0.75], [-0.35, -0.12, -1.75], 74.0, Light::Void),
+    view: View::new([2.10, 0.12, 0.85], [-0.30, -0.10, -1.90], 70.0, Light::Void),
     build: fusion_vessel,
 };
 
@@ -327,7 +384,11 @@ mod tests {
         for s in [0.3, 0.7, 0.95] {
             for i in 0..12 {
                 let (r, y) = section(s, 0.1 + 2.0 * PI * f64::from(i) / 12.0);
-                assert!((size_at(r, y) - s).abs() < 1e-3, "{s} {i} {}", size_at(r, y));
+                assert!(
+                    (size_at(r, y) - s).abs() < 1e-3,
+                    "{s} {i} {}",
+                    size_at(r, y)
+                );
             }
         }
         assert_eq!(shot(0.0, 5.0), 0.0);
