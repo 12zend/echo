@@ -24,11 +24,15 @@
 //! Terms: PH-08-051, PH-08-085, PH-08-087, PH-08-038
 
 use std::path::Path;
+use std::sync::Arc;
 
+use echo_core::formula::{Builder, One, Op, Two};
 use echo_core::math::Vec3;
 use echo_core::spectral::{SampledWavelengths, Spectrum};
 use echo_core::units::{Length, SpectralRadiance};
 use echo_light::geometry::{Plane, Shape, Sphere};
+use echo_light::integrator::extended::grain::Grain;
+use echo_light::integrator::extended::surface::{Extended, Real};
 use echo_light::integrator::light::{CameraConnector, LightConfig, Sensor, render_light};
 use echo_light::integrator::{
     Camera, Material, PathConfig, Primitive, Scene, SpectralSurface, SunDisk, angular_radius,
@@ -231,12 +235,52 @@ fn light_config() -> LightConfig {
 /// class would show up.
 #[test]
 fn split_matches_unidirectional_by_region() {
+    assert_split_matches(&split_scene(0.2));
+}
+
+/// Test 1 on a floor whose colour, gloss and slope change from place to place: the light
+/// tracer ends on extended surfaces with the response that the path tracer gives them.
+#[test]
+fn split_matches_unidirectional_on_extended_surfaces() {
+    // `middle + height·sin(turns·input)`; the sine of a formula takes degrees.
+    let wave = |middle: f64, height: f64, input: u8, turns: f64| {
+        let mut b = Builder::new();
+        for op in [
+            Op::Input(input),
+            Op::Const(turns),
+            Op::Two(Two::Mul),
+            Op::One(One::Sin),
+            Op::Const(height),
+            Op::Two(Two::Mul),
+            Op::Const(middle),
+            Op::Two(Two::Add),
+        ] {
+            b.push(op);
+        }
+        Arc::new(b.done().expect("formula"))
+    };
+    let mut floor = Real::new(vec![flat_albedo(0.5)], Grain::even(0.0), 1.5).expect("index");
+    floor.paint = Some(wave(0.5, 0.3, 0, 200.0));
+    floor.alpha = Grain::formula(wave(0.35, 0.15, 2, 300.0), (0.1, 0.6));
+    floor.relief = Some(Grain::formula(wave(0.0, 0.05, 0, 400.0), (-1.0, 1.0)));
+    floor.through = 0.2;
+    let mut scene = split_scene(0.2);
+    let mut parts = scene.primitives().to_vec();
+    parts[0].material =
+        Material::surface(SpectralSurface::Extended(Arc::new(Extended::Real(floor))));
+    scene = Scene::new(SpectralRadiance::new(0.0));
+    for p in parts {
+        scene.push(p);
+    }
+    scene.set_sun(sun_disk(v(0.3, 1.0, 0.2).normalized(), 0.2));
+    assert_split_matches(&scene);
+}
+
+fn assert_split_matches(scene: &Scene) {
     const GRID: usize = 4;
     const SPLIT_SEEDS: u64 = 8;
-    let alpha = 0.2;
     let size = (24, 24);
     let spp = 1024;
-    let scene = split_scene(alpha);
     let eye = v(3.0, 3.0, 6.0);
     let camera = Camera::look_at(eye, v(0.0, 0.3, 0.0), v(0.0, 1.0, 0.0), 0.7);
     let connector = Pinhole::new(eye, v(0.0, 0.3, 0.0), 0.7, size);
@@ -252,10 +296,10 @@ fn split_matches_unidirectional_by_region() {
     let mut split = vec![Vec::new(); blocks];
     let mut light_only = vec![Vec::new(); blocks];
     for seed in 0..SPLIT_SEEDS {
-        let u = render(&scene, &camera, size, spp, 100 + seed, 4, &uni_cfg);
-        let p = render(&scene, &camera, size, spp, 100 + seed, 4, &split_cfg);
+        let u = render(scene, &camera, size, spp, 100 + seed, 4, &uni_cfg);
+        let p = render(scene, &camera, size, spp, 100 + seed, 4, &split_cfg);
         let l = render_light(
-            &scene,
+            scene,
             &connector,
             size,
             spp * size.0 as u32 * size.1 as u32,

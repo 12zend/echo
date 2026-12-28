@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use echo_core::formula::Formula;
 use echo_core::math::{Mat3, Vec3};
 
 use crate::volume::heterogeneous::Lattice;
@@ -89,6 +90,13 @@ pub enum ScalarField {
     },
     /// Trilinear lattice; zero outside.
     Grid(Arc<Lattice>),
+    /// Formula of `x`, `y` and `z` limited to values from 0 to `max`.
+    Formula {
+        /// Formula.
+        formula: Arc<Formula>,
+        /// Largest value.
+        max: f64,
+    },
 }
 
 impl ScalarField {
@@ -114,6 +122,7 @@ impl ScalarField {
                 table(values, (d - *axis * d.dot(*axis)).norm() / step)
             }
             Self::Grid(l) => l.trilinear(p),
+            Self::Formula { formula, max } => formula.at(&[p.x, p.y, p.z]).clamp(0.0, *max),
         }
     }
 
@@ -125,6 +134,7 @@ impl ScalarField {
                 values.iter().copied().fold(f64::NEG_INFINITY, f64::max)
             }
             Self::Grid(l) => l.max(),
+            Self::Formula { max, .. } => *max,
         }
     }
 }

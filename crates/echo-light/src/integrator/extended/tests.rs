@@ -680,6 +680,7 @@ fn real(rho: f64, index: f64, through: f64, height: f64) -> Extended {
         base: 0.3,
         terms: vec![term(0.1, 0.3)],
         range: (0.1, 0.6),
+        formula: None,
     };
     m.through = through;
     if height > 0.0 {
@@ -687,6 +688,7 @@ fn real(rho: f64, index: f64, through: f64, height: f64) -> Extended {
             base: 0.0,
             terms: vec![term(height, 0.2)],
             range: (-1.0, 1.0),
+            formula: None,
         });
     }
     Extended::Real(m)

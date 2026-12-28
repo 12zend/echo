@@ -18,6 +18,7 @@
 use std::f64::consts::PI;
 use std::sync::Arc;
 
+use echo_core::formula::Formula;
 use echo_core::math::complex::Complex64;
 use echo_core::math::{Mat3, Vec3};
 use echo_core::spectral::{LAMBDA_MAX_NM, LAMBDA_MIN_NM, Spectrum};
@@ -218,6 +219,8 @@ impl PartialEq for Regolith {
 /// Terms: PH-08-007, PH-08-083, PH-08-084, PH-08-011
 #[derive(Debug, Clone, PartialEq)]
 pub struct Real {
+    /// Reflectance as a formula of the place (`x`, `y`, `z`) and the wavelength (nm), instead of `tones`.
+    pub paint: Option<Arc<Formula>>,
     /// Reflectances that the place chooses from.
     pub tones: Vec<Spectrum>,
     /// Which: 0 is the first, 1 the last, and mixtures in between.
@@ -324,6 +327,10 @@ pub(crate) struct Placed {
     size: f64,
 }
 
+fn painted(f: &Formula, q: Vec3<f64>, lambda: Length) -> f64 {
+    f.at(&[q.x, q.y, q.z, lambda.value() * 1e9]).clamp(0.0, 1.0)
+}
+
 fn scaled(s: f64) -> Mat3<f64> {
     Mat3::from_rows([[s, 0.0, 0.0], [0.0, s, 0.0], [0.0, 0.0, s]])
 }
@@ -361,6 +368,7 @@ impl Real {
         };
         let t = pass(0.0);
         Ok(Self {
+            paint: None,
             tones,
             tone,
             index,
@@ -405,8 +413,15 @@ impl Real {
 
     /// Reflectance at a place for some wavelengths.
     pub(crate) fn colour(&self, place: &Placed, tag: u32, lambdas: &[Length; 3]) -> [f64; 3] {
-        let x = self.tone.at(place.point, tag);
-        lambdas.map(|l| self.reflectance(x, l))
+        lambdas.map(|l| self.diffuse(place.point, tag, l))
+    }
+
+    /// Reflectance of the ground at a point of the fields.
+    fn diffuse(&self, q: Vec3<f64>, tag: u32, lambda: Length) -> f64 {
+        match &self.paint {
+            Some(f) => painted(f, q, lambda),
+            None => self.reflectance(self.tone.at(q, tag), lambda),
+        }
     }
 
     fn reflectance(&self, x: f64, lambda: Length) -> f64 {
@@ -432,14 +447,21 @@ impl Real {
         let q = hit.local.map_or(hit.point, |p| p.point);
         let n2 = self.index * self.index;
         let least = if hit.coarse { 2 } else { u8::MAX };
-        let tone = self.tone.up_to(q, hit.tag, least);
+        let tone = match &self.paint {
+            Some(_) => 0.0,
+            None => self.tone.up_to(q, hit.tag, least),
+        };
         let alpha = self.alpha.up_to(q, hit.tag, least).clamp(0.02, 1.0);
         // A rough boundary lets a little more of the light from all sides in; as much must not come out.
         let k = ((8.0 * alpha) as usize).min(7);
         let even =
             self.passes[k] + (self.passes[k + 1] - self.passes[k]) * (8.0 * alpha - k as f64);
         let ground: [f64; N] = std::array::from_fn(|i| {
-            let rho = (self.reflectance(tone, hit.lambdas[i]) * hit.tint[i]).clamp(0.0, 0.999);
+            let rho = match &self.paint {
+                Some(f) => painted(f, q, hit.lambdas[i]),
+                None => self.reflectance(tone, hit.lambdas[i]),
+            };
+            let rho = (rho * hit.tint[i]).clamp(0.0, 0.999);
             if self.index > 1.0 {
                 even * rho / (n2 * (1.0 - rho * (1.0 - self.escape)))
             } else {
@@ -1164,6 +1186,15 @@ impl Extended {
         }
     }
 
+    /// Whether the light tracer can end on this surface: its lobes do not change the wavelength. Films,
+    /// gratings and sheets have no matte part.
+    pub(crate) fn is_lit_by_light_tracer(&self) -> bool {
+        matches!(
+            self,
+            Self::Real(_) | Self::Coat(_) | Self::Retro(_) | Self::Regolith(_)
+        )
+    }
+
     /// Unpolarized reflectance towards the viewer (for the emissivity).
     pub(crate) fn reflectance(&self, point: Vec3<f64>, cos: f64, lambda: Length) -> f64 {
         match self {
@@ -1188,7 +1219,7 @@ impl Extended {
             Self::Retro(r) => r.albedo.eval(lambda),
             Self::Sheet(_) => 1.0,
             Self::Regolith(_) => 0.1,
-            Self::Real(r) => r.reflectance(r.tone.at(r.to_local.point(point), 0), lambda),
+            Self::Real(r) => r.diffuse(r.to_local.point(point), 0, lambda),
         }
     }
 }

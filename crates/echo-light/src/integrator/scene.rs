@@ -10,7 +10,7 @@ use echo_core::spectral::Spectrum;
 use echo_core::units::{Length, SpectralRadiance};
 
 use super::environment::EnvironmentMap;
-use super::extended::{Bender, Haze, Lights, Thermal, Volume};
+use super::extended::{Bender, Haze, Lights, Shine, Thermal, Volume};
 use super::sun::SunDisk;
 use super::surface::SpectralSurface;
 use super::texture::{Mask, SpectralMap};
@@ -60,6 +60,10 @@ pub struct Material {
     ///
     /// Terms: PH-08-059
     pub thermal: Option<Thermal>,
+    /// Light that changes from place to place, added to the rest.
+    ///
+    /// Terms: PH-08-061
+    pub shine: Option<Shine>,
 }
 
 impl Material {
@@ -83,6 +87,7 @@ impl Material {
             emission_map: None,
             emission_spectrum: None,
             thermal: None,
+            shine: None,
         }
     }
 
@@ -135,11 +140,20 @@ impl Material {
         self
     }
 
+    /// Adds light given by a formula of the place and the wavelength.
+    ///
+    /// Terms: PH-08-061
+    pub fn with_shine(mut self, shine: Shine) -> Self {
+        self.shine = Some(shine);
+        self
+    }
+
     /// Whether only the extended tracer can compute the material.
     fn is_extended(&self) -> bool {
         matches!(self.surface, SpectralSurface::Extended(_))
             || self.emission_spectrum.is_some()
             || self.thermal.is_some()
+            || self.shine.is_some()
     }
 
     /// Adds a uniform self-emission to this material.

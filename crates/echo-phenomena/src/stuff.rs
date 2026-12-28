@@ -44,7 +44,12 @@ pub(crate) fn term(pattern: Pattern, size: f64, weight: f64, seed: u32) -> Term 
 
 /// Field limited to `range`.
 pub(crate) fn grain(base: f64, range: (f64, f64), terms: Vec<Term>) -> Grain {
-    Grain { base, terms, range }
+    Grain {
+        base,
+        terms,
+        range,
+        formula: None,
+    }
 }
 
 /// Heights, m.

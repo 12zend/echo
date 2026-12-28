@@ -33,6 +33,7 @@ use echo_core::spectral::SampledWavelengths;
 use echo_core::units::{Length, SpectralRadiance};
 use echo_optmat::bsdf::Bsdf;
 
+use super::extended::respond_to_light;
 use super::lobe::{Draws, Kind, Vertex};
 use super::path::{Frame, is_dispersive, medium_after};
 use super::scene::{Primitive, Scene};
@@ -422,17 +423,16 @@ fn trace_light_path<C: CameraConnector>(
         scene,
         connector,
         eye,
-        &walk.primitive.material.surface,
+        walk.primitive,
+        &walk.hit,
         &walk.lambdas,
-        walk.hit.point,
-        walk.hit.normal,
         walk.wi,
         &walk.power,
         &draws,
     )
 }
 
-/// Connects the diffuse vertex `point` to the eye `eye` and returns the sensor position, the
+/// Connects the diffuse vertex `hit` on `primitive` to the eye `eye` and returns the sensor position, the
 /// deposit per wavelength and the wavelengths.
 ///
 /// The eye segment needs no medium factor. The eye lies in the ambient medium, and the Sun's power
@@ -444,14 +444,14 @@ fn connect<C: CameraConnector>(
     scene: &Scene,
     connector: &C,
     eye: Vec3<f64>,
-    surface: &SpectralSurface,
+    primitive: &Primitive,
+    hit: &Hit,
     lambdas: &[Length; N],
-    point: Vec3<f64>,
-    normal: Vec3<f64>,
     wi: Vec3<f64>,
     power: &[f64; N],
     draws: &Draws,
 ) -> Option<(Sensor, [f64; N], [Length; N])> {
+    let (surface, point, normal) = (&primitive.material.surface, hit.point, hit.normal);
     let to_eye = eye - point;
     let dist = to_eye.norm_sq().sqrt();
     let wo = to_eye * (1.0 / dist);
@@ -481,6 +481,21 @@ fn connect<C: CameraConnector>(
     // `D`, which already carries `cos θ_light` (no Jacobian of the specular map, ADR-0004).
     // Multiplying by it again would count the grazing factor twice.
     let geometry = cos_eye.abs() / (dist * dist);
+
+    if let SpectralSurface::Extended(e) = surface {
+        let f = respond_to_light(
+            e,
+            primitive,
+            hit,
+            (wi, wo),
+            dist,
+            lambdas,
+            power,
+            (draws.rng, draws.pixel),
+        );
+        let deposit = std::array::from_fn(|i| power[i] * f[i] * geometry * sensor.inv_jacobian);
+        return Some((sensor, deposit, *lambdas));
+    }
 
     // The same scattering model as the path tracer (multiple scattering on rough surfaces), so
     // that the two halves of the split describe the same surface.

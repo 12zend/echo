@@ -15,9 +15,12 @@
 //! | `state`, `process` | T-0010 |
 //! | `math`, `frames`   | T-0011 |
 //! | `scheduler` | T-0012 |
+//! | `formula`, `noise` | T-0520 |
 
+pub mod formula;
 pub mod frames;
 pub mod math;
+pub mod noise;
 pub mod process;
 pub mod rng;
 pub mod scheduler;

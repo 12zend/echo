@@ -40,6 +40,9 @@ impl Material {
         if let Some(t) = &mut self.thermal {
             t.to_local = t.to_local.after(map);
         }
+        if let Some(s) = &mut self.shine {
+            s.to_local = s.to_local.after(map);
+        }
         self
     }
 }

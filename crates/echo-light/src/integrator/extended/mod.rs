@@ -15,9 +15,10 @@
 //! Random numbers are drawn in sequence from a stream of their own, so a path never uses a number
 //! twice.
 //!
-//! The caustic split of ADR-0004 holds here for scenes without volumes and curved regions. A path
-//! through an extended surface is outside its class: the light tracer drops it and this tracer keeps
-//! it. The caustic map, the manifold search and the camera branching are not used.
+//! The caustic split of ADR-0004 holds here for scenes without volumes and curved regions. Its matte
+//! vertex may be an extended surface with a lobe ([`Extended::is_lit_by_light_tracer`]). A path that
+//! crosses an extended surface or is mirrored there is outside the class: the light tracer drops it and
+//! this tracer keeps it. The caustic map, the manifold search and the camera branching are not used.
 //!
 //! Terms: PH-08-085, PH-08-052, PH-08-058, PH-08-033, PH-08-026, PH-08-027, PH-12-009
 
@@ -33,6 +34,9 @@ pub mod surface;
 mod tests;
 pub mod volume;
 
+use std::sync::Arc;
+
+use echo_core::formula::Formula;
 use echo_core::math::Vec3;
 use echo_core::rng::Rng;
 use echo_core::spectral::SampledWavelengths;
@@ -68,6 +72,8 @@ use crate::volume::{MediumSpec, attenuation};
 /// Random streams of this tracer: the sequence of a path, and the walks inside rough surfaces.
 const STREAM_SEQUENCE: u32 = 0x45_58_54;
 const STREAM_WALKS: u32 = 0x45_58_57;
+/// Choice of a material between its events at the end of a light path.
+const STREAM_LIGHT_EVENT: u32 = 0x45_58_4c;
 /// Straight pieces of one flight before the path is given up (rays that circle a black hole).
 const MAX_PIECES: u32 = 20_000;
 /// Boundaries that a shadow ray may cross.
@@ -112,12 +118,29 @@ pub struct Thermal {
     pub constants: PlanckConstants,
 }
 
+/// Light of a surface as a formula: of the place (`x`, `y`, `z`) and the wavelength (nm), in
+/// W m⁻² sr⁻¹ per metre of wavelength.
+///
+/// Terms: PH-08-061, PH-08-085
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shine {
+    /// Radiance; below 0 counts as 0.
+    pub radiance: Arc<Formula>,
+    /// Typical value, to weigh the lamps of a scene against each other.
+    pub typical: f64,
+    /// Frame of the place.
+    pub to_local: ToLocal,
+}
+
 impl Material {
     /// Upper estimate of the emitted radiance at `lambda` (importance of the lamp).
     pub(crate) fn peak_emission(&self, lambda: Length) -> f64 {
         let mut e = self.emission.value();
         if let Some(s) = &self.emission_spectrum {
             e += s.eval(lambda);
+        }
+        if let Some(s) = &self.shine {
+            e += s.typical;
         }
         if let Some(t) = &self.thermal {
             let max = t.temperature.max();
@@ -129,7 +152,10 @@ impl Material {
     }
 
     fn glows(&self) -> bool {
-        self.emission.value() != 0.0 || self.emission_spectrum.is_some() || self.thermal.is_some()
+        self.emission.value() != 0.0
+            || self.emission_spectrum.is_some()
+            || self.thermal.is_some()
+            || self.shine.is_some()
     }
 }
 
@@ -154,6 +180,12 @@ fn emitted<const N: usize>(
     if let Some(map) = &m.emission_map {
         let c = map.eval(&primitive.shape, point, dir, lambdas);
         out.iter_mut().zip(c).for_each(|(o, c)| *o *= c);
+    }
+    if let Some(s) = &m.shine {
+        let p = s.to_local.point(point);
+        for (o, &l) in out.iter_mut().zip(lambdas) {
+            *o += s.radiance.at(&[p.x, p.y, p.z, l.value() * 1e9]).max(0.0);
+        }
     }
     if let Some(t) = &m.thermal {
         let kelvin = t.temperature.at(t.to_local.point(point));
@@ -1037,36 +1069,9 @@ fn walk<const N: usize, const POL: bool>(
         let surface = &primitive.material.surface;
 
         if let SpectralSurface::Extended(e) = surface {
+            let first = chain == 0 && e.is_lit_by_light_tracer();
             chain = 2;
-            // Relief and smooth shading tilt the surface.
-            let local = match &**e {
-                Extended::Real(m) => Some(m.place(&primitive.shape, hit.point, hit.tag)),
-                _ => None,
-            };
-            let tilted = match (&**e, &local) {
-                (Extended::Real(m), Some(place)) => {
-                    let smooth = if hit.smooth.dot(hit.normal) > 0.0 {
-                        hit.smooth
-                    } else {
-                        hit.normal
-                    };
-                    // After the first matte surface only the mean slope would matter, which is none.
-                    let n = if !coarse {
-                        m.normal(place, smooth, hit.tag, hit.t)
-                    } else {
-                        smooth
-                    };
-                    let n = if front { n } else { -n };
-                    let c = n.dot(wo);
-                    // Seen from behind, the slope would hide itself: it is laid back to a grazing view.
-                    if c > 0.02 {
-                        n
-                    } else {
-                        (n + wo * (0.02 - c)).normalized()
-                    }
-                }
-                _ => normal,
-            };
+            let (local, tilted) = tilt(e, primitive, &hit, normal, wo, coarse);
             let frame = ShadingFrame::new(tilted);
             let wo_local = frame.to_local(wo);
             // A direction that is above the tilted surface and below the real one goes into the body.
@@ -1135,6 +1140,9 @@ fn walk<const N: usize, const POL: bool>(
                     ray = leave(&hit, wi);
                 }
                 Event::Lobe(lobe, weight, switched) => {
+                    if first {
+                        chain = 1;
+                    }
                     beta.iter_mut().zip(weight).for_each(|(b, w)| *b *= w);
                     if let Some(l) = switched {
                         lambdas = l;
@@ -1200,7 +1208,7 @@ fn walk<const N: usize, const POL: bool>(
                         normal: Some(hit.normal),
                         wo,
                         portals: config.portal_sampling && !scene.portals().is_empty(),
-                        windows,
+                        windows: windows && !(split && chain == 1),
                     };
                     site.direct::<POL>(&respond, &|_| medium, &mut out, &mut draw);
                     left_water = 0;
@@ -1359,6 +1367,104 @@ fn walk<const N: usize, const POL: bool>(
         }
     }
     (out, parted)
+}
+
+/// Place of a hit in the frame of a [`surface::Real`] material, and the normal on the side of the viewer
+/// with relief and smooth shading, which tilt the surface. `normal` is the one of the drawn surface.
+fn tilt(
+    e: &Extended,
+    primitive: &Primitive,
+    hit: &Hit,
+    normal: Vec3<f64>,
+    wo: Vec3<f64>,
+    coarse: bool,
+) -> (Option<surface::Placed>, Vec3<f64>) {
+    let Extended::Real(m) = e else {
+        return (None, normal);
+    };
+    let place = m.place(&primitive.shape, hit.point, hit.tag);
+    let smooth = if hit.smooth.dot(hit.normal) > 0.0 {
+        hit.smooth
+    } else {
+        hit.normal
+    };
+    // After the first matte surface only the mean slope would matter, which is none.
+    let n = if coarse {
+        smooth
+    } else {
+        m.normal(&place, smooth, hit.tag, hit.t)
+    };
+    let n = if normal.dot(hit.normal) > 0.0 { n } else { -n };
+    let c = n.dot(wo);
+    // Seen from behind, the slope would hide itself: it is laid back to a grazing view.
+    let n = if c > 0.02 {
+        n
+    } else {
+        (n + wo * (0.02 - c)).normalized()
+    };
+    (Some(place), n)
+}
+
+/// Response of an extended surface for the light tracer: light arrives from `wi` and leaves along `wo`
+/// to the eye at the distance `far`. BSDF per channel times the ratio of the cosine of `wi` at the tilted
+/// surface to the one at the drawn surface, which the arriving power already carries.
+///
+/// The surface is that of [`trace`] at the first vertex of a path, with a draw of its own where the
+/// material chooses between events; events of a fixed direction are left to the path tracer.
+///
+/// Terms: PH-08-051, PH-08-085
+#[allow(clippy::too_many_arguments)]
+pub(super) fn respond_to_light<const N: usize>(
+    e: &Extended,
+    primitive: &Primitive,
+    hit: &Hit,
+    (wi, wo): (Vec3<f64>, Vec3<f64>),
+    far: f64,
+    lambdas: &[Length; N],
+    power: &[f64; N],
+    (rng, index): (&Rng, u32),
+) -> [f64; N] {
+    let none = [0.0; N];
+    if !e.is_lit_by_light_tracer() {
+        return none;
+    }
+    let front = wo.dot(hit.normal) > 0.0;
+    let normal = if front { hit.normal } else { -hit.normal };
+    let mut seen = *hit;
+    (seen.t, seen.front_face) = (far, front);
+    let (local, tilted) = tilt(e, primitive, &seen, normal, wo, false);
+    let frame = ShadingFrame::new(tilted);
+    let (wi_local, wo_local) = (frame.to_local(wi), frame.to_local(wo));
+    let drawn = wi.dot(normal);
+    if drawn * wi_local.z <= 0.0 {
+        return none;
+    }
+    let tint = primitive
+        .material
+        .reflectance_map
+        .as_ref()
+        .map_or([1.0; N], |m| {
+            m.eval(&primitive.shape, hit.point, -wo, lambdas)
+        });
+    let at = At {
+        lambdas,
+        beta: power,
+        tint: &tint,
+        point: hit.point,
+        wo: wo_local,
+        frame: &frame,
+        front,
+        tag: hit.tag,
+        local,
+        coarse: false,
+    };
+    let sequence = rng.with_stream(STREAM_LIGHT_EVENT);
+    match e.resolve(&at, &mut Draw::new(&sequence, index, 0)) {
+        Event::Lobe(lobe, weight, None) => std::array::from_fn(|i| {
+            weight[i] * lobe.eval(i, wi_local, wo_local) * (wi_local.z / drawn).abs()
+        }),
+        _ => none,
+    }
 }
 
 /// `pending` continued to the exitant frame of the next vertex.
