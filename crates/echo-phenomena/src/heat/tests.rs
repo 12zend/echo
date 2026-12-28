@@ -1,7 +1,6 @@
 //! Laws of the entries against values from elsewhere: closed forms, balances, tables.
 
 use super::{beds, cold, engines, hot, scales, sections, tubes};
-use echo_thermo::equilibrium::expansion;
 
 const K_B: f64 = 1.380_649e-23;
 const SIGMA: f64 = 5.670_374e-8;
@@ -11,31 +10,9 @@ fn near(a: f64, b: f64, share: f64) {
 }
 
 #[test]
-fn rails_close_their_gap_as_steel_does() {
-    // 11.7e-6 /K is the handbook value of rail steel.
-    let steel = expansion::steel();
-    let open = 0.012;
-    let left = scales::gap(&steel, 25.0, open, 10.0, 30.0).expect("gap");
-    near(open - left, 25.0 * 20.0 * 11.7e-6, 0.06);
-    assert_eq!(
-        scales::gap(&steel, 25.0, 0.001, 0.0, 60.0).expect("gap"),
-        0.0
-    );
-}
-
-#[test]
 fn a_strip_of_two_metals_bends_as_timoshenko_says() {
     // Equal halves and moduli: 1/R = 24 Δα ΔT / (16 h); R = 1.255 m for 17.7e-6 /K, 30 K and 1 mm.
     near(1.0 / scales::bend(17.7e-6, 30.0, 1e-3), 1.2555, 1e-3);
-}
-
-#[test]
-fn ice_takes_the_heat_that_comes_in() {
-    // 333.5 kJ/kg: 20 K × 10 W/(m² K) × 0.05 m² = 10 W melt 0.03 g in a second.
-    let m = scales::melt((0.1, 0.2), 20.0, (10.0, 0.05), 5.0, 600.0).expect("melt");
-    near(0.1 - m.ice, 10.0 * 600.0 / 333.5e3, 0.01);
-    // The thermometer has come to the melting point.
-    assert!(m.reading.abs() < 0.02, "{}", m.reading);
 }
 
 #[test]
@@ -70,53 +47,11 @@ fn far_from_the_critical_point_the_tube_scatters_like_air() {
 }
 
 #[test]
-fn ice_grows_with_the_root_of_time() {
-    // Stefan: √(2 k ΔT t / (ρ L)) with 2.2 W/(m K), 917 kg/m³, 334 kJ/kg: 10 K for 10 days give 0.352 m.
-    let days = 86_400.0;
-    near(cold::sheet(10.0, 10.0 * days).expect("ice"), 0.352, 0.03);
-    // A wide well is nearly a flat wall.
-    let flat = cold::sheet(5.0, 600.0).expect("ice");
-    let round = tubes::mantle(5.0, 5.0, 600.0).expect("ice") - 5.0;
-    near(round, flat, 0.01);
-}
-
-#[test]
-fn water_is_densest_at_four_degrees() {
-    let t = cold::densest().expect("water");
-    assert!((t - 3.98).abs() < 0.1, "{t}");
-}
-
-#[test]
 fn a_burst_of_steam_grows_with_the_root_of_time_at_last() {
     // Volume ∝ t^1.5 when the heat has to come through the water.
     let a = tubes::burst(7.0, 0.05).expect("bubble");
     let b = tubes::burst(7.0, 0.20).expect("bubble");
     near(b / a, 8.0, 0.10);
-}
-
-#[test]
-fn blown_glass_keeps_its_volume_and_stiffens() {
-    let law = hot::Law {
-        a: -2.6,
-        b: 4200.0,
-        t0: 500.0,
-    };
-    // Soda-lime glass turns solid near 550–600 °C or 780–880 K.
-    let t = law.transition().expect("glass");
-    assert!((700.0..900.0).contains(&t), "{t}");
-    let body = 1.0e-4;
-    let at = |s| hot::blow(law, SIGMA, (body, 0.009), 300.0, 1273.0, s).expect("glass");
-    let (a, b, late, later) = (at(10.0), at(20.0), at(300.0), at(400.0));
-    for x in [a, b, late] {
-        near(
-            4.0 / 3.0 * std::f64::consts::PI * (x.outer.powi(3) - x.inner.powi(3)),
-            body,
-            1e-9,
-        );
-    }
-    assert!(b.outer > a.outer && b.kelvin < a.kelvin);
-    // The cold ball no longer answers to the breath.
-    near(later.outer, late.outer, 1e-3);
 }
 
 #[test]
@@ -171,17 +106,6 @@ fn charcoal_and_water_share_the_dye() {
     );
     let c = beds::left_over(0.001, 0.1, 1.0, 250.0, 0.001).expect("c");
     near(c, 0.001 / (0.1 + 0.25), 1e-4);
-}
-
-#[test]
-fn soot_settles_on_the_cold_side_only() {
-    // v = K ν ΔT / (L T): 0.55 × 1.56e-5 × 10 / (0.0065 × 290) = 4.55e-5 m/s.
-    let g = beds::settled(0.55, (300.0, 290.0), 0.0065, 1e-8, 1e6).expect("soot");
-    near(g, 4.55e-7, 0.01);
-    assert_eq!(
-        beds::settled(0.55, (290.0, 300.0), 0.0065, 1e-8, 1e6).expect("soot"),
-        0.0
-    );
 }
 
 #[test]

@@ -677,11 +677,6 @@ impl Stem {
         self.scale.0 + (self.scale.1 - self.scale.0) * t
     }
 
-    /// Whether the rod stands at `(x, z)`.
-    pub(super) fn covers(&self, x: f64, z: f64) -> bool {
-        (x - self.foot.x).hypot(z - self.foot.z) < STEM
-    }
-
     /// The parts; `wet` is the level and the liquid that the foot stands in.
     pub(super) fn parts(&self, wet: Option<(f64, f64)>) -> Result<Vec<Primitive>, String> {
         let (r, round) = (STEM, 0.0030);
