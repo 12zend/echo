@@ -148,7 +148,7 @@ pub fn pick(doc: &Document, lens: &Lens, p: Pos2) -> Option<(u64, DVec3)> {
             }
             ObjectKind::Phenomenon(u) => {
                 let at = phenomena::placement(&ob.transform);
-                match phenomena::peek(ob.id, u, doc.air().as_ref(), &at) {
+                match phenomena::peek(ob.id, u, doc.air().as_ref(), &at, &doc.world.changes) {
                     Some(Ok(b)) => {
                         entry = b;
                         entry.pieces.iter().map(|p| &*p.mesh).collect()

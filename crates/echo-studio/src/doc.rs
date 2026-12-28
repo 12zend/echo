@@ -634,6 +634,9 @@ impl Air {
     }
 }
 
+/// Changed parameters of the world by id, SI values.
+pub type Changes = std::collections::BTreeMap<String, f64>;
+
 /// World settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct World {
@@ -644,6 +647,11 @@ pub struct World {
     /// Air that all things share. `None`: phenomena that need air move their own.
     #[serde(default)]
     pub air: Option<Air>,
+    /// Parameters of the world (`params/`) that differ from reality, in SI units. Empty: reality.
+    ///
+    /// Terms: PH-01-039
+    #[serde(default)]
+    pub changes: Changes,
 }
 
 /// Camera.
@@ -753,6 +761,7 @@ impl Default for Document {
                 },
                 ground: Some(0),
                 air: None,
+                changes: Changes::new(),
             },
             camera: Camera {
                 eye: DVec3::new(2.6, 1.7, 3.6),
@@ -830,7 +839,8 @@ impl Document {
             // Until it is computed, a box as large as the suggested view.
             ObjectKind::Phenomenon(u) => {
                 let at = crate::phenomena::placement(&o.transform);
-                match crate::phenomena::peek(o.id, u, self.air().as_ref(), &at) {
+                match crate::phenomena::peek(o.id, u, self.air().as_ref(), &at, &self.world.changes)
+                {
                     Some(Ok(b)) => Some(b.bounds),
                     _ => echo_phenomena::find(&u.id).map(|p| {
                         let (e, t) = (

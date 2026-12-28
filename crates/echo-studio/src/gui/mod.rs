@@ -1,7 +1,7 @@
 //! The window.
 
 mod app;
-mod gpu;
+pub mod gpu;
 mod panels;
 pub mod view;
 

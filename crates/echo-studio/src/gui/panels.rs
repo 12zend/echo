@@ -545,6 +545,7 @@ impl App {
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             let mut select = None;
             let air = self.doc.air();
+            let changes = self.doc.world.changes.clone();
             for o in &mut self.doc.objects {
                 let on = self.selected == Some(o.id);
                 ui.horizontal(|ui| {
@@ -556,7 +557,7 @@ impl App {
                     };
                     if let ObjectKind::Phenomenon(u) = &o.kind {
                         let at = phenomena::placement(&o.transform);
-                        match phenomena::peek(o.id, u, air.as_ref(), &at) {
+                        match phenomena::peek(o.id, u, air.as_ref(), &at, &changes) {
                             None => {
                                 ui.spinner().on_hover_text("計算しています");
                             }

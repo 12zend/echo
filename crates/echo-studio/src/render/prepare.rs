@@ -16,16 +16,18 @@
 //! Terms: PH-08-002, PH-08-007, PH-08-008, PH-08-011
 
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use echo_core::math::Vec3;
 use echo_core::spectral::Spectrum;
-use echo_light::geometry::{Mesh, TriangleMesh};
+use echo_light::geometry::{Herd, HerdCopy, Mesh, TriangleMesh};
+use echo_light::integrator::extended::ToLocal;
 use echo_light::integrator::texture::{Image, Mask, Placement, SpectralMap, Wrap};
 use echo_light::integrator::{Material as Surface, Primitive, PrimitiveShape, SpectralSurface};
 use echo_light::volume::MediumSpec;
 use echo_optmat::dispersion::Glass;
-use glam::{DAffine3, DVec3};
+use echo_phenomena::surfaces::Body;
+use glam::{DAffine3, DMat3, DQuat, DVec3};
 
 use super::build::{emission_spectrum, flat_emission, luminance};
 use super::texture::Cache;
@@ -33,6 +35,7 @@ use crate::doc::{
     BaseColor, ClearKind, ColorSpace, Document, EmissionColor, Interior, Material, MeshData,
     MetalKind, Scalar, TexUse, WrapMode,
 };
+use crate::phenomena::Finish;
 use crate::{library, rgb};
 
 /// Most triangles of a part after division.
@@ -265,7 +268,7 @@ fn clear(m: &Material, roughness: f32) -> Result<Surface, String> {
 }
 
 /// Material of the infinite ground: matte or metal, without images.
-pub fn ground(m: &Material) -> Result<Surface, String> {
+pub fn ground(m: &Material, params: &echo_params::ParamSet) -> Result<Surface, String> {
     if let Some(f) = &m.finish {
         let finish = echo_phenomena::surfaces::find(&f.id)
             .ok_or_else(|| format!("仕上げ {} はない", f.id))?;
@@ -274,7 +277,7 @@ pub fn ground(m: &Material) -> Result<Surface, String> {
         }
         let far = Vec3::new(1e4, 0.0, 1e4);
         return finish.build(
-            library::params(),
+            params,
             &crate::phenomena::pairs(&f.inputs),
             0.0,
             &echo_phenomena::surfaces::Body {
@@ -318,11 +321,50 @@ fn placement(image: Arc<Image>, t: &TexUse, uvs: &Arc<Vec<[[f32; 2]; 3]>>) -> Pl
     }
 }
 
-/// Part with a finish of the catalogue.
+/// Surfaces of the catalogue by their finish and the box of their body, each in the frame of the body: a
+/// body that moves keeps its surface.
+#[derive(Default)]
+pub struct Finishes(Mutex<Vec<(Finish, Body, Surface)>>);
+
+impl Finishes {
+    /// Most surfaces that are kept.
+    const KEEP: usize = 512;
+
+    fn get(
+        &self,
+        f: &Finish,
+        body: Body,
+        params: &echo_params::ParamSet,
+    ) -> Result<Surface, String> {
+        let near = |a: Vec3<f64>, b: Vec3<f64>| (a - b).norm() < 1e-7;
+        let same = |b: &Body| near(b.lo, body.lo) && near(b.hi, body.hi);
+        let mut list = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = list.iter().position(|e| e.0 == *f && same(&e.1)) {
+            let e = list.remove(i);
+            let s = e.2.clone();
+            list.push(e);
+            return Ok(s);
+        }
+        let finish = echo_phenomena::surfaces::find(&f.id)
+            .ok_or_else(|| format!("仕上げ「{}」はこの版にありません", f.id))?;
+        let s = finish.build(params, &crate::phenomena::pairs(&f.inputs), 0.0, &body)?;
+        if list.len() >= Self::KEEP {
+            list.remove(0);
+        }
+        list.push((f.clone(), body, s.clone()));
+        Ok(s)
+    }
+}
+
+/// Part with a finish of the catalogue. The pattern belongs to the body and goes with it. Bodies with
+/// different `piece` are cut from different places of the material.
 fn finished(
-    f: &crate::phenomena::Finish,
+    f: &Finish,
     data: &MeshData,
     at: DAffine3,
+    piece: u64,
+    finishes: &Finishes,
+    params: &echo_params::ParamSet,
 ) -> Result<Vec<Primitive>, String> {
     let finish = echo_phenomena::surfaces::find(&f.id)
         .ok_or_else(|| format!("仕上げ「{}」はこの版にありません", f.id))?;
@@ -333,29 +375,74 @@ fn finished(
         ));
     }
     let mesh = plain(data, at)?;
-    let v = &mesh.mesh().vertices;
-    let edge = |start: f64, pick: fn(f64, f64) -> f64| {
-        v.iter().fold(Vec3::new(start, start, start), |m, p| {
-            Vec3::new(pick(m.x, p.x), pick(m.y, p.y), pick(m.z, p.z))
-        })
+    // From the world to the frame of the body: without its turn and its place, with its size.
+    let cut = [0.754_877_666, 0.569_840_291, 0.430_159_709];
+    let cut = DVec3::from_array(cut.map(|k| 8.0 * (piece as f64 * k).fract()));
+    let map = if f.id == "soap" {
+        // The film drains along gravity, whichever way the body is turned.
+        DAffine3::IDENTITY
+    } else {
+        let (_, turn, place) = at.to_scale_rotation_translation();
+        let back = turn.inverse();
+        DAffine3::from_rotation_translation(back, cut - back * place)
     };
-    let body = echo_phenomena::surfaces::Body {
-        lo: edge(f64::INFINITY, f64::min),
-        hi: edge(f64::NEG_INFINITY, f64::max),
+    let v = |p: DVec3| Vec3::new(p.x, p.y, p.z);
+    let (lo, hi) =
+        mesh.mesh()
+            .vertices
+            .iter()
+            .fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(lo, hi), p| {
+                let p = map.transform_point3(DVec3::new(p.x, p.y, p.z));
+                (lo.min(p), hi.max(p))
+            });
+    let body = Body {
+        lo: v(lo),
+        hi: v(hi),
     };
-    let surface = finish.build(
-        library::params(),
-        &crate::phenomena::pairs(&f.inputs),
-        0.0,
-        &body,
-    )?;
+    let rows = map.matrix3.transpose().to_cols_array_2d();
+    let surface = finishes.get(f, body, params)?.placed(&ToLocal {
+        linear: echo_core::math::Mat3::from_rows(rows),
+        translation: v(map.translation),
+    });
     Ok(vec![Primitive::new(mesh, surface)])
 }
 
-/// Primitives of a part.
+/// Whether the material is metal without images and light of its own, and not a mirror: then nothing but the
+/// shape depends on the place. Mirrors stay as they are, because the sun is traced through their points.
+pub fn bare_metal(m: &Material) -> bool {
+    m.finish.is_none()
+        && m.emission.is_none()
+        && m.metallic.value > 0.5
+        && m.roughness.value >= SMOOTH
+        && m.transmission.value <= 0.5
+        && m.clone().textures_mut().is_empty()
+}
+
+/// Place of a mesh.
+pub fn copy(turn: DQuat, place: DVec3) -> HerdCopy {
+    let rows = DMat3::from_quat(turn).transpose().to_cols_array_2d();
+    HerdCopy {
+        mesh: 0,
+        rotation: echo_core::math::Mat3::from_rows(rows),
+        scale: 1.0,
+        position: Vec3::new(place.x, place.y, place.z),
+    }
+}
+
+/// The primitive of [`bare_metal`] at a place.
+pub fn placed(p: &Primitive, at: HerdCopy) -> Primitive {
+    let mut p = p.clone();
+    if let PrimitiveShape::Mesh(m) = &p.shape {
+        p.shape = Herd::new(vec![m.clone()], vec![at]).into();
+    }
+    p
+}
+
+/// Primitives of a part of the object `piece`.
 pub fn primitives(
     doc: &Document,
-    cache: &Cache,
+    (cache, finishes): (&Cache, &Finishes),
+    piece: u64,
     data: &MeshData,
     m: &Material,
     at: DAffine3,
@@ -365,7 +452,8 @@ pub fn primitives(
         return Ok(Vec::new());
     }
     if let Some(f) = &m.finish {
-        return finished(f, data, at);
+        let params = crate::phenomena::params(&doc.world.changes)?;
+        return finished(f, data, at, piece, finishes, &params);
     }
     let has_uv = data.uvs.is_some();
     // Mean of a scalar over the image it uses.

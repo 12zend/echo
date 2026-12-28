@@ -390,7 +390,13 @@ impl Raster {
                 }
                 ObjectKind::Phenomenon(u) => {
                     let place = crate::phenomena::placement(&o.transform);
-                    let done = crate::phenomena::peek(o.id, u, doc.air().as_ref(), &place);
+                    let done = crate::phenomena::peek(
+                        o.id,
+                        u,
+                        doc.air().as_ref(),
+                        &place,
+                        &doc.world.changes,
+                    );
                     // Still being computed, or impossible: nothing to draw. The list says which.
                     let Some(Ok(b)) = done else { continue };
                     let at = DAffine3::from_scale_rotation_translation(

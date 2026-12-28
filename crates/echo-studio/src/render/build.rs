@@ -22,6 +22,7 @@ use echo_light::integrator::{
 };
 use echo_optmat::emission::planck::{PlanckConstants, spectral_radiance};
 use echo_optmat::emission::sun::SunModel;
+use echo_params::ParamSet;
 use echo_phenomena::air::{Daylight, Shared};
 use echo_phenomena::{Parts, Placement, surfaces};
 use glam::DAffine3;
@@ -29,7 +30,8 @@ use glam::DAffine3;
 use super::prepare;
 use super::texture::Cache;
 use crate::doc::{
-    BaseColor, Camera, Document, EmissionColor, LampShape, Material, MeshData, ObjectKind, Sky,
+    BaseColor, Camera, Changes, Document, EmissionColor, LampShape, Material, MeshData, ObjectKind,
+    Sky,
 };
 use crate::phenomena::{self, Built};
 use crate::{library, rgb};
@@ -49,12 +51,17 @@ struct Prepared {
 #[derive(Default)]
 pub struct Builder {
     textures: Cache,
+    finishes: prepare::Finishes,
     parts: HashMap<PartKey, Vec<Prepared>>,
     /// Phenomena in their places, by object.
     placed: HashMap<u64, (Arc<Built>, Placement, Parts)>,
+    /// Surface of the ground: some finishes take a while to prepare.
+    ground: Option<(Material, Surface)>,
     /// Last run of the shared air, with what it came from.
     air: Option<(Shared, Vec<Source>, Vec<Obstacle>, Parts)>,
     sky: Option<(Sky, usize, u32, u64, Scene)>,
+    /// Changes of the world that all of these were made with.
+    changes: Changes,
 }
 
 /// `∫ s(λ) ȳ(λ) dλ · K_m`: luminance of a spectral radiance.
@@ -100,6 +107,14 @@ impl Builder {
         sky_paths: u64,
     ) -> Result<RenderSetup, String> {
         let draft = sky_paths < SKY_FINAL;
+        if self.changes != doc.world.changes {
+            // Another world: nothing of the old one stays.
+            *self = Self {
+                changes: doc.world.changes.clone(),
+                ..Self::default()
+            };
+        }
+        let params = phenomena::params(&doc.world.changes)?;
         let mut setup = camera_setup(camera, width, height)?;
         setup.scene = self.sky(doc, sky_paths)?;
         let mut parts = std::mem::take(&mut self.parts);
@@ -117,12 +132,33 @@ impl Builder {
                     for p in list {
                         let (data, m) = (&doc.meshes[p.mesh], &doc.materials[p.material]);
                         if let Some(air) = &shared {
-                            in_the_air(data, m, at, air.celsius, &mut sources, &mut obstacles)?;
+                            in_the_air(
+                                (data, m, at),
+                                (&params, air.celsius),
+                                &mut sources,
+                                &mut obstacles,
+                            )?;
                         }
+                        // Rough bare metal looks the same wherever it is: its fine mesh is made once.
+                        let (at, place) = if prepare::bare_metal(m) {
+                            let t = &o.transform;
+                            let there = prepare::copy(t.rotation(), t.position);
+                            (DAffine3::from_scale(t.scale), Some(there))
+                        } else {
+                            (at, None)
+                        };
                         let key = (
                             Arc::as_ptr(data) as usize,
                             at.to_cols_array().map(f64::to_bits),
                         );
+                        let used = kept
+                            .get(&key)
+                            .and_then(|l| l.iter().find(|x| place.is_some() && x.material == *m));
+                        if let (Some(r), Some(place)) = (used, place) {
+                            let l = r.primitives.iter().map(|p| prepare::placed(p, place));
+                            l.for_each(|p| setup.scene.push(p));
+                            continue;
+                        }
                         let old = parts.get_mut(&key).and_then(|l| {
                             let i = l.iter().position(|x| x.material == *m)?;
                             Some(l.swap_remove(i))
@@ -132,13 +168,21 @@ impl Builder {
                             None => Prepared {
                                 _data: data.clone(),
                                 material: m.clone(),
-                                primitives: prepare::primitives(doc, &self.textures, data, m, at)?,
+                                primitives: prepare::primitives(
+                                    doc,
+                                    (&self.textures, &self.finishes),
+                                    o.id,
+                                    data,
+                                    m,
+                                    at,
+                                )?,
                             },
                         };
                         ready
                             .primitives
                             .iter()
-                            .for_each(|p| setup.scene.push(p.clone()));
+                            .map(|p| place.map_or_else(|| p.clone(), |at| prepare::placed(p, at)))
+                            .for_each(|p| setup.scene.push(p));
                         kept.entry(key).or_default().push(ready);
                     }
                 }
@@ -147,7 +191,7 @@ impl Builder {
                     .for_each(|p| setup.scene.push(p)),
                 ObjectKind::Phenomenon(u) => {
                     let place = phenomena::placement(&o.transform);
-                    let done = phenomena::wait(u, shared.as_ref(), &place)
+                    let done = phenomena::wait(u, shared.as_ref(), &place, &doc.world.changes)
                         .map_err(|e| format!("「{}」{e}", o.name))?;
                     let parts = match self.placed.remove(&o.id) {
                         Some((b, p, parts)) if Arc::ptr_eq(&b, &done) && p == place => parts,
@@ -164,10 +208,15 @@ impl Builder {
         self.placed = placed;
         if let Some(g) = doc.world.ground {
             let plane = Plane::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
-            setup.scene.push(Primitive::new(
-                Shape::Plane(plane),
-                prepare::ground(&doc.materials[g])?,
-            ));
+            let m = &doc.materials[g];
+            let surface = match &self.ground {
+                Some((old, s)) if old == m => s.clone(),
+                _ => prepare::ground(m, &params)?,
+            };
+            self.ground = Some((m.clone(), surface.clone()));
+            setup
+                .scene
+                .push(Primitive::new(Shape::Plane(plane), surface));
         }
         if let Some(air) = shared {
             self.blow(doc, air, draft, (sources, obstacles), &mut setup.scene)?;
@@ -241,7 +290,11 @@ impl Builder {
             return Ok(());
         }
         let (parts, _) = shared
-            .blow(library::params(), &sources, &obstacles)
+            .blow(
+                &*phenomena::params(&doc.world.changes)?,
+                &sources,
+                &obstacles,
+            )
             .map_err(|e| format!("空気: {e}"))?;
         parts.clone().add_to(scene);
         self.air = Some((shared, sources, obstacles, parts));
@@ -267,11 +320,12 @@ impl Builder {
         {
             return Ok(scene.clone());
         }
+        let params = phenomena::params(&doc.world.changes)?;
         let scene = match &doc.world.sky {
             Sky::Black => Scene::new(SpectralRadiance::new(0.0)),
             Sky::Space { elevation, azimuth } => {
                 let mut s = Scene::new(SpectralRadiance::new(0.0));
-                s.set_sun(bare_sun(*elevation, *azimuth)?);
+                s.set_sun(bare_sun(&params, *elevation, *azimuth)?);
                 s
             }
             Sky::Uniform(l) => {
@@ -295,6 +349,7 @@ impl Builder {
                 north,
                 ..
             } => physical(
+                &params,
                 *latitude,
                 *longitude,
                 utc,
@@ -377,8 +432,7 @@ impl Builder {
 }
 
 /// Sun at one astronomical unit without air in between.
-fn bare_sun(elevation: f64, azimuth: f64) -> Result<SunDisk, String> {
-    let params = library::params();
+fn bare_sun(params: &ParamSet, elevation: f64, azimuth: f64) -> Result<SunDisk, String> {
     let length = |id: &str| params.get::<Length>(id).map_err(|e| e.to_string());
     let ((se, ce), (sa, ca)) = (
         elevation.to_radians().sin_cos(),
@@ -404,7 +458,7 @@ fn daylight(doc: &Document, scene: &Scene, wet: f64) -> Result<Option<Daylight>,
     }
     let nm: Vec<f64> = (0..=94).map(|k| 360.0 + 5.0 * f64::from(k)).collect();
     let band = |f: &dyn Fn(f64) -> f64| nm.iter().map(|&x| f(x)).sum::<f64>();
-    let params = library::params();
+    let params = phenomena::params(&doc.world.changes)?;
     let si = |id: &str| params.si_value(id).map_err(|e| e.to_string());
     let normal = si("const.sigma_SB")?
         * si("astro.sun.effective_temperature")?.powi(4)
@@ -429,10 +483,8 @@ fn daylight(doc: &Document, scene: &Scene, wet: f64) -> Result<Option<Daylight>,
 
 /// A part of a model in the shared air: its triangles stand in the way, and a hot finish warms it.
 fn in_the_air(
-    data: &MeshData,
-    m: &Material,
-    at: DAffine3,
-    room: f64,
+    (data, m, at): (&MeshData, &Material, DAffine3),
+    (params, room): (&ParamSet, f64),
     sources: &mut Vec<Source>,
     obstacles: &mut Vec<Obstacle>,
 ) -> Result<(), String> {
@@ -464,13 +516,7 @@ fn in_the_air(
     if lo.is_finite() {
         let body = Obstacle::Box(lo.to_array(), hi.to_array());
         let size = (area, (hi - lo).max_element().max(1e-6));
-        sources.extend(finish.warms(
-            library::params(),
-            &phenomena::pairs(&f.inputs),
-            body,
-            size,
-            room,
-        )?);
+        sources.extend(finish.warms(params, &phenomena::pairs(&f.inputs), body, size, room)?);
     }
     Ok(())
 }
@@ -610,6 +656,7 @@ pub fn sun_at(sky: &mut Sky, elevation: f64, azimuth: f64) {
 
 /// Sun and sky at a place and time, as in `echo-cli` (T-0078, T-0089).
 fn physical(
+    params: &ParamSet,
     lat: f64,
     lon: f64,
     utc: &str,
@@ -617,7 +664,6 @@ fn physical(
     albedo: f64,
     paths: u64,
 ) -> Result<Scene, String> {
-    let params = library::params();
     let e = |e: echo_cli::CliError| e.to_string();
     let place = Place {
         latitude_deg: lat,
@@ -730,7 +776,16 @@ mod tests {
     #[test]
     fn daylight_level_is_plausible() {
         let t = std::time::Instant::now();
-        let s = physical(35.68, 139.77, "2026-04-20T00:30:00Z", 0.0, 0.3, SKY_DRAFT).unwrap();
+        let s = physical(
+            library::params(),
+            35.68,
+            139.77,
+            "2026-04-20T00:30:00Z",
+            0.0,
+            0.3,
+            SKY_DRAFT,
+        )
+        .unwrap();
         println!("sky table: {:.1} s", t.elapsed().as_secs_f64());
         let sun = s.sun().unwrap();
         let solid = std::f64::consts::PI * sun.half_angle().powi(2);
@@ -744,7 +799,16 @@ mod tests {
 
     #[test]
     fn night_is_refused_with_a_message() {
-        let e = physical(35.68, 139.77, "2026-04-20T14:00:00Z", 0.0, 0.3, SKY_DRAFT).err();
+        let e = physical(
+            library::params(),
+            35.68,
+            139.77,
+            "2026-04-20T14:00:00Z",
+            0.0,
+            0.3,
+            SKY_DRAFT,
+        )
+        .err();
         assert!(e.unwrap().contains("地平線"));
     }
 
@@ -775,5 +839,90 @@ mod tests {
         let m = prepare::plain(&ball, at).unwrap();
         assert!(m.mesh().is_closed());
         assert!(m.mesh().signed_volume() > 0.0);
+    }
+
+    /// A turned and moved metal ring, whose mesh is made once, stops the same rays as the ring made there.
+    ///
+    /// Terms: PH-08-002
+    #[test]
+    fn metal_keeps_its_mesh_when_it_moves() {
+        let mut doc = Document::default();
+        doc.world.ground = None;
+        let mut metal = Material::matte("鉄", [0.5; 3]);
+        metal.metallic.value = 1.0;
+        doc.materials.push(metal);
+        doc.meshes.push(Arc::new(lamp_mesh(LampShape::Ball(1.0))));
+        let mut t = crate::doc::Transform {
+            position: glam::DVec3::new(0.4, 1.0, -0.3),
+            scale: glam::DVec3::new(0.5, 1.5, 1.0),
+            ..crate::doc::Transform::default()
+        };
+        t.set_rotation(glam::DQuat::from_euler(glam::EulerRot::XYZ, 0.4, 1.1, -0.7));
+        doc.objects.push(crate::doc::Object {
+            id: 1,
+            name: "玉".into(),
+            visible: true,
+            transform: t,
+            kind: ObjectKind::Model(vec![crate::doc::Part {
+                name: "玉".into(),
+                mesh: 0,
+                material: doc.materials.len() - 1,
+            }]),
+        });
+        let mut b = Builder::default();
+        let setup = b.build(&doc, &doc.camera, (16, 12), SKY_DRAFT).unwrap();
+        let p = &setup.scene.primitives()[0];
+        assert!(matches!(p.shape, PrimitiveShape::Many(_)));
+        let there = prepare::plain(&doc.meshes[0], t.affine()).unwrap();
+        let mut hits = 0;
+        for i in 0..400 {
+            let (x, y) = (f64::from(i % 20) * 0.2 - 1.6, f64::from(i / 20) * 0.2 - 0.9);
+            let ray =
+                echo_light::geometry::Ray::new(Vec3::new(x, y, 5.0), Vec3::new(0.0, 0.0, -1.0));
+            let (a, b) = (p.shape.intersect(&ray), there.intersect(&ray));
+            // The outline differs by the fineness of the two meshes only.
+            if let (Some(a), Some(b)) = (a, b) {
+                assert!((a.t - b.hit.t).abs() < 1e-2, "{x} {y}");
+                hits += 1;
+            }
+        }
+        assert!(hits > 20, "{hits}");
+        // The next frame uses the mesh again.
+        let mesh = |s: &RenderSetup| match &s.scene.primitives()[0].shape {
+            PrimitiveShape::Many(h) => h.meshes()[0].clone(),
+            _ => unreachable!(),
+        };
+        let first = mesh(&setup);
+        doc.objects[0].transform.position.x += 1.0;
+        doc.objects[0].transform.rotation_deg.y += 7.0;
+        let next = b.build(&doc, &doc.camera, (16, 12), SKY_DRAFT).unwrap();
+        assert!(Arc::ptr_eq(&first, &mesh(&next)));
+    }
+
+    /// A change of the world reaches the light, and going back restores reality exactly.
+    ///
+    /// Terms: PH-01-039
+    #[test]
+    fn a_changed_world_has_another_sun() {
+        let mut doc = Document::default();
+        doc.world.sky = Sky::Space {
+            elevation: 40.0,
+            azimuth: 120.0,
+        };
+        let mut b = Builder::default();
+        let mut size = |doc: &Document| {
+            let s = b.build(doc, &doc.camera, (16, 12), SKY_DRAFT).unwrap();
+            s.scene.sun().unwrap().half_angle()
+        };
+        let real = size(&doc);
+        let radius = library::params().si_value("astro.sun.radius").unwrap();
+        doc.world
+            .changes
+            .insert("astro.sun.radius".into(), 1.5 * radius);
+        assert!((size(&doc) / real - 1.5).abs() < 1e-3);
+        doc.world.changes.clear();
+        assert_eq!(size(&doc), real);
+        doc.world.changes.insert("no.such.thing".into(), 1.0);
+        assert!(b.build(&doc, &doc.camera, (16, 12), SKY_DRAFT).is_err());
     }
 }

@@ -8,13 +8,14 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use echo_core::math::Vec3;
 use echo_light::geometry::{Herd, HerdCopy, Mesh, Shape, icosphere};
 use echo_light::integrator::{PrimitiveShape, SpectralSurface};
+use echo_params::{Overrides, ParamSet};
 use echo_phenomena::air::Setup;
 use echo_phenomena::gallery::{Light, Setting};
 use echo_phenomena::{Input, Parts, Phenomenon, Placement};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
-use crate::doc::{Document, MeshData, Sky, Transform};
+use crate::doc::{Changes, Document, MeshData, Sky, Transform};
 use crate::library;
 
 /// Phenomenon of the catalogue as an object.
@@ -43,6 +44,30 @@ pub struct Finish {
 /// Inputs as the catalogue takes them.
 pub fn pairs(inputs: &BTreeMap<String, f64>) -> Vec<(String, f64)> {
     inputs.iter().map(|(k, &v)| (k.clone(), v)).collect()
+}
+
+/// Parameters of a world with changes. The last few sets are kept.
+///
+/// # Errors
+/// Fails for an unknown parameter or a value outside its range.
+///
+/// Terms: PH-01-039
+pub fn params(changes: &Changes) -> Result<Arc<ParamSet>, String> {
+    static KEPT: Mutex<Vec<(Changes, Arc<ParamSet>)>> = Mutex::new(Vec::new());
+    let mut kept = lock(&KEPT);
+    if let Some(k) = kept.iter().find(|k| k.0 == *changes) {
+        return Ok(k.1.clone());
+    }
+    let mut all = Overrides::new();
+    for (id, &value) in changes {
+        all.set(id, value);
+    }
+    let set = library::registry()
+        .with_overrides(&all)
+        .map_err(|e| format!("もしもの値: {e}"))?;
+    kept.truncate(7);
+    kept.insert(0, (changes.clone(), Arc::new(set)));
+    Ok(kept[0].1.clone())
 }
 
 /// Inputs that the air of the scene decides, when there is one.
@@ -84,10 +109,11 @@ struct Key {
     what: Use,
     air: Option<Setup>,
     scale: u64,
+    changes: Changes,
 }
 
 impl Key {
-    fn new(what: &Use, air: Option<&Setup>, at: &Placement) -> Self {
+    fn new(what: &Use, air: Option<&Setup>, at: &Placement, changes: &Changes) -> Self {
         let mut what = what.clone();
         let air = air.map(|a| {
             if let Some(p) = echo_phenomena::find(&what.id) {
@@ -101,7 +127,13 @@ impl Key {
             a.seen_from(at)
         });
         let scale = if air.is_some() { at.scale.to_bits() } else { 0 };
-        Self { what, air, scale }
+        let changes = changes.clone();
+        Self {
+            what,
+            air,
+            scale,
+            changes,
+        }
     }
 
     fn compute(&self) -> Result<Built, String> {
@@ -109,7 +141,7 @@ impl Key {
             .ok_or_else(|| format!("現象「{}」はこの版にありません", self.what.id))?;
         let still = Placement::default();
         let parts = entry.build_in(
-            library::params(),
+            &*params(&self.changes)?,
             &pairs(&self.what.inputs),
             self.what.time,
             self.air.as_ref().map(|a| (a, &still)),
@@ -234,8 +266,13 @@ fn get(key: &Key) -> Result<Arc<Built>, String> {
 ///
 /// # Errors
 /// Fails outside the range of the model.
-pub fn wait(what: &Use, air: Option<&Setup>, at: &Placement) -> Result<Arc<Built>, String> {
-    get(&Key::new(what, air, at))
+pub fn wait(
+    what: &Use,
+    air: Option<&Setup>,
+    at: &Placement,
+    changes: &Changes,
+) -> Result<Arc<Built>, String> {
+    get(&Key::new(what, air, at, changes))
 }
 
 /// The result if it is there. Otherwise it is computed in the background, `None` until then.
@@ -244,8 +281,9 @@ pub fn peek(
     what: &Use,
     air: Option<&Setup>,
     at: &Placement,
+    changes: &Changes,
 ) -> Option<Result<Arc<Built>, String>> {
-    let key = Key::new(what, air, at);
+    let key = Key::new(what, air, at, changes);
     let s = shared();
     let mut store = lock(&s.store);
     match store.list.iter().find(|e| e.0 == key) {
@@ -696,10 +734,10 @@ mod tests {
             time: 0.0,
         };
         let at = Placement::default();
-        assert!(peek(1, &what, None, &at).is_none());
+        assert!(peek(1, &what, None, &at, &Changes::new()).is_none());
         // The other tests may keep the processor busy.
         for _ in 0..6000 {
-            if let Some(r) = peek(1, &what, None, &at) {
+            if let Some(r) = peek(1, &what, None, &at, &Changes::new()) {
                 assert!(!r.unwrap().pieces.is_empty());
                 return;
             }

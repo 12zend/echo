@@ -456,6 +456,7 @@ impl App {
             ),
             spp: self.doc.render.spp,
             interactive: false,
+            coarse: false,
         });
     }
 
@@ -593,6 +594,7 @@ impl App {
             size,
             spp: 4096,
             interactive: true,
+            coarse: true,
         });
         self.live = Some(next);
     }

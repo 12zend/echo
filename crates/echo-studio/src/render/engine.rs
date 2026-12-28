@@ -26,8 +26,10 @@ pub struct Job {
     pub size: (usize, usize),
     /// Samples per pixel.
     pub spp: u32,
-    /// Show a coarse picture first.
+    /// Show pictures early: a draft of the sky, and small passes first.
     pub interactive: bool,
+    /// Show a small picture before the first one.
+    pub coarse: bool,
 }
 
 /// State of the picture.
@@ -189,7 +191,7 @@ fn run(
     if stop() {
         return Ok(());
     }
-    if job.interactive && w >= 64 && h >= 64 {
+    if job.coarse && w >= 64 && h >= 64 {
         let small = (w.div_ceil(4), h.div_ceil(4));
         let mut coarse = builder.build(&job.doc, &job.camera, small, sky)?;
         let frame = render(&mut coarse, 0, 1)?;
@@ -204,16 +206,25 @@ fn run(
     }
     let mut sum = vec![[0.0_f64; 3]; w * h];
     let (mut done, mut pass) = (0, 1);
-    let looks = Arc::new(echo_cli::render::looks(&setup, 8, threads));
+    // In a window the first pictures wait for a rough look at the pixels only.
+    let mut rough = job.interactive;
+    let rays = if rough { 1 } else { 8 };
+    let mut looks = Arc::new(echo_cli::render::looks(&setup, rays, threads));
     let mut parts = Parts::default();
     while done < job.spp && !stop() {
         // A fixed schedule: the picture depends on the seed and the sample count only.
         let n = match (job.interactive, done) {
+            // A picture of a few samples is made at once: its wavelengths are spread evenly.
+            (true, 0) if job.spp <= 4 => 4,
             (true, 0..4) => 1,
             (true, _) => 4,
             (false, _) => 8,
         }
         .min(job.spp - done);
+        if rough && done >= 4 {
+            looks = Arc::new(echo_cli::render::looks(&setup, 8, threads));
+            rough = false;
+        }
         let frame = render(&mut setup, pass, n)?;
         for (s, p) in sum.iter_mut().zip(frame.preview.pixels()) {
             (0..3).for_each(|k| s[k] += p[k] * f64::from(n));
@@ -251,6 +262,7 @@ pub fn render(doc: &Document, size: (usize, usize), spp: u32) -> Result<Picture,
         size,
         spp,
         interactive: false,
+        coarse: false,
     };
     let mut out = Picture::default();
     let cores = std::thread::available_parallelism().map_or(4, usize::from);
