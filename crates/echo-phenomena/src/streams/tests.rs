@@ -1,3 +1,4 @@
+use super::ketchup::Heap;
 use super::pane::{Drop, Shower, Wetting, film};
 use super::ridges::{fog, swelling};
 use super::tea::{carried, slowing, spin};
@@ -103,4 +104,30 @@ fn stirred_tea_brings_its_leaves_together() {
     assert!(edge < 0.004 && inner <= edge, "{edge} {inner}");
     // Without stirring they stay.
     assert_eq!(carried(0.022, 0.0, 45.0, 3e-4, 9.81), 0.022);
+}
+
+/// A heap that has come to rest on its yield stress has the profile `h² = 2 c (R − r)`, `c = τ / ρ g`, so the
+/// volume is `(8 π / 15) √(2 c) R^(5/2)` (Coussot, Proust & Ancey 1996, by hand here).
+#[test]
+fn a_paste_rests_on_its_yield_stress() {
+    let c = 28.0 / (1140.0 * 9.81);
+    let mut heap = Heap::new(80, 0.12);
+    for i in 0..heap.h.len() {
+        let (x, z) = heap.place(i);
+        if x.hypot(z) < 0.018 {
+            heap.h[i] = 0.030;
+        }
+    }
+    let before = heap.volume();
+    heap.settle(c, 0, 12_000);
+    assert!((heap.volume() / before - 1.0).abs() < 1e-9);
+    let radius = (before * 15.0 / (8.0 * std::f64::consts::PI * (2.0 * c).sqrt())).powf(0.4);
+    let area = heap.h.iter().filter(|h| **h > 2e-4).count() as f64 * heap.cell * heap.cell;
+    let found = (area / std::f64::consts::PI).sqrt();
+    assert!((found / radius - 1.0).abs() < 0.08, "{found} {radius}");
+    let top = heap.h.iter().copied().fold(0.0, f64::max);
+    assert!(
+        (top / (2.0 * c * radius).sqrt() - 1.0).abs() < 0.12,
+        "{top}"
+    );
 }

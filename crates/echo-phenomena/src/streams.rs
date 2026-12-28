@@ -1,10 +1,11 @@
 //! Flows in pipes and bowls, winds, rain and running water.
 //!
-//! Terms: PH-04-022, PH-05-042, PH-05-071, PH-05-085, PH-08-023, PH-09-022, PH-09-023
+//! Terms: PH-04-022, PH-05-042, PH-05-071, PH-05-076, PH-05-085, PH-08-023, PH-09-022, PH-09-023
 
 use crate::gallery::{Light, Setting, View};
 use crate::{Group, Phenomenon, input};
 
+mod ketchup;
 mod pane;
 mod ridges;
 mod street;
@@ -48,7 +49,7 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         view: View::new(
             ridges::EYE,
             [0.0, 380.0, -2900.0],
-            21.0,
+            22.5,
             Light::Bare(13.0, 196.0),
         ),
         build: ridges::misty_ranges,
@@ -83,12 +84,34 @@ pub(crate) const ENTRIES: &[Phenomenon] = &[
         ),
         build: tea::tea_leaves,
     },
+    Phenomenon {
+        id: "ketchup",
+        label: "形を保つケチャップとポテト（降伏応力）",
+        group: Group::Matter,
+        terms: &["PH-05-076"],
+        about: "ケチャップは、かかる力が決まった大きさ（降伏応力）を超えるまで流れない。瓶から出た太いひもが皿の上で渦に重なり、底にかかるずれの力 ρgh|∇s| が降伏応力より小さくなった所で止まるので、山のまま残り、ひだも消えない。水なら平らに広がる。小さな角は、表面張力がかける圧力が降伏応力の 2 倍より小さくなるまで丸くなる。止まるまでの速さは計算しない（止まった形だけが意味を持つ）。降伏応力、密度、表面張力は代表値（unverified）。ひもの太さと瓶の動き、引き上げたときに残る先のとがりは決まった形と乱数。ポテトは、上から降ろして二か所で支えられる所に置く（転がりは入れない）。形、焼き色、塩、皿は決まった形と乱数",
+        inputs: &[
+            input("yield", "降伏応力", "Pa", 28.0, 0.5, 100.0),
+            input("grams", "ケチャップの量", "g", 24.0, 2.0, 40.0),
+            input("chips", "ポテトの数", "本", 60.0, 0.0, 80.0),
+            input("seed", "並び", "1", 1.0, 0.0, 99.0),
+        ],
+        duration: None,
+        view: View::new(
+            [0.12, 0.155, 0.30],
+            [0.012, 0.016, 0.020],
+            22.5,
+            Light::Studio,
+        ),
+        build: ketchup::ketchup,
+    },
 ];
 
 /// Surroundings of the entries in their sample pictures.
 pub(crate) const SETTINGS: &[(&str, Setting)] = &[
     // The plain beyond the mountains.
     ("misty_ranges", Setting::Ground("turf")),
+    ("ketchup", Setting::Place("room")),
     ("tea_leaves", Setting::Place("room")),
 ];
 
